@@ -1,0 +1,104 @@
+use feedlearn_core::{Action, Error, Library, parse};
+use tempfile::tempdir;
+
+#[test]
+fn keep_blocks_and_breadcrumbs() {
+    let notes = parse("笔记.MD", include_str!("../../../fixtures/入门笔记.md")).unwrap();
+    assert_eq!(notes.len(), 3);
+    assert_eq!(notes[0].trail, "每天一个小技巧");
+    assert!(notes[0].body.contains("# 这一行不会变成标题"));
+    assert!(notes[1].body.contains("| VACUUM INTO |"));
+    let nested = parse(
+        "x.md",
+        "\u{feff}# 顶层\r\n> # 引用\r\n\r\n## **加粗** 与 `行内代码`\r\n内容",
+    )
+    .unwrap();
+    assert_eq!(nested.len(), 2);
+    assert_eq!(nested[1].title, "加粗 与 行内代码");
+    assert_eq!(nested[0].body, "> # 引用");
+}
+#[test]
+fn plain_text_and_limits() {
+    assert_eq!(parse("a.txt", "一\r\n\r\n二").unwrap().len(), 2);
+    assert!(matches!(
+        parse("a.md", "# 标题\n## 子标题"),
+        Err(Error::Empty)
+    ));
+    assert!(matches!(
+        parse("a.md", &"x".repeat(5 * 1024 * 1024 + 1)),
+        Err(Error::InvalidFile)
+    ));
+    assert!(matches!(parse("a.txt", "\0"), Err(Error::InvalidFile)));
+    assert!(matches!(parse("a.pdf", "x"), Err(Error::Name)));
+    assert!(matches!(
+        parse("a.txt", &"x\n\n".repeat(5001)),
+        Err(Error::TooComplex)
+    ));
+}
+#[test]
+fn import_preview_does_not_write_and_reimport_preserves_marks() {
+    let mut db = Library::open(":memory:").unwrap();
+    let n = "笔记.md";
+    let p = db.preview(n, "# 甲\nA\n# 乙\nB").unwrap();
+    assert_eq!(p.titles, ["甲", "乙"]);
+    assert_eq!(db.shelf().unwrap().cards.len(), 6);
+    let id = db.import(n, "# 甲\nA\n# 乙\nB", p.revision).unwrap();
+    db.mark(id, Action::Favorite, true).unwrap();
+    assert!(matches!(db.import(n, "内容", 0), Err(Error::Stale)));
+    db.import(n, "# 新\nX\n# 甲\nA2\n# 乙\nB", 1).unwrap();
+    let cards = db.shelf().unwrap().cards;
+    assert_eq!(cards.len(), 9);
+    assert_eq!(cards[1].id, id);
+    assert!(cards[1].favorite);
+    assert!(!cards[0].favorite);
+    assert_eq!(db.detail(id).unwrap(), "A2");
+}
+#[test]
+fn repeated_headings_and_archives_do_not_swap_state() {
+    let mut db = Library::open(":memory:").unwrap();
+    let id = db.import("d.md", "# A\none\n# A\ntwo", 0).unwrap();
+    db.mark(id, Action::Mastered, true).unwrap();
+    db.import("d.md", "# A\ntwo\n# A\none", 1).unwrap();
+    assert_eq!(db.shelf().unwrap().cards[1].id, id);
+    db.import("d.md", "# A\nthree", 2).unwrap();
+    assert!(!db.shelf().unwrap().cards[0].mastered);
+    assert!(db.mark(id, Action::Favorite, true).is_err());
+}
+#[test]
+fn marks_resume_reopen_and_live_backup() {
+    let tmp = tempdir().unwrap();
+    let file = tmp.path().join("知识库.db");
+    let copy = tmp.path().join("快照.db");
+    let mut db = Library::open(&file).unwrap();
+    let id = db.import("d.md", "内容", 0).unwrap();
+    for flag in [
+        Action::Favorite,
+        Action::Mastered,
+        Action::Dismissed,
+        Action::Read,
+        Action::Resume,
+    ] {
+        db.mark(id, flag, true).unwrap();
+    }
+    db.backup(&copy).unwrap();
+    assert!(matches!(db.backup(&copy), Err(Error::Exists)));
+    drop(db);
+    for path in [file, copy] {
+        let shelf = Library::open(path).unwrap().shelf().unwrap();
+        let c = &shelf.cards[0];
+        assert_eq!(shelf.current, Some(id));
+        assert!(c.mastered && c.favorite && c.dismissed && c.last_read.is_some());
+        assert_eq!(shelf.cards.len(), 7);
+    }
+}
+#[test]
+fn real_proposal_is_readable() {
+    let cards = parse("FeedLearn.md", include_str!("../../../FeedLearn.md")).unwrap();
+    assert!(cards.len() > 35);
+    assert!(
+        cards
+            .iter()
+            .any(|c| c.body.contains("CREATE TABLE card_index")
+                && c.body.contains("CREATE UNIQUE INDEX"))
+    );
+}
