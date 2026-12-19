@@ -1,4 +1,4 @@
-use feedlearn_core::{Action, Library};
+use feedlearn_core::{Action, Decision, Library};
 use nsh_core::prelude::*;
 use serde::Serialize;
 use serde_json::json;
@@ -22,6 +22,11 @@ fn reply<T: Serialize>(result: Result<T, String>) -> String {
         Err(error) => json!({"error":error}),
     }
     .to_string()
+}
+
+fn decisions(json: &str) -> Result<Vec<Decision>, String> {
+    serde_json::from_str(if json.trim().is_empty() { "[]" } else { json })
+        .map_err(|_| "更新选择数据无效，请重新预览".to_owned())
 }
 
 impl Notebook {
@@ -79,12 +84,64 @@ impl Notebook {
         self.read(|db| db.preview(&name, &text))
     }
 
-    /// Import the previewed content if its source revision still matches.
-    pub fn save(&mut self, name: String, text: String, revision: i32) -> String {
+    /// Recompute the side-effect free update plan with explicit conflict choices.
+    pub fn review(&self, name: String, text: String, choices: String) -> String {
+        let choices = match decisions(&choices) {
+            Ok(choices) => choices,
+            Err(error) => return reply::<feedlearn_core::Preview>(Err(error)),
+        };
+        self.read(|db| db.review(&name, &text, &choices))
+    }
+
+    /// Load old/new bodies only for the one expanded difference.
+    pub fn review_detail(&self, name: String, text: String, index: i32, choices: String) -> String {
+        if index < 0 {
+            return reply::<feedlearn_core::ReviewDetail>(Err(
+                "更新选择数据无效，请重新预览".to_owned()
+            ));
+        }
+        let choices = match decisions(&choices) {
+            Ok(choices) => choices,
+            Err(error) => return reply::<feedlearn_core::ReviewDetail>(Err(error)),
+        };
+        self.read(|db| db.review_detail(&name, &text, index as usize, &choices))
+    }
+
+    /// Commit the reviewed content with its explicit conflict choices.
+    pub fn save(&mut self, name: String, text: String, revision: i32, choices: String) -> String {
+        let choices = match decisions(&choices) {
+            Ok(choices) => choices,
+            Err(error) => return reply::<i64>(Err(error)),
+        };
         reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
-            db.import(&name, &text, revision.into())
+            db.import_with(&name, &text, revision.into(), &choices)
                 .map_err(|e| e.to_string())
         }))
+    }
+
+    /// List archived cards and counts without loading full bodies.
+    pub fn archives(&self) -> String {
+        self.read(Library::archives)
+    }
+
+    /// Return the number of archived cards, including hidden-by-archive history.
+    pub fn archive_count(&self) -> String {
+        self.read(Library::archive_count)
+    }
+
+    /// Fetch the original body only for the selected archived card.
+    pub fn archive_detail(&self, id: i32) -> String {
+        self.read(|db| db.archive_detail(id.into()))
+    }
+
+    /// Append one archived card to its source if its title is no longer active.
+    pub fn restore(&mut self, id: i32) -> String {
+        reply(
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())
+                .and_then(|db| db.restore(id.into()).map_err(|e| e.to_string())),
+        )
     }
 
     /// Persist one flag or the resume position.

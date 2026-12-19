@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 const controls = [
   "import",
+  "archives",
   "nav-feed",
   "nav-dismissed",
   "backup",
@@ -84,5 +85,58 @@ test("system text scaling keeps card controls inside the minimum window", async 
     await app.press("id:detail");
     await app.wait(350);
     assertInside(app, ["dialog-panel", "close", "detail-scroll"], 890, 660);
+  }
+}, 120000);
+
+test("conflict and archive panels stay bounded at minimum window and 150 percent UI scale", async () => {
+  for (const uiScale of [1.25, 1.5]) {
+    const app = await open("../App.tsx", { platform: "windows", width: 890, height: 660, uiScale });
+    app.onPick(() => [
+      { name: "缩放冲突.md", data: new TextEncoder().encode("# 同名\n旧一\n# 同名\n旧二") },
+    ]);
+    await app.press("id:import");
+    await app.waitFor("确认导入");
+    await app.press("id:save");
+    await app.wait(350);
+    app.onPick(() => [
+      { name: "缩放冲突.md", data: new TextEncoder().encode("# 同名\n新一\n# 同名\n新二") },
+    ]);
+    await app.press("id:import");
+    await app.waitFor("更新预览");
+    assertInside(app, ["dialog-panel", "close", "save", "review-item-0", "review-item-1"], 890, 660);
+    await app.press("id:review-item-0");
+    await app.waitFor("id:conflict-panel");
+    assertInside(app, ["dialog-panel", "close", "save", "review-back"], 890, 660);
+    await app.scroll("id:review-scroll", 40);
+    await app.wait(350);
+    assertInside(app, ["choose-new"], 890, 660);
+    assertInside(app, ["save"], 890, 660);
+    await app.press("id:close");
+    await app.wait(350);
+
+    app.onPick(() => [
+      { name: "缩放归档.md", data: new TextEncoder().encode("# 甲\n甲正文\n# 乙\n乙正文") },
+    ]);
+    await app.press("id:import");
+    await app.waitFor("确认导入");
+    await app.press("id:save");
+    await app.wait(350);
+    app.onPick(() => [
+      { name: "缩放归档.md", data: new TextEncoder().encode("# 甲\n甲正文") },
+    ]);
+    await app.press("id:import");
+    await app.waitFor("更新预览");
+    await app.press("id:save");
+    await app.wait(450);
+    await app.press("id:archives");
+    await app.waitFor("归档卡片");
+    assertInside(app, ["dialog-panel", "close", "archive-query", "archive-item-10", "archive-close"], 890, 660);
+    await app.press("id:archive-item-10");
+    await app.waitFor("恢复到当前笔记");
+    assertInside(app, ["dialog-panel", "close", "archive-back", "restore", "archive-scroll"], 890, 660);
+    await app.press("id:restore");
+    await app.wait(450);
+    assertInside(app, controls, 890, 660);
+    expect(app.texts()).toContain("乙正文");
   }
 }, 120000);

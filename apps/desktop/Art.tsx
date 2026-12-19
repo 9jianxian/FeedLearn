@@ -15,6 +15,7 @@ const shapes = {
   search: "M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6",
   shuffle: "M3 6h3c5 0 7 12 12 12h3M18 15l3 3-3 3M3 18h3c2 0 3-2 4-3M14 9q2-3 4-3h3M18 3l3 3-3 3",
   backup: "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
+  archive: "M3 4h18v4H3zM5 8v12h14V8M9 12h6",
   restore: "M9 6L4 11l5 5M4 11h11q6 0 6 7",
   book: "M12 6Q8 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q16 3 12 6V20",
 };

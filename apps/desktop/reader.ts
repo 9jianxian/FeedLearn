@@ -22,6 +22,48 @@ type IndexShelf = {
   cards: [number, number, string, string, number, number | null][];
   current: number | null;
 };
+type ReviewCounts = {
+  added: number;
+  modified: number;
+  unchanged: number;
+  restored: number;
+  toArchive: number;
+  conflicts: number;
+};
+export type ReviewItem = {
+  index: number;
+  title: string;
+  trail: string;
+  change: "added" | "modified" | "unchanged" | "restored" | "conflict";
+  oldId: number | null;
+  moved: boolean;
+  resolved: boolean;
+  inheritId: number | null;
+  group: number | null;
+};
+type Candidate = {
+  id: number;
+  title: string;
+  trail: string;
+  favorite: boolean;
+  mastered: boolean;
+  dismissed: boolean;
+  lastRead: number | null;
+  archived: boolean;
+};
+type Review = {
+  titles: string[];
+  revision: number;
+  counts: ReviewCounts;
+  items: ReviewItem[];
+  groups: { reason: string; candidates: Candidate[] }[];
+};
+type OldCardView = Candidate & { body: string };
+type ReviewDetail = {
+  new: { title: string; trail: string; body: string };
+  old: OldCardView | null;
+  candidates: OldCardView[];
+};
 type Draft = { name: string; text: string; revision: number; titles: string[] };
 export type Mode = "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
 type Flag = "favorite" | "mastered" | "dismissed";
@@ -62,6 +104,7 @@ export function createReader(directory = process.dataDir ?? "") {
     return shelf;
   }
   let initial: Shelf;
+  let initialArchiveCount = 0;
   let failure = "";
   try {
     initial = readIndex();
@@ -69,6 +112,7 @@ export function createReader(directory = process.dataDir ?? "") {
       initial.cards.find((card) => card.id === initial.current && !card.dismissed) ??
       initial.cards.find((card) => !card.dismissed);
     if (first) first.summary = read<string>(db.summary(first.id));
+    initialArchiveCount = read<number>(db.archiveCount());
   } catch (e) {
     failure = e instanceof Error ? e.message : String(e);
     initial = { cards: [], current: null };
@@ -82,11 +126,25 @@ export function createReader(directory = process.dataDir ?? "") {
   const source = signal("");
   const selected = signal<number | null>(initial.current);
   const message = signal(failure);
-  const overlay = signal<"preview" | "detail" | "search" | "message" | "">(failure ? "message" : "");
+  const overlay = signal<
+    "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
+  >(failure ? "message" : "");
   const query = signal("");
   const draft = signal<Draft | null>(null);
   const body = signal("");
   const shuffled = signal<Map<number, number> | null>(null);
+  const review = signal<Review | null>(null);
+  const decisions = signal<Map<number, number | null>>(new Map());
+  const expandedReview = signal<number | null>(null);
+  const reviewDetail = signal<ReviewDetail | null>(null);
+  const notice = signal("");
+  const archiveCount = signal(initialArchiveCount);
+  const archives = signal<Card[]>([]);
+  const archiveQuery = signal("");
+  const archiveSource = signal("");
+  const archiveSelected = signal<Card | null>(null);
+  const archiveBody = signal("");
+  let noticeTimer: number | undefined;
   const sources = computed(() => {
     const counts = new Map<string, number>();
     for (const card of cards()) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
@@ -121,11 +179,37 @@ export function createReader(directory = process.dataDir ?? "") {
       (c) => !q || [c.title, c.trail, c.name, c.summary].some((s) => s.toLowerCase().includes(q)),
     );
   });
+  const archiveSources = computed(() => {
+    const counts = new Map<string, number>();
+    for (const card of archives()) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
+    return Array.from(counts, ([name, count]) => ({ name, count }));
+  });
+  const archiveResults = computed(() => {
+    const q = archiveQuery().trim().toLowerCase();
+    const source = archiveSource();
+    return archives().filter(
+      (card) =>
+        (!source || card.name === source) &&
+        (!q ||
+          [card.title, card.trail, card.name, card.summary].some((value) =>
+            value.toLowerCase().includes(q),
+          )),
+    );
+  });
   function close() {
     overlay.set("");
     query.set("");
     draft.set(null);
     body.set("");
+    review.set(null);
+    decisions.set(new Map());
+    expandedReview.set(null);
+    reviewDetail.set(null);
+    archives.set([]);
+    archiveQuery.set("");
+    archiveSource.set("");
+    archiveSelected.set(null);
+    archiveBody.set("");
   }
   function notify(text: string) {
     close();
@@ -138,6 +222,16 @@ export function createReader(directory = process.dataDir ?? "") {
     } catch (e) {
       notify(reason(e));
     }
+  }
+  function flash(text: string) {
+    notice.set(text);
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => notice.set(""), 4000);
+  }
+  function choiceJson(choices: Map<number, number | null>) {
+    return JSON.stringify(
+      Array.from(choices, ([index, oldId]) => ({ index, oldId })),
+    );
   }
   function resetCards(list: Card[]) {
     batch(() => {
@@ -240,23 +334,130 @@ export function createReader(directory = process.dataDir ?? "") {
       } catch {
         throw new Error("无法读取文本，请确认文件使用 UTF-8 编码");
       }
-      const preview = read<Pick<Draft, "titles" | "revision">>(db.preview(picked.name, text));
-      draft.set({ name: picked.name, text, ...preview });
-      overlay.set("preview");
+      const preview = read<Review>(db.preview(picked.name, text));
+      batch(() => {
+        draft.set({ name: picked.name, text, titles: preview.titles, revision: preview.revision });
+        review.set(preview);
+        decisions.set(new Map());
+        expandedReview.set(null);
+        reviewDetail.set(null);
+        overlay.set("preview");
+      });
     } catch (e) {
       notify(reason(e));
     }
   }
-  function save() {
+  function decide(index: number, oldId: number | null) {
     const data = draft();
     if (!data) return;
     guard(() => {
-      const id = read<number>(db.save(data.name, data.text, data.revision));
+      const next = new Map(decisions());
+      next.set(index, oldId);
+      const updated = read<Review>(db.review(data.name, data.text, choiceJson(next)));
+      batch(() => {
+        decisions.set(next);
+        review.set(updated);
+        expandedReview.set(null);
+        reviewDetail.set(null);
+      });
+    });
+  }
+  function openReviewDetail(index: number) {
+    const data = draft();
+    if (!data) return;
+    if (expandedReview() === index) {
+      expandedReview.set(null);
+      reviewDetail.set(null);
+      return;
+    }
+    guard(() => {
+      const detail = read<ReviewDetail>(
+        db.reviewDetail(data.name, data.text, index, choiceJson(decisions())),
+      );
+      batch(() => {
+        reviewDetail.set(detail);
+        expandedReview.set(index);
+      });
+    });
+  }
+  function closeReviewDetail() {
+    expandedReview.set(null);
+    reviewDetail.set(null);
+  }
+  function save() {
+    const data = draft();
+    if (!data) return;
+    const before = review();
+    const counts = before?.counts;
+    try {
+      if (!counts || counts.conflicts > 0) throw new Error("请先处理所有待确认章节");
+      const id = read<number>(
+        db.save(data.name, data.text, data.revision, choiceJson(decisions())),
+      );
       // A matched section can keep its id even when its body changes.
       const shelf = readIndex();
       resetCards(shelf.cards);
+      archiveCount.set(read<number>(db.archiveCount()));
       const c = shelf.cards.find((card) => card.id === id);
       choose("file", c?.name ?? data.name, id);
+      const restored = counts.restored ? `、恢复 ${counts.restored}` : "";
+      flash(
+        data.revision
+          ? `已更新“${data.name}”：新增 ${counts.added}、修改 ${counts.modified}、归档 ${counts.toArchive}${restored}`
+          : `已导入“${data.name}”的 ${counts.added} 张卡片`,
+      );
+    } catch (e) {
+      const text = reason(e);
+      notify(
+        text.includes("请刷新后再试")
+          ? "笔记已在预览后发生变化，请重新预览。"
+          : text,
+      );
+    }
+  }
+  function openArchives() {
+    if (overlay()) return;
+    guard(() => {
+      const list = read<Card[]>(db.archives());
+      batch(() => {
+        archives.set(list);
+        archiveCount.set(list.length);
+        archiveQuery.set("");
+        archiveSource.set("");
+        archiveSelected.set(null);
+        archiveBody.set("");
+        overlay.set("archive");
+      });
+    });
+  }
+  function openArchived(id: number) {
+    const card = archives().find((item) => item.id === id);
+    if (!card) return;
+    guard(() => {
+      const original = read<string>(db.archiveDetail(id));
+      batch(() => {
+        archiveSelected.set(card);
+        archiveBody.set(original);
+        overlay.set("archiveDetail");
+      });
+    });
+  }
+  function backToArchives() {
+    archiveSelected.set(null);
+    archiveBody.set("");
+    overlay.set("archive");
+  }
+  function restoreArchived() {
+    const card = archiveSelected();
+    if (!card) return;
+    guard(() => {
+      const id = read<number>(db.restore(card.id));
+      const shelf = readIndex();
+      resetCards(shelf.cards);
+      archiveCount.set(read<number>(db.archiveCount()));
+      close();
+      choose("file", card.name, id);
+      flash(`已恢复“${card.title}”到“${card.name}”`);
     });
   }
   function backup() {
@@ -287,6 +488,19 @@ export function createReader(directory = process.dataDir ?? "") {
     draft,
     body,
     shuffled,
+    review,
+    decisions,
+    expandedReview,
+    reviewDetail,
+    notice,
+    archiveCount,
+    archives,
+    archiveSources,
+    archiveResults,
+    archiveQuery,
+    archiveSource,
+    archiveSelected,
+    archiveBody,
     choose,
     move,
     toggle,
@@ -297,5 +511,12 @@ export function createReader(directory = process.dataDir ?? "") {
     backup,
     shuffle,
     search,
+    decide,
+    openReviewDetail,
+    closeReviewDetail,
+    openArchives,
+    openArchived,
+    backToArchives,
+    restoreArchived,
   };
 }

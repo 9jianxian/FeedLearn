@@ -2,7 +2,7 @@ import { cleanup, computed, fontScale, Image, keymap, List, mount, Scroll, Text,
 import { Dialog, Input, TextView } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { Icon, books, logo, type Glyph } from "./Art";
-import { createReader, type Mode } from "./reader";
+import { createReader, type Mode, type ReviewItem } from "./reader";
 
 const violet = "#5b50d6",
   muted = "#778099",
@@ -43,6 +43,58 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
   );
 }
 
+function Tag(p: { label: string; color: string; background: string }) {
+  return (
+    <View style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: p.background }}>
+      <Text style={{ fontSize: 12, fontWeight: "600", color: p.color }}>{p.label}</Text>
+    </View>
+  );
+}
+
+function StateTags(p: {
+  card: {
+    favorite: boolean;
+    mastered: boolean;
+    dismissed: boolean;
+    lastRead: number | null;
+    archived?: boolean;
+  };
+}) {
+  const flags = [
+    { on: p.card.favorite, label: p.card.favorite ? "已收藏" : "未收藏" },
+    { on: p.card.mastered, label: p.card.mastered ? "已掌握" : "未掌握" },
+    { on: p.card.dismissed, label: p.card.dismissed ? "已隐藏" : "未隐藏" },
+    { on: p.card.lastRead !== null, label: p.card.lastRead !== null ? "已读" : "未读" },
+  ];
+  return (
+    <View style={{ ...row, flexWrap: "wrap", gap: 5 }}>
+      {p.card.archived ? <Tag label="归档旧卡" color="#6b4ab6" background="#eee9ff" /> : null}
+      {flags.map((flag) => (
+        <Tag
+          label={flag.label}
+          color={flag.on ? "#4941b5" : "#778099"}
+          background={flag.on ? "#ecebff" : "#f2f3f7"}
+        />
+      ))}
+    </View>
+  );
+}
+
+const changeLabels: Record<string, string> = {
+  added: "新增",
+  modified: "内容修改",
+  unchanged: "保持不变",
+  restored: "恢复归档",
+  conflict: "需要确认",
+};
+const changeColors: Record<string, { color: string; background: string }> = {
+  added: { color: "#17734d", background: "#e8f7ef" },
+  modified: { color: "#99551f", background: "#fff1e3" },
+  unchanged: { color: "#5f6b83", background: "#eef0f6" },
+  restored: { color: "#4941b5", background: "#ecebff" },
+  conflict: { color: "#a12820", background: "#feeae8" },
+};
+
 function Reader() {
   const r = createReader();
   const compact = computed(
@@ -53,12 +105,12 @@ function Reader() {
     Math.min(760, Math.max(280, windowSize().height - dialogPadding() * 2)),
   );
   const dialogHeight = computed(() =>
-    r.overlay() === "detail"
+    r.overlay() === "detail" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
       ? dialogMax()
       : r.overlay() === "search"
         ? Math.min(dialogMax(), compact() ? 340 : 470)
         : r.overlay() === "preview"
-          ? Math.min(dialogMax(), compact() ? 340 : 460)
+          ? Math.min(dialogMax(), compact() ? 380 : 620)
           : undefined,
   );
   const heading = computed(() =>
@@ -89,6 +141,24 @@ function Reader() {
   );
   let lastWheel = 0;
   const safe = { images: false, html: false, links: false, math: false };
+  const changeLabel = (item: ReviewItem) => {
+    const base = changeLabels[item.change];
+    if (item.group !== null && item.resolved) {
+      return base + (item.inheritId !== null ? " · 已继承旧卡" : " · 作为新卡");
+    }
+    return base;
+  };
+  const inheritedByOther = (oldId: number, self: number) =>
+    (r.review()?.items ?? []).find((item) => item.index !== self && item.inheritId === oldId);
+  const reviewItem = () => {
+    const index = r.expandedReview();
+    return index === null ? undefined : r.review()?.items.find((item) => item.index === index);
+  };
+  const reviewGroup = () => {
+    const item = reviewItem();
+    if (!item || item.group === null) return undefined;
+    return r.review()?.groups[item.group];
+  };
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: "#f6f7fb" }}>
       <View
@@ -172,7 +242,30 @@ function Reader() {
             marginVertical: compact() ? 9 : 19,
           }}
         />
-        <Text style={{ ...small, marginLeft: compact() ? 8 : 12, marginBottom: compact() ? 6 : 10 }}>我的笔记</Text>
+        <View
+          style={{
+            ...row,
+            justifyContent: "space-between",
+            marginLeft: compact() ? 8 : 12,
+            marginRight: compact() ? 3 : 6,
+            marginBottom: compact() ? 4 : 7,
+          }}
+        >
+          <Text style={small}>我的笔记</Text>
+          <View
+            testID="archives"
+            role="button"
+            accessibilityLabel="归档管理"
+            onPress={r.openArchives}
+            hoverStyle={{ backgroundColor: "#f1f0ff" }}
+            style={{ ...row, gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, cursor: "pointer" }}
+          >
+            <Icon name="archive" color={violet} size={compact() ? 13 : 14} />
+            <Text style={{ fontSize: compact() ? 12 : 13, color: violet }}>
+              {"归档 " + r.archiveCount()}
+            </Text>
+          </View>
+        </View>
         <List style={{ flex: 1 }} each={r.sources()} estimatedItemSize={compact() ? 34 : 42}>
           {(item) => (
             <View
@@ -251,6 +344,28 @@ function Reader() {
             <Text style={{ color: muted, fontSize: 12 }}>Ctrl K</Text>
           </View>
         </View>
+        {r.notice() ? (
+          <View
+            testID="notice"
+            style={{
+              position: "absolute",
+              top: compact() ? 60 : 82,
+              right: compact() ? 16 : 34,
+              zIndex: 10,
+              maxWidth: compact() ? 300 : 520,
+              paddingHorizontal: 13,
+              paddingVertical: 8,
+              borderRadius: 9,
+              borderWidth: 1,
+              borderColor: "#b6dfc7",
+              backgroundColor: "#ecf9f1",
+            }}
+          >
+            <Text style={{ fontSize: compact() ? 12 : 13, color: "#185c3e", lineHeight: 19 }}>
+              {r.notice()}
+            </Text>
+          </View>
+        ) : null}
         {r.current() ? (
           <View
             style={{
@@ -513,10 +628,16 @@ function Reader() {
               {r.overlay() === "detail"
                 ? r.current()?.title
                 : r.overlay() === "preview"
-                  ? "导入预览"
+                  ? r.draft()?.revision
+                    ? "更新预览"
+                    : "导入预览"
                   : r.overlay() === "search"
                     ? "搜索卡片"
-                    : "FeedLearn"}
+                    : r.overlay() === "archive"
+                      ? "归档卡片"
+                      : r.overlay() === "archiveDetail"
+                        ? (r.archiveSelected()?.title ?? "归档正文")
+                        : "FeedLearn"}
             </Text>
             <View
               onPress={r.close}
@@ -627,37 +748,501 @@ function Reader() {
               <Text style={{ fontSize: compact() ? 13 : 15, color: violet, numberOfLines: 1 }}>
                 {r.draft()?.name + "  ·  " + r.draft()?.titles.length + " 张卡片"}
               </Text>
-              {r.draft()?.revision ? (
-                <Text style={{ fontSize: compact() ? 13 : 14, color: "#a46332" }}>
-                  将更新同名笔记。无法匹配的旧卡片会归档，原文件保持不变。
-                </Text>
-              ) : null}
-              <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 28 : 36}>
-                {(item, i) => (
-                  <View style={{ height: compact() ? 28 : 36, justifyContent: "center" }}>
-                    <Text style={{ color: ink, fontSize: compact() ? 13 : 15, numberOfLines: 1 }}>
-                      {i() + 1 + ".  " + item()}
-                    </Text>
+              {r.draft()?.revision && r.review() ? (
+                r.expandedReview() !== null && r.reviewDetail() ? (
+                  <View testID="review-detail" style={{ flex: 1, gap: compact() ? 6 : 10, overflow: "hidden" }}>
+                    <View style={{ ...row, justifyContent: "space-between" }}>
+                      <View
+                        testID="review-back"
+                        role="button"
+                        accessibilityLabel="返回差异列表"
+                        onPress={r.closeReviewDetail}
+                        hoverStyle={{ backgroundColor: "#f1f0ff" }}
+                        style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 7, cursor: "pointer" }}
+                      >
+                        <Text style={{ color: violet, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>
+                          ← 返回差异列表
+                        </Text>
+                      </View>
+                      <Text style={small}>
+                        {String((r.expandedReview() ?? 0) + 1).padStart(2, "0") + " / " + String(r.review()?.items.length ?? 0).padStart(2, "0")}
+                      </Text>
+                    </View>
+                    <Scroll testID="review-scroll" style={{ flex: 1 }}>
+                      <View style={{ gap: compact() ? 8 : 12, paddingRight: 8 }}>
+                        <View style={{ ...row, gap: 8 }}>
+                          {reviewItem() ? (
+                            <Tag
+                              label={changeLabel(reviewItem()!)}
+                              color={changeColors[reviewItem()!.change].color}
+                              background={changeColors[reviewItem()!.change].background}
+                            />
+                          ) : null}
+                          {reviewItem()?.moved ? (
+                            <Tag label="顺序已调整" color="#5f4a9c" background="#efebff" />
+                          ) : null}
+                        </View>
+                        <Text style={{ fontSize: compact() ? 12 : 13, color: muted }}>
+                          {r.reviewDetail()?.new.trail || "正文"}
+                        </Text>
+                        <Text style={{ fontSize: compact() ? 16 : 19, lineHeight: compact() ? 23 : 28, fontWeight: "700", color: ink }}>
+                          {r.reviewDetail()?.new.title}
+                        </Text>
+                        <Text
+                          style={{
+                            userSelect: "text",
+                            fontSize: compact() ? 13 : 14,
+                            lineHeight: compact() ? 21 : 24,
+                            color: "#343b52",
+                          }}
+                        >
+                          {r.reviewDetail()?.new.body}
+                        </Text>
+                        {r.reviewDetail()?.old && reviewItem()?.group === null ? (
+                          <View
+                            testID="review-old"
+                            style={{
+                              gap: 6,
+                              paddingTop: compact() ? 8 : 12,
+                              borderTopWidth: 1,
+                              borderColor: line,
+                            }}
+                          >
+                            <Text style={{ fontSize: compact() ? 13 : 14, fontWeight: "700", color: "#99622a" }}>
+                              原章节 · {r.reviewDetail()?.old?.title}
+                            </Text>
+                            {r.reviewDetail()?.old?.trail ? (
+                              <Text style={small}>{r.reviewDetail()?.old?.trail}</Text>
+                            ) : null}
+                            <StateTags card={r.reviewDetail()!.old!} />
+                            <Text
+                              style={{
+                                userSelect: "text",
+                                fontSize: compact() ? 13 : 14,
+                                lineHeight: compact() ? 21 : 24,
+                                color: "#5a6277",
+                              }}
+                            >
+                              {r.reviewDetail()?.old?.body}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {reviewItem()?.group === null && !r.reviewDetail()?.old ? (
+                          <Text style={small}>这是一个新增章节，没有可继承的旧卡。</Text>
+                        ) : null}
+                        {reviewItem() && reviewGroup() ? (
+                          <View
+                            testID="conflict-panel"
+                            style={{
+                              gap: compact() ? 8 : 11,
+                              paddingTop: compact() ? 8 : 12,
+                              borderTopWidth: 1,
+                              borderColor: line,
+                            }}
+                          >
+                            <Text style={{ fontSize: compact() ? 14 : 15, fontWeight: "700", color: "#a12820" }}>
+                              需要人工确认匹配
+                            </Text>
+                            <Text style={{ fontSize: compact() ? 12 : 13, lineHeight: 20, color: "#86453b" }}>
+                              {reviewGroup()?.reason}
+                            </Text>
+                            <View
+                              testID="choose-new"
+                              role="button"
+                              accessibilityLabel="作为新卡片导入"
+                              onPress={() => r.decide(reviewItem()!.index, null)}
+                              style={{
+                                ...box,
+                                alignSelf: "flex-start",
+                                height: compact() ? 34 : 36,
+                                paddingHorizontal: 12,
+                                borderRadius: 8,
+                                borderWidth: 1,
+                                borderColor: reviewItem()?.resolved && reviewItem()?.inheritId === null ? violet : line,
+                                backgroundColor:
+                                  reviewItem()?.resolved && reviewItem()?.inheritId === null ? "#ecebff" : "#ffffff",
+                              }}
+                            >
+                              <Text style={{ fontSize: compact() ? 13 : 14, color: violet, fontWeight: "600" }}>
+                                {reviewItem()?.resolved && reviewItem()?.inheritId === null
+                                  ? "已选择：作为新卡片，旧卡归档"
+                                  : "作为新卡片导入，旧卡归档"}
+                              </Text>
+                            </View>
+                            <Text style={{ ...small, fontWeight: "600" }}>或选择继承一张旧卡的学习状态：</Text>
+                            {(reviewGroup()?.candidates ?? []).map((card) => {
+                              const used = inheritedByOther(card.id, reviewItem()!.index);
+                              const selected = reviewItem()?.inheritId === card.id;
+                              const full = r.reviewDetail()?.candidates.find((item) => item.id === card.id);
+                              return (
+                                <View
+                                  style={{
+                                    gap: 6,
+                                    padding: compact() ? 9 : 11,
+                                    borderRadius: 10,
+                                    borderWidth: 1,
+                                    borderColor: selected ? "#8e85dc" : line,
+                                    backgroundColor: selected ? "#f5f3ff" : "#fbfbfd",
+                                  }}
+                                >
+                                  <View style={{ ...row, justifyContent: "space-between", gap: 8 }}>
+                                    <Text style={{ flex: 1, fontSize: compact() ? 13 : 14, fontWeight: "700", color: ink, numberOfLines: 2 }}>
+                                      {card.title}
+                                    </Text>
+                                    {selected ? <Tag label="当前选择" color="#4941b5" background="#e7e5ff" /> : null}
+                                  </View>
+                                  {card.trail ? <Text style={small}>{card.trail}</Text> : null}
+                                  <StateTags card={card} />
+                                  <Text
+                                    style={{
+                                      userSelect: "text",
+                                      fontSize: compact() ? 13 : 14,
+                                      lineHeight: compact() ? 21 : 24,
+                                      color: "#4f586e",
+                                    }}
+                                  >
+                                    {full?.body}
+                                  </Text>
+                                  <View
+                                    testID={"inherit-" + card.id}
+                                    role="button"
+                                    accessibilityLabel="继承此旧卡"
+                                    onPress={() => {
+                                      if (!used) r.decide(reviewItem()!.index, card.id);
+                                    }}
+                                    style={{
+                                      ...box,
+                                      alignSelf: "flex-start",
+                                      height: compact() ? 32 : 34,
+                                      paddingHorizontal: 11,
+                                      borderRadius: 8,
+                                      borderWidth: 1,
+                                      borderColor: used ? "#e4e5ed" : "#b9b3ea",
+                                      backgroundColor: used ? "#f0f1f5" : selected ? "#ecebff" : "#ffffff",
+                                    }}
+                                  >
+                                    <Text
+                                      style={{
+                                        fontSize: compact() ? 12 : 13,
+                                        fontWeight: "600",
+                                        color: used ? muted : violet,
+                                      }}
+                                    >
+                                      {used
+                                        ? `已由第 ${used.index + 1} 项继承`
+                                        : selected
+                                          ? "保留此继承选择"
+                                          : "继承此旧卡的状态"}
+                                    </Text>
+                                  </View>
+                                </View>
+                              );
+                            })}
+                          </View>
+                        ) : null}
+                      </View>
+                    </Scroll>
                   </View>
-                )}
-              </List>
+                ) : (
+                  <View style={{ flex: 1, gap: compact() ? 6 : 10, overflow: "hidden" }}>
+                    <View style={{ ...row, flexWrap: "wrap", gap: compact() ? 5 : 7 }}>
+                      <Tag label={"新增 " + r.review()!.counts.added} color={changeColors.added.color} background={changeColors.added.background} />
+                      <Tag label={"内容修改 " + r.review()!.counts.modified} color={changeColors.modified.color} background={changeColors.modified.background} />
+                      <Tag label={"保持不变 " + r.review()!.counts.unchanged} color={changeColors.unchanged.color} background={changeColors.unchanged.background} />
+                      <Tag label={"即将归档 " + r.review()!.counts.toArchive} color="#8a3f58" background="#fdecf1" />
+                      {r.review()!.counts.restored ? (
+                        <Tag label={"恢复归档 " + r.review()!.counts.restored} color={changeColors.restored.color} background={changeColors.restored.background} />
+                      ) : null}
+                      {r.review()!.counts.conflicts ? (
+                        <Tag label={"待确认 " + r.review()!.counts.conflicts} color={changeColors.conflict.color} background={changeColors.conflict.background} />
+                      ) : null}
+                    </View>
+                    <Text style={{ fontSize: compact() ? 12 : 13, color: muted }}>
+                      原文件和旧卡正文不会改写。点开章节查看新旧内容{r.review()!.counts.conflicts ? "，先处理需要确认的匹配。" : "。"}
+                    </Text>
+                    <List each={r.review()?.items ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 48 : 58}>
+                      {(item) => (
+                        <View
+                          testID={"review-item-" + item().index}
+                          role="button"
+                          accessibilityLabel={"查看差异：" + item().title}
+                          onPress={() => r.openReviewDetail(item().index)}
+                          hoverStyle={{ backgroundColor: "#f3f2fc" }}
+                          style={{
+                            ...row,
+                            height: compact() ? 48 : 58,
+                            gap: compact() ? 6 : 9,
+                            paddingHorizontal: 6,
+                            borderRadius: 8,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Text style={{ ...small, width: compact() ? 20 : 24 }}>
+                            {String(item().index + 1).padStart(2, "0")}
+                          </Text>
+                          <Tag
+                            label={changeLabel(item())}
+                            color={changeColors[item().change].color}
+                            background={changeColors[item().change].background}
+                          />
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={{ fontSize: compact() ? 13 : 14, color: ink, numberOfLines: 1 }}>
+                              {item().title}
+                            </Text>
+                            {item().moved || item().trail ? (
+                              <Text style={{ ...small, fontSize: compact() ? 11 : 12, numberOfLines: 1 }}>
+                                {item().moved ? "顺序已调整" : item().trail}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Text style={small}>查看 ›</Text>
+                        </View>
+                      )}
+                    </List>
+                  </View>
+                )
+              ) : (
+                <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 28 : 36}>
+                  {(item, i) => (
+                    <View style={{ height: compact() ? 28 : 36, justifyContent: "center" }}>
+                      <Text style={{ color: ink, fontSize: compact() ? 13 : 15, numberOfLines: 1 }}>
+                        {i() + 1 + ".  " + item()}
+                      </Text>
+                    </View>
+                  )}
+                </List>
+              )}
               <View style={{ ...row, gap: 10, justifyContent: "flex-end" }}>
                 <View onPress={r.close} style={{ ...box, width: compact() ? 66 : 76, height: compact() ? 36 : 40 }}>
                   <Text style={{ color: muted, fontSize: compact() ? 13 : 15 }}>取消</Text>
                 </View>
                 <View
-                  onPress={r.save}
+                  onPress={() => {
+                    if (!(r.review()?.counts.conflicts ?? 0)) r.save();
+                  }}
                   testID="save"
+                  role="button"
+                  accessibilityLabel={(r.review()?.counts.conflicts ?? 0) > 0 ? "请先处理冲突" : r.draft()?.revision ? "确认更新" : "确认导入"}
                   style={{
                     ...box,
                     width: compact() ? 94 : 105,
                     height: compact() ? 36 : 40,
-                    backgroundColor: violet,
+                    backgroundColor: (r.review()?.counts.conflicts ?? 0) > 0 ? "#c5c3d7" : violet,
                     borderRadius: 10,
                   }}
                 >
                   <Text style={{ color: "#ffffff", fontSize: compact() ? 13 : 15, fontWeight: "600" }}>
-                    {r.draft()?.revision ? "确认更新" : "确认导入"}
+                    {(r.review()?.counts.conflicts ?? 0) > 0
+                      ? "请先处理冲突"
+                      : r.draft()?.revision
+                        ? "确认更新"
+                        : "确认导入"}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          ) : null}
+          {r.overlay() === "archive" ? (
+            <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
+              <Text style={{ fontSize: compact() ? 12 : 13, lineHeight: 20, color: "#5d667d" }}>
+                归档保存更新后未匹配的旧卡和旧版本，不是“已隐藏”。归档正文与学习状态均保留，可搜索、查看和恢复。
+              </Text>
+              <Input
+                testID="archive-query"
+                placeholder="搜索归档标题、来源和摘要"
+                value={r.archiveQuery()}
+                onChange={(e) => r.archiveQuery.set(e.value)}
+                style={{
+                  fontSize: compact() ? 14 : 16,
+                  paddingHorizontal: compact() ? 10 : 12,
+                  height: compact() ? 38 : 42,
+                  borderWidth: 1,
+                  borderColor: line,
+                  borderRadius: 9,
+                  backgroundColor: "#f7f8fb",
+                  color: ink,
+                }}
+              />
+              <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
+                <View
+                  testID="archive-source-all"
+                  role="button"
+                  accessibilityLabel="全部来源"
+                  onPress={() => r.archiveSource.set("")}
+                  style={{
+                    paddingHorizontal: 9,
+                    paddingVertical: 5,
+                    borderRadius: 7,
+                    borderWidth: 1,
+                    borderColor: r.archiveSource() === "" ? violet : line,
+                    backgroundColor: r.archiveSource() === "" ? "#ecebff" : "#ffffff",
+                    cursor: "pointer",
+                  }}
+                >
+                  <Text style={{ fontSize: compact() ? 12 : 13, color: r.archiveSource() === "" ? violet : "#505b73" }}>
+                    {"全部 " + r.archives().length}
+                  </Text>
+                </View>
+                {r.archiveSources().map((source, i) => (
+                  <View
+                    testID={"archive-source-" + i}
+                    role="button"
+                    accessibilityLabel={"筛选来源：" + source.name}
+                    onPress={() => r.archiveSource.set(source.name)}
+                    style={{
+                      maxWidth: compact() ? 190 : 270,
+                      paddingHorizontal: 9,
+                      paddingVertical: 5,
+                      borderRadius: 7,
+                      borderWidth: 1,
+                      borderColor: r.archiveSource() === source.name ? violet : line,
+                      backgroundColor: r.archiveSource() === source.name ? "#ecebff" : "#ffffff",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: compact() ? 12 : 13,
+                        color: r.archiveSource() === source.name ? violet : "#505b73",
+                        numberOfLines: 1,
+                      }}
+                    >
+                      {source.name + " " + source.count}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={small}>{r.archiveResults().length + " 张归档卡片"}</Text>
+              {r.archives().length === 0 ? (
+                <View testID="archive-empty" style={{ flex: 1, ...box, gap: 12, cursor: "default" }}>
+                  <Image src={books} style={{ width: compact() ? 130 : 160, height: compact() ? 77 : 93 }} />
+                  <Text style={{ fontSize: compact() ? 16 : 18, fontWeight: "600", color: ink }}>
+                    还没有归档卡片
+                  </Text>
+                  <Text style={{ ...small, textAlign: "center", lineHeight: 21 }}>
+                    更新后未匹配的旧卡会保存在这里，可查看原文或恢复。
+                  </Text>
+                </View>
+              ) : r.archiveResults().length === 0 ? (
+                <View testID="archive-no-results" style={{ flex: 1, ...box, gap: 10, cursor: "default" }}>
+                  <Text style={{ fontSize: compact() ? 15 : 17, fontWeight: "600", color: ink }}>
+                    没有匹配的归档卡片
+                  </Text>
+                  <Text style={small}>可以换一个关键词或来源。</Text>
+                  <View
+                    testID="archive-clear"
+                    role="button"
+                    accessibilityLabel="清除归档筛选"
+                    onPress={() => {
+                      r.archiveQuery.set("");
+                      r.archiveSource.set("");
+                    }}
+                    style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: "#efedff", cursor: "pointer" }}
+                  >
+                    <Text style={{ color: violet, fontSize: compact() ? 13 : 14 }}>清除筛选</Text>
+                  </View>
+                </View>
+              ) : (
+                <List each={r.archiveResults()} style={{ flex: 1 }} estimatedItemSize={compact() ? 64 : 76}>
+                  {(item) => (
+                    <View
+                      testID={"archive-item-" + item().id}
+                      role="button"
+                      accessibilityLabel={"查看归档：" + item().title}
+                      onPress={() => r.openArchived(item().id)}
+                      hoverStyle={{ backgroundColor: "#f3f2fc" }}
+                      style={{
+                        height: compact() ? 64 : 76,
+                        gap: 4,
+                        paddingHorizontal: 8,
+                        paddingVertical: 6,
+                        justifyContent: "center",
+                        borderRadius: 8,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <View style={{ ...row, gap: 8 }}>
+                        <Text style={{ flex: 1, fontSize: compact() ? 13 : 14, fontWeight: "600", color: ink, numberOfLines: 1 }}>
+                          {item().title}
+                        </Text>
+                        <Text style={small}>查看 ›</Text>
+                      </View>
+                      <Text style={{ ...small, fontSize: compact() ? 11 : 12, numberOfLines: 1 }}>
+                        {item().name + (item().trail ? "  /  " + item().trail : "")}
+                      </Text>
+                      <StateTags card={item()} />
+                    </View>
+                  )}
+                </List>
+              )}
+              <View style={{ ...row, justifyContent: "flex-end" }}>
+                <View
+                  testID="archive-close"
+                  role="button"
+                  accessibilityLabel="关闭归档管理"
+                  onPress={r.close}
+                  style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: 16, borderRadius: 9, backgroundColor: "#f2f3f8", cursor: "pointer" }}
+                >
+                  <Text style={{ fontSize: compact() ? 13 : 14, color: "#505b73" }}>关闭</Text>
+                </View>
+              </View>
+            </View>
+          ) : null}
+          {r.overlay() === "archiveDetail" && r.archiveSelected() ? (
+            <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
+              <Text style={{ ...small, numberOfLines: 1 }}>
+                {r.archiveSelected()?.name + (r.archiveSelected()?.trail ? "   /   " + r.archiveSelected()?.trail : "")}
+              </Text>
+              <StateTags card={{ ...r.archiveSelected()!, archived: true }} />
+              <Scroll testID="archive-scroll" style={{ flex: 1 }}>
+                {r.archiveSelected()?.name.toLowerCase().endsWith(".txt") ? (
+                  <Text
+                    style={{
+                      userSelect: "text",
+                      fontSize: compact() ? 15 : 17,
+                      color: ink,
+                      lineHeight: compact() ? 25 : 30,
+                    }}
+                  >
+                    {r.archiveBody()}
+                  </Text>
+                ) : (
+                  <TextView
+                    selectable
+                    markdown={r.archiveBody()}
+                    options={safe}
+                    styles={{
+                      root: { fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 29, color: ink },
+                      codeBlock: { backgroundColor: "#252a3d", borderRadius: 8 },
+                      codeBlockCode: {
+                        color: "#eef0fb",
+                        fontSize: compact() ? 13 : 14,
+                        lineHeight: compact() ? 20 : 22,
+                      },
+                    }}
+                  />
+                )}
+              </Scroll>
+              <View style={{ ...row, gap: 8, justifyContent: "flex-end" }}>
+                <View
+                  testID="archive-back"
+                  role="button"
+                  accessibilityLabel="返回归档列表"
+                  onPress={r.backToArchives}
+                  style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: 12, borderRadius: 9, backgroundColor: "#f2f3f8", cursor: "pointer" }}
+                >
+                  <Text style={{ fontSize: compact() ? 13 : 14, color: "#505b73" }}>返回归档列表</Text>
+                </View>
+                <View
+                  testID="restore"
+                  role="button"
+                  accessibilityLabel="恢复到当前笔记"
+                  onPress={r.restoreArchived}
+                  hoverStyle={{ backgroundColor: "#5145c7" }}
+                  style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: compact() ? 11 : 14, borderRadius: 9, backgroundColor: violet, cursor: "pointer" }}
+                >
+                  <Text style={{ color: "#ffffff", fontSize: compact() ? 13 : 14, fontWeight: "600" }}>
+                    恢复到当前笔记
                   </Text>
                 </View>
               </View>
