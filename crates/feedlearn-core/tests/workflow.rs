@@ -1,4 +1,4 @@
-use feedlearn_core::{Action, Error, Library, parse};
+use feedlearn_core::{Action, Decision, Error, Library, parse};
 use tempfile::tempdir;
 
 #[test]
@@ -112,7 +112,20 @@ fn repeated_headings_and_archives_do_not_swap_state() {
     db.mark(id, Action::Mastered, true).unwrap();
     db.import("d.md", "# A\ntwo\n# A\none", 1).unwrap();
     assert_eq!(db.shelf().unwrap().cards[1].id, id);
-    db.import("d.md", "# A\nthree", 2).unwrap();
+    let review = db.preview("d.md", "# A\nthree").unwrap();
+    assert_eq!(review.counts.conflicts, 1);
+    assert_eq!(review.groups[0].candidates.len(), 2);
+    assert!(matches!(
+        db.import("d.md", "# A\nthree", 2),
+        Err(Error::Unresolved)
+    ));
+    assert_eq!(db.shelf().unwrap().cards.len(), 8);
+    let explicit_new = [Decision {
+        index: 0,
+        old_id: None,
+    }];
+    db.import_with("d.md", "# A\nthree", 2, &explicit_new)
+        .unwrap();
     assert!(!db.shelf().unwrap().cards[0].mastered);
     assert!(db.mark(id, Action::Favorite, true).is_err());
 }
@@ -182,7 +195,12 @@ fn index_matches_shelf_and_summary_is_loaded_on_demand() {
     assert_eq!(db.summary(id).unwrap(), "长".repeat(800));
     assert!(matches!(db.summary(999_999), Err(Error::Stale)));
 
-    db.import("笔记.md", "# 丙\n新版\n", 1).unwrap();
+    let explicit_new = [Decision {
+        index: 0,
+        old_id: None,
+    }];
+    db.import_with("笔记.md", "# 丙\n新版\n", 1, &explicit_new)
+        .unwrap();
     assert!(matches!(db.summary(id), Err(Error::Stale)));
     assert_ne!(db.index().unwrap().cards[0].0, id);
     assert_eq!(db.shelf().unwrap().cards[0].summary, "新版");

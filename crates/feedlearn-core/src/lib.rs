@@ -1,7 +1,11 @@
 //! Offline library for FeedLearn. No desktop or network dependencies.
 mod library;
 mod parse;
-pub use library::{Action, Card, IndexCard, IndexDocument, IndexShelf, Library, Preview, Shelf};
+pub use library::{
+    Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
+    IndexShelf, Library, OldCardView, Preview, ReviewCounts, ReviewDetail, ReviewItem, SectionView,
+    Shelf,
+};
 pub use parse::parse;
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -26,4 +30,14 @@ pub enum Error {
     Exists,
     #[error("本地数据库错误 · {0}")]
     Storage(#[from] rusqlite::Error),
+    #[error("更新选择数据无效，请重新预览")]
+    InvalidDecision,
+    #[error("同一张旧卡不能继承给多个章节")]
+    DuplicateInherit,
+    #[error("仍有需要人工确认的章节")]
+    Unresolved,
+    #[error("当前笔记已有同名章节，不能直接恢复")]
+    ArchiveConflict,
+    #[error("该归档卡片已恢复或不存在")]
+    NotArchived,
 }
