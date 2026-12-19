@@ -1,8 +1,8 @@
 {
   "name": "FeedLearn",
   "id": "io.github.9jianxian.feedlearn",
-  "version": "0.1.3",
-  "build": 4,
+  "version": "0.1.4",
+  "build": 5,
   "singleInstance": true,
   "dependencies": {
     "feedlearn-native": { "path": "ext/feedlearn-native" }
