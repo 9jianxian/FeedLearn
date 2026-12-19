@@ -28,6 +28,20 @@ test("visual stress screenshots", async () => {
   expect(app.shows("id:close")).toBe(true);
   await app.keyboard.press("escape");
   await app.wait(350);
+  await app.press("id:archives");
+  await app.waitFor("归档卡片");
+  expect(app.texts()).toContain("2 张归档卡片");
+  await app.screenshot(shots + "windows-minimum-archive-list.png");
+  await app.press("id:archive-item-7");
+  await app.waitFor("恢复到当前笔记");
+  expect(app.texts()).toContain("待恢复的收藏");
+  expect(app.texts()).toContain("已收藏");
+  await app.screenshot(shots + "windows-minimum-archive-detail.png");
+  await app.press("id:restore");
+  await app.wait(450);
+  expect(app.texts().some((text) => text.startsWith("已恢复“待恢复的收藏”"))).toBe(true);
+  expect(app.texts()).toContain("归档 1");
+  await app.screenshot(shots + "windows-minimum-archive-restored.png");
 
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
   await compact.setViewport(890, 660);
@@ -36,5 +50,5 @@ test("visual stress screenshots", async () => {
   expect(compact.shows("id:backup")).toBe(true);
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 8");
+  console.log("BENCH_OK visual 11");
 }, 120000);

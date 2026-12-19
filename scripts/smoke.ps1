@@ -27,15 +27,10 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     $roaming = New-Item -ItemType Directory -Path "$dir/roaming"
     $local = New-Item -ItemType Directory -Path "$dir/local"
     $db = Join-Path $roaming.FullName "$($app.id)/feedlearn.db"
-    $oldRoaming = $env:APPDATA
-    $oldLocal = $env:LOCALAPPDATA
-    try {
-        $env:APPDATA = $roaming.FullName
-        $env:LOCALAPPDATA = $local.FullName
-        $proc = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -WindowStyle Hidden
-    } finally {
-        $env:APPDATA = $oldRoaming
-        $env:LOCALAPPDATA = $oldLocal
+    # Per-process environment avoids mutating (or blocking on) the caller's profile.
+    $proc = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Environment @{
+        APPDATA = $roaming.FullName
+        LOCALAPPDATA = $local.FullName
     }
     try {
         $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -46,9 +41,9 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
         $proc.Refresh()
         $shutdown = 'normal'
         if ($proc.MainWindowHandle -eq [IntPtr]::Zero) {
-            # Hidden processes have no visible window for CloseMainWindow().
+            # A non-interactive host may expose no main window handle.
             # Stop only this test child, then verify committed state including its WAL.
-            $shutdown = 'stopped-hidden-test-process'
+            $shutdown = 'stopped-test-process-without-window'
             $proc.Kill()
             if (!$proc.WaitForExit(10000)) { throw "Unable to stop test process for $zip" }
         } elseif (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) {

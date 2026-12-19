@@ -1,7 +1,7 @@
 //! Prepare an isolated SQLite library for the synthetic M0-02 measurements.
 //! Usage: cargo run --release -p feedlearn-core --example seed_benchmark -- <new.db> [mixed|long|visual]
 
-use feedlearn_core::{Library, Result};
+use feedlearn_core::{Action, Decision, Library, Result};
 use std::{env, fs, path::PathBuf};
 
 fn note(file: u32, profile: &str) -> String {
@@ -97,6 +97,42 @@ fn run() -> Result<()> {
     }
     let mut library = Library::open(&path)?;
     if profile == "visual" {
+        // Synthetic archive history for real-window review screenshots.
+        let archived_name = "归档示例.md";
+        let archived_old = "# 待恢复的收藏\n这是一张保留学习状态的归档旧卡，可以恢复到当前笔记。\n\n# 已替换的草稿\n这是一段旧草稿正文，带有隐藏标记。\n";
+        library.import(archived_name, archived_old, 0)?;
+        let archived_ids = library
+            .shelf()?
+            .cards
+            .into_iter()
+            .filter(|card| card.name == archived_name)
+            .map(|card| card.id)
+            .collect::<Vec<_>>();
+        library.mark(archived_ids[0], Action::Favorite, true)?;
+        library.mark(archived_ids[0], Action::Mastered, true)?;
+        library.mark(archived_ids[0], Action::Read, true)?;
+        library.mark(archived_ids[1], Action::Dismissed, true)?;
+        let archived_new =
+            "# 待恢复的收藏（新版）\n新版本已替换旧正文。\n\n# 新草稿\n现在的草稿正文。\n";
+        let archived_preview = library.review(archived_name, archived_new, &[])?;
+        assert_eq!(archived_preview.counts.conflicts, 2);
+        library.import_with(
+            archived_name,
+            archived_new,
+            archived_preview.revision,
+            &[
+                Decision {
+                    index: 0,
+                    old_id: None,
+                },
+                Decision {
+                    index: 1,
+                    old_id: None,
+                },
+            ],
+        )?;
+        assert_eq!(library.archive_count()?, 2);
+
         let name = "界面压力测试.md";
         let text = visual_note();
         let preview = library.preview(name, &text)?;

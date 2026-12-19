@@ -4,13 +4,16 @@ param(
     [ValidateSet('mixed','long','visual')][string] $Dataset = 'mixed',
     [switch] $Visual,
     [switch] $Windows,
+    [switch] $Update,
     [ValidateRange(1,3600)][int] $TimeoutSeconds = 600
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/local.ps1"
 if ($Visual) { $Dataset = 'visual' }
 if ($Windows -and $Dataset -eq 'visual') { throw 'Use -Windows only for mixed or long.' }
-$scenario = if ($Dataset -eq 'visual') { 'Visual' } elseif ($Windows) { 'Windows' } else { 'Walk' }
+if ($Update -and $Dataset -ne 'mixed') { throw 'Use -Update only with the mixed dataset.' }
+if (@($Visual,$Windows,$Update | Where-Object { $_ }).Count -gt 1) { throw 'Choose one benchmark scenario.' }
+$scenario = if ($Dataset -eq 'visual') { 'Visual' } elseif ($Windows) { 'Windows' } elseif ($Update) { 'Update' } else { 'Walk' }
 $run = '.tools/bench-' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $dir = Join-Path $PWD $run
 $source = 'apps/desktop'
@@ -36,7 +39,7 @@ Copy-Item "$source/reader.ts" "$dir/implementation.ts"
 Copy-Item "$PSScriptRoot/bench/$scenario.test.tsx" "$dir/bench/"
 if ($scenario -eq 'Walk') { Copy-Item "$PSScriptRoot/bench/Walk.tsx" "$dir/bench/" }
 $location = ConvertTo-Json -InputObject "$dir/data" -Compress
-"export const shots = '$run/shots/';" | Set-Content "$dir/fixture.ts" -Encoding utf8
+"export const shots = '$run/shots/';`nexport const dataDir = $location;" | Set-Content "$dir/fixture.ts" -Encoding utf8
 @"
 import { createReader as create } from './implementation';
 export type { Mode } from './implementation';
@@ -46,7 +49,8 @@ export const createReader = () => create($location);
 $stdout = "$dir/out.log"
 $stderr = "$dir/err.log"
 $arguments = @('test',"$run/bench/$scenario.test.tsx")
-if ($scenario -ne 'Walk') { $arguments += @('--target','windows','--release','-v') }
+if ($scenario -in 'Visual','Windows') { $arguments += @('--target','windows','--release','-v') }
+if ($scenario -eq 'Update') { $arguments += '--release' }
 # Keep build products outside the per-run directory and share the desktop cache.
 $previous = $env:CARGO_TARGET_DIR
 $env:CARGO_TARGET_DIR = Join-Path $PWD "$source/target"
@@ -80,7 +84,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 8';Windows='windows 500'}[$scenario]
+$marker = @{Walk='walk 6000';Visual='visual 11';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -88,7 +92,7 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 8) { throw "Expected 8 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 11) { throw "Expected 11 screenshots, found $($shots.Count)" }
 } elseif ($scenario -eq 'Walk') {
     $rows = @(foreach ($line in $log) {
         if ($line -match 'WALK (\{.*\})') {
@@ -103,6 +107,8 @@ if ($scenario -eq 'Visual') {
     }
     $rows | ConvertTo-Json | Set-Content "$dir/metrics.json" -Encoding utf8
     Write-Host ('Reader start {0:N2} ms, first/last 500 avg {1:N3}/{2:N3} ms, search {3:N2} ms, RSS samples {4}/14' -f $rows[0].startupMs,$rows[1].avgMs,$rows[-2].avgMs,$rows[-1].searchMs,$memory.Count)
+} elseif ($scenario -eq 'Update') {
+    $log | Where-Object { $_ -match 'UPDATE \{' } | Select-Object -Last 1 | ForEach-Object { Write-Host $_.Trim() }
 }
 Write-Host "PASS $marker $run"
 exit 0

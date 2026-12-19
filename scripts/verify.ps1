@@ -113,6 +113,7 @@ if ($complete) {
     Invoke-VerificationStep 'walk' { & ./scripts/perf.ps1 -Dataset mixed } 'bench'
     Invoke-VerificationStep 'visual' { & ./scripts/perf.ps1 -Visual } 'bench'
     Invoke-VerificationStep 'preloaded' { & ./scripts/perf.ps1 -Windows } 'bench'
+    Invoke-VerificationStep 'update' { & ./scripts/perf.ps1 -Update } 'bench'
 }
 if ($Mode -eq 'release') {
     Invoke-VerificationStep 'package' { & ./scripts/desktop.ps1 compact }
