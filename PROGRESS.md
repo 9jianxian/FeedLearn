@@ -67,4 +67,4 @@
 
 ## 接续方式
 
-先执行 `git status --short --branch`、`git log -3 --oneline`，阅读本文件和 [开发约定](AGENTS.md)。在根目录执行 `.\scripts\local.ps1` 后依次运行 rustfmt、Clippy、`cargo test --workspace --locked`、`desktop.ps1 check/test/windows`。若遇到 PowerShell 子进程输出管道或系统 TEMP 的沙箱限制，优先把 `TEMP/TMP/TMPDIR` 指向仓库 `.tools/tmp`，不要关闭安全机制；最终 SQLite 大库查询已不再依赖该临时排序文件。合成数据、原始日志、截图均留在忽略目录 `.tools/bench`，不要提交。
+按[开发约定](AGENTS.md)接手。根据[测试规范](docs/09-测试规范.md)按风险批量验证，接续会话无需重复全套检查。若遇到 TEMP 目录限制，优先使用仓库 `.tools/tmp`，不要关闭安全机制。合成数据、原始日志和截图留在忽略目录 `.tools/bench`。
