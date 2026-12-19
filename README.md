@@ -4,7 +4,7 @@
 
 FeedLearn 是一款本地优先的 Windows 桌面阅读器。选择一份 Markdown 或纯文本笔记，先检查切分结果，再逐张浏览。需要时打开全文，读到有用的内容就收藏。没有账号、打卡或必须完成的复习队列。
 
-当前为 **0.1.2 开发预览**。这是源码仓库，尚未发布正式安装包。验证情况见 [进度记录](PROGRESS.md)。
+当前为 **0.1.3 开发预览**。这是源码仓库，尚未发布正式安装包。验证情况见 [进度记录](PROGRESS.md)。
 
 ![FeedLearn Windows 预览版，左侧是学习空间和本地笔记，右侧显示一张可翻阅的卡片](docs/images/reader.png)
 
@@ -40,22 +40,27 @@ FeedLearn 是一款本地优先的 Windows 桌面阅读器。选择一份 Markdo
 
 Windows x64 开发环境需要 Git、Rust stable、可用的原生编译工具和 [Native Shell 0.10.1](https://nsh.dev/docs/installation/)。普通安装使用 Rust MSVC、Visual Studio C++ 生成工具和 Windows SDK。本机可选的便携工具链由 [local.ps1](scripts/local.ps1) 识别。工具链和缓存不随仓库分发。
 
-在项目根目录用 PowerShell 执行。
+在项目根目录用 PowerShell 7 执行。
 
 ```powershell
 . .\scripts\local.ps1
-cargo test --workspace --locked
+.\scripts\verify.ps1 core
 .\scripts\desktop.ps1 run
 ```
 
 首次构建会下载框架和 Rust 依赖，可能耗时较长。桌面程序通过 NSH 构建，单独运行根目录 Cargo 测试只会验证内核。
 
+按改动范围从下面选一条命令。完整日志在 `.tools/verify/`，细节见[测试规范](docs/09-测试规范.md)。
+
 ```powershell
-.\scripts\desktop.ps1 windows
-.\scripts\desktop.ps1 package
+.\scripts\verify.ps1 quick                         # 文档或脚本静态检查
+.\scripts\verify.ps1 core -Filter plain_text_and_limits
+.\scripts\verify.ps1 ui -Filter 'import a local note'
+.\scripts\verify.ps1 full                          # 完整回归，含 Windows 和大库专项
+.\scripts\verify.ps1 release                       # 完整回归、双包构建、隔离启动
 ```
 
-标准版在 `.nsh\out\FeedLearn.zip`。运行 `.\scripts\desktop.ps1 compact` 还会生成实验性精简版 `release\FeedLearn-0.1.2-windows-compact.zip`。任选一个包解压到空目录，保留 `nsh` 资源目录，再运行 `FeedLearn.exe`。两个版本默认使用同一份本地知识库。构建及排错详见 [构建与发布](docs/10-构建与发布.md)。
+关闭正在运行的 FeedLearn 后再执行 `release`。标准版 `FeedLearn-0.1.3-windows.zip` 和实验性精简版 `FeedLearn-0.1.3-windows-compact.zip` 保存在 `release/`。任选一个包解压到空目录，保留 `nsh` 资源目录，再运行 `FeedLearn.exe`。两个版本默认使用同一份本地知识库。构建及排错详见 [构建与发布](docs/10-构建与发布.md)。
 
 ## 参与开发
 

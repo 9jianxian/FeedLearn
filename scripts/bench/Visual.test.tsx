@@ -1,15 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
-// Run with --target windows after scripts/perf.ps1 seeds the temporary app data
-// directory with the synthetic visual fixture. Headless/default runs skip it.
+import { shots } from "../fixture";
 test("visual stress screenshots", async () => {
-  await new Promise((resolve) => setTimeout(resolve, 1200));
   const app = await open("../App.tsx", { width: 1120, height: 800 });
-  if (!app.texts().some((text) => text.startsWith("一个非常长的中文标题"))) {
-    console.log("VISUAL skip: synthetic visual fixture was not seeded");
-    return;
-  }
-  const shots = ".tools/bench/shots/";
+  expect(app.texts().some((text) => text.startsWith("一个非常长的中文标题"))).toBe(true);
   await app.screenshot(shots + "windows-default-long-title.png");
   expect(app.shows("id:backup")).toBe(true);
   expect(app.shows("id:next")).toBe(true);
@@ -36,9 +30,11 @@ test("visual stress screenshots", async () => {
   await app.wait(350);
 
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
+  await compact.setViewport(890, 660);
   await compact.wait(350);
   await compact.screenshot(shots + "windows-minimum-ui-scale-150.png");
   expect(compact.shows("id:backup")).toBe(true);
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
+  console.log("BENCH_OK visual 8");
 }, 120000);

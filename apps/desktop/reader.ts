@@ -33,16 +33,14 @@ const read = <T>(json: string): T => {
 };
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function createReader() {
-  const db = new Notebook(process.dataDir ?? "");
-  let initial: Shelf = { cards: [], current: null };
-  let failure = "";
-  try {
+export function createReader(directory = process.dataDir ?? "") {
+  const db = new Notebook(directory);
+  function readIndex(): Shelf {
     // Startup needs identities and states for every card, but only the card on
     // screen needs its Markdown summary. Keep the rest out of the first frame.
     const index = read<IndexShelf>(db.index());
     const documents = new Map(index.documents.map((document) => [document[0], document] as const));
-    initial = {
+    const shelf: Shelf = {
       current: index.current,
       cards: index.cards.map(([id, documentId, title, trail, flags, lastRead]) => {
         const document = documents.get(documentId);
@@ -61,15 +59,16 @@ export function createReader() {
         };
       }),
     };
+    return shelf;
+  }
+  let initial: Shelf;
+  let failure = "";
+  try {
+    initial = readIndex();
     const first =
       initial.cards.find((card) => card.id === initial.current && !card.dismissed) ??
       initial.cards.find((card) => !card.dismissed);
-    if (first) {
-      const summary = read<string>(db.summary(first.id));
-      initial.cards = initial.cards.map((card) =>
-        card.id === first.id ? { ...card, summary } : card,
-      );
-    }
+    if (first) first.summary = read<string>(db.summary(first.id));
   } catch (e) {
     failure = e instanceof Error ? e.message : String(e);
     initial = { cards: [], current: null };
@@ -77,7 +76,8 @@ export function createReader() {
   const cards = signal<Card[]>(initial.cards);
   // Summaries for visited cards stay outside the index. Updating the card
   // array here would re-filter all 10,000 cards on every page turn.
-  const summaries = signal<Map<number, string>>(new Map());
+  // Publish a new wrapper to notify the current card without copying every entry.
+  const summaries = signal({ byId: new Map<number, string>() });
   const mode = signal<Mode>("feed");
   const source = signal("");
   const selected = signal<number | null>(initial.current);
@@ -112,7 +112,7 @@ export function createReader() {
   const current = computed<Card | undefined>(() => {
     const card = visible()[index()];
     if (!card || card.summary) return card;
-    const summary = summaries().get(card.id);
+    const summary = summaries().byId.get(card.id);
     return summary === undefined ? card : { ...card, summary };
   });
   const results = computed(() => {
@@ -139,31 +139,21 @@ export function createReader() {
       notify(reason(e));
     }
   }
-  function load() {
-    const shelf = read<Shelf>(db.shelf());
+  function resetCards(list: Card[]) {
     batch(() => {
-      cards.set(shelf.cards);
-      summaries.set(new Map());
-      selected.set(shelf.current);
-      mode.set("feed");
-      shuffled.set(null);
+      cards.set(list);
+      summaries.set({ byId: new Map() });
     });
   }
-  function ensureSummary(id: number) {
-    const card = cards().find((item) => item.id === id);
-    if (!card || card.summary || summaries().has(id)) return;
-    const summary = read<string>(db.summary(id));
-    const next = new Map(summaries());
-    next.set(id, summary);
-    summaries.set(next);
+  function ensureSummary(card: Card) {
+    const { byId } = summaries();
+    if (card.summary || byId.has(card.id)) return;
+    byId.set(card.id, read<string>(db.summary(card.id)));
+    summaries.set({ byId });
   }
   function loadSummaries() {
     if (cards().every((card) => card.summary)) return;
-    const full = read<Shelf>(db.shelf()).cards;
-    batch(() => {
-      cards.set(full);
-      summaries.set(new Map());
-    });
+    resetCards(read<Shelf>(db.shelf()).cards);
   }
   function search() {
     if (overlay()) return;
@@ -184,7 +174,7 @@ export function createReader() {
     const c = current();
     if (c) {
       guard(() => {
-        ensureSummary(c.id);
+        ensureSummary(c);
         read(db.mark(c.id, "resume", true));
       });
     }
@@ -195,9 +185,11 @@ export function createReader() {
     if (n < 2) return;
     const next = visible()[(index() + step + n) % n];
     guard(() => {
-      ensureSummary(next.id);
-      read(db.mark(next.id, "resume", true));
-      selected.set(next.id);
+      batch(() => {
+        ensureSummary(next);
+        read(db.mark(next.id, "resume", true));
+        selected.set(next.id);
+      });
     });
   }
   function toggle(key: Flag) {
@@ -211,7 +203,7 @@ export function createReader() {
       const left = visible();
       if (!left.some((item) => item.id === c.id)) {
         const replacement = left[Math.min(pos, left.length - 1)];
-        if (replacement) ensureSummary(replacement.id);
+        if (replacement) ensureSummary(replacement);
         selected.set(replacement?.id ?? null);
         const id = replacement?.id ?? null;
         if (id !== null) read(db.mark(id, "resume", true));
@@ -222,7 +214,7 @@ export function createReader() {
     const c = current();
     if (!c || overlay()) return;
     guard(() => {
-      ensureSummary(c.id);
+      ensureSummary(c);
       body.set(read<string>(db.detail(c.id)));
       read(db.mark(c.id, "read", true));
       cards.set(
@@ -260,8 +252,10 @@ export function createReader() {
     if (!data) return;
     guard(() => {
       const id = read<number>(db.save(data.name, data.text, data.revision));
-      load();
-      const c = cards().find((card) => card.id === id);
+      // A matched section can keep its id even when its body changes.
+      const shelf = readIndex();
+      resetCards(shelf.cards);
+      const c = shelf.cards.find((card) => card.id === id);
       choose("file", c?.name ?? data.name, id);
     });
   }

@@ -147,12 +147,14 @@ test("import a local note", async () => {
   await app.press("下一张");
   expect(app.texts()).toContain("第二节");
   await app.press("id:favorite");
-  note = "# 插入的前言\n正文\n\n" + note;
+  expect(app.texts()).toContain("第二段");
+  note = "# 插入的前言\n正文\n\n" + note.replace("第二段", "更新后的段落");
   await app.press("导入笔记");
   await app.waitFor("确认更新");
   await app.press("取消");
   await app.wait(350);
   expect(app.texts()).toContain("第二节");
+  expect(app.texts()).toContain("第二段");
   expect(app.texts()).toContain("已收藏");
   await app.press("导入笔记");
   await app.waitFor("确认更新");
@@ -160,8 +162,16 @@ test("import a local note", async () => {
   await app.wait(350);
   expect(app.texts()).toContain("第二节");
   expect(app.texts()).toContain("已收藏");
+  expect(app.texts()).toContain("更新后的段落");
+  expect(app.texts()).not.toContain("第二段");
   await app.press("下一张");
   expect(app.texts()).toContain("插入的前言");
+  await app.keyboard.press("Up");
+  expect(app.texts()).toContain("更新后的段落");
+  await app.press("id:search");
+  await app.wait(350);
+  await app.type("id:query", "第二段");
+  expect(app.texts()).toContain("0 张匹配的卡片");
 });
 
 test("navigate a 10000-card library", async () => {
