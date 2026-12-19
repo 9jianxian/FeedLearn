@@ -56,13 +56,13 @@ type Review = {
   revision: number;
   counts: ReviewCounts;
   items: ReviewItem[];
+  pendingArchives: (Candidate & { tentative: boolean })[];
   groups: { reason: string; candidates: Candidate[] }[];
 };
 type OldCardView = Candidate & { body: string };
 type ReviewDetail = {
   new: { title: string; trail: string; body: string };
   old: OldCardView | null;
-  candidates: OldCardView[];
 };
 type Draft = { name: string; text: string; revision: number; titles: string[] };
 export type Mode = "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
@@ -137,6 +137,10 @@ export function createReader(directory = process.dataDir ?? "") {
   const decisions = signal<Map<number, number | null>>(new Map());
   const expandedReview = signal<number | null>(null);
   const reviewDetail = signal<ReviewDetail | null>(null);
+  const pendingOpen = signal(false);
+  const candidateQuery = signal("");
+  const candidatePage = signal(0);
+  const inspected = signal<OldCardView | null>(null);
   const notice = signal("");
   const archiveCount = signal(initialArchiveCount);
   const archives = signal<Card[]>([]);
@@ -196,7 +200,27 @@ export function createReader(directory = process.dataDir ?? "") {
           )),
     );
   });
+  function resetInspection() {
+    inspected.set(null);
+    candidatePage.set(0);
+    candidateQuery.set("");
+    pendingOpen.set(false);
+  }
+  function inspect(card: Candidate) {
+    const data = draft();
+    if (!data) return;
+    if (inspected()?.id === card.id) {
+      inspected.set(null);
+      return;
+    }
+    guard(() => {
+      const body = read<string>(db.reviewBody(data.name, data.revision, card.id));
+      inspected.set({ ...card, body });
+    });
+  }
   function close() {
+    if (draft()) db.discardPreview();
+    resetInspection();
     overlay.set("");
     query.set("");
     draft.set(null);
@@ -334,18 +358,24 @@ export function createReader(directory = process.dataDir ?? "") {
       } catch {
         throw new Error("无法读取文本，请确认文件使用 UTF-8 编码");
       }
-      const preview = read<Review>(db.preview(picked.name, text));
+      previewNote(picked.name, text);
+    } catch (e) {
+      notify(reason(e));
+    }
+  }
+  function previewNote(name: string, text: string) {
+    if (overlay()) return;
+    guard(() => {
+      const preview = read<Review>(db.preview(name, text));
       batch(() => {
-        draft.set({ name: picked.name, text, titles: preview.titles, revision: preview.revision });
+        draft.set({ name, text, titles: preview.titles, revision: preview.revision });
         review.set(preview);
         decisions.set(new Map());
         expandedReview.set(null);
         reviewDetail.set(null);
         overlay.set("preview");
       });
-    } catch (e) {
-      notify(reason(e));
-    }
+    });
   }
   function decide(index: number, oldId: number | null) {
     const data = draft();
@@ -354,7 +384,9 @@ export function createReader(directory = process.dataDir ?? "") {
       const next = new Map(decisions());
       next.set(index, oldId);
       const updated = read<Review>(db.review(data.name, data.text, choiceJson(next)));
+      if (updated.revision !== data.revision) throw new Error("笔记已发生变化，请重新预览。");
       batch(() => {
+        resetInspection();
         decisions.set(next);
         review.set(updated);
         expandedReview.set(null);
@@ -366,8 +398,7 @@ export function createReader(directory = process.dataDir ?? "") {
     const data = draft();
     if (!data) return;
     if (expandedReview() === index) {
-      expandedReview.set(null);
-      reviewDetail.set(null);
+      closeReviewDetail();
       return;
     }
     guard(() => {
@@ -381,6 +412,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function closeReviewDetail() {
+    resetInspection();
     expandedReview.set(null);
     reviewDetail.set(null);
   }
@@ -492,6 +524,11 @@ export function createReader(directory = process.dataDir ?? "") {
     decisions,
     expandedReview,
     reviewDetail,
+    pendingOpen,
+    candidateQuery,
+    candidatePage,
+    inspected,
+    inspect,
     notice,
     archiveCount,
     archives,
@@ -507,6 +544,7 @@ export function createReader(directory = process.dataDir ?? "") {
     openDetail,
     close,
     pick,
+    previewNote,
     save,
     backup,
     shuffle,

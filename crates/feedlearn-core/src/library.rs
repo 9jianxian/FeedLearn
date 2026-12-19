@@ -1,16 +1,20 @@
+mod matching;
 use crate::{
     Error, Result,
     parse::{Section, parse},
 };
+use matching::plan_import;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::{HashMap, VecDeque},
-    path::Path,
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
-pub struct Library(Connection);
+pub struct Library(Connection, std::cell::RefCell<Option<Draft>>);
+
+struct Draft {
+    name: String,
+    text: String,
+    sections: std::sync::Arc<[Section]>,
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +78,15 @@ pub struct Preview {
     pub counts: ReviewCounts,
     pub items: Vec<ReviewItem>,
     pub groups: Vec<CandidateGroup>,
+    #[serde(rename = "pendingArchives")]
+    pub pending_archives: Vec<PendingArchive>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PendingArchive {
+    #[serde(flatten)]
+    pub card: Candidate,
+    pub tentative: bool,
 }
 
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
@@ -135,7 +148,6 @@ pub struct Candidate {
 pub struct ReviewDetail {
     pub new: SectionView,
     pub old: Option<OldCardView>,
-    pub candidates: Vec<OldCardView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -185,17 +197,51 @@ impl Library {
             _ => return Err(Error::Version),
         }
         tx.commit()?;
-        Ok(Self(db))
+        Ok(Self(db, Default::default()))
     }
 
     pub fn preview(&self, name: &str, content: &str) -> Result<Preview> {
+        self.discard_preview();
+        let sections = parse(name, content)?;
+        *self.1.borrow_mut() = Some(Draft {
+            name: name.into(),
+            text: content.into(),
+            sections: sections.into(),
+        });
         self.review(name, content, &[])
+    }
+
+    /// Only immutable input is reused. Re-read current state for each plan.
+    fn draft_sections(&self, name: &str, text: &str) -> Result<std::sync::Arc<[Section]>> {
+        if let Some(draft) = self.1.borrow().as_ref()
+            && draft.name == name
+            && draft.text == text
+        {
+            return Ok(draft.sections.clone());
+        }
+        Ok(parse(name, text)?.into())
+    }
+
+    pub fn discard_preview(&self) {
+        self.1.borrow_mut().take();
+    }
+
+    pub fn review_body(&self, name: &str, revision: i64, id: i64) -> Result<String> {
+        self.0
+            .query_row(
+                "SELECT c.body FROM card c JOIN document d ON d.id=c.document_id
+             WHERE c.id=?1 AND d.name=?2 AND d.revision=?3 AND d.sample=0",
+                params![id, name, revision],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(Error::Stale)
     }
 
     /// Compute the complete, side-effect free update plan. Decisions only
     /// resolve existing conflict groups; unresolved conflicts remain in counts.
     pub fn review(&self, name: &str, content: &str, decisions: &[Decision]) -> Result<Preview> {
-        let sections = parse(name, content)?;
+        let sections = self.draft_sections(name, content)?;
         let (doc_id, revision) = match document(&self.0, name)? {
             Some((id, revision)) => (Some(id), revision),
             None => (None, 0),
@@ -216,7 +262,7 @@ impl Library {
         index: usize,
         decisions: &[Decision],
     ) -> Result<ReviewDetail> {
-        let sections = parse(name, content)?;
+        let sections = self.draft_sections(name, content)?;
         let old = match document(&self.0, name)?.map(|(id, _)| id) {
             Some(id) => old_cards(&self.0, id)?,
             None => Vec::new(),
@@ -224,15 +270,10 @@ impl Library {
         let plan = plan_import(&old, &sections, decisions)?;
         let section = sections.get(index).ok_or(Error::InvalidDecision)?;
         let item = &plan.items[index];
-        let matched = item.old.map(|old_index| card_view(&old[old_index]));
-        let candidates = match item.group {
-            Some(group) => plan.groups[group]
-                .candidates
-                .iter()
-                .map(|old_index| card_view(&old[*old_index]))
-                .collect(),
-            None => Vec::new(),
-        };
+        let matched = item
+            .old
+            .filter(|_| item.group.is_none())
+            .map(|old_index| card_view(&old[old_index]));
         Ok(ReviewDetail {
             new: SectionView {
                 title: section.title.clone(),
@@ -240,7 +281,6 @@ impl Library {
                 body: section.body.clone(),
             },
             old: matched,
-            candidates,
         })
     }
 
@@ -257,6 +297,7 @@ impl Library {
         revision: i64,
         decisions: &[Decision],
     ) -> Result<i64> {
+        self.discard_preview();
         let parts = parse(name, content)?;
         let tx = self.0.transaction()?;
         let (doc_id, existing) = match document(&tx, name)? {
@@ -289,8 +330,9 @@ impl Library {
         let mut first = None;
         for (position, section) in parts.iter().enumerate() {
             let position = position as i64;
-            let id = match plan.items[position as usize].old {
-                Some(old_index) => {
+            let item = &plan.items[position as usize];
+            let id = match item.old {
+                Some(old_index) if item.change != ChangeKind::Added => {
                     let card_id = old[old_index].id;
                     let updated = tx.execute(
                         "UPDATE card SET position=?2,title=?3,trail=?4,body=?5,archived=0
@@ -309,13 +351,25 @@ impl Library {
                     }
                     card_id
                 }
-                None => {
+                copy_from => {
                     tx.execute(
                         "INSERT INTO card(document_id,position,title,trail,body) VALUES(?1,?2,?3,?4,?5)",
                         params![doc_id, position, section.title, section.trail, section.body],
                     )?;
                     let id = tx.last_insert_rowid();
-                    tx.execute("INSERT INTO card_state(card_id) VALUES(?1)", [id])?;
+                    if let Some(source) = copy_from {
+                        // Explicit inheritance from a different archived version never edits its row.
+                        let copied = tx.execute(
+                            "INSERT INTO card_state(card_id,favorite,mastered,dismissed,last_read)
+                             SELECT ?1,favorite,mastered,dismissed,last_read FROM card_state WHERE card_id=?2",
+                            params![id,old[source].id],
+                        )?;
+                        if copied != 1 {
+                            return Err(Error::Stale);
+                        }
+                    } else {
+                        tx.execute("INSERT INTO card_state(card_id) VALUES(?1)", [id])?;
+                    }
                     id
                 }
             };
@@ -584,6 +638,13 @@ impl Library {
         if changed != 1 {
             return Err(Error::Stale);
         }
+        if tx.execute(
+            "UPDATE document SET revision=revision+1 WHERE id=?1",
+            [document_id],
+        )? != 1
+        {
+            return Err(Error::Stale);
+        }
         tx.commit()?;
         Ok(id)
     }
@@ -641,6 +702,7 @@ struct PlannedImport {
     items: Vec<PlannedItem>,
     groups: Vec<PlannedGroup>,
     counts: ReviewCounts,
+    pending: Vec<(usize, bool)>,
 }
 
 fn insert_sections(db: &Connection, doc: i64, sections: &[Section]) -> Result<i64> {
@@ -783,305 +845,13 @@ fn review_metadata(
         },
         items,
         groups,
-    })
-}
-
-/// Build an O(n) matching plan without writing. Tiers use only deterministic
-/// identities: exact section first, then a unique body, then a unique heading.
-/// Any ambiguous group is reserved for an explicit human decision.
-fn plan_import(
-    old: &[OldCard],
-    sections: &[Section],
-    decisions: &[Decision],
-) -> Result<PlannedImport> {
-    let n = sections.len();
-    let m = old.len();
-    let mut items: Vec<Option<PlannedItem>> = vec![None; n];
-    let mut available = vec![true; m];
-    let mut assigned = vec![false; m];
-    let mut groups: Vec<PlannedGroup> = Vec::new();
-
-    // 1. Exact trail + title + body. Active versions win over older archives.
-    let mut active_exact: HashMap<(String, String, String), VecDeque<usize>> = HashMap::new();
-    let mut archived_exact: HashMap<(String, String, String), VecDeque<usize>> = HashMap::new();
-    for (index, card) in old.iter().enumerate() {
-        let key = (card.trail.clone(), card.title.clone(), card.body.clone());
-        if card.archived {
-            archived_exact.entry(key).or_default().push_back(index);
-        } else {
-            active_exact.entry(key).or_default().push_back(index);
-        }
-    }
-    for (index, section) in sections.iter().enumerate() {
-        let key = (
-            section.trail.clone(),
-            section.title.clone(),
-            section.body.clone(),
-        );
-        let found = active_exact
-            .get_mut(&key)
-            .and_then(VecDeque::pop_front)
-            .or_else(|| archived_exact.get_mut(&key).and_then(VecDeque::pop_front));
-        if let Some(old_index) = found {
-            available[old_index] = false;
-            assigned[old_index] = true;
-            let mut item = matched(old, old_index, index);
-            if !old[old_index].archived {
-                item.change = ChangeKind::Unchanged;
-            }
-            items[index] = Some(item);
-        }
-    }
-
-    // 2. A unique remaining body identifies title/hierarchy-only edits.
-    let mut by_body: HashMap<String, Vec<usize>> = HashMap::new();
-    let mut body_order = Vec::new();
-    for (index, section) in sections.iter().enumerate() {
-        if items[index].is_none() {
-            if !by_body.contains_key(&section.body) {
-                body_order.push(section.body.clone());
-            }
-            by_body.entry(section.body.clone()).or_default().push(index);
-        }
-    }
-    for body in body_order {
-        let pending = &by_body[&body];
-        let candidates = body_candidates(old, &available, &body);
-        if candidates.is_empty() {
-            continue;
-        }
-        for index in &candidates {
-            available[*index] = false;
-        }
-        if candidates.len() == 1 && pending.len() == 1 {
-            let old_index = candidates[0];
-            assigned[old_index] = true;
-            items[pending[0]] = Some(matched(old, old_index, pending[0]));
-        } else {
-            let reason = if candidates.len() > 1 {
-                format!(
-                    "有 {} 张旧卡的正文相同，无法唯一确定应由哪一张继承",
-                    candidates.len()
-                )
-            } else {
-                format!(
-                    "同一段旧正文对应 {} 个新章节，无法唯一确定归属",
-                    pending.len()
-                )
-            };
-            let group = groups.len();
-            groups.push(PlannedGroup { reason, candidates });
-            for index in pending {
-                items[*index] = Some(conflict(group));
-            }
-        }
-    }
-
-    // 3. A unique remaining trail + title covers ordinary body edits.
-    let mut by_heading: HashMap<(String, String), Vec<usize>> = HashMap::new();
-    let mut heading_order = Vec::new();
-    for (index, section) in sections.iter().enumerate() {
-        if items[index].is_none() {
-            let key = (section.trail.clone(), section.title.clone());
-            if !by_heading.contains_key(&key) {
-                heading_order.push(key.clone());
-            }
-            by_heading.entry(key).or_default().push(index);
-        }
-    }
-    for key in heading_order {
-        let pending = &by_heading[&key];
-        let candidates = heading_candidates(old, &available, &key);
-        if candidates.is_empty() {
-            continue;
-        }
-        for index in &candidates {
-            available[*index] = false;
-        }
-        if candidates.len() == 1 && pending.len() == 1 {
-            let old_index = candidates[0];
-            assigned[old_index] = true;
-            items[pending[0]] = Some(matched(old, old_index, pending[0]));
-        } else {
-            let reason = if candidates.len() > 1 {
-                format!(
-                    "“{}”有 {} 张候选旧卡，无法可靠确定应由哪一张继承",
-                    key.1,
-                    candidates.len()
-                )
-            } else {
-                format!(
-                    "“{}”的 {} 个新章节对应 1 张候选旧卡，需要逐项确认",
-                    key.1,
-                    pending.len()
-                )
-            };
-            let group = groups.len();
-            groups.push(PlannedGroup { reason, candidates });
-            for index in pending {
-                items[*index] = Some(conflict(group));
-            }
-        }
-    }
-
-    // 4. Replacing deleted chapters with unrelated new ones is ambiguous too:
-    // ask instead of silently archiving one and creating the other.
-    let remaining_new: Vec<usize> = items
-        .iter()
-        .enumerate()
-        .filter_map(|(index, item)| item.is_none().then_some(index))
-        .collect();
-    let remaining_active: Vec<usize> = old
-        .iter()
-        .enumerate()
-        .filter_map(|(index, card)| (available[index] && !card.archived).then_some(index))
-        .collect();
-    if !remaining_new.is_empty() && !remaining_active.is_empty() {
-        for index in &remaining_active {
-            available[*index] = false;
-        }
-        let reason = format!(
-            "旧版本有 {} 张卡片未匹配，同时出现 {} 个新章节，需要确认是否继承学习状态",
-            remaining_active.len(),
-            remaining_new.len()
-        );
-        let group = groups.len();
-        groups.push(PlannedGroup {
-            reason,
-            candidates: remaining_active,
-        });
-        for index in remaining_new {
-            items[index] = Some(conflict(group));
-        }
-    } else {
-        for index in remaining_new {
-            items[index] = Some(PlannedItem {
-                old: None,
-                change: ChangeKind::Added,
-                moved: false,
-                resolved: true,
-                inherit_id: None,
-                group: None,
-            });
-        }
-    }
-
-    // 5. Apply explicit decisions. Absence means "still unresolved"; None is
-    // an explicit "import as new". One old card can be inherited at most once.
-    let mut choices: HashMap<usize, Option<i64>> = HashMap::new();
-    for decision in decisions {
-        if decision.index >= n || choices.insert(decision.index, decision.old_id).is_some() {
-            return Err(Error::InvalidDecision);
-        }
-    }
-    for (index, item) in items.iter_mut().enumerate() {
-        let item = item.as_mut().expect("all items classified");
-        let Some(group_index) = item.group else {
-            if choices.contains_key(&index) {
-                return Err(Error::InvalidDecision);
-            }
-            continue;
-        };
-        let Some(choice) = choices.get(&index) else {
-            continue;
-        };
-        match choice {
-            None => {
-                item.change = ChangeKind::Added;
-                item.resolved = true;
-            }
-            Some(card_id) => {
-                let group = &groups[group_index];
-                let old_index = group
-                    .candidates
-                    .iter()
-                    .copied()
-                    .find(|candidate| old[*candidate].id == *card_id)
-                    .ok_or(Error::InvalidDecision)?;
-                if assigned[old_index] {
-                    return Err(Error::DuplicateInherit);
-                }
-                assigned[old_index] = true;
-                item.old = Some(old_index);
-                item.inherit_id = Some(*card_id);
-                item.moved = old[old_index].position != index as i64;
-                item.change = if old[old_index].archived {
-                    ChangeKind::Restored
-                } else {
-                    ChangeKind::Modified
-                };
-                item.resolved = true;
-            }
-        }
-    }
-
-    let mut counts = ReviewCounts::default();
-    for item in items.iter().flatten() {
-        match item.change {
-            ChangeKind::Added => counts.added += 1,
-            ChangeKind::Modified => counts.modified += 1,
-            ChangeKind::Unchanged => counts.unchanged += 1,
-            ChangeKind::Restored => counts.restored += 1,
-            ChangeKind::Conflict => counts.conflicts += 1,
-        }
-    }
-    counts.to_archive = old
-        .iter()
-        .enumerate()
-        .filter(|(index, card)| !card.archived && !assigned[*index])
-        .count();
-    Ok(PlannedImport {
-        items: items
-            .into_iter()
-            .map(|item| item.expect("classified"))
+        pending_archives: plan
+            .pending
+            .iter()
+            .map(|&(i, tentative)| PendingArchive {
+                card: candidate(&old[i]),
+                tentative,
+            })
             .collect(),
-        groups,
-        counts,
     })
-}
-
-fn conflict(group: usize) -> PlannedItem {
-    PlannedItem {
-        old: None,
-        change: ChangeKind::Conflict,
-        moved: false,
-        resolved: false,
-        inherit_id: None,
-        group: Some(group),
-    }
-}
-
-fn body_candidates(old: &[OldCard], available: &[bool], body: &str) -> Vec<usize> {
-    let active = old
-        .iter()
-        .enumerate()
-        .filter(|(index, card)| available[*index] && !card.archived && card.body == body)
-        .map(|(index, _)| index)
-        .collect::<Vec<_>>();
-    if !active.is_empty() {
-        return active;
-    }
-    old.iter()
-        .enumerate()
-        .filter(|(index, card)| available[*index] && card.archived && card.body == body)
-        .map(|(index, _)| index)
-        .collect()
-}
-
-fn heading_candidates(old: &[OldCard], available: &[bool], key: &(String, String)) -> Vec<usize> {
-    let matches = |card: &OldCard| card.trail == key.0 && card.title == key.1;
-    let active = old
-        .iter()
-        .enumerate()
-        .filter(|(index, card)| available[*index] && !card.archived && matches(card))
-        .map(|(index, _)| index)
-        .collect::<Vec<_>>();
-    if !active.is_empty() {
-        return active;
-    }
-    old.iter()
-        .enumerate()
-        .filter(|(index, card)| available[*index] && card.archived && matches(card))
-        .map(|(index, _)| index)
-        .collect()
 }

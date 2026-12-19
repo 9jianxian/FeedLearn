@@ -40,10 +40,18 @@ Copy-Item "$PSScriptRoot/bench/$scenario.test.tsx" "$dir/bench/"
 if ($scenario -eq 'Walk') { Copy-Item "$PSScriptRoot/bench/Walk.tsx" "$dir/bench/" }
 $location = ConvertTo-Json -InputObject "$dir/data" -Compress
 "export const shots = '$run/shots/';`nexport const dataDir = $location;" | Set-Content "$dir/fixture.ts" -Encoding utf8
+# The real Windows picker cannot supply a synthetic file. Inject only its decoded input.
+$picker = if ($scenario -eq 'Visual') {
+    'reader.pick = async () => reader.previewNote("归档示例.md", "# 更新的收藏\n新版本已替换旧正文。\n# 新草稿\n现在的草稿正文。");'
+} else { '' }
 @"
 import { createReader as create } from './implementation';
 export type { Mode } from './implementation';
-export const createReader = () => create($location);
+export const createReader = () => {
+  const reader = create($location);
+  $picker
+  return reader;
+};
 "@ | Set-Content "$dir/reader.ts" -Encoding utf8
 
 $stdout = "$dir/out.log"
@@ -84,7 +92,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 11';Windows='windows 500';Update='update 10000'}[$scenario]
+$marker = @{Walk='walk 6000';Visual='visual 13';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -92,7 +100,7 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 11) { throw "Expected 11 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 13) { throw "Expected 13 screenshots, found $($shots.Count)" }
 } elseif ($scenario -eq 'Walk') {
     $rows = @(foreach ($line in $log) {
         if ($line -match 'WALK (\{.*\})') {

@@ -107,6 +107,18 @@ impl Notebook {
         self.read(|db| db.review_detail(&name, &text, index as usize, &choices))
     }
 
+    /// Return one old body scoped to this document and revision.
+    pub fn review_body(&self, name: String, revision: i32, id: i32) -> String {
+        self.read(|db| db.review_body(&name, revision.into(), id.into()))
+    }
+
+    /// Drop the input cache on cancel or window dismissal.
+    pub fn discard_preview(&self) {
+        if let Ok(db) = &self.db {
+            db.discard_preview();
+        }
+    }
+
     /// Commit the reviewed content with its explicit conflict choices.
     pub fn save(&mut self, name: String, text: String, revision: i32, choices: String) -> String {
         let choices = match decisions(&choices) {

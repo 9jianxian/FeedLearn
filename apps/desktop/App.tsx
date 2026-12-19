@@ -148,17 +148,36 @@ function Reader() {
     }
     return base;
   };
-  const inheritedByOther = (oldId: number, self: number) =>
-    (r.review()?.items ?? []).find((item) => item.index !== self && item.inheritId === oldId);
+  const owners = computed(() => {
+    const map = new Map<number, number>();
+    for (const [index, id] of r.decisions()) if (id !== null) map.set(id, index);
+    return map;
+  });
   const reviewItem = () => {
     const index = r.expandedReview();
-    return index === null ? undefined : r.review()?.items.find((item) => item.index === index);
+    return index === null ? undefined : r.review()?.items[index];
   };
   const reviewGroup = () => {
     const item = reviewItem();
     if (!item || item.group === null) return undefined;
     return r.review()?.groups[item.group];
   };
+  const pageSize = 5;
+  const filtered = computed(() => {
+    const candidates = reviewGroup()?.candidates ?? [];
+    const q = r.candidateQuery().trim().toLowerCase();
+    return q ? candidates.filter((c) =>
+      (c.title + " " + c.trail + " " + c.id).toLowerCase().includes(q)) : candidates;
+  });
+  const pageCount = computed(() => Math.max(1, Math.ceil(filtered().length / pageSize)));
+  const pageRows = computed(() => {
+    const start = r.candidatePage() * pageSize;
+    return filtered().slice(start, start + pageSize);
+  });
+  function setPage(page: number) {
+    r.inspected.set(null);
+    r.candidatePage.set(Math.min(pageCount() - 1, Math.max(0, page)));
+  }
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: "#f6f7fb" }}>
       <View
@@ -749,7 +768,47 @@ function Reader() {
                 {r.draft()?.name + "  ·  " + r.draft()?.titles.length + " 张卡片"}
               </Text>
               {r.draft()?.revision && r.review() ? (
-                r.expandedReview() !== null && r.reviewDetail() ? (
+                r.pendingOpen() ? (
+                  <View testID="pending-list" style={{ flex: 1, gap: 10 }}>
+                    <View style={{ ...row, justifyContent: "space-between" }}>
+                      <View testID="pending-back" role="button"
+                        onPress={() => r.inspected() ? r.inspected.set(null) : r.pendingOpen.set(false)}
+                        style={{ cursor: "pointer", paddingVertical: 6 }}>
+                        <Text style={{ fontSize: 14, color: violet }}>
+                          {r.inspected() ? "← 返回待归档列表" : "← 返回差异列表"}
+                        </Text>
+                      </View>
+                      <Text style={small}>{"待归档 " + r.review()!.pendingArchives.length + " 张"}</Text>
+                    </View>
+                    {r.inspected() ? (
+                      <Scroll testID="pending-body" style={{ flex: 1 }}>
+                        <View style={{ gap: 9 }}>
+                          <Text style={{ fontWeight: "700", color: ink }}>{r.inspected()!.title}</Text>
+                          {r.inspected()!.trail ? <Text style={small}>{r.inspected()!.trail}</Text> : null}
+                          <StateTags card={r.inspected()!} />
+                          <Text style={{ userSelect: "text", fontSize: 14, lineHeight: 22, color: ink }}>
+                            {r.inspected()!.body}
+                          </Text>
+                        </View>
+                      </Scroll>
+                    ) : r.review()!.pendingArchives.length ? (
+                      <List each={r.review()!.pendingArchives} estimatedItemSize={68} style={{ flex: 1 }}>
+                        {(card) => (
+                          <View testID={"pending-" + card().id} role="button" onPress={() => r.inspect(card())}
+                            hoverStyle={{ backgroundColor: "#f3f2fc" }}
+                            style={{ ...row, gap: 10, height: 68, cursor: "pointer", paddingHorizontal: 6 }}>
+                            <Tag label={card().tentative ? "暂定归档" : "将归档"} color="#8a3f58" background="#fdecf1" />
+                            <View style={{ flex: 1, gap: 4 }}>
+                              <Text style={{ color: ink, fontSize: 14, numberOfLines: 1 }}>{card().title}</Text>
+                              <Text style={{ ...small, numberOfLines: 1 }}>{card().trail || "正文"}</Text>
+                            </View>
+                            <Text style={small}>查看 ›</Text>
+                          </View>
+                        )}
+                      </List>
+                    ) : <Text style={small}>没有即将归档的章节</Text>}
+                  </View>
+                ) : r.expandedReview() !== null && r.reviewDetail() ? (
                   <View testID="review-detail" style={{ flex: 1, gap: compact() ? 6 : 10, overflow: "hidden" }}>
                     <View style={{ ...row, justifyContent: "space-between" }}>
                       <View
@@ -865,15 +924,39 @@ function Reader() {
                             >
                               <Text style={{ fontSize: compact() ? 13 : 14, color: violet, fontWeight: "600" }}>
                                 {reviewItem()?.resolved && reviewItem()?.inheritId === null
-                                  ? "已选择：作为新卡片，旧卡归档"
-                                  : "作为新卡片导入，旧卡归档"}
+                                  ? "已选择作为新卡片"
+                                  : "作为新卡片导入"}
                               </Text>
                             </View>
                             <Text style={{ ...small, fontWeight: "600" }}>或选择继承一张旧卡的学习状态：</Text>
-                            {(reviewGroup()?.candidates ?? []).map((card) => {
-                              const used = inheritedByOther(card.id, reviewItem()!.index);
+                            {(reviewGroup()?.candidates.length ?? 0) > pageSize ? (
+                              <View style={{ gap: 8 }}>
+                                <Input testID="candidate-query" placeholder="按标题、路径或卡片编号筛选"
+                                  value={r.candidateQuery()} onChange={(e) => {
+                                    r.candidateQuery.set(e.value);
+                                    setPage(0);
+                                  }}
+                                  style={{ height: 36, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: line, color: ink }}
+                                />
+                                <View style={{ ...row, justifyContent: "space-between" }}>
+                                  <View role="button" testID="candidate-prev" onPress={() => setPage(r.candidatePage() - 1)}
+                                    style={{ ...box, height: 32, width: 64 }}>
+                                    <Text style={{ color: r.candidatePage() ? violet : muted }}>上一页</Text>
+                                  </View>
+                                  <Text style={small}>
+                                    {filtered().length ? filtered().length + " 张 · " + (r.candidatePage() + 1) + " / " + pageCount() : "没有匹配的旧卡"}
+                                  </Text>
+                                  <View role="button" testID="candidate-next" onPress={() => setPage(r.candidatePage() + 1)}
+                                    style={{ ...box, height: 32, width: 64 }}>
+                                    <Text style={{ color: r.candidatePage() + 1 < pageCount() ? violet : muted }}>下一页</Text>
+                                  </View>
+                                </View>
+                              </View>
+                            ) : null}
+                            {pageRows().map((card) => {
+                              const owner = owners().get(card.id);
+                              const used = owner !== undefined && owner !== reviewItem()!.index;
                               const selected = reviewItem()?.inheritId === card.id;
-                              const full = r.reviewDetail()?.candidates.find((item) => item.id === card.id);
                               return (
                                 <View
                                   style={{
@@ -887,22 +970,23 @@ function Reader() {
                                 >
                                   <View style={{ ...row, justifyContent: "space-between", gap: 8 }}>
                                     <Text style={{ flex: 1, fontSize: compact() ? 13 : 14, fontWeight: "700", color: ink, numberOfLines: 2 }}>
-                                      {card.title}
+                                      {"#" + card.id + "  " + card.title}
                                     </Text>
                                     {selected ? <Tag label="当前选择" color="#4941b5" background="#e7e5ff" /> : null}
                                   </View>
                                   {card.trail ? <Text style={small}>{card.trail}</Text> : null}
                                   <StateTags card={card} />
-                                  <Text
-                                    style={{
-                                      userSelect: "text",
-                                      fontSize: compact() ? 13 : 14,
-                                      lineHeight: compact() ? 21 : 24,
-                                      color: "#4f586e",
-                                    }}
-                                  >
-                                    {full?.body}
-                                  </Text>
+                                  <View testID={"inspect-" + card.id} role="button" onPress={() => r.inspect(card)}
+                                    style={{ alignSelf: "flex-start", paddingVertical: 6, cursor: "pointer" }}>
+                                    <Text style={{ fontSize: 13, color: violet }}>
+                                      {r.inspected()?.id === card.id ? "收起原文" : "查看原文"}
+                                    </Text>
+                                  </View>
+                                  {r.inspected()?.id === card.id ? (
+                                    <Text style={{ userSelect: "text", fontSize: 14, lineHeight: 22, color: "#4f586e" }}>
+                                      {r.inspected()?.body}
+                                    </Text>
+                                  ) : null}
                                   <View
                                     testID={"inherit-" + card.id}
                                     role="button"
@@ -929,7 +1013,7 @@ function Reader() {
                                       }}
                                     >
                                       {used
-                                        ? `已由第 ${used.index + 1} 项继承`
+                                        ? `已由第 ${owner! + 1} 项继承`
                                         : selected
                                           ? "保留此继承选择"
                                           : "继承此旧卡的状态"}
@@ -949,7 +1033,11 @@ function Reader() {
                       <Tag label={"新增 " + r.review()!.counts.added} color={changeColors.added.color} background={changeColors.added.background} />
                       <Tag label={"内容修改 " + r.review()!.counts.modified} color={changeColors.modified.color} background={changeColors.modified.background} />
                       <Tag label={"保持不变 " + r.review()!.counts.unchanged} color={changeColors.unchanged.color} background={changeColors.unchanged.background} />
-                      <Tag label={"即将归档 " + r.review()!.counts.toArchive} color="#8a3f58" background="#fdecf1" />
+                      <View testID="pending-open" role="button" accessibilityLabel="查看即将归档的章节"
+                        onPress={() => r.pendingOpen.set(true)} style={{ ...row, gap: 3, cursor: "pointer" }}>
+                        <Tag label={"即将归档 " + r.review()!.counts.toArchive} color="#8a3f58" background="#fdecf1" />
+                        <Text style={{ ...small, color: "#8a3f58" }}>查看 ›</Text>
+                      </View>
                       {r.review()!.counts.restored ? (
                         <Tag label={"恢复归档 " + r.review()!.counts.restored} color={changeColors.restored.color} background={changeColors.restored.background} />
                       ) : null}
@@ -958,7 +1046,7 @@ function Reader() {
                       ) : null}
                     </View>
                     <Text style={{ fontSize: compact() ? 12 : 13, color: muted }}>
-                      原文件和旧卡正文不会改写。点开章节查看新旧内容{r.review()!.counts.conflicts ? "，先处理需要确认的匹配。" : "。"}
+                      原文件不变。确认后将更新匹配的卡片，点开章节可对比原文{r.review()!.counts.conflicts ? "，先处理需要确认的匹配。" : "。"}
                     </Text>
                     <List each={r.review()?.items ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 48 : 58}>
                       {(item) => (

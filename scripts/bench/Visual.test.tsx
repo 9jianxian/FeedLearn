@@ -43,6 +43,18 @@ test("visual stress screenshots", async () => {
   expect(app.texts()).toContain("归档 1");
   await app.screenshot(shots + "windows-minimum-archive-restored.png");
 
+  await app.press("id:import");
+  await app.waitFor("即将归档 1");
+  await app.screenshot(shots + "windows-update-preview.png");
+  await app.press("id:pending-open");
+  await app.waitFor("待归档 1 张");
+  await app.press("id:pending-7");
+  await app.waitFor("id:pending-body");
+  expect(app.texts()).toContain("已收藏");
+  await app.screenshot(shots + "windows-update-pending.png");
+  await app.press("取消");
+  await app.wait(350);
+
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
   await compact.setViewport(890, 660);
   await compact.wait(350);
@@ -50,5 +62,5 @@ test("visual stress screenshots", async () => {
   expect(compact.shows("id:backup")).toBe(true);
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 11");
+  console.log("BENCH_OK visual 13");
 }, 120000);

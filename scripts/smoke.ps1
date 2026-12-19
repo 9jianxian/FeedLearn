@@ -28,7 +28,7 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     $local = New-Item -ItemType Directory -Path "$dir/local"
     $db = Join-Path $roaming.FullName "$($app.id)/feedlearn.db"
     # Per-process environment avoids mutating (or blocking on) the caller's profile.
-    $proc = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Environment @{
+    $proc = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -WindowStyle Hidden -Environment @{
         APPDATA = $roaming.FullName
         LOCALAPPDATA = $local.FullName
     }

@@ -3,8 +3,8 @@ mod library;
 mod parse;
 pub use library::{
     Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
-    IndexShelf, Library, OldCardView, Preview, ReviewCounts, ReviewDetail, ReviewItem, SectionView,
-    Shelf,
+    IndexShelf, Library, OldCardView, PendingArchive, Preview, ReviewCounts, ReviewDetail,
+    ReviewItem, SectionView, Shelf,
 };
 pub use parse::parse;
 

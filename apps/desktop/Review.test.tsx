@@ -90,6 +90,13 @@ test("conflicts stay pending, show old bodies and commit explicit choices atomic
   await app.waitFor("更新预览");
   expect(app.texts()).toContain("待确认 2");
   expect(app.texts()).toContain("即将归档 2");
+  await app.press("id:pending-open");
+  await app.waitFor("暂定归档");
+  await app.press("id:pending-7");
+  await app.waitFor("第一版一");
+  expect(app.texts()).toContain("已收藏");
+  await app.press("id:pending-back");
+  await app.press("id:pending-back");
   expect(app.texts()).toContain("请先处理冲突");
   await app.press("id:save");
   expect(app.texts()).toContain("待确认 2");
@@ -97,7 +104,15 @@ test("conflicts stay pending, show old bodies and commit explicit choices atomic
   await app.press("id:review-item-0");
   await app.waitFor("id:conflict-panel");
   expect(app.texts()).toContain("“同名”有 2 张候选旧卡，无法可靠确定应由哪一张继承");
+  expect(app.texts()).not.toContain("第一版一");
+  // The active card is also visible behind the dialog.
+  const copies = () => app.texts().filter((text) => text === "第一版二").length;
+  expect(copies()).toBe(1);
+  await app.press("id:inspect-7");
   expect(app.texts()).toContain("第一版一");
+  await app.press("id:inspect-8");
+  expect(copies()).toBe(2);
+  expect(app.texts()).not.toContain("第一版一");
   expect(app.texts()).toContain("第一版二");
   expect(app.texts()).toContain("已收藏");
   expect(app.texts()).toContain("已掌握");
@@ -117,6 +132,9 @@ test("conflicts stay pending, show old bodies and commit explicit choices atomic
   await app.wait(250);
   expect(app.texts()).toContain("内容修改 2");
   expect(app.texts()).toContain("即将归档 0");
+  await app.press("id:pending-open");
+  await app.waitFor("没有即将归档的章节");
+  await app.press("id:pending-back");
   expect(app.texts()).toContain("确认更新");
 
   await app.press("取消");
@@ -259,4 +277,68 @@ test("archive manager filters, searches, shows original state and restores witho
   expect(app.texts()).toContain("0 张归档卡片");
   await app.press("id:archive-close");
   expect(app.texts()).not.toContain("归档卡片");
+}, 120000);
+
+test("candidate pages only load a requested body and clear it on navigation", async () => {
+  const app = await open("./App.tsx", { platform: "windows", width: 890, height: 660 });
+  const make = (prefix: string) => Array.from({ length: 12 }, (_, i) => "# 重名\n" + prefix + i).join("\n");
+  await chooseText(app, "分组.md", make("原稿"));
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.wait(400);
+  await chooseText(app, "分组.md", make("新稿"));
+  await app.waitFor("待确认 12");
+  await app.press("id:review-item-0");
+  await app.waitFor("12 张 · 1 / 3");
+  expect(app.texts()).not.toContain("原稿1");
+  await app.press("id:inspect-8");
+  await app.waitFor("原稿1");
+  await app.press("id:candidate-next");
+  await app.waitFor("12 张 · 2 / 3");
+  expect(app.texts()).not.toContain("原稿1");
+  await app.type("id:candidate-query", "18");
+  await app.waitFor("1 张 · 1 / 1");
+  await app.press("id:inspect-18");
+  await app.waitFor("原稿11");
+  await app.press("id:inherit-18");
+  await app.waitFor("待确认 11");
+  await app.press("取消");
+  await app.wait(350);
+  expect(app.texts()).toContain("原稿0");
+}, 120000);
+
+test("archived inheritance copies state while preserving old text", async () => {
+  const app = await open("./App.tsx", { platform: "windows", width: 1120, height: 800 });
+  const name = "归档保护.md";
+  const keep = "# 保留\n保留正文";
+  await chooseText(app, name, "# 重用标题\n原始历史\n" + keep);
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.wait(350);
+  await app.press("id:favorite");
+  await chooseText(app, name, keep);
+  await app.waitFor("即将归档 1");
+  await app.press("id:pending-open");
+  await app.waitFor("将归档");
+  await app.press("id:pending-7");
+  await app.waitFor("id:pending-body");
+  await app.press("id:save");
+  await app.wait(350);
+  await chooseText(app, name, "# 重用标题\n完全不同的正文\n" + keep);
+  await app.waitFor("待确认 1");
+  await app.press("id:review-item-0");
+  await app.waitFor("归档旧卡");
+  await app.press("id:inspect-7");
+  await app.waitFor("原始历史");
+  await app.press("id:inherit-7");
+  await app.waitFor("新增 1");
+  await app.press("id:save");
+  await app.wait(350);
+  await app.press("id:next");
+  expect(app.texts()).toContain("完全不同的正文");
+  expect(app.texts()).toContain("已收藏");
+  await app.press("id:archives");
+  await app.waitFor("1 张归档卡片");
+  await app.press("id:archive-item-7");
+  await app.waitFor("原始历史");
 }, 120000);
