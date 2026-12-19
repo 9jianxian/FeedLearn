@@ -59,16 +59,15 @@ pub fn parse(name: &str, text: &str) -> Result<Vec<Section>> {
             add(&mut cards, stem, &path, &text[start..])?;
         }
         "txt" => {
-            for part in text.split("\n\n").filter(|s| !s.trim().is_empty()) {
-                let title = part
-                    .trim()
-                    .lines()
-                    .next()
-                    .unwrap_or(stem)
-                    .chars()
-                    .take(36)
-                    .collect::<String>();
-                add(&mut cards, &title, &[], part)?;
+            let mut paragraph = Vec::new();
+            for line in text.lines().chain(std::iter::once("")) {
+                if !line.trim().is_empty() {
+                    paragraph.push(line);
+                } else if let Some(first) = paragraph.first() {
+                    let title = first.trim().chars().take(36).collect::<String>();
+                    add(&mut cards, &title, &[], &paragraph.join("\n"))?;
+                    paragraph.clear();
+                }
             }
         }
         _ => return Err(Error::Name),
@@ -80,10 +79,14 @@ pub fn parse(name: &str, text: &str) -> Result<Vec<Section>> {
 }
 
 fn add(cards: &mut Vec<Section>, fallback: &str, path: &[(u8, String)], body: &str) -> Result<()> {
-    let body = body.trim();
-    if body.is_empty() {
+    // Only trim blank lines. Indentation and trailing spaces carry Markdown syntax.
+    let Some(start) = body.find(|c: char| !c.is_whitespace()) else {
         return Ok(());
-    }
+    };
+    let start = body[..start].rfind('\n').map_or(0, |i| i + 1);
+    let end = body.trim_end().len();
+    let end = body[end..].find('\n').map_or(body.len(), |i| end + i);
+    let body = &body[start..end];
     let (title, parents) = match path.split_last() {
         Some(((_, title), parents)) => (title.as_str(), parents),
         None => (fallback, &[][..]),

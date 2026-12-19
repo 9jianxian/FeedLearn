@@ -62,12 +62,10 @@ export function createReader() {
     else if (filter === "history") list.sort((a, b) => (b.lastRead ?? 0) - (a.lastRead ?? 0));
     return list;
   });
-  const index = computed(() =>
-    Math.max(
-      0,
-      visible().findIndex((c) => c.id === selected()),
-    ),
+  const positions = computed(() =>
+    new Map(visible().map((card, i) => [card.id, i] as const)),
   );
+  const index = computed(() => positions().get(selected() ?? -1) ?? 0);
   const current = computed<Card | undefined>(() => visible()[index()]);
   const results = computed(() => {
     const q = query().trim().toLowerCase();

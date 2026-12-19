@@ -4,7 +4,7 @@
 
 FeedLearn 是一款本地优先的 Windows 桌面阅读器。选择一份 Markdown 或纯文本笔记，先检查切分结果，再逐张浏览。需要时打开全文，读到有用的内容就收藏。没有账号、打卡或必须完成的复习队列。
 
-当前为 **0.1.0 开发预览**。这是源码仓库，尚未发布正式安装包。验证情况见 [进度记录](PROGRESS.md)。
+当前为 **0.1.1 开发预览**。这是源码仓库，尚未发布正式安装包。验证情况见 [进度记录](PROGRESS.md)。
 
 ![FeedLearn Windows 预览版，左侧是学习空间和本地笔记，右侧显示一张可翻阅的卡片](docs/images/reader.png)
 
@@ -28,6 +28,7 @@ FeedLearn 是一款本地优先的 Windows 桌面阅读器。选择一份 Markdo
 ## 数据留在哪里
 
 - 只读取你选择的文件。导入会复制正文到本机数据库，原笔记不变。修改原文后需重新导入。
+- 更新正在阅读的笔记时，能匹配的当前卡片会继续显示。若原卡已归档，更新后从该笔记第一张开始。
 - 支持 UTF-8 编码的 `.md`、`.markdown`、`.txt`，单文件最多 5 MiB、5,000 张卡。按标题切分 Markdown，按空行切分 TXT。
 - **当前以文件名识别来源**。不同目录的同名文件也会显示更新提示。要保留两份，请先给其中一份改名。内置示例保留名称为 `学习手记.md`。
 - 正式打包运行时使用 NSH 提供的应用数据目录，主库名为 `feedlearn.db`。Windows 默认位置为 `%APPDATA%\io.github.9jianxian.feedlearn\`。以实际备份提示路径为准。
@@ -53,7 +54,7 @@ cargo test --workspace --locked
 .\scripts\desktop.ps1 package
 ```
 
-打包产物在 `.nsh\out\FeedLearn.zip`。请解压整个目录并运行其中的 `FeedLearn.exe`。构建及排错详见 [构建与发布](docs/10-构建与发布.md)。
+标准版在 `.nsh\out\FeedLearn.zip`。运行 `.\scripts\desktop.ps1 compact` 还会生成实验性精简版 `release\FeedLearn-0.1.1-windows-compact.zip`。任选一个包解压到空目录，保留 `nsh` 资源目录，再运行 `FeedLearn.exe`。两个版本默认使用同一份本地知识库。构建及排错详见 [构建与发布](docs/10-构建与发布.md)。
 
 ## 参与开发
 

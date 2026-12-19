@@ -2,6 +2,58 @@ use feedlearn_core::{Action, Error, Library, parse};
 use tempfile::tempdir;
 
 #[test]
+fn preserve_indented_code_and_hard_breaks() {
+    let cards = parse(
+        "代码.md",
+        "# 示例\r\n \t\r\n    let x = 1;\r\n解释  \r\n  \r\n",
+    )
+    .unwrap();
+    assert_eq!(cards[0].body, "    let x = 1;\n解释  ");
+}
+
+#[test]
+fn whitespace_separates_txt_paragraphs() {
+    let cards = parse("笔记.txt", "  第一段\r\n继续\r\n \t\r\n第二段").unwrap();
+    assert_eq!(cards.len(), 2);
+    assert_eq!(cards[0].title, "第一段");
+    assert_eq!(cards[0].body, "  第一段\n继续");
+    assert_eq!(cards[1].body, "第二段");
+}
+
+#[test]
+fn resume_survives_insert_but_falls_back_after_removal() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("阅读.db");
+    let name = "入门笔记.md";
+    let notes = include_str!("../../../fixtures/入门笔记.md");
+    let mut db = Library::open(&path).unwrap();
+    db.import(name, notes, 0).unwrap();
+    let id = db.shelf().unwrap().cards[1].id;
+    for action in [
+        Action::Resume,
+        Action::Favorite,
+        Action::Mastered,
+        Action::Read,
+    ] {
+        db.mark(id, action, true).unwrap();
+    }
+    drop(db);
+    let mut db = Library::open(&path).unwrap();
+    let edited = format!("# 新增\n前言\n\n{notes}");
+    let preview = db.preview(name, &edited).unwrap();
+    assert_eq!(db.shelf().unwrap().cards.len(), 9);
+    assert_eq!(db.import(name, &edited, preview.revision).unwrap(), id);
+    let shelf = db.shelf().unwrap();
+    let c = &shelf.cards[2];
+    assert_eq!(shelf.current, Some(id));
+    assert_eq!(c.id, id);
+    assert!(c.favorite && c.mastered && c.last_read.is_some());
+    let first = db.import(name, "# 新增\n前言", 2).unwrap();
+    assert_ne!(first, id);
+    assert_eq!(db.shelf().unwrap().current, Some(first));
+}
+
+#[test]
 fn keep_blocks_and_breadcrumbs() {
     let notes = parse("笔记.MD", include_str!("../../../fixtures/入门笔记.md")).unwrap();
     assert_eq!(notes.len(), 3);

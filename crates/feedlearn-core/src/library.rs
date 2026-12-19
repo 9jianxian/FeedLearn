@@ -95,9 +95,18 @@ impl Library {
             _ => return Err(Error::Stale),
         };
         let first = replace(&tx, doc_id, parts)?;
-        set_resume(&tx, first)?;
+        let current = tx
+            .query_row(
+                "SELECT c.id FROM resume r JOIN card c ON c.id=r.card_id
+             WHERE r.slot=1 AND c.document_id=?1 AND c.archived=0",
+                [doc_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(first);
+        set_resume(&tx, current)?;
         tx.commit()?;
-        Ok(first)
+        Ok(current)
     }
 
     pub fn shelf(&self) -> Result<Shelf> {
