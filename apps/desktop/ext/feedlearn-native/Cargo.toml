@@ -1,0 +1,13 @@
+[package]
+name = "feedlearn-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "=0.10.1"
+feedlearn-core = { path = "../../../../crates/feedlearn-core" }
+serde = "1"
+serde_json = "1"

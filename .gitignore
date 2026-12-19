@@ -1,5 +1,5 @@
 /.tools/
-/target/
+target/
 /dist/
 /release/
 node_modules/
