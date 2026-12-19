@@ -29,7 +29,7 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $data)) {
 
 # Stage the unmodified UI, reader and native extension at the same depth as
 # apps/desktop. Only the test entry point supplies an isolated database path.
-Copy-Item "$source/nsh.json","$source/nsh.lock","$source/App.tsx","$source/Art.tsx","$source/tsconfig.json" $dir
+Copy-Item "$source/nsh.json","$source/nsh.lock","$source/App.tsx","$source/FolderPanel.tsx","$source/Art.tsx","$source/tsconfig.json" $dir
 Copy-Item "$source/$ext/Cargo.toml","$source/$ext/Cargo.lock","$source/$ext/src" "$dir/$ext" -Recurse
 if (Test-Path "$source/.nsh/rust/Cargo.lock") {
     $null = New-Item -ItemType Directory -Path "$dir/.nsh/rust"
@@ -42,6 +42,13 @@ $location = ConvertTo-Json -InputObject "$dir/data" -Compress
 "export const shots = '$run/shots/';`nexport const dataDir = $location;" | Set-Content "$dir/fixture.ts" -Encoding utf8
 # The real Windows picker cannot supply a synthetic file. Inject only its decoded input.
 $picker = if ($scenario -eq 'Visual') {
+    $null = New-Item -ItemType Directory -Path "$dir/data/notes/甲","$dir/data/notes/乙"
+    "# 第一份`n示例一" | Set-Content "$dir/data/notes/甲/同名.md" -Encoding utf8
+    "# 第二份`n示例二" | Set-Content "$dir/data/notes/乙/同名.md" -Encoding utf8
+    "skip" | Set-Content "$dir/data/notes/other.pdf" -Encoding utf8
+    $null = New-Item -ItemType Directory -Path "$dir/data/outside"
+    "不可导入" | Set-Content "$dir/data/outside/不应导入.md" -Encoding utf8
+    $null = New-Item -ItemType Junction -Path "$dir/data/notes/link" -Target "$dir/data/outside"
     'reader.pick = async () => reader.previewNote("归档示例.md", "# 更新的收藏\n新版本已替换旧正文。\n# 新草稿\n现在的草稿正文。");'
 } else { '' }
 @"
@@ -92,7 +99,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 13';Windows='windows 500';Update='update 10000'}[$scenario]
+$marker = @{Walk='walk 6000';Visual='visual 15';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -100,7 +107,7 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 13) { throw "Expected 13 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 15) { throw "Expected 15 screenshots, found $($shots.Count)" }
 } elseif ($scenario -eq 'Walk') {
     $rows = @(foreach ($line in $log) {
         if ($line -match 'WALK (\{.*\})') {

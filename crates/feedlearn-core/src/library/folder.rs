@@ -1,0 +1,534 @@
+//! Read-only folder discovery. Only the preview held in Rust can authorize a batch.
+use super::{
+    Decision, Error, Library, Result, ReviewCounts, insert_sections, old_cards, parse, plan_import,
+    set_resume, write_sections,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+type Hash = [u8; 32];
+const MAX: u64 = 5 * 1024 * 1024;
+
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FileChange {
+    Added,
+    Changed,
+    Moved,
+    Unchanged,
+    Skipped,
+    Missing,
+}
+
+#[derive(Serialize, Debug)]
+pub struct FolderScan {
+    pub root: String,
+    pub items: Vec<FolderItem>,
+    #[serde(skip)]
+    root_id: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+struct Source {
+    id: i64,
+    revision: i64,
+    name: String,
+    relative: String,
+    digest: Vec<u8>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct FolderItem {
+    pub relative: String,
+    pub change: FileChange,
+    pub reason: String,
+    pub legacy: bool,
+    pub counts: ReviewCounts,
+    #[serde(skip)]
+    previous: Option<Source>,
+    #[serde(skip)]
+    digest: Option<Hash>,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct FolderChoice {
+    pub index: usize,
+    #[serde(default)]
+    pub link: bool,
+    #[serde(default)]
+    pub decisions: Vec<Decision>,
+}
+
+#[derive(Serialize)]
+pub struct FolderDraft {
+    pub name: String,
+    pub text: String,
+    pub preview: super::Preview,
+}
+
+fn link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return true;
+        }
+    }
+    meta.is_symlink()
+}
+
+fn check_path(path: &Path) -> Result<()> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(Error::Folder);
+    }
+    #[cfg(windows)]
+    if !matches!(path.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)|std::path::Prefix::VerbatimDisk(_)))
+    {
+        return Err(Error::Folder);
+    }
+    for part in path
+        .ancestors()
+        .filter(|p| p.is_absolute())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
+        if link(&fs::symlink_metadata(part)?) {
+            return Err(Error::Folder);
+        }
+    }
+    Ok(())
+}
+
+fn file_text(path: &Path) -> Result<(String, Hash)> {
+    check_path(path)?;
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || meta.len() > MAX {
+        return Err(Error::InvalidFile);
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX {
+        return Err(Error::InvalidFile);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| Error::InvalidFile)?;
+    let digest = Sha256::digest(text.as_bytes()).into();
+    Ok((text, digest))
+}
+
+fn filename(relative: &str) -> &str {
+    relative.rsplit('/').next().unwrap_or(relative)
+}
+fn is_txt(relative: &str) -> bool {
+    relative.to_ascii_lowercase().ends_with(".txt")
+}
+
+impl FolderItem {
+    fn skipped(relative: String, reason: String) -> Self {
+        Self {
+            relative,
+            reason,
+            change: FileChange::Skipped,
+            previous: None,
+            digest: None,
+            legacy: false,
+            counts: ReviewCounts::default(),
+        }
+    }
+
+    fn checked_text(&self, root: &Path) -> Result<String> {
+        let (text, digest) = file_text(&root.join(&self.relative))?;
+        if self.digest != Some(digest) {
+            return Err(Error::Stale);
+        }
+        Ok(text)
+    }
+}
+
+fn root_id(db: &Connection, root: &str) -> Result<Option<i64>> {
+    Ok(db
+        .query_row("SELECT id FROM folder_root WHERE path=?1", [root], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+fn cancelled(cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        Err(Error::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+fn enumerate(root: &Path, cancel: &AtomicBool) -> Result<Vec<FolderItem>> {
+    let mut items = Vec::new();
+    let mut todo = vec![root.to_owned()];
+    while let Some(dir) = todo.pop() {
+        cancelled(cancel)?;
+        let entries = match check_path(&dir).and_then(|_| Ok(fs::read_dir(&dir)?)) {
+            Ok(entries) => entries,
+            Err(e) if dir != root => {
+                items.push(FolderItem::skipped(
+                    dir.strip_prefix(root).unwrap().display().to_string(),
+                    e.to_string(),
+                ));
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            cancelled(cancel)?;
+            let path = match entry {
+                Ok(e) => e.path(),
+                Err(e) => {
+                    items.push(FolderItem::skipped(
+                        dir.display().to_string(),
+                        e.to_string(),
+                    ));
+                    continue;
+                }
+            };
+            let rel = path.strip_prefix(root).map_err(|_| Error::Folder)?;
+            let Some(relative) = rel.to_str() else {
+                items.push(FolderItem::skipped(
+                    rel.to_string_lossy().into_owned(),
+                    "文件名编码无效".into(),
+                ));
+                continue;
+            };
+            let relative = relative.replace(std::path::MAIN_SEPARATOR, "/");
+            let reason = match fs::symlink_metadata(&path) {
+                Err(e) => e.to_string(),
+                Ok(m) if link(&m) => "链接或目录联接，已跳过".into(),
+                Ok(m) if m.is_dir() => {
+                    todo.push(path);
+                    continue;
+                }
+                Ok(m) if !m.is_file() => "非常规文件".into(),
+                Ok(_)
+                    if !["md", "markdown", "txt"].iter().any(|ext| {
+                        path.extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+                    }) =>
+                {
+                    "仅支持 Markdown 和 TXT".into()
+                }
+                Ok(_) => String::new(),
+            };
+            items.push(FolderItem::skipped(relative, reason));
+        }
+    }
+    items.sort_by(|a, b| a.relative.cmp(&b.relative));
+    Ok(items)
+}
+
+fn missing(path: &Path) -> bool {
+    matches!(check_path(path),Err(Error::Io(e)) if e.kind()==std::io::ErrorKind::NotFound)
+}
+
+impl Library {
+    /// A dedicated read-only connection for background work. Tests can also use an in-memory copy.
+    pub fn scan_reader(&self) -> Result<Self> {
+        let db = match self.0.path().filter(|p| !p.is_empty()) {
+            Some(p) => Connection::open_with_flags(p, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?,
+            None => {
+                let mut copy = Connection::open_in_memory()?;
+                rusqlite::backup::Backup::new(&self.0, &mut copy)?.run_to_completion(
+                    128,
+                    std::time::Duration::from_millis(5),
+                    None,
+                )?;
+                copy
+            }
+        };
+        db.pragma_update(None, "query_only", true)?;
+        Ok(Self(db, Default::default()))
+    }
+
+    pub fn folders(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT path FROM folder_root ORDER BY id DESC")?;
+        Ok(stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn scan_folder(&self, root: &Path, cancel: &AtomicBool) -> Result<FolderScan> {
+        cancelled(cancel)?;
+        check_path(root)?;
+        let mut canonical = fs::canonicalize(root)?;
+        #[cfg(windows)]
+        if let Some(p) = canonical.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+            canonical = PathBuf::from(p);
+        }
+        let root = canonical.to_str().ok_or(Error::Folder)?.to_owned();
+        let mut items = enumerate(&canonical, cancel)?;
+        let root_id = root_id(&self.0, &root)?;
+        let mut stmt=self.0.prepare("SELECT d.id,d.revision,d.name,f.relative,f.digest FROM folder_source f JOIN document d ON d.id=f.document_id WHERE f.root_id=?1 ORDER BY f.relative")?;
+        let known: Vec<Source> = stmt
+            .query_map([root_id], |r| {
+                Ok(Source {
+                    id: r.get(0)?,
+                    revision: r.get(1)?,
+                    name: r.get(2)?,
+                    relative: r.get(3)?,
+                    digest: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let by_path: HashMap<_, _> = known
+            .iter()
+            .map(|s| (s.relative.to_ascii_lowercase(), s))
+            .collect();
+        let mut by_hash = HashMap::<Vec<u8>, Vec<&Source>>::new();
+        for source in &known {
+            by_hash
+                .entry(source.digest.clone())
+                .or_default()
+                .push(source);
+        }
+        let mut seen = HashSet::new();
+        let mut frequencies = HashMap::<Hash, usize>::new();
+        for item in &mut items {
+            cancelled(cancel)?;
+            let key = item.relative.to_ascii_lowercase();
+            seen.insert(key.clone());
+            if !item.reason.is_empty() {
+                continue;
+            }
+            let prior = by_path.get(&key).copied();
+            match self.classify_file(&canonical, item, prior) {
+                Ok(hash) => {
+                    item.digest = Some(hash);
+                    *frequencies.entry(hash).or_default() += 1;
+                }
+                Err(e) => {
+                    item.change = FileChange::Skipped;
+                    item.reason = e.to_string();
+                }
+            }
+        }
+        let mut moved = HashSet::new();
+        for item in &mut items {
+            cancelled(cancel)?;
+            if item.change != FileChange::Added {
+                continue;
+            }
+            let Some(hash) = item.digest else { continue };
+            if frequencies[&hash] == 1
+                && let Some([prior]) = by_hash.get(hash.as_slice()).map(Vec::as_slice)
+                && !seen.contains(&prior.relative.to_ascii_lowercase())
+                && is_txt(&prior.relative) == is_txt(&item.relative)
+                && missing(&canonical.join(&prior.relative))
+            {
+                item.change = FileChange::Moved;
+                item.reason = format!("原位置 · {}", prior.relative);
+                item.legacy = false;
+                item.previous = Some((*prior).clone());
+                moved.insert(prior.id);
+            }
+        }
+        for s in &known {
+            if !seen.contains(&s.relative.to_ascii_lowercase()) && !moved.contains(&s.id) {
+                let mut item =
+                    FolderItem::skipped(s.relative.clone(), "未找到或目录不可读，保留原卡".into());
+                item.change = FileChange::Missing;
+                items.push(item);
+            }
+        }
+        Ok(FolderScan {
+            root,
+            root_id,
+            items,
+        })
+    }
+
+    fn classify_file(
+        &self,
+        root: &Path,
+        item: &mut FolderItem,
+        prior: Option<&Source>,
+    ) -> Result<Hash> {
+        let (text, hash) = file_text(&root.join(&item.relative))?;
+        if let Some(source) = prior
+            && source.digest == hash
+        {
+            item.change = if item.relative == source.relative {
+                FileChange::Unchanged
+            } else {
+                FileChange::Moved
+            };
+            item.previous = Some(source.clone());
+            item.reason = if item.change == FileChange::Moved {
+                format!("原位置 · {}", source.relative)
+            } else {
+                "内容未变化".into()
+            };
+            return Ok(hash);
+        }
+        let name = filename(&item.relative);
+        let parts = parse(name, &text)?;
+        if let Some(source) = prior {
+            let old = old_cards(&self.0, source.id)?;
+            item.counts = plan_import(&old, &parts, &[])?.counts;
+            item.change = FileChange::Changed;
+            item.previous = Some(source.clone());
+        } else {
+            item.counts.added = parts.len();
+            item.change = FileChange::Added;
+            if let Some((id, revision)) = self
+                .0
+                .query_row(
+                    "SELECT id,revision FROM document WHERE name=?1 AND sample=0",
+                    [name],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+            {
+                let old = old_cards(&self.0, id)?;
+                let mut active = old.iter().filter(|c| !c.archived);
+                if parts.iter().all(|s| {
+                    active.next().is_some_and(|c| {
+                        c.title == s.title && c.trail == s.trail && c.body == s.body
+                    })
+                }) && active.next().is_none()
+                {
+                    item.legacy = true;
+                    item.previous = Some(Source {
+                        id,
+                        revision,
+                        name: name.into(),
+                        relative: String::new(),
+                        digest: Vec::new(),
+                    });
+                    item.reason = "与同名单文件完全一致，可选择关联".into();
+                }
+            }
+        }
+        Ok(hash)
+    }
+
+    pub fn folder_draft(&self, scan: &FolderScan, index: usize) -> Result<FolderDraft> {
+        let item = scan.items.get(index).ok_or(Error::InvalidDecision)?;
+        if item.change != FileChange::Changed {
+            return Err(Error::InvalidDecision);
+        }
+        let source = item.previous.as_ref().ok_or(Error::Stale)?;
+        let text = item.checked_text(Path::new(&scan.root))?;
+        let name = source.name.clone();
+        let sections = parse(filename(&item.relative), &text)?;
+        *self.1.borrow_mut() = Some(super::Draft {
+            name: name.clone(),
+            text: text.clone(),
+            sections: sections.into(),
+        });
+        let preview = self.review(&name, &text, &[])?;
+        if source.revision != preview.revision {
+            return Err(Error::Stale);
+        }
+        Ok(FolderDraft {
+            name,
+            text,
+            preview,
+        })
+    }
+
+    pub fn apply_folder(&mut self, scan: &FolderScan, choices: &[FolderChoice]) -> Result<i64> {
+        if choices.is_empty() {
+            return Err(Error::InvalidDecision);
+        }
+        self.discard_preview();
+        let root = Path::new(&scan.root);
+        check_path(root)?;
+        let tx = self
+            .0
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if root_id(&tx, &scan.root)? != scan.root_id {
+            return Err(Error::Stale);
+        }
+        let root_id = match scan.root_id {
+            Some(id) => id,
+            None => {
+                tx.execute("INSERT INTO folder_root(path) VALUES(?1)", [&scan.root])?;
+                tx.last_insert_rowid()
+            }
+        };
+        let label = root.file_name().and_then(|n| n.to_str()).unwrap_or("目录");
+        let mut seen = HashSet::new();
+        let mut first = None;
+        for choice in choices {
+            let item = scan.items.get(choice.index).ok_or(Error::InvalidDecision)?;
+            if !seen.insert(choice.index)
+                || (choice.link && !item.legacy)
+                || (!choice.decisions.is_empty() && item.change != FileChange::Changed)
+            {
+                return Err(Error::InvalidDecision);
+            }
+            let text = item.checked_text(root)?;
+            let rel = &item.relative;
+            let display = format!("{label} [{root_id}]/{rel}");
+            let parts = || parse(filename(rel), &text);
+            let (doc, first_card) = match item.change {
+                FileChange::Added if !choice.link => {
+                    if super::document(&tx, &display)?.is_some() {
+                        return Err(Error::Stale);
+                    }
+                    tx.execute("INSERT INTO document(name) VALUES(?1)", [&display])?;
+                    let id = tx.last_insert_rowid();
+                    (id, insert_sections(&tx, id, &parts()?)?)
+                }
+                FileChange::Moved | FileChange::Changed | FileChange::Added => {
+                    let prev = item.previous.as_ref().ok_or(Error::Stale)?;
+                    if super::document(&tx, &prev.name)? != Some((prev.id, prev.revision)) {
+                        return Err(Error::Stale);
+                    }
+                    if item.change == FileChange::Moved
+                        && !prev.relative.eq_ignore_ascii_case(rel)
+                        && !missing(&root.join(&prev.relative))
+                    {
+                        return Err(Error::Stale);
+                    }
+                    let first = if item.change == FileChange::Changed {
+                        write_sections(&tx, prev.id, true, &parts()?, &choice.decisions)?
+                    } else {
+                        tx.execute(
+                            "UPDATE document SET revision=revision+1 WHERE id=?1",
+                            [prev.id],
+                        )?;
+                        tx.query_row("SELECT id FROM card WHERE document_id=?1 AND archived=0 ORDER BY position LIMIT 1",[prev.id],|r|r.get(0))?
+                    };
+                    tx.execute(
+                        "UPDATE document SET name=?1 WHERE id=?2",
+                        params![display, prev.id],
+                    )?;
+                    (prev.id, first)
+                }
+                _ => return Err(Error::InvalidDecision),
+            };
+            tx.execute("INSERT INTO folder_source(document_id,root_id,relative,digest) VALUES(?1,?2,?3,?4)
+                ON CONFLICT(document_id) DO UPDATE SET relative=excluded.relative,digest=excluded.digest",
+                params![doc,root_id,rel,item.digest.ok_or(Error::Stale)?.as_slice()])?;
+            first.get_or_insert(first_card);
+        }
+        let current=tx.query_row("SELECT c.id FROM resume r JOIN card c ON c.id=r.card_id WHERE r.slot=1 AND c.archived=0",[],|r|r.get::<_,i64>(0)).optional()?.or(first).ok_or(Error::Empty)?;
+        set_resume(&tx, current)?;
+        tx.commit()?;
+        Ok(current)
+    }
+}

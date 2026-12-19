@@ -64,6 +64,14 @@ type ReviewDetail = {
   new: { title: string; trail: string; body: string };
   old: OldCardView | null;
 };
+type FolderEntry = {
+  relative: string;
+  change: "added" | "changed" | "moved" | "unchanged" | "skipped" | "missing";
+  reason: string;
+  legacy: boolean;
+  counts: ReviewCounts;
+};
+type FolderScan = { root: string; items: FolderEntry[] };
 type Draft = { name: string; text: string; revision: number; titles: string[] };
 export type Mode = "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
 type Flag = "favorite" | "mastered" | "dismissed";
@@ -127,8 +135,17 @@ export function createReader(directory = process.dataDir ?? "") {
   const selected = signal<number | null>(initial.current);
   const message = signal(failure);
   const overlay = signal<
-    "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
+    "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >(failure ? "message" : "");
+  const folderPath = signal("");
+  const roots = signal<string[]>([]);
+  const scanning = signal(false);
+  const scan = signal<FolderScan | null>(null);
+  const selectedFiles = signal(new Set<number>());
+  const links = signal(new Set<number>());
+  const folderItem = signal<number | null>(null);
+  const reviewed = signal(new Map<number, { choices: Map<number, number | null>; counts: ReviewCounts }>());
+  let scanTimer: number | undefined;
   const query = signal("");
   const draft = signal<Draft | null>(null);
   const body = signal("");
@@ -219,6 +236,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function close() {
+    if (scan() || scanning()) resetFolder();
     if (draft()) db.discardPreview();
     resetInspection();
     overlay.set("");
@@ -423,6 +441,15 @@ export function createReader(directory = process.dataDir ?? "") {
     const counts = before?.counts;
     try {
       if (!counts || counts.conflicts > 0) throw new Error("请先处理所有待确认章节");
+      const file = folderItem();
+      if (file !== null) {
+        const next = new Map(reviewed());
+        next.set(file, { choices: decisions(), counts });
+        reviewed.set(next);
+        selectedFiles.set(new Set(selectedFiles()).add(file));
+        leaveFile();
+        return;
+      }
       const id = read<number>(
         db.save(data.name, data.text, data.revision, choiceJson(decisions())),
       );
@@ -447,6 +474,118 @@ export function createReader(directory = process.dataDir ?? "") {
       );
     }
   }
+  function resetFolder() {
+    clearTimeout(scanTimer);
+    db.cancelFolder();
+    scanning.set(false);
+    scan.set(null);
+    folderItem.set(null);
+    reviewed.set(new Map());
+    selectedFiles.set(new Set());
+    links.set(new Set());
+  }
+  function openFolders() {
+    if (overlay()) return;
+    guard(() => {
+      roots.set(read<string[]>(db.folders()));
+      folderPath.set("");
+      overlay.set("folder");
+    });
+  }
+  const available = computed(() => (scan()?.items ?? []).flatMap((item, index) =>
+    item.change === "added" || item.change === "moved" ||
+    (item.change === "changed" && (!item.counts.conflicts || reviewed().has(index))) ? [index] : []));
+  const changeTotal = computed(() => (scan()?.items ?? []).filter((item) =>
+    ["added", "changed", "moved"].includes(item.change)).length);
+  function pollFolder() {
+    if (!scanning()) return;
+    guard(() => {
+      const result = read<FolderScan | null | false>(db.pollFolder());
+      if (result === null) {
+        scanTimer = setTimeout(pollFolder, 80);
+        return;
+      }
+      scanning.set(false);
+      if (!result) return;
+      folderPath.set(result.root);
+      scan.set(result);
+      selectedFiles.set(new Set(available()));
+    });
+  }
+  function scanFolder(path: string) {
+    guard(() => {
+      resetFolder();
+      read(db.scanFolder(path));
+      scanning.set(true);
+      pollFolder();
+    });
+  }
+  function toggleFile(index: number, link = false) {
+    const target = link ? links : selectedFiles;
+    const next = new Set(target());
+    if (next.has(index)) next.delete(index);
+    else {
+      if (link) {
+        const name = scan()?.items[index].relative.split("/").pop()?.toLowerCase();
+        for (const i of next) {
+          if (scan()?.items[i].relative.split("/").pop()?.toLowerCase() === name) next.delete(i);
+        }
+        selectedFiles.set(new Set(selectedFiles()).add(index));
+      }
+      next.add(index);
+    }
+    target.set(next);
+  }
+  function reviewFile(index: number) {
+    guard(() => {
+      const file = read<{ name: string; text: string; preview: Review }>(db.folderDraft(index));
+      const choices = reviewed().get(index)?.choices ?? new Map<number, number | null>();
+      const preview = choices.size
+        ? read<Review>(db.review(file.name, file.text, choiceJson(choices))) : file.preview;
+      if (preview.revision !== file.preview.revision) throw new Error("请重新扫描");
+      batch(() => {
+        folderItem.set(index);
+        draft.set({ name: file.name, text: file.text, titles: preview.titles, revision: preview.revision });
+        review.set(preview);
+        decisions.set(choices);
+        overlay.set("preview");
+      });
+    });
+  }
+  function leaveFile() {
+    db.discardPreview();
+    batch(() => {
+      resetInspection();
+      draft.set(null);
+      review.set(null);
+      decisions.set(new Map());
+      expandedReview.set(null);
+      reviewDetail.set(null);
+      folderItem.set(null);
+      overlay.set("folder");
+    });
+  }
+  function applyFolder() {
+    if (!selectedFiles().size || !scan()) return;
+    guard(() => {
+      const selected = Array.from(selectedFiles(), (index) => ({
+        index, link: links().has(index),
+        decisions: Array.from(reviewed().get(index)?.choices ?? [], ([index, oldId]) => ({ index, oldId })),
+      }));
+      const id = read<number>(db.applyFolder(JSON.stringify(selected)));
+      const shelf = readIndex();
+      resetCards(shelf.cards);
+      archiveCount.set(read<number>(db.archiveCount()));
+      choose("feed", "", id);
+      flash("已同步 " + selected.length + " 个文件，原文件保持不变");
+    });
+  }
+  const folder = {
+    open: openFolders, path: folderPath, roots, scanning, scan, start: scanFolder,
+    reset: resetFolder, available, changeTotal, selected: selectedFiles, links, reviewed,
+    toggle: toggleFile, review: reviewFile, apply: applyFolder,
+    selectAll: () => selectedFiles.set(new Set(selectedFiles().size === available().length ? [] : available())),
+  };
   function openArchives() {
     if (overlay()) return;
     guard(() => {
@@ -506,6 +645,9 @@ export function createReader(directory = process.dataDir ?? "") {
     move(1);
   }
   return {
+    folder,
+    folderItem,
+    leaveFile,
     cards,
     mode,
     source,

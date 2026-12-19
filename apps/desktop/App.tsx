@@ -1,3 +1,4 @@
+import { FolderPanel } from "./FolderPanel";
 import { cleanup, computed, fontScale, Image, keymap, List, mount, Scroll, Text, View, windowSize } from "nsh";
 import { Dialog, Input, TextView } from "nsh/base";
 import { Window } from "nsh/desktop";
@@ -97,6 +98,7 @@ const changeColors: Record<string, { color: string; background: string }> = {
 
 function Reader() {
   const r = createReader();
+  const dismiss = () => r.folderItem() !== null ? r.leaveFile() : r.close();
   const compact = computed(
     () => windowSize().width < 780 || windowSize().height < 600 || fontScale() > 1.05,
   );
@@ -105,7 +107,7 @@ function Reader() {
     Math.min(760, Math.max(280, windowSize().height - dialogPadding() * 2)),
   );
   const dialogHeight = computed(() =>
-    r.overlay() === "detail" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
+    r.overlay() === "folder" || r.overlay() === "detail" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
       ? dialogMax()
       : r.overlay() === "search"
         ? Math.min(dialogMax(), compact() ? 340 : 470)
@@ -201,6 +203,7 @@ function Reader() {
           <Image src={logo} style={{ width: compact() ? 28 : 34, height: compact() ? 28 : 34 }} />
           <Text style={{ color: ink, fontWeight: "700", fontSize: compact() ? 19 : 21 }}>FeedLearn</Text>
         </View>
+        <View style={{ ...row, gap: 6, marginBottom: compact() ? 12 : 27 }}>
         <View
           onPress={() => void r.pick()}
           testID="import"
@@ -214,11 +217,17 @@ function Reader() {
             height: compact() ? 38 : 43,
             borderRadius: 10,
             gap: compact() ? 7 : 9,
-            marginBottom: compact() ? 12 : 27,
+            flex: 1,
           }}
         >
           <Icon name="import" color="#ffffff" size={compact() ? 16 : 18} />
           <Text style={{ color: "#ffffff", fontSize: compact() ? 14 : 15, fontWeight: "600" }}>导入笔记</Text>
+        </View>
+        <View testID="folders" role="button" accessibilityLabel="文件夹管理" onPress={r.folder.open}
+          style={{ ...box, height: compact() ? 38 : 43, paddingHorizontal: compact() ? 7 : 10,
+            borderRadius: 10, backgroundColor: "#eeecff" }} hoverStyle={{ backgroundColor: "#dfdcff" }}>
+          <Text style={{ color: violet, fontWeight: "600", fontSize: compact() ? 13 : 14 }}>文件夹</Text>
+        </View>
         </View>
         <Text style={{ ...small, marginLeft: compact() ? 8 : 12, marginBottom: compact() ? 6 : 10 }}>学习空间</Text>
         {nav.map((n) => (
@@ -623,7 +632,7 @@ function Reader() {
       <Dialog
         open={!!r.overlay()}
         onOpenChange={(e) => {
-          if (!e.open) r.close();
+          if (!e.open) dismiss();
         }}
         animation="fade"
         style={{ ...box, cursor: "default", padding: dialogPadding() }}
@@ -644,7 +653,7 @@ function Reader() {
         >
           <View style={{ ...row, gap: compact() ? 10 : 15 }}>
             <Text style={{ flex: 1, color: ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
-              {r.overlay() === "detail"
+              {r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
                 ? r.current()?.title
                 : r.overlay() === "preview"
                   ? r.draft()?.revision
@@ -659,7 +668,7 @@ function Reader() {
                         : "FeedLearn"}
             </Text>
             <View
-              onPress={r.close}
+              onPress={dismiss}
               testID="close"
               accessibilityLabel="关闭"
               style={{
@@ -673,6 +682,7 @@ function Reader() {
               <Icon name="close" color={muted} />
             </View>
           </View>
+          {r.overlay() === "folder" ? <FolderPanel folder={r.folder} /> : null}
           {r.overlay() === "detail" ? (
             <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
               <Text style={{ ...small, numberOfLines: 1 }}>
@@ -1046,7 +1056,7 @@ function Reader() {
                       ) : null}
                     </View>
                     <Text style={{ fontSize: compact() ? 12 : 13, color: muted }}>
-                      原文件不变。确认后将更新匹配的卡片，点开章节可对比原文{r.review()!.counts.conflicts ? "，先处理需要确认的匹配。" : "。"}
+                      {r.folderItem() !== null ? "保存选择后返回文件夹，确认同步时才写入" : "原文件不变。确认后将更新匹配的卡片，点开章节可对比原文"}{r.review()!.counts.conflicts ? "，先处理需要确认的匹配。" : "。"}
                     </Text>
                     <List each={r.review()?.items ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 48 : 58}>
                       {(item) => (
@@ -1101,7 +1111,7 @@ function Reader() {
                 </List>
               )}
               <View style={{ ...row, gap: 10, justifyContent: "flex-end" }}>
-                <View onPress={r.close} style={{ ...box, width: compact() ? 66 : 76, height: compact() ? 36 : 40 }}>
+                <View onPress={dismiss} style={{ ...box, width: compact() ? 66 : 76, height: compact() ? 36 : 40 }}>
                   <Text style={{ color: muted, fontSize: compact() ? 13 : 15 }}>取消</Text>
                 </View>
                 <View
@@ -1110,7 +1120,7 @@ function Reader() {
                   }}
                   testID="save"
                   role="button"
-                  accessibilityLabel={(r.review()?.counts.conflicts ?? 0) > 0 ? "请先处理冲突" : r.draft()?.revision ? "确认更新" : "确认导入"}
+                  accessibilityLabel={(r.review()?.counts.conflicts ?? 0) > 0 ? "请先处理冲突" : r.folderItem() !== null ? "保存选择" : r.draft()?.revision ? "确认更新" : "确认导入"}
                   style={{
                     ...box,
                     width: compact() ? 94 : 105,
@@ -1122,7 +1132,7 @@ function Reader() {
                   <Text style={{ color: "#ffffff", fontSize: compact() ? 13 : 15, fontWeight: "600" }}>
                     {(r.review()?.counts.conflicts ?? 0) > 0
                       ? "请先处理冲突"
-                      : r.draft()?.revision
+                      : r.folderItem() !== null ? "保存选择" : r.draft()?.revision
                         ? "确认更新"
                         : "确认导入"}
                   </Text>
@@ -1268,7 +1278,7 @@ function Reader() {
                   testID="archive-close"
                   role="button"
                   accessibilityLabel="关闭归档管理"
-                  onPress={r.close}
+                  onPress={dismiss}
                   style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: 16, borderRadius: 9, backgroundColor: "#f2f3f8", cursor: "pointer" }}
                 >
                   <Text style={{ fontSize: compact() ? 13 : 14, color: "#505b73" }}>关闭</Text>

@@ -1,0 +1,192 @@
+use feedlearn_core::{Decision, Error, FileChange::*, FolderChoice, Library};
+use std::{fs, sync::atomic::AtomicBool};
+use tempfile::tempdir;
+
+fn pick(index: usize) -> FolderChoice {
+    FolderChoice {
+        index,
+        link: false,
+        decisions: vec![],
+    }
+}
+fn memory() -> Library {
+    Library::open(":memory:").unwrap()
+}
+static RUN: AtomicBool = AtomicBool::new(false);
+
+#[test]
+fn same_names_distinct_roots_move_missing_and_reopen() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    let mut db = Library::open(&path).unwrap();
+    let root = dir.path().join("A");
+    let other = dir.path().join("B");
+    fs::create_dir_all(root.join("nested")).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    fs::write(root.join("nested/a.md"), "# A\none").unwrap();
+    fs::write(root.join("a.md"), "# B\ntwo").unwrap();
+    fs::write(other.join("a.md"), "# C\nthree").unwrap();
+    let p = db.scan_reader().unwrap().scan_folder(&root, &RUN).unwrap();
+    assert_eq!(p.items.len(), 2);
+    assert!(db.folders().unwrap().is_empty());
+    let id = db.apply_folder(&p, &[pick(0), pick(1)]).unwrap();
+    db.mark(id, feedlearn_core::Action::Favorite, true).unwrap();
+    let q = db.scan_folder(&other, &RUN).unwrap();
+    db.apply_folder(&q, &[pick(0)]).unwrap();
+    assert_eq!(db.folders().unwrap().len(), 2);
+    let again = db.scan_folder(&root, &RUN).unwrap();
+    assert!(again.items.iter().all(|f| f.change == Unchanged));
+    fs::rename(root.join("a.md"), root.join("nested/renamed.md")).unwrap();
+    let p = db.scan_folder(&root, &RUN).unwrap();
+    let index = p.items.iter().position(|f| f.change == Moved).unwrap();
+    db.apply_folder(&p, &[pick(index)]).unwrap();
+    drop(db);
+    let db = Library::open(&path).unwrap();
+    let shelf = db.shelf().unwrap();
+    let c = shelf.cards.iter().find(|c| c.id == id).unwrap();
+    assert!(c.favorite && c.name.ends_with("/nested/renamed.md"));
+    assert_eq!(shelf.current, Some(id));
+    assert_eq!(shelf.cards.len(), 9);
+    fs::remove_file(root.join("nested/renamed.md")).unwrap();
+    assert!(
+        db.scan_folder(&root, &RUN)
+            .unwrap()
+            .items
+            .iter()
+            .any(|f| f.change == Missing)
+    );
+    assert_eq!(db.detail(id).unwrap(), "two");
+}
+
+#[test]
+fn optional_legacy_link_and_conflict_resolution() {
+    let mut db = memory();
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let text = "# A\none\n# B\ntwo";
+    let id = db.import("a.md", text, 0).unwrap();
+    fs::write(root.join("a.md"), text).unwrap();
+    let scan = db.scan_reader().unwrap().scan_folder(root, &RUN).unwrap();
+    assert!(scan.items[0].legacy);
+    let mut independent = memory();
+    independent.import("a.md", text, 0).unwrap();
+    let p = independent.scan_folder(root, &RUN).unwrap();
+    independent.apply_folder(&p, &[pick(0)]).unwrap();
+    assert_eq!(independent.shelf().unwrap().cards.len(), 10);
+    let mut select = pick(0);
+    select.link = true;
+    db.apply_folder(&scan, &[select]).unwrap();
+    assert_eq!(db.shelf().unwrap().cards.len(), 8);
+    fs::write(root.join("a.md"), "# A\ntwo\n# B\none").unwrap();
+    let p = db.scan_folder(root, &RUN).unwrap();
+    assert_eq!(p.items[0].counts.conflicts, 2);
+    assert!(matches!(
+        db.apply_folder(&p, &[pick(0)]),
+        Err(Error::Unresolved)
+    ));
+    let preview = db.folder_draft(&p, 0).unwrap();
+    let mut choice = pick(0);
+    choice.decisions = preview.preview.groups[0]
+        .candidates
+        .iter()
+        .enumerate()
+        .map(|(index, c)| Decision {
+            index,
+            old_id: Some(c.id),
+        })
+        .collect();
+    let resolved = db
+        .review(&preview.name, &preview.text, &choice.decisions)
+        .unwrap();
+    assert_eq!(resolved.counts.conflicts, 0);
+    db.apply_folder(&p, &[choice]).unwrap();
+    assert_eq!(db.detail(id).unwrap(), "two");
+}
+
+#[test]
+fn stale_batch_cancel_invalid_and_links_are_safe() {
+    let mut db = memory();
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("a.md"), "hello").unwrap();
+    fs::write(root.join("b.txt"), "hi").unwrap();
+    fs::write(root.join("c.md"), [255]).unwrap();
+    fs::write(root.join("d.pdf"), "").unwrap();
+    assert!(matches!(
+        db.scan_folder(root, &AtomicBool::new(true)),
+        Err(Error::Cancelled)
+    ));
+    let p = db.scan_folder(root, &RUN).unwrap();
+    assert_eq!(p.items.iter().filter(|f| f.change == Skipped).count(), 2);
+    fs::write(root.join("b.txt"), "modified").unwrap();
+    assert!(matches!(
+        db.apply_folder(&p, &[pick(0), pick(1)]),
+        Err(Error::Stale)
+    ));
+    assert_eq!(db.index().unwrap().cards.len(), 6);
+    assert!(db.folders().unwrap().is_empty());
+    db.apply_folder(&p, &[pick(0)]).unwrap();
+    assert_eq!(db.shelf().unwrap().cards.len(), 7);
+    fs::write(root.join("a.md"), [255]).unwrap();
+    assert_eq!(db.scan_folder(root, &RUN).unwrap().items[0].change, Skipped);
+    assert_eq!(db.shelf().unwrap().cards.len(), 7);
+}
+
+#[test]
+fn identical_copies_are_not_assumed_to_be_moves() {
+    let mut db = memory();
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("a.md"), "same").unwrap();
+    let p = db.scan_folder(root, &RUN).unwrap();
+    db.apply_folder(&p, &[pick(0)]).unwrap();
+    fs::rename(root.join("a.md"), root.join("b.md")).unwrap();
+    fs::write(root.join("c.md"), "same").unwrap();
+    let p = db.scan_folder(root, &RUN).unwrap();
+    assert_eq!(p.items.iter().filter(|i| i.change == Moved).count(), 0);
+    assert_eq!(p.items.iter().filter(|i| i.change == Added).count(), 2);
+}
+
+#[cfg(windows)]
+#[test]
+fn locked_file_errors_do_not_replace_notes() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let path = root.join("private.md");
+    fs::write(&path, "original").unwrap();
+    let mut db = memory();
+    let scan = db.scan_folder(root, &RUN).unwrap();
+    let id = db.apply_folder(&scan, &[pick(0)]).unwrap();
+    let _locked = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    let blocked = db.scan_folder(root, &RUN).unwrap();
+    assert_eq!(blocked.items[0].change, Skipped);
+    assert!(!blocked.items[0].reason.is_empty());
+    assert_eq!(db.detail(id).unwrap(), "original");
+}
+
+#[test]
+fn revision_change_after_folder_preview_blocks_entire_batch() {
+    let root = tempdir().unwrap();
+    let path = root.path().join("note.md");
+    fs::write(&path, "# A\none\n# B\ntwo").unwrap();
+    let mut db = memory();
+    let scan = db.scan_folder(root.path(), &RUN).unwrap();
+    let id = db.apply_folder(&scan, &[pick(0)]).unwrap();
+    fs::write(&path, "# B\ntwo").unwrap();
+    let scan = db.scan_folder(root.path(), &RUN).unwrap();
+    db.apply_folder(&scan, &[pick(0)]).unwrap();
+    fs::write(&path, "# B\nedited").unwrap();
+    let scan = db.scan_folder(root.path(), &RUN).unwrap();
+    db.restore(id).unwrap();
+    assert!(matches!(
+        db.apply_folder(&scan, &[pick(0)]),
+        Err(Error::Stale)
+    ));
+    assert_eq!(db.detail(id).unwrap(), "one");
+    assert_eq!(db.archive_count().unwrap(), 0);
+}

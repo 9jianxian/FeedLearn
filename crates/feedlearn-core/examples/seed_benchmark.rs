@@ -133,6 +133,22 @@ fn run() -> Result<()> {
         )?;
         assert_eq!(library.archive_count()?, 2);
 
+        // Stage a previously imported folder whose one note now needs review.
+        let root = path.with_extension("scan");
+        fs::create_dir(&root)?;
+        let file = root.join("待核对.md");
+        fs::write(&file, "# 旧章节\n旧内容")?;
+        let scan = library.scan_folder(&root, &std::sync::atomic::AtomicBool::new(false))?;
+        library.apply_folder(
+            &scan,
+            &[feedlearn_core::FolderChoice {
+                index: 0,
+                link: false,
+                decisions: Vec::new(),
+            }],
+        )?;
+        fs::write(&file, "# 新章节\n不同的内容")?;
+
         let name = "界面压力测试.md";
         let text = visual_note();
         let preview = library.preview(name, &text)?;

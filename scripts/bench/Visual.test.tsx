@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-import { shots } from "../fixture";
+import { shots, dataDir } from "../fixture";
 test("visual stress screenshots", async () => {
   const app = await open("../App.tsx", { width: 1120, height: 800 });
   expect(app.texts().some((text) => text.startsWith("一个非常长的中文标题"))).toBe(true);
@@ -55,6 +55,51 @@ test("visual stress screenshots", async () => {
   await app.press("取消");
   await app.wait(350);
 
+  await app.press("id:folders");
+  await app.waitFor("id:folder-path");
+  await app.screenshot(shots + "windows-folders.png");
+  await app.type("id:folder-path", dataDir + "/notes");
+  await app.press("id:folder-start");
+  await app.waitFor("已选 2 个文件");
+  expect(app.texts()).toContain("4 项 · 2 项变更");
+  expect(app.texts()).toContain("链接或目录联接，已跳过");
+  expect(app.texts()).toContain("甲/同名.md");
+  expect(app.texts()).toContain("乙/同名.md");
+  await app.screenshot(shots + "windows-folder-files.png");
+  await app.press("id:folder-all");
+  await app.waitFor("已选 0 个文件");
+  await app.press("id:folder-all");
+  await app.press("id:folder-apply");
+  await app.wait(500);
+  await app.press("id:folders");
+  await app.waitFor("id:rescan-0");
+  await app.press("id:rescan-0");
+  await app.waitFor("4 项 · 0 项变更");
+  expect(app.texts()).toContain("已选 0 个文件");
+  await app.press("id:close");
+  await app.wait(350);
+
+  await app.press("id:folders");
+  await app.waitFor("id:rescan-1");
+  await app.press("id:rescan-1");
+  await app.waitFor("待确认 1");
+  expect(app.texts()).toContain("已选 0 个文件");
+  await app.press("id:folder-review-0");
+  await app.waitFor("id:review-item-0");
+  await app.press("id:review-item-0");
+  await app.waitFor("id:choose-new");
+  await app.press("id:choose-new");
+  await app.waitFor("保存选择");
+  await app.press("id:save");
+  await app.waitFor("已选 1 个文件");
+  await app.press("id:folder-apply");
+  await app.wait(500);
+  await app.press("id:folders");
+  await app.press("id:rescan-1");
+  await app.waitFor("1 项 · 0 项变更");
+  await app.press("id:close");
+  await app.wait(350);
+
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
   await compact.setViewport(890, 660);
   await compact.wait(350);
@@ -62,5 +107,5 @@ test("visual stress screenshots", async () => {
   expect(compact.shows("id:backup")).toBe(true);
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 13");
+  console.log("BENCH_OK visual 15");
 }, 120000);

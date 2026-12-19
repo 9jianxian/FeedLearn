@@ -1,6 +1,7 @@
 //! Offline library for FeedLearn. No desktop or network dependencies.
 mod library;
 mod parse;
+pub use library::folder::{FileChange, FolderChoice, FolderDraft, FolderItem, FolderScan};
 pub use library::{
     Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
     IndexShelf, Library, OldCardView, PendingArchive, Preview, ReviewCounts, ReviewDetail,
@@ -24,6 +25,12 @@ pub enum Error {
     Sample,
     #[error("数据已发生变化，请刷新后再试")]
     Stale,
+    #[error("无法访问文件或创建升级备份 · {0}")]
+    Io(#[from] std::io::Error),
+    #[error("请选择有效的本地绝对路径，不支持符号链接、目录联接或网络路径")]
+    Folder,
+    #[error("扫描已取消")]
+    Cancelled,
     #[error("数据库来自更新版本，请升级 FeedLearn")]
     Version,
     #[error("备份已存在，未覆盖原文件")]

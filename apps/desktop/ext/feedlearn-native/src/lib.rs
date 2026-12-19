@@ -1,3 +1,4 @@
+mod folders;
 use feedlearn_core::{Action, Decision, Library};
 use nsh_core::prelude::*;
 use serde::Serialize;
@@ -14,6 +15,7 @@ fn native(registry: &mut Registry) {
 pub struct Notebook {
     db: Result<Library, String>,
     directory: PathBuf,
+    folder: folders::Worker,
 }
 
 fn reply<T: Serialize>(result: Result<T, String>) -> String {
@@ -56,7 +58,68 @@ impl Notebook {
                     Library::open(directory.join("feedlearn.db")).map_err(|e| e.to_string())
                 })
         };
-        Self { db, directory }
+        Self {
+            db,
+            directory,
+            folder: Default::default(),
+        }
+    }
+
+    /// List previously confirmed folder roots.
+    pub fn folders(&self) -> String {
+        self.read(Library::folders)
+    }
+
+    /// Scan an absolute path, or open the native directory picker for an empty path.
+    pub fn scan_folder(&mut self, path: String) -> String {
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| db.scan_reader().map_err(|e| e.to_string()))
+                .and_then(|reader| self.folder.start(reader, path)),
+        )
+    }
+
+    /// Return null while scanning, false on cancel or the completed preview.
+    pub fn poll_folder(&mut self) -> String {
+        self.folder.poll()
+    }
+
+    /// Cancel a scan or discard a completed preview.
+    pub fn cancel_folder(&mut self) {
+        self.folder.clear();
+    }
+
+    /// Open a changed document through the existing conflict review UI.
+    pub fn folder_draft(&self, index: i32) -> String {
+        self.read(|db| {
+            db.folder_draft(
+                self.folder
+                    .ready
+                    .as_ref()
+                    .ok_or(feedlearn_core::Error::Stale)?,
+                index as usize,
+            )
+        })
+    }
+
+    /// Only selections are accepted from the UI, never paths or source identities.
+    pub fn apply_folder(&mut self, choices: String) -> String {
+        let result = (|| -> Result<i64, String> {
+            let selected: Vec<feedlearn_core::FolderChoice> =
+                serde_json::from_str(&choices).map_err(|_| "文件选择无效")?;
+            let scan = self.folder.ready.as_ref().ok_or("请重新扫描")?;
+            let id = self
+                .db
+                .as_mut()
+                .map_err(|e| e.clone())?
+                .apply_folder(scan, &selected)
+                .map_err(|e| e.to_string())?;
+            self.folder.clear();
+            Ok(id)
+        })();
+        reply(result)
     }
 
     /// Read all active summaries and the resume position.

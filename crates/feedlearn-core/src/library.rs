@@ -1,3 +1,4 @@
+pub mod folder;
 mod matching;
 use crate::{
     Error, Result,
@@ -180,12 +181,29 @@ pub struct Decision {
 
 impl Library {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
         let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(3))?;
         db.pragma_update(None, "foreign_keys", true)?;
         let _: String = db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
-        let tx = db.transaction()?;
-        match tx.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))? {
+        let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?;
+        if version == 1 {
+            // Use SQLite's backup API so the snapshot includes committed WAL pages.
+            let mut copy = path.as_os_str().to_owned();
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            copy.push(format!(".pre-v2-{stamp}.db"));
+            std::fs::File::create_new(&copy)?;
+            db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
+        }
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let current = tx.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?;
+        if current != version {
+            return Err(Error::Stale);
+        }
+        match current {
             0 => {
                 tx.execute_batch(include_str!("../migrations/001.sql"))?;
                 let name = "学习手记.md";
@@ -193,8 +211,11 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1 => {}
+            1 | 2 => {}
             _ => return Err(Error::Version),
+        }
+        if current < 2 {
+            tx.execute_batch(include_str!("../migrations/002.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db, Default::default()))
@@ -308,74 +329,7 @@ impl Library {
             }
             _ => return Err(Error::Stale),
         };
-        let old = if existing {
-            old_cards(&tx, doc_id)?
-        } else {
-            Vec::new()
-        };
-        let plan = plan_import(&old, &parts, decisions)?;
-        if plan.counts.conflicts > 0 {
-            return Err(Error::Unresolved);
-        }
-        if existing {
-            tx.execute(
-                "UPDATE document SET revision=revision+1 WHERE id=?1",
-                [doc_id],
-            )?;
-            tx.execute(
-                "UPDATE card SET archived=1 WHERE document_id=?1 AND archived=0",
-                [doc_id],
-            )?;
-        }
-        let mut first = None;
-        for (position, section) in parts.iter().enumerate() {
-            let position = position as i64;
-            let item = &plan.items[position as usize];
-            let id = match item.old {
-                Some(old_index) if item.change != ChangeKind::Added => {
-                    let card_id = old[old_index].id;
-                    let updated = tx.execute(
-                        "UPDATE card SET position=?2,title=?3,trail=?4,body=?5,archived=0
-                         WHERE id=?1 AND document_id=?6",
-                        params![
-                            card_id,
-                            position,
-                            section.title,
-                            section.trail,
-                            section.body,
-                            doc_id
-                        ],
-                    )?;
-                    if updated != 1 {
-                        return Err(Error::Stale);
-                    }
-                    card_id
-                }
-                copy_from => {
-                    tx.execute(
-                        "INSERT INTO card(document_id,position,title,trail,body) VALUES(?1,?2,?3,?4,?5)",
-                        params![doc_id, position, section.title, section.trail, section.body],
-                    )?;
-                    let id = tx.last_insert_rowid();
-                    if let Some(source) = copy_from {
-                        // Explicit inheritance from a different archived version never edits its row.
-                        let copied = tx.execute(
-                            "INSERT INTO card_state(card_id,favorite,mastered,dismissed,last_read)
-                             SELECT ?1,favorite,mastered,dismissed,last_read FROM card_state WHERE card_id=?2",
-                            params![id,old[source].id],
-                        )?;
-                        if copied != 1 {
-                            return Err(Error::Stale);
-                        }
-                    } else {
-                        tx.execute("INSERT INTO card_state(card_id) VALUES(?1)", [id])?;
-                    }
-                    id
-                }
-            };
-            first.get_or_insert(id);
-        }
-        let first = first.ok_or(Error::Empty)?;
+        let first = write_sections(&tx, doc_id, existing, &parts, decisions)?;
         let current = tx
             .query_row(
                 "SELECT c.id FROM resume r JOIN card c ON c.id=r.card_id
@@ -648,6 +602,84 @@ impl Library {
         tx.commit()?;
         Ok(id)
     }
+}
+
+fn write_sections(
+    tx: &Connection,
+    doc_id: i64,
+    existing: bool,
+    parts: &[Section],
+    decisions: &[Decision],
+) -> Result<i64> {
+    let old = if existing {
+        old_cards(tx, doc_id)?
+    } else {
+        Vec::new()
+    };
+    let plan = plan_import(&old, parts, decisions)?;
+    if plan.counts.conflicts > 0 {
+        return Err(Error::Unresolved);
+    }
+    if existing {
+        tx.execute(
+            "UPDATE document SET revision=revision+1 WHERE id=?1",
+            [doc_id],
+        )?;
+        tx.execute(
+            "UPDATE card SET archived=1 WHERE document_id=?1 AND archived=0",
+            [doc_id],
+        )?;
+    }
+    let mut first = None;
+    for (position, section) in parts.iter().enumerate() {
+        let position = position as i64;
+        let item = &plan.items[position as usize];
+        let id = match item.old {
+            Some(old_index) if item.change != ChangeKind::Added => {
+                let card_id = old[old_index].id;
+                let updated = tx.execute(
+                    "UPDATE card SET position=?2,title=?3,trail=?4,body=?5,archived=0
+                         WHERE id=?1 AND document_id=?6",
+                    params![
+                        card_id,
+                        position,
+                        section.title,
+                        section.trail,
+                        section.body,
+                        doc_id
+                    ],
+                )?;
+                if updated != 1 {
+                    return Err(Error::Stale);
+                }
+                card_id
+            }
+            copy_from => {
+                tx.execute(
+                        "INSERT INTO card(document_id,position,title,trail,body) VALUES(?1,?2,?3,?4,?5)",
+                        params![doc_id, position, section.title, section.trail, section.body],
+                    )?;
+                let id = tx.last_insert_rowid();
+                if let Some(source) = copy_from {
+                    // Explicit inheritance from a different archived version never edits its row.
+                    let copied = tx.execute(
+                            "INSERT INTO card_state(card_id,favorite,mastered,dismissed,last_read)
+                             SELECT ?1,favorite,mastered,dismissed,last_read FROM card_state WHERE card_id=?2",
+                            params![id,old[source].id],
+                        )?;
+                    if copied != 1 {
+                        return Err(Error::Stale);
+                    }
+                } else {
+                    tx.execute("INSERT INTO card_state(card_id) VALUES(?1)", [id])?;
+                }
+                id
+            }
+        };
+        first.get_or_insert(id);
+    }
+    let first = first.ok_or(Error::Empty)?;
+    Ok(first)
 }
 
 fn set_resume(db: &Connection, id: i64) -> Result<()> {
