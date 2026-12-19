@@ -35,6 +35,99 @@ test("reader keyboard and search", async () => {
   await app.wait(350);
   expect(app.texts()).toContain("用代码验证一个猜想");
 });
+test("summaries load for reading, filtering and search", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const firstSummary =
+    "当你觉得已经理解一个概念，试着把它讲给一个完全不了解它的人。说到一半卡住的地方，往往就是值得回去再看一眼的地方。";
+  const secondSummary =
+    "笔记里的结论很容易复用，但当时的条件也同样重要。写下解决方案时，顺手记下当时遇到了什么问题。";
+  expect(app.texts()).toContain(firstSummary);
+  await app.press("id:dismissed");
+  expect(app.texts()).toContain("给未来的自己留一点上下文");
+  expect(app.texts()).toContain(secondSummary);
+  await app.press("id:nav-dismissed");
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+  expect(app.texts()).toContain(firstSummary);
+  await app.press("恢复显示");
+  await app.press("id:nav-feed");
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+  expect(app.texts()).toContain(firstSummary);
+  await app.press("id:search");
+  await app.wait(300);
+  await app.type("id:query", "队列");
+  await app.waitFor("在相似概念之间建立联系");
+  expect(app.texts()).toContain("1 张匹配的卡片");
+  await app.press("在相似概念之间建立联系");
+  await app.wait(300);
+  expect(app.texts()).toContain("栈");
+  expect(app.texts()).toContain("队列");
+});
+test("keyboard opens and closes detail without flipping background", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  await app.keyboard.press("enter");
+  await app.wait(350);
+  await app.keyboard.press("down");
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+  expect(app.texts()).not.toContain("给未来的自己留一点上下文");
+  await app.keyboard.press("escape");
+  await app.wait(350);
+  await app.keyboard.press("space");
+  expect(app.texts()).toContain("给未来的自己留一点上下文");
+  await app.keyboard.press("up");
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+  await app.keyboard.press("mod+k");
+  await app.wait(350);
+  await app.type("id:query", "f");
+  expect(app.value("id:query")).toBe("f");
+  expect(app.texts()).not.toContain("已收藏");
+  await app.keyboard.press("escape");
+  await app.wait(350);
+  expect(app.texts()).toContain("收藏");
+  expect(app.texts()).not.toContain("已收藏");
+});
+test("wheel throttle and modal guard keep the current card", async () => {
+  const app = await open("./App.tsx", { platform: "windows", width: 1120, height: 800 });
+  await app.wheel("id:detail", { y: 1 });
+  expect(app.texts()).toContain("给未来的自己留一点上下文");
+  await app.wheel("id:detail", { y: 1 });
+  expect(app.texts()).toContain("给未来的自己留一点上下文");
+  expect(app.texts()).not.toContain("用代码验证一个猜想");
+  await app.wait(380);
+  await app.wheel("id:detail", { y: -1 });
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+  await app.wait(380);
+  await app.wheel("id:detail", { y: 1 });
+  await app.wait(350);
+  await app.press("id:detail");
+  await app.wait(350);
+  await app.wheel("id:close", { y: 1 });
+  await app.press("id:close");
+  await app.wait(350);
+  expect(app.texts()).toContain("给未来的自己留一点上下文");
+  expect(app.texts()).not.toContain("用代码验证一个猜想");
+});
+test("invalid imports show clear messages and keep the library", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const cases: { name: string; data: Uint8Array; message: string }[] = [
+    { name: "空白.md", data: new Uint8Array(), message: "没有可导入的正文，请在标题下添加内容" },
+    { name: "图片.pdf", data: new TextEncoder().encode("x"), message: "请选择文件名有效的 Markdown 或 TXT 文件" },
+    { name: "坏编码.md", data: new Uint8Array([0xff, 0xfe, 0xfd]), message: "无法读取文本，请确认文件使用 UTF-8 编码" },
+    { name: "太大.md", data: new Uint8Array(5242881), message: "文件过大，请选择不超过 5 MiB 的笔记" },
+  ];
+  for (const item of cases) {
+    app.onPick(() => [{ name: item.name, data: item.data }]);
+    await app.press("导入笔记");
+    await app.waitFor(item.message);
+    expect(app.texts()).toContain(item.message);
+    expect(app.texts()).not.toContain("导入预览");
+    expect(app.texts().some((text) => text.includes("Error:"))).toBe(false);
+    await app.wait(350);
+    await app.press("id:close");
+    await app.wait(300);
+    expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+    expect(app.texts()).toContain("6");
+  }
+});
 // NSH's onPick is headless-only. A Windows target opens a real system dialog.
 test("import a local note", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });

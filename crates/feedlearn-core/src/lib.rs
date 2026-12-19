@@ -1,7 +1,7 @@
 //! Offline library for FeedLearn. No desktop or network dependencies.
 mod library;
 mod parse;
-pub use library::{Action, Card, Library, Preview, Shelf};
+pub use library::{Action, Card, IndexCard, IndexDocument, IndexShelf, Library, Preview, Shelf};
 pub use parse::parse;
 
 pub type Result<T> = std::result::Result<T, Error>;

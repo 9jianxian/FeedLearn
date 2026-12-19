@@ -154,3 +154,36 @@ fn real_proposal_is_readable() {
                 && c.body.contains("CREATE UNIQUE INDEX"))
     );
 }
+
+#[test]
+fn index_matches_shelf_and_summary_is_loaded_on_demand() {
+    let mut db = Library::open(":memory:").unwrap();
+    let long = format!("# 甲\n{}\n# 乙\n乙的正文", "长".repeat(850));
+    let id = db.import("笔记.md", &long, 0).unwrap();
+    db.mark(id, Action::Favorite, true).unwrap();
+
+    let full = db.shelf().unwrap();
+    let index = db.index().unwrap();
+    assert_eq!(full.current, index.current);
+    assert_eq!(index.cards.len(), 8);
+    assert_eq!(index.documents.len(), 2);
+    for (light, rich) in index.cards.iter().zip(&full.cards) {
+        let document = index.documents.iter().find(|doc| doc.0 == light.1).unwrap();
+        assert_eq!(light.0, rich.id);
+        assert_eq!(document.1, rich.name);
+        assert_eq!(document.2, rich.sample);
+        assert_eq!(light.2, rich.title);
+        assert_eq!(light.3, rich.trail);
+        assert_eq!(light.4 & 1 != 0, rich.favorite);
+        assert_eq!(light.4 & 2 != 0, rich.mastered);
+        assert_eq!(light.4 & 4 != 0, rich.dismissed);
+        assert_eq!(light.5, rich.last_read);
+    }
+    assert_eq!(db.summary(id).unwrap(), "长".repeat(800));
+    assert!(matches!(db.summary(999_999), Err(Error::Stale)));
+
+    db.import("笔记.md", "# 丙\n新版\n", 1).unwrap();
+    assert!(matches!(db.summary(id), Err(Error::Stale)));
+    assert_ne!(db.index().unwrap().cards[0].0, id);
+    assert_eq!(db.shelf().unwrap().cards[0].summary, "新版");
+}

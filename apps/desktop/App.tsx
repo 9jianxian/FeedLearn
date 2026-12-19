@@ -1,4 +1,4 @@
-import { cleanup, computed, Image, keymap, List, mount, Scroll, Text, View } from "nsh";
+import { cleanup, computed, fontScale, Image, keymap, List, mount, Scroll, Text, View, windowSize } from "nsh";
 import { Dialog, Input, TextView } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { Icon, books, logo, type Glyph } from "./Art";
@@ -45,6 +45,22 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
 
 function Reader() {
   const r = createReader();
+  const compact = computed(
+    () => windowSize().width < 780 || windowSize().height < 600 || fontScale() > 1.05,
+  );
+  const dialogPadding = computed(() => (compact() ? 14 : 36));
+  const dialogMax = computed(() =>
+    Math.min(760, Math.max(280, windowSize().height - dialogPadding() * 2)),
+  );
+  const dialogHeight = computed(() =>
+    r.overlay() === "detail"
+      ? dialogMax()
+      : r.overlay() === "search"
+        ? Math.min(dialogMax(), compact() ? 340 : 470)
+        : r.overlay() === "preview"
+          ? Math.min(dialogMax(), compact() ? 340 : 460)
+          : undefined,
+  );
   const heading = computed(() =>
     r.mode() === "file" ? r.source() : (nav.find((n) => n.mode === r.mode())?.label ?? ""),
   );
@@ -55,9 +71,7 @@ function Reader() {
       if (mode === "file") return false;
       return c[mode];
     }).length;
-  const search = () => {
-    if (!r.overlay()) r.overlay.set("search");
-  };
+  const search = r.search;
   cleanup(
     keymap.bind(
       {
@@ -79,16 +93,24 @@ function Reader() {
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: "#f6f7fb" }}>
       <View
         style={{
-          width: 222,
+          width: compact() ? 188 : 222,
           backgroundColor: "#ffffff",
           borderRightWidth: 1,
           borderColor: line,
-          paddingHorizontal: 18,
+          paddingHorizontal: compact() ? 12 : 18,
         }}
       >
-        <View style={{ ...row, gap: 10, marginTop: 26, marginLeft: 9, marginBottom: 31 }}>
-          <Image src={logo} style={{ width: 34, height: 34 }} />
-          <Text style={{ color: ink, fontWeight: "700", fontSize: 21 }}>FeedLearn</Text>
+        <View
+          style={{
+            ...row,
+            gap: compact() ? 8 : 10,
+            marginTop: compact() ? 12 : 26,
+            marginLeft: compact() ? 6 : 9,
+            marginBottom: compact() ? 12 : 31,
+          }}
+        >
+          <Image src={logo} style={{ width: compact() ? 28 : 34, height: compact() ? 28 : 34 }} />
+          <Text style={{ color: ink, fontWeight: "700", fontSize: compact() ? 19 : 21 }}>FeedLearn</Text>
         </View>
         <View
           onPress={() => void r.pick()}
@@ -100,27 +122,27 @@ function Reader() {
             ...row,
             ...box,
             backgroundColor: violet,
-            height: 43,
+            height: compact() ? 38 : 43,
             borderRadius: 10,
-            gap: 9,
-            marginBottom: 27,
+            gap: compact() ? 7 : 9,
+            marginBottom: compact() ? 12 : 27,
           }}
         >
-          <Icon name="import" color="#ffffff" size={18} />
-          <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "600" }}>导入笔记</Text>
+          <Icon name="import" color="#ffffff" size={compact() ? 16 : 18} />
+          <Text style={{ color: "#ffffff", fontSize: compact() ? 14 : 15, fontWeight: "600" }}>导入笔记</Text>
         </View>
-        <Text style={{ ...small, marginLeft: 12, marginBottom: 10 }}>学习空间</Text>
+        <Text style={{ ...small, marginLeft: compact() ? 8 : 12, marginBottom: compact() ? 6 : 10 }}>学习空间</Text>
         {nav.map((n) => (
           <View
             testID={"nav-" + n.mode}
             onPress={() => r.choose(n.mode)}
             style={{
               ...row,
-              gap: 12,
-              height: 43,
+              gap: compact() ? 9 : 12,
+              height: compact() ? 34 : 43,
               cursor: "pointer",
-              paddingHorizontal: 12,
-              marginBottom: 3,
+              paddingHorizontal: compact() ? 8 : 12,
+              marginBottom: compact() ? 2 : 3,
               borderRadius: 9,
               backgroundColor: r.mode() === n.mode ? "#efedff" : "#ffffff",
             }}
@@ -129,7 +151,7 @@ function Reader() {
             <Icon name={n.icon} color={r.mode() === n.mode ? violet : muted} />
             <Text
               style={{
-                fontSize: 15,
+                fontSize: compact() ? 14 : 15,
                 flex: 1,
                 fontWeight: r.mode() === n.mode ? "600" : "400",
                 color: r.mode() === n.mode ? violet : "#49526a",
@@ -142,25 +164,34 @@ function Reader() {
             </Text>
           </View>
         ))}
-        <View style={{ height: 1, backgroundColor: line, marginHorizontal: 10, marginVertical: 19 }} />
-        <Text style={{ ...small, marginLeft: 12, marginBottom: 10 }}>我的笔记</Text>
-        <List style={{ flex: 1 }} each={r.sources()} estimatedItemSize={42}>
+        <View
+          style={{
+            height: 1,
+            backgroundColor: line,
+            marginHorizontal: compact() ? 8 : 10,
+            marginVertical: compact() ? 9 : 19,
+          }}
+        />
+        <Text style={{ ...small, marginLeft: compact() ? 8 : 12, marginBottom: compact() ? 6 : 10 }}>我的笔记</Text>
+        <List style={{ flex: 1 }} each={r.sources()} estimatedItemSize={compact() ? 34 : 42}>
           {(item) => (
             <View
               style={{
                 ...row,
-                gap: 9,
-                height: 42,
+                gap: compact() ? 6 : 9,
+                height: compact() ? 34 : 42,
                 cursor: "pointer",
                 borderRadius: 9,
-                paddingHorizontal: 12,
+                paddingHorizontal: compact() ? 8 : 12,
                 backgroundColor: r.mode() === "file" && r.source() === item().name ? "#efedff" : "#ffffff",
               }}
               hoverStyle={{ backgroundColor: "#f4f4fd" }}
               onPress={() => r.choose("file", item().name)}
             >
-              <Icon name="file" color={muted} size={17} />
-              <Text style={{ flex: 1, numberOfLines: 1, color: "#49526a", fontSize: 14 }}>{item().name}</Text>
+              <Icon name="file" color={muted} size={compact() ? 15 : 17} />
+              <Text style={{ flex: 1, numberOfLines: 1, color: "#49526a", fontSize: compact() ? 13 : 14 }}>
+                {item().name}
+              </Text>
               <Text style={small}>{String(item().count)}</Text>
             </View>
           )}
@@ -172,16 +203,16 @@ function Reader() {
           style={{
             ...row,
             cursor: "pointer",
-            height: 52,
-            marginBottom: 14,
-            gap: 11,
-            paddingLeft: 12,
+            height: compact() ? 40 : 52,
+            marginBottom: compact() ? 4 : 14,
+            gap: compact() ? 8 : 11,
+            paddingLeft: compact() ? 8 : 12,
             borderTopWidth: 1,
             borderColor: line,
           }}
         >
-          <Icon name="backup" color={muted} size={18} />
-          <Text style={{ fontSize: 14, color: "#525f78" }}>备份知识库</Text>
+          <Icon name="backup" color={muted} size={compact() ? 16 : 18} />
+          <Text style={{ fontSize: compact() ? 13 : 14, color: "#525f78" }}>备份知识库</Text>
         </View>
       </View>
 
@@ -189,15 +220,15 @@ function Reader() {
         <View
           style={{
             ...row,
-            height: 74,
+            height: compact() ? 52 : 74,
             backgroundColor: "#ffffff",
             borderBottomWidth: 1,
             borderColor: line,
-            paddingHorizontal: 34,
-            gap: 20,
+            paddingHorizontal: compact() ? 18 : 34,
+            gap: compact() ? 10 : 20,
           }}
         >
-          <Text style={{ fontSize: 19, fontWeight: "600", color: ink, flex: 1, numberOfLines: 1 }}>
+          <Text style={{ fontSize: compact() ? 16 : 19, fontWeight: "600", color: ink, flex: 1, numberOfLines: 1 }}>
             {heading()}
           </Text>
           <View
@@ -206,16 +237,16 @@ function Reader() {
             hoverStyle={{ backgroundColor: "#eeeff9" }}
             style={{
               ...row,
-              width: 228,
-              gap: 9,
+              width: compact() ? 154 : 228,
+              gap: compact() ? 6 : 9,
               cursor: "pointer",
               backgroundColor: "#f5f6fa",
-              paddingHorizontal: 13,
-              height: 36,
+              paddingHorizontal: compact() ? 10 : 13,
+              height: compact() ? 32 : 36,
               borderRadius: 10,
             }}
           >
-            <Icon name="search" color={muted} size={17} />
+            <Icon name="search" color={muted} size={compact() ? 15 : 17} />
             <Text style={{ ...small, flex: 1 }}>搜索卡片</Text>
             <Text style={{ color: muted, fontSize: 12 }}>Ctrl K</Text>
           </View>
@@ -226,8 +257,8 @@ function Reader() {
               flex: 1,
               alignItems: "center",
               justifyContent: "center",
-              paddingHorizontal: 38,
-              paddingVertical: 25,
+              paddingHorizontal: compact() ? 16 : 38,
+              paddingVertical: compact() ? 10 : 25,
             }}
             onWheel={(e) => {
               const now = Date.now();
@@ -238,7 +269,14 @@ function Reader() {
             }}
           >
             <View style={{ width: "100%", maxWidth: 754, flex: 1, maxHeight: 684 }}>
-              <View style={{ ...row, marginBottom: 14, gap: 12, height: 29 }}>
+              <View
+                style={{
+                  ...row,
+                  marginBottom: compact() ? 8 : 14,
+                  gap: compact() ? 8 : 12,
+                  height: compact() ? 24 : 29,
+                }}
+              >
                 <Text style={{ fontSize: 14, fontWeight: "600", color: violet }}>
                   {String(r.index() + 1).padStart(2, "0")}
                 </Text>
@@ -256,11 +294,11 @@ function Reader() {
                   />
                 </View>
                 <View
-                  style={{ ...row, cursor: "pointer", gap: 6, paddingVertical: 5 }}
+                  style={{ ...row, cursor: "pointer", gap: compact() ? 4 : 6, paddingVertical: compact() ? 3 : 5 }}
                   onPress={r.shuffle}
                   testID="shuffle"
                 >
-                  <Icon name="shuffle" color={r.shuffled() ? violet : muted} size={16} />
+                  <Icon name="shuffle" color={r.shuffled() ? violet : muted} size={compact() ? 14 : 16} />
                   <Text style={{ ...small, color: r.shuffled() ? violet : muted }}>
                     {r.shuffled() ? "恢复顺序" : "随机浏览"}
                   </Text>
@@ -270,7 +308,7 @@ function Reader() {
                 style={{
                   flex: 1,
                   backgroundColor: "#ffffff",
-                  borderRadius: 22,
+                  borderRadius: compact() ? 16 : 22,
                   borderWidth: 1,
                   borderColor: "#e3e5f0",
                   boxShadow: "0 8px 28px #3532630b",
@@ -278,11 +316,17 @@ function Reader() {
                 }}
               >
                 <View
-                  style={{ ...row, height: 142, paddingHorizontal: 33, gap: 12, backgroundColor: "#f0efff" }}
+                  style={{
+                    ...row,
+                    height: compact() ? 86 : 142,
+                    paddingHorizontal: compact() ? 20 : 33,
+                    gap: compact() ? 8 : 12,
+                    backgroundColor: "#f0efff",
+                  }}
                 >
-                  <View style={{ flex: 1, gap: 12 }}>
-                    <View style={{ ...row, gap: 7 }}>
-                      <Icon name="book" color={violet} size={17} />
+                  <View style={{ flex: 1, gap: compact() ? 6 : 12 }}>
+                    <View style={{ ...row, gap: compact() ? 5 : 7 }}>
+                      <Icon name="book" color={violet} size={compact() ? 15 : 17} />
                       <Text
                         style={{ fontSize: 13, fontWeight: "500", flex: 1, numberOfLines: 1, color: violet }}
                       >
@@ -291,8 +335,8 @@ function Reader() {
                     </View>
                     <Text
                       style={{
-                        fontSize: 24,
-                        lineHeight: 33,
+                        fontSize: compact() ? 19 : 24,
+                        lineHeight: compact() ? 26 : 33,
                         fontWeight: "700",
                         color: "#27294f",
                         numberOfLines: 2,
@@ -301,19 +345,28 @@ function Reader() {
                       {r.current()?.title}
                     </Text>
                   </View>
-                  <Image src={books} style={{ width: 163, height: 112 }} />
+                  {compact() ? null : <Image src={books} style={{ width: 163, height: 112 }} />}
                 </View>
-                <View style={{ flex: 1, marginHorizontal: 34, marginTop: 22, overflow: "hidden" }}>
+                <View
+                  style={{
+                    flex: 1,
+                    marginHorizontal: compact() ? 20 : 34,
+                    marginTop: compact() ? 10 : 22,
+                    overflow: "hidden",
+                  }}
+                >
                   <View style={{ flex: 1, overflow: "hidden" }}>
                     {r.current()?.name.toLowerCase().endsWith(".txt") ? (
-                      <Text style={{ fontSize: 17, lineHeight: 30, color: ink }}>{r.current()?.summary}</Text>
+                      <Text style={{ fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 30, color: ink }}>
+                        {r.current()?.summary}
+                      </Text>
                     ) : (
                       <TextView
                         markdown={r.current()?.summary ?? ""}
                         options={safe}
                         styles={{
-                          root: { fontSize: 17, lineHeight: 29, color: "#363e55" },
-                          paragraph: { marginBottom: 11 },
+                          root: { fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 29, color: "#363e55" },
+                          paragraph: { marginBottom: compact() ? 8 : 11 },
                           listItem: { marginBottom: 5 },
                           blockquote: {
                             color: "#5d56aa",
@@ -321,24 +374,36 @@ function Reader() {
                             borderLeftColor: "#aba4f6",
                             padding: 10,
                           },
+                          codeBlock: { backgroundColor: "#252a3d", borderRadius: 8 },
+                          codeBlockCode: {
+                            color: "#eef0fb",
+                            fontSize: compact() ? 13 : 14,
+                            lineHeight: compact() ? 20 : 22,
+                          },
                         }}
                       />
                     )}
                   </View>
                   <View
-                    style={{ ...row, gap: 6, height: 52, cursor: "pointer", alignSelf: "flex-start" }}
+                    style={{
+                      ...row,
+                      gap: compact() ? 4 : 6,
+                      height: compact() ? 36 : 52,
+                      cursor: "pointer",
+                      alignSelf: "flex-start",
+                    }}
                     onPress={r.openDetail}
                     testID="detail"
                   >
-                    <Text style={{ color: violet, fontSize: 14, fontWeight: "600" }}>阅读全文</Text>
-                    <Icon name="arrow" color={violet} size={16} />
+                    <Text style={{ color: violet, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>阅读全文</Text>
+                    <Icon name="arrow" color={violet} size={compact() ? 14 : 16} />
                   </View>
                 </View>
                 <View
                   style={{
                     ...row,
-                    height: 70,
-                    paddingHorizontal: 21,
+                    height: compact() ? 56 : 70,
+                    paddingHorizontal: compact() ? 10 : 21,
                     borderTopWidth: 1,
                     borderColor: line,
                     gap: 3,
@@ -368,8 +433,10 @@ function Reader() {
                   />
                 </View>
               </View>
-              <View style={{ ...row, marginTop: 18, gap: 10 }}>
-                <Text style={{ ...small, flex: 1 }}>滚轮或 ↑ ↓ 翻页 · F 收藏 · M 掌握</Text>
+              <View style={{ ...row, marginTop: compact() ? 8 : 18, gap: compact() ? 6 : 10 }}>
+                <Text style={{ ...small, flex: 1, numberOfLines: compact() ? 1 : 2 }}>
+                  滚轮或 ↑ ↓ 翻页 · F 收藏 · M 掌握
+                </Text>
                 <View
                   onPress={() => r.move(-1)}
                   testID="prev"
@@ -377,8 +444,8 @@ function Reader() {
                   hoverStyle={{ backgroundColor: "#eeecff" }}
                   style={{
                     ...box,
-                    width: 42,
-                    height: 40,
+                    width: compact() ? 36 : 42,
+                    height: compact() ? 36 : 40,
                     borderWidth: 1,
                     borderColor: "#dfdfeb",
                     backgroundColor: "#ffffff",
@@ -395,15 +462,15 @@ function Reader() {
                   style={{
                     ...row,
                     ...box,
-                    gap: 9,
-                    height: 40,
-                    width: 110,
+                    gap: compact() ? 6 : 9,
+                    height: compact() ? 36 : 40,
+                    width: compact() ? 94 : 110,
                     backgroundColor: violet,
                     borderRadius: 11,
                   }}
                 >
-                  <Text style={{ color: "#ffffff", fontWeight: "600", fontSize: 14 }}>下一张</Text>
-                  <Icon name="down" color="#ffffff" size={17} />
+                  <Text style={{ color: "#ffffff", fontWeight: "600", fontSize: compact() ? 13 : 14 }}>下一张</Text>
+                  <Icon name="down" color="#ffffff" size={compact() ? 15 : 17} />
                 </View>
               </View>
             </View>
@@ -425,22 +492,24 @@ function Reader() {
           if (!e.open) r.close();
         }}
         animation="fade"
-        style={{ ...box, cursor: "default", padding: 36 }}
+        style={{ ...box, cursor: "default", padding: dialogPadding() }}
         backdropStyle={{ backgroundColor: "#1d214866" }}
       >
         <View
+          testID="dialog-panel"
           style={{
             width: "90%",
             maxWidth: 690,
-            maxHeight: "95%",
+            height: dialogHeight(),
+            maxHeight: dialogMax(),
             backgroundColor: "#ffffff",
-            padding: 28,
-            borderRadius: 20,
-            gap: 18,
+            padding: compact() ? 18 : 28,
+            borderRadius: compact() ? 16 : 20,
+            gap: compact() ? 12 : 18,
           }}
         >
-          <View style={{ ...row, gap: 15 }}>
-            <Text style={{ flex: 1, color: ink, fontSize: 20, fontWeight: "600", numberOfLines: 2 }}>
+          <View style={{ ...row, gap: compact() ? 10 : 15 }}>
+            <Text style={{ flex: 1, color: ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
               {r.overlay() === "detail"
                 ? r.current()?.title
                 : r.overlay() === "preview"
@@ -453,19 +522,32 @@ function Reader() {
               onPress={r.close}
               testID="close"
               accessibilityLabel="关闭"
-              style={{ ...box, width: 32, height: 32, borderRadius: 9, backgroundColor: "#f3f4f9" }}
+              style={{
+                ...box,
+                width: compact() ? 28 : 32,
+                height: compact() ? 28 : 32,
+                borderRadius: 9,
+                backgroundColor: "#f3f4f9",
+              }}
             >
               <Icon name="close" color={muted} />
             </View>
           </View>
           {r.overlay() === "detail" ? (
-            <View style={{ flexShrink: 1, gap: 15 }}>
+            <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
               <Text style={{ ...small, numberOfLines: 1 }}>
                 {r.current()?.name + "   /   " + (r.current()?.trail || "正文")}
               </Text>
-              <Scroll style={{ flexShrink: 1 }}>
+              <Scroll testID="detail-scroll" style={{ flex: 1 }}>
                 {r.current()?.name.toLowerCase().endsWith(".txt") ? (
-                  <Text style={{ userSelect: "text", fontSize: 17, color: ink, lineHeight: 30 }}>
+                  <Text
+                    style={{
+                      userSelect: "text",
+                      fontSize: compact() ? 15 : 17,
+                      color: ink,
+                      lineHeight: compact() ? 25 : 30,
+                    }}
+                  >
                     {r.body()}
                   </Text>
                 ) : (
@@ -473,19 +555,34 @@ function Reader() {
                     selectable
                     markdown={r.body()}
                     options={safe}
-                    styles={{ root: { fontSize: 17, lineHeight: 29, color: ink } }}
+                    styles={{
+                      root: { fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 29, color: ink },
+                      codeBlock: { backgroundColor: "#252a3d", borderRadius: 8 },
+                      codeBlockCode: {
+                        color: "#eef0fb",
+                        fontSize: compact() ? 13 : 14,
+                        lineHeight: compact() ? 20 : 22,
+                      },
+                    }}
                   />
                 )}
               </Scroll>
             </View>
           ) : null}
           {r.overlay() === "message" ? (
-            <Text style={{ userSelect: "text", fontSize: 15, color: ink, lineHeight: 26 }}>
+            <Text
+              style={{
+                userSelect: "text",
+                fontSize: compact() ? 14 : 15,
+                color: ink,
+                lineHeight: compact() ? 23 : 26,
+              }}
+            >
               {r.message()}
             </Text>
           ) : null}
           {r.overlay() === "search" ? (
-            <View style={{ height: 360, gap: 12 }}>
+            <View style={{ flex: 1, gap: compact() ? 8 : 12 }}>
               <Input
                 autoFocus
                 testID="query"
@@ -493,9 +590,9 @@ function Reader() {
                 value={r.query()}
                 onChange={(e) => r.query.set(e.value)}
                 style={{
-                  fontSize: 16,
-                  paddingHorizontal: 12,
-                  height: 44,
+                  fontSize: compact() ? 14 : 16,
+                  paddingHorizontal: compact() ? 10 : 12,
+                  height: compact() ? 38 : 44,
                   borderWidth: 1,
                   borderColor: line,
                   borderRadius: 9,
@@ -504,12 +601,12 @@ function Reader() {
                 }}
               />
               <Text style={small}>{r.results().length + " 张匹配的卡片"}</Text>
-              <List style={{ flex: 1 }} each={r.results()} estimatedItemSize={58}>
+              <List style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 46 : 58}>
                 {(item) => (
                   <View
                     style={{
-                      height: 58,
-                      gap: 4,
+                      height: compact() ? 46 : 58,
+                      gap: compact() ? 2 : 4,
                       cursor: "pointer",
                       paddingHorizontal: 8,
                       justifyContent: "center",
@@ -518,7 +615,7 @@ function Reader() {
                     hoverStyle={{ backgroundColor: "#f2f1fd" }}
                     onPress={() => r.choose("file", item().name, item().id)}
                   >
-                    <Text style={{ fontSize: 15, color: ink, numberOfLines: 1 }}>{item().title}</Text>
+                    <Text style={{ fontSize: compact() ? 13 : 15, color: ink, numberOfLines: 1 }}>{item().title}</Text>
                     <Text style={{ ...small, numberOfLines: 1 }}>{item().name}</Text>
                   </View>
                 )}
@@ -526,34 +623,40 @@ function Reader() {
             </View>
           ) : null}
           {r.overlay() === "preview" ? (
-            <View style={{ height: 350, gap: 14 }}>
-              <Text style={{ fontSize: 15, color: violet, numberOfLines: 1 }}>
+            <View style={{ flex: 1, gap: compact() ? 8 : 14 }}>
+              <Text style={{ fontSize: compact() ? 13 : 15, color: violet, numberOfLines: 1 }}>
                 {r.draft()?.name + "  ·  " + r.draft()?.titles.length + " 张卡片"}
               </Text>
               {r.draft()?.revision ? (
-                <Text style={{ fontSize: 14, color: "#a46332" }}>
+                <Text style={{ fontSize: compact() ? 13 : 14, color: "#a46332" }}>
                   将更新同名笔记。无法匹配的旧卡片会归档，原文件保持不变。
                 </Text>
               ) : null}
-              <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={36}>
+              <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 28 : 36}>
                 {(item, i) => (
-                  <View style={{ height: 36, justifyContent: "center" }}>
-                    <Text style={{ color: ink, fontSize: 15, numberOfLines: 1 }}>
+                  <View style={{ height: compact() ? 28 : 36, justifyContent: "center" }}>
+                    <Text style={{ color: ink, fontSize: compact() ? 13 : 15, numberOfLines: 1 }}>
                       {i() + 1 + ".  " + item()}
                     </Text>
                   </View>
                 )}
               </List>
               <View style={{ ...row, gap: 10, justifyContent: "flex-end" }}>
-                <View onPress={r.close} style={{ ...box, width: 76, height: 40 }}>
-                  <Text style={{ color: muted, fontSize: 15 }}>取消</Text>
+                <View onPress={r.close} style={{ ...box, width: compact() ? 66 : 76, height: compact() ? 36 : 40 }}>
+                  <Text style={{ color: muted, fontSize: compact() ? 13 : 15 }}>取消</Text>
                 </View>
                 <View
                   onPress={r.save}
                   testID="save"
-                  style={{ ...box, width: 105, height: 40, backgroundColor: violet, borderRadius: 10 }}
+                  style={{
+                    ...box,
+                    width: compact() ? 94 : 105,
+                    height: compact() ? 36 : 40,
+                    backgroundColor: violet,
+                    borderRadius: 10,
+                  }}
                 >
-                  <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "600" }}>
+                  <Text style={{ color: "#ffffff", fontSize: compact() ? 13 : 15, fontWeight: "600" }}>
                     {r.draft()?.revision ? "确认更新" : "确认导入"}
                   </Text>
                 </View>

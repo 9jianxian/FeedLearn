@@ -59,6 +59,16 @@ impl Notebook {
         self.read(Library::shelf)
     }
 
+    /// Read card metadata without the summaries of cards not yet opened.
+    pub fn index(&self) -> String {
+        self.read(Library::index)
+    }
+
+    /// Fetch the display summary for one active card.
+    pub fn summary(&self, id: i32) -> String {
+        self.read(|db| db.summary(id.into()))
+    }
+
     /// Fetch the original body only for the selected card.
     pub fn detail(&self, id: i32) -> String {
         self.read(|db| db.detail(id.into()))
