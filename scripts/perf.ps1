@@ -51,6 +51,9 @@ $picker = if ($scenario -eq 'Visual') {
     $null = New-Item -ItemType Directory -Path "$dir/data/outside"
     "不可导入" | Set-Content "$dir/data/outside/不应导入.md" -Encoding utf8
     $null = New-Item -ItemType Junction -Path "$dir/data/notes/link" -Target "$dir/data/outside"
+    $null = New-Item -ItemType Directory -Path "$dir/data/illustrated"
+    Copy-Item 'docs/images/reader.png' "$dir/data/illustrated/reader.png"
+    "# Illustrated notes`nLocal screenshot`n`n![FeedLearn](reader.png)`n`n![Online](https://example.org/photo.png)" | Set-Content "$dir/data/illustrated/gallery.md" -Encoding utf8
     Copy-Item "$source/pdfFixture.ts" $dir
     $fixtureImport = 'import { samplePdf } from "./pdfFixture";'
     @"
@@ -62,7 +65,14 @@ $picker = if ($scenario -eq 'Visual') {
     }
     reader.overlay.set("pdf");
     const data = samplePdf([
-      "BT /F 20 Tf 40 735 Td 30 TL (Active recall) Tj T* (Close the book and explain the main idea.) Tj ET",
+      "0.09 0.30 0.26 rg BT /F 29 Tf 48 732 Td (Active recall) Tj ET " +
+      "0.09 0.30 0.26 RG 48 716 m 552 716 l S 0.15 0.18 0.20 rg " +
+      "BT /F 15 Tf 48 682 Td (Close the book and explain the main idea.) Tj ET " +
+      "0.94 0.96 0.95 rg 48 532 504 116 re f 0.06 0.40 0.33 rg 48 532 4 116 re f " +
+      "BT /F 18 Tf 68 611 Td (1. Write from memory) Tj ET " +
+      "0.15 0.18 0.20 rg BT /F 14 Tf 68 580 Td (List three points. Mark the gaps in your explanation.) Tj ET " +
+      "BT /F 18 Tf 48 488 Td (2. Check your notes) Tj ET " +
+      "BT /F 14 Tf 48 458 Td (Compare your answer with the original page.) Tj ET",
       "0 0 40 30 re f", "BT /F 12 Tf (Spaced repetition) Tj ET",
     ]);
     reader.original.remember("学习方法讲义.pdf", new File([data], "学习方法讲义.pdf"));
@@ -112,7 +122,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 48';Windows='windows 500';Update='update 10000'}[$scenario]
+$marker = @{Walk='walk 6000';Visual='visual 49';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -120,7 +130,7 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 48) { throw "Expected 48 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 49) { throw "Expected 49 screenshots, found $($shots.Count)" }
 } elseif ($scenario -eq 'Walk') {
     $rows = @(foreach ($line in $log) {
         if ($line -match 'WALK (\{.*\})') {

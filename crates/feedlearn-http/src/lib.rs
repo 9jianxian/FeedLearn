@@ -21,6 +21,29 @@ pub fn fetch(req: &Request) -> Result<Response, String> {
     exchange(&agent(), url.as_str(), req)
 }
 
+/// A single, user-requested image. No redirects, credentials, cookies or referrer.
+pub fn picture(src: &str) -> Result<Vec<u8>, String> {
+    let url = feed_url(src).map_err(|_| "仅支持无凭据的 HTTPS 图片")?;
+    picture_request(&agent(), url.as_str())
+}
+
+fn picture_request(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
+    let mut response = agent
+        .get(url)
+        .header("Accept", "image/png,image/jpeg,image/webp,image/gif")
+        .call()
+        .map_err(|_| "无法加载网络图片")?;
+    if response.status().as_u16() != 200 {
+        return Err("无法加载网络图片".into());
+    }
+    response
+        .body_mut()
+        .with_config()
+        .limit(feedlearn_core::pictures::MAX_BYTES as u64)
+        .read_to_vec()
+        .map_err(|_| "图片读取失败或超过 8 MiB".into())
+}
+
 fn message(error: ureq::Error) -> String {
     match error {
         ureq::Error::BodyExceedsLimit(_) => "订阅超过 2 MiB 限制",
@@ -82,6 +105,50 @@ mod tests {
         net::TcpListener,
         thread,
     };
+
+    #[test]
+    fn image_load_is_independent_of_credentials_and_never_follows_redirects() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/image.png", server.local_addr().unwrap());
+        let handle = thread::spawn(move || {
+            for response in ["200 OK", "302 Found"] {
+                let (mut socket, _) = server.accept().unwrap();
+                let mut reader = BufReader::new(&socket);
+                loop {
+                    let mut header = String::new();
+                    assert!(reader.read_line(&mut header).unwrap() > 0);
+                    if header == "\r\n" {
+                        break;
+                    }
+                    let name = header.to_ascii_lowercase();
+                    assert!(
+                        !["referer:", "cookie:", "authorization:"]
+                            .iter()
+                            .any(|p| name.starts_with(p))
+                    );
+                }
+                write!(socket, "HTTP/1.1 {response}\r\nContent-Length: 4\r\nLocation: /other\r\nConnection: close\r\n\r\ndata").unwrap();
+            }
+        });
+        let client: ureq::Agent = ureq::Agent::config_builder()
+            .max_redirects(0)
+            .build()
+            .into();
+        assert_eq!(picture_request(&client, &address).unwrap(), b"data");
+        assert!(picture_request(&client, &address).is_err());
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn reject_non_https_and_credentialed_images_before_requests() {
+        for src in [
+            "http://example.org/x.png",
+            "file:///test",
+            "https://user@example.org/image",
+        ] {
+            assert!(picture(src).is_err());
+        }
+    }
 
     #[test]
     fn conditional_get_and_failed_responses_keep_offline_data() {

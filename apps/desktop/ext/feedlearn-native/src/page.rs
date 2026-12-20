@@ -1,8 +1,52 @@
-//! Render one explicitly selected source page. No paths or external viewers.
+//! Render a verified original from the current import or a local device association.
 use std::thread::JoinHandle;
-pub(super) type Render = JoinHandle<Result<Vec<u8>, String>>;
+pub(super) type Render = JoinHandle<Result<(Vec<u8>, Option<String>), String>>;
 
-pub(super) fn start(bytes: Vec<u8>, trail: String, body: String) -> Result<Render, String> {
+fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::{fs, io::Read, path::Component};
+    const ERROR: &str = "无法读取关联的 PDF，请重新关联原件";
+    if !path.is_absolute()
+        || !path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
+        || path.components().any(|p| matches!(p, Component::ParentDir))
+    {
+        return Err(ERROR.into());
+    }
+    #[cfg(windows)]
+    if !matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
+    {
+        return Err(ERROR.into());
+    }
+    for dir in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        let meta = fs::symlink_metadata(dir).map_err(|_| ERROR)?;
+        if meta.is_symlink() {
+            return Err(ERROR.into());
+        }
+        #[cfg(windows)]
+        if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+            return Err(ERROR.into());
+        }
+    }
+    if !path.is_file() {
+        return Err(ERROR.into());
+    }
+    let mut bytes = vec![];
+    fs::File::open(path)
+        .and_then(|f| {
+            f.take(feedlearn_pdf::MAX_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|_| ERROR)?;
+    Ok(bytes)
+}
+
+pub(super) fn start(
+    bytes: Vec<u8>,
+    link: Option<String>,
+    trail: String,
+    body: String,
+) -> Result<Render, String> {
     let page = feedlearn_core::pdf::page_number(&trail).ok_or("缺少原始页码")?;
     if bytes.len() > feedlearn_pdf::MAX_BYTES {
         return Err("PDF 文件超过 128 MiB".into());
@@ -11,12 +55,29 @@ pub(super) fn start(bytes: Vec<u8>, trail: String, body: String) -> Result<Rende
         .name("pdf-page".into())
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
+            let (bytes, linked) = if let Some(path) = link {
+                let file = if path.is_empty() {
+                    let Some(file) = super::folders::pick_path(false)? else {
+                        return Ok((vec![], None));
+                    };
+                    file
+                } else {
+                    std::path::PathBuf::from(path)
+                };
+                (
+                    read_local(&file)?,
+                    Some(file.to_string_lossy().into_owned()),
+                )
+            } else {
+                (bytes, None)
+            };
             let source = feedlearn_pdf::Source::load(&bytes).map_err(str::to_owned)?;
             if !source.contains(page, &body) {
                 return Err("所选文件的对应页与卡片内容不符，请重新选择原件".into());
             }
             drop(source);
             render(&bytes, (page - 1) as u32)
+                .map(|png| (png, linked))
                 .map_err(|_| "无法显示原页，请检查 PDF 或重新选择文件".into())
         })
         .map_err(|_| "无法启动原页预览".into())
@@ -62,7 +123,7 @@ fn render(bytes: &[u8], index: u32) -> windows::core::Result<Vec<u8>> {
     if !(0.1..=10.).contains(&ratio) {
         return Err(windows::core::Error::empty());
     }
-    let width = 1280f32.min(2200. / ratio);
+    let width = 1800f32.min(2800. / ratio);
     options.SetDestinationWidth(width as u32)?;
     options.SetDestinationHeight((width * ratio) as u32)?;
     let target = InMemoryRandomAccessStream::new()?;

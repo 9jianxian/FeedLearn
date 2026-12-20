@@ -99,8 +99,12 @@ impl Drop for Worker {
     }
 }
 
-#[cfg(windows)]
 pub(super) fn pick_folder() -> Result<Option<PathBuf>, String> {
+    pick_path(true)
+}
+
+#[cfg(windows)]
+pub(super) fn pick_path(folder: bool) -> Result<Option<PathBuf>, String> {
     use windows::Win32::{System::Com::*, UI::Shell::*};
     // A fresh STA owns the dialog. Release all COM objects and the shell string
     // on that thread, including the cancellation path.
@@ -111,8 +115,18 @@ pub(super) fn pick_folder() -> Result<Option<PathBuf>, String> {
         let picked = (|| -> windows::core::Result<PathBuf> {
             let dialog: IFileOpenDialog =
                 CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            let mode = if folder {
+                FOS_PICKFOLDERS
+            } else {
+                use windows::core::w;
+                dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
+                    pszName: w!("PDF"),
+                    pszSpec: w!("*.pdf"),
+                }])?;
+                FOS_FILEMUSTEXIST
+            };
             dialog.SetOptions(
-                dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT,
+                dialog.GetOptions()? | mode | FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT,
             )?;
             dialog.Show(None)?;
             let raw = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
@@ -130,6 +144,6 @@ pub(super) fn pick_folder() -> Result<Option<PathBuf>, String> {
 }
 
 #[cfg(not(windows))]
-pub(super) fn pick_folder() -> Result<Option<PathBuf>, String> {
+pub(super) fn pick_path(_folder: bool) -> Result<Option<PathBuf>, String> {
     Err("请直接输入完整路径".into())
 }

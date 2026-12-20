@@ -1,5 +1,6 @@
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
+import { createPictures } from "./features/reader/pictures";
 import { createOriginal } from "./features/reader/original";
 import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
 import { createTask } from "./features/task";
@@ -212,6 +213,7 @@ export function createReader(directory = process.dataDir ?? "") {
     const summary = summaries().byId.get(card.id);
     return summary === undefined ? card : { ...card, summary };
   });
+  const pictures = createPictures(db);
   const original = createOriginal(db, current);
   let pickedPdf: File | null = null;
   const recommendation = computed(() => nativeMessage(session().get(current()?.id ?? -1)?.reason ?? ""));
@@ -252,7 +254,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function close() {
     if (overlay() === "settings") storage.reset();
-    if (overlay() === "detail") original.clear();
+    if (overlay() === "detail") { original.clear(); pictures.clear(); }
     if (overlay() === "pdf" || overlay() === "pdfOptions" || draft()?.pdf) {
       pdf.clear();
       pickedPdf = null;
@@ -445,7 +447,9 @@ export function createReader(directory = process.dataDir ?? "") {
         cards().map((item) => (item.id === c.id ? { ...c, lastRead: Math.floor(Date.now() / 1000) } : item)),
       );
       selected.set(c.id);
+      if (!c.rss && /\.(md|markdown)$/i.test(c.name)) pictures.prepare(c.id, body());
       overlay.set("detail");
+      if (!c.rss && /\.pdf$/i.test(c.name)) void original.show();
     });
   }
   const pdf = createPdf(db, guard, (name, preview, report) => {
@@ -572,7 +576,7 @@ export function createReader(directory = process.dataDir ?? "") {
       const id = read<number>(
         db.save(data.name, data.text, data.revision, choiceJson(decisions())),
       );
-      if (data.pdf && pickedPdf) original.remember(data.name, pickedPdf);
+      if (data.pdf && pickedPdf) original.imported(data.name, pickedPdf);
       // A matched section can keep its id even when its body changes.
       const shelf = readIndex();
       resetCards(shelf.cards);
@@ -780,7 +784,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function afterRemoval(names: Set<string>) {
-    original.forget();
+    original.forget(names);
     const previous = current()?.id;
     const shelf = readIndex();
     const remaining = new Set(shelf.cards.map(c => c.id));
@@ -1041,7 +1045,7 @@ export function createReader(directory = process.dataDir ?? "") {
     close,
     pick,
     previewNote,
-    pdf, editPdf, returnPdf, original, sequence, sequential, quota, editQuota, saveQuota,
+    pdf, editPdf, returnPdf, original, pictures, sequence, sequential, quota, editQuota, saveQuota,
     save,
     transfer,
     shuffle,

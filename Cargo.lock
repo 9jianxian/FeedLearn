@@ -262,10 +262,11 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "feedlearn-core"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "chrono",
  "html5ever",
+ "percent-encoding",
  "pulldown-cmark",
  "roxmltree",
  "rusqlite",
@@ -279,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-http"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64",
  "feedlearn-core",
@@ -295,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-pdf"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "feedlearn-core",
  "lopdf",

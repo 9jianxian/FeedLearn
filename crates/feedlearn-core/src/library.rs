@@ -4,6 +4,7 @@ pub mod folder;
 mod matching;
 mod notes;
 pub mod pdf;
+pub mod pictures;
 mod profile;
 pub use notes::NoteInfo;
 pub mod transfer;

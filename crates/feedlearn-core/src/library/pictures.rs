@@ -1,0 +1,181 @@
+//! Resolve only Markdown image spans. Never follow paths from code or HTML.
+use super::{Error, Library, Result, folder::check_path};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use serde::Serialize;
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Block {
+    Text {
+        text: String,
+    },
+    Picture {
+        alt: String,
+        src: String,
+        host: Option<String>,
+        local: bool,
+    },
+}
+
+pub fn blocks(body: &str) -> Vec<Block> {
+    let mut out = Vec::new();
+    let mut offset = 0;
+    let mut events = Parser::new_ext(body, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS)
+        .into_offset_iter();
+    while let Some((event, span)) = events.next() {
+        let Event::Start(Tag::Image { dest_url, .. }) = event else {
+            continue;
+        };
+        if span.start < offset || out.len() >= 256 {
+            break;
+        }
+        let mut alt = String::new();
+        for (e, _) in events.by_ref() {
+            match e {
+                Event::End(TagEnd::Image) => break,
+                Event::Text(t) | Event::Code(t) => alt.push_str(&t),
+                _ => {}
+            }
+        }
+        let before = &body[offset..span.start];
+        if !before.trim().is_empty() {
+            out.push(Block::Text {
+                text: before.to_owned(),
+            });
+        }
+        let src = dest_url.into_string();
+        let host = super::feeds::feed_url(&src)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned));
+        let local = relative(&src).is_some();
+        out.push(Block::Picture {
+            alt,
+            src,
+            host,
+            local,
+        });
+        offset = span.end;
+    }
+    if offset < body.len() {
+        out.push(Block::Text {
+            text: body[offset..].to_owned(),
+        });
+    }
+    out
+}
+
+fn relative(src: &str) -> Option<String> {
+    if src.len() > 4096 {
+        return None;
+    }
+    let clean = percent_encoding::percent_decode_str(src.split(['?', '#']).next()?)
+        .decode_utf8()
+        .ok()?
+        .replace('\\', "/");
+    if clean.is_empty()
+        || clean.starts_with('/')
+        || clean.contains(':')
+        || clean.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(clean)
+}
+
+impl Library {
+    pub fn picture_document(&self, id: i64) -> Result<String> {
+        Ok(self.0.query_row("SELECT d.name FROM card c JOIN document d ON d.id=c.document_id
+            WHERE c.id=?1 AND c.archived=0 AND (lower(d.name) LIKE '%.md' OR lower(d.name) LIKE '%.markdown')
+            AND NOT EXISTS (SELECT 1 FROM rss_source WHERE document_id=d.id)",[id],|row|row.get(0))?)
+    }
+    pub fn picture_root(&self, id: i64) -> Result<Option<(PathBuf, PathBuf)>> {
+        let (root,relative): (Option<String>,Option<String>) = self.0.query_row(
+            "SELECT r.path,f.relative FROM card c LEFT JOIN folder_source f ON f.document_id=c.document_id
+             LEFT JOIN folder_root r ON r.id=f.root_id WHERE c.id=?1 AND c.archived=0", [id],
+            |row| Ok((row.get(0)?,row.get(1)?)))?;
+        Ok(root.zip(relative).map(|(root, file)| {
+            (
+                root.into(),
+                Path::new(&file)
+                    .parent()
+                    .unwrap_or(Path::new(""))
+                    .to_owned(),
+            )
+        }))
+    }
+}
+
+/// The selected/imported root is the upper bound, including for ../assets.
+pub fn local_bytes(root: &Path, parent: &Path, src: &str) -> Result<Vec<u8>> {
+    let src = relative(src).ok_or(Error::Folder)?;
+    let mut path = root.to_owned();
+    for component in parent.components().chain(Path::new(&src).components()) {
+        use std::path::Component::*;
+        match component {
+            CurDir => (),
+            ParentDir if path != root => {
+                path.pop();
+            }
+            Normal(name) if !name.to_string_lossy().contains([':', '\\']) => path.push(name),
+            _ => return Err(Error::Folder),
+        }
+    }
+    check_path(&path)?;
+    if !path.is_file()
+        || path.metadata()?.len() > MAX_BYTES as u64
+        || !path.canonicalize()?.starts_with(root.canonicalize()?)
+    {
+        return Err(Error::Folder);
+    }
+    let mut bytes = vec![];
+    std::fs::File::open(path)?
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::InvalidFile);
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn markdown_spans_keep_text_and_ignore_code() {
+        let parts = blocks(
+            "前\n\n![本地](img/a%20b.png)\n\n`![代码](skip)`\n\n![图][ref]\n\n[ref]: https://example.org/1.png\n",
+        );
+        assert!(matches!(&parts[0],Block::Text{text} if text.trim()=="前"));
+        assert!(matches!(&parts[1],Block::Picture{alt,local:true,..} if alt=="本地"));
+        assert!(matches!(&parts[2],Block::Text{text} if text.contains("代码")));
+        assert!(matches!(&parts[3],Block::Picture{host:Some(h),..} if h=="example.org"));
+        assert_eq!(blocks("~~~\n![ignore](x)\n~~~\n<img src='x'>").len(), 1);
+    }
+    #[test]
+    fn only_relative_images_below_the_selected_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(root.join("notes")).unwrap();
+        std::fs::write(root.join("图 1.png"), b"image").unwrap();
+        let read = |src: &str| local_bytes(&root, Path::new("notes"), src);
+        assert_eq!(read("../图%201.png").unwrap(), b"image");
+        for src in [
+            "../../test",
+            "%2e%2e/%2e%2e/test",
+            "file:///C:/a.png",
+            r"\\server\share\foo.png",
+            "/root.png",
+            "C:/a.png",
+            "https://example.org/x",
+            "x.png:stream",
+        ] {
+            assert!(read(src).is_err());
+        }
+    }
+}

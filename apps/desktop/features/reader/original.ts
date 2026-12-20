@@ -1,3 +1,4 @@
+import { pdfLinks } from "./linked";
 import { tr } from "../i18n";
 import { Picker, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
@@ -5,9 +6,10 @@ import type { Card } from "../../reader";
 import { read, reason } from "../native";
 import { pdfLimit } from "../import/pdf";
 
-// NSH grants a File, not a durable path. Keep only the most recently used
-// original for this session and verify the text at the requested physical page.
+// Keep a transient File for the most recent import. Only explicit links persist.
 export function createOriginal(db: Notebook, current: () => Card | undefined) {
+  const links = pdfLinks(db.storagePath());
+  const linked = signal(false);
   const url = signal("");
   const error = signal("");
   const busy = signal(false);
@@ -25,8 +27,37 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
     busy.set(false);
   }
   function remember(name: string, file: File) { cached = { name, file }; }
-  function forget() { clear(); cached = null; }
-  async function open(reselect = false) {
+  function imported(name: string, file: File) {
+    remember(name, file);
+    void links.remove(new Set([name])).catch(() => error.set(tr("无法保存原件关联")));
+  }
+  function forget(names?: Set<string>) {
+    clear();
+    if (!names || cached && names.has(cached.name)) cached = null;
+    void links.remove(names).catch(() => error.set(tr("无法保存原件关联")));
+  }
+  async function unlink() {
+    const card = current();
+    if (!card || busy()) return;
+    const token = generation;
+    busy.set(true);
+    try {
+      await links.remove(new Set([card.name]));
+      if (token === generation) linked.set(false);
+    } catch { if (token === generation) error.set(tr("无法保存原件关联")); }
+    finally { if (token === generation) busy.set(false); }
+  }
+  async function show() {
+    const card = current();
+    if (!card) return;
+    const token = generation;
+    linked.set(false);
+    const path = await links.get(card.name);
+    if (token !== generation || current()?.id !== card.id) return;
+    linked.set(!!path);
+    if (available()) void open(false, path);
+  }
+  async function open(associate = false, saved?: string) {
     const card = current();
     if (!card || card.rss || !/\.pdf$/i.test(card.name) || busy()) return;
     clear();
@@ -39,8 +70,10 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       error.set(reason(e));
     }
     try {
-      let file = !reselect && cached?.name === card.name ? cached.file : null;
-      if (!file) {
+      let file = cached?.name === card.name ? cached.file : null;
+      const path = associate ? "" : file ? undefined : saved ?? await links.get(name);
+      if (token !== generation) return;
+      if (path === undefined && !file) {
         const [picked] = await Picker.pickFiles({ multiple: false, maxSize: pdfLimit,
           filters: [{ name: tr("定位 PDF 原件"), extensions: ["pdf"] }] });
         if (token !== generation) return;
@@ -49,14 +82,24 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
         file = picked.file;
       }
       const original = file;
-      const buffer = await file.arrayBuffer();
-      if (token !== generation) return;
-      read(db.startPage(card.id, new Uint8Array(buffer)));
+      if (path !== undefined) read(db.linkedPage(card.id, path));
+      else if (file) {
+        const buffer = await file.arrayBuffer();
+        if (token !== generation) return;
+        read(db.startPage(card.id, new Uint8Array(buffer)));
+      }
       function poll() {
         if (token !== generation) return;
         try {
-          if (!read<boolean>(db.pollPage())) { timer = setTimeout(poll, 80); return; }
-          remember(name, original);
+          const result = read<null | false | { path: string | null }>(db.pollPage());
+          if (result === null) { timer = setTimeout(poll, 80); return; }
+          if (result === false) { busy.set(false); return; }
+          if (result.path && associate) {
+            cached = null;
+            void links.save(name, result.path).then(() => {
+              if (token === generation) linked.set(true);
+            }).catch(() => { if (token === generation) error.set(tr("无法保存原件关联")); });
+          } else if (original) remember(name, original);
           const png = db.takePage();
           const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
           aspectRatio.set(view.getUint32(16) / view.getUint32(20));
@@ -67,5 +110,6 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       poll();
     } catch (e) { failed(e); }
   }
-  return { url, aspectRatio, busy, error, open, remember, forget, clear };
+  const available = () => linked() || !!cached && cached.name === current()?.name;
+  return { show, linked, unlink, available, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
 }

@@ -99,8 +99,11 @@ impl Source {
         !body.trim().is_empty()
             && page > 0
             && self.ids.get(page - 1).is_some_and(|id| {
-                text::page(&self.doc, *id, &AtomicBool::new(false))
-                    .is_ok_and(|(text, _)| text.contains(body))
+                // Existing cards may still have the original drawing order.
+                [false, true].into_iter().any(|legacy| {
+                    text::page(&self.doc, *id, &AtomicBool::new(false), legacy)
+                        .is_ok_and(|(text, _)| text.contains(body))
+                })
             })
     }
 
@@ -138,7 +141,7 @@ impl Source {
         for (i, number) in selected.into_iter().enumerate() {
             check()?;
             let id = self.ids[number - 1];
-            match text::page(&self.doc, id, cancel) {
+            match text::page(&self.doc, id, cancel, false) {
                 Ok((body, _)) if body.is_empty() => result.empty.push(number),
                 Ok((body, columns)) => {
                     remaining = remaining.checked_sub(body.len()).ok_or(LARGE)?;
@@ -190,14 +193,27 @@ fn split(
                 boundary = Some(offset + ch.len_utf8());
             }
         }
-        let body = rest[..end].trim();
-        let title = body.lines().next().unwrap_or("").chars().take(40).collect();
+        let body = rest[..end].trim_end();
+        let first_line = body.lines().next().unwrap_or("");
+        let title = first_line
+            .strip_prefix("# ")
+            .and_then(|s| s.strip_suffix(" #"))
+            .or_else(|| {
+                first_line
+                    .strip_prefix("## ")
+                    .and_then(|s| s.strip_suffix(" ##"))
+            })
+            .unwrap_or(first_line)
+            .trim_start()
+            .chars()
+            .take(40)
+            .collect();
         out.push(Section {
             title,
             trail: format!("PDF · 第 {page} 页"),
             body: body.into(),
         });
-        rest = rest[end..].trim_start();
+        rest = rest[end..].trim_start_matches('\n');
     }
     let total = out.len() - first;
     if total > 1 {

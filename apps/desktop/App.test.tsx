@@ -164,8 +164,8 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   expect(app.texts()).toContain("Second page");
   await app.press("id:detail");
   await app.wait(350);
-  await app.press("id:pdf-original");
   await app.waitFor("id:pdf-image");
+  expect(app.shows("id:pdf-text")).toBe(true);
   const page = app.layout("id:pdf-image")!;
   expect(Math.abs(page.width / page.height - 0.75) < 0.01).toBe(true);
   await app.press("id:toggle-sidebar");
@@ -176,6 +176,10 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   await app.press("id:toggle-sidebar");
   await app.waitFor("id:sidebar");
   await app.press("id:pdf-text");
+  await app.waitFor("id:detail-scroll");
+  expect(app.texts()).toContain("Second page");
+  await app.press("id:pdf-original");
+  await app.waitFor("id:pdf-image");
   await app.press("id:close");
   await app.wait(350);
   await app.press("导入笔记");
@@ -559,4 +563,43 @@ test("search close and reopen discards the previous session", async () => {
   await app.waitFor("1 张匹配的卡片");
   await app.wait(200);
   expect(app.texts()).toContain("1 张匹配的卡片");
+});
+
+test("Markdown images are opt-in, local image selection and code are independent", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const content = "# 图片测试\n正文\n\n![说明](photos/1.png)\n\n![外链](https://example.org/photo.png)\n\n~~~\n![样例](skip.png)\n~~~";
+  app.onPick(() => [{ name: "图文.md", data: new TextEncoder().encode(content) }]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("确认导入");
+  await app.wait(350);
+  await app.press("id:detail");
+  await app.waitFor("加载网络图片");
+  expect(app.texts()).toContain("example.org");
+  expect(app.shows("id:picture-1")).toBe(false);
+  expect(app.shows("id:load-picture-4")).toBe(false);
+  const png = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,4,0,0,0,181,28,12,2,0,0,0,11,73,68,65,84,120,218,99,100,248,15,0,1,5,1,1,39,24,227,102,0,0,0,0,73,69,78,68,174,66,96,130]);
+  app.onPick(() => [{ name: "photo.png", data: png }]);
+  await app.press("id:picture-file-1");
+  await app.waitFor("id:picture-1");
+  expect(app.shows("id:load-picture-2")).toBe(true);
+  await app.press("id:close");
+  await app.press("id:detail");
+  expect(app.shows("id:picture-1")).toBe(false);
+});
+
+test("PDF link preferences are isolated and forget removed files", async () => {
+  const app = await open("./App.tsx", { width: 1050, height: 780, storage: {
+    "feedlearn.pdfLinks.v1:": JSON.stringify([["Guide.pdf", "Z:/missing/example.pdf"]]),
+  } });
+  const data = samplePdf(["BT /F 12 Tf (New revision) Tj ET"]);
+  app.onPick(() => [{ name: "Guide.pdf", data }]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("确认导入");
+  await app.wait(400);
+  await app.press("id:detail");
+  await app.waitFor("id:pdf-image");
+  expect(app.shows("id:pdf-locate")).toBe(true);
+  expect(app.storage()["feedlearn.pdfLinks.v1:"]).toBe(undefined);
 });

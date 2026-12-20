@@ -2,6 +2,7 @@ mod dav;
 mod folders;
 mod page;
 mod pdf;
+mod pictures;
 mod refresh;
 mod search;
 mod storage;
@@ -26,6 +27,7 @@ pub struct Notebook {
     pdf: pdf::Session,
     page: Option<page::Render>,
     image: Vec<u8>,
+    pictures: pictures::Pictures,
     search: Option<search::Search>,
     refresh: Option<refresh::Refresh>,
     import_plan: Option<feedlearn_core::transfer::ImportPlan>,
@@ -100,6 +102,7 @@ impl Notebook {
             pdf: Default::default(),
             page: None,
             image: vec![],
+            pictures: Default::default(),
             search: None,
             refresh: None,
             import_plan: None,
@@ -270,29 +273,75 @@ impl Notebook {
         })
     }
 
+    /// Split Markdown on real image events, leaving HTML and fenced code inert.
+    pub fn picture_blocks(&self, id: i32) -> String {
+        self.read(|db| Ok(feedlearn_core::pictures::blocks(&db.detail(id.into())?)))
+    }
+    /// Authorize one image by card and span, never an arbitrary URL or path.
+    pub fn start_picture(&mut self, id: i32, index: u32, choose: bool) -> String {
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| self.pictures.start(db, id.into(), index as usize, choose)),
+        )
+    }
+    /// Retrieve validated image dimensions when the worker completes.
+    pub fn poll_picture(&mut self) -> String {
+        reply(self.pictures.poll())
+    }
+    /// Consume the image bytes once.
+    pub fn take_picture(&mut self) -> Vec<u8> {
+        self.pictures.take()
+    }
+    /// Discard an outstanding load and its result.
+    pub fn cancel_picture(&mut self) {
+        self.pictures.cancel()
+    }
+
+    /// Validate a manually chosen replacement image before displaying it.
+    pub fn inspect_picture(&self, bytes: Vec<u8>) -> String {
+        reply(pictures::metadata(&bytes))
+    }
+
     /// Verify a source PDF against the selected card and render its original page.
     pub fn start_page(&mut self, id: i32, bytes: Vec<u8>) -> String {
         self.cancel_page();
         reply((|| -> Result<(), String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
             let (trail, body) = db.pdf_card(id.into()).map_err(|e| e.to_string())?;
-            self.page = Some(page::start(bytes, trail, body)?);
+            self.page = Some(page::start(bytes, None, trail, body)?);
             Ok(())
         })())
     }
+    /// Verify a device-only PDF association. An empty path explicitly opens the native picker.
+    pub fn linked_page(&mut self, id: i32, path: String) -> String {
+        self.cancel_page();
+        reply((|| -> Result<(), String> {
+            let db = self.db.as_ref().map_err(Clone::clone)?;
+            let (trail, body) = db.pdf_card(id.into()).map_err(|e| e.to_string())?;
+            self.page = Some(page::start(vec![], Some(path), trail, body)?);
+            Ok(())
+        })())
+    }
+
     /// Report whether the page image is ready to collect.
     pub fn poll_page(&mut self) -> String {
-        reply((|| -> Result<bool, String> {
+        reply((|| -> Result<serde_json::Value, String> {
             if !self.page.as_ref().ok_or("原页预览已关闭")?.is_finished() {
-                return Ok(false);
+                return Ok(serde_json::Value::Null);
             }
-            self.image = self
+            let (image, link) = self
                 .page
                 .take()
                 .unwrap()
                 .join()
                 .map_err(|_| "无法显示原页")??;
-            Ok(true)
+            if image.is_empty() {
+                return Ok(json!(false));
+            }
+            self.image = image;
+            Ok(json!({"path":link}))
         })())
     }
     /// Consume the rendered PNG for the current preview.

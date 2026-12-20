@@ -1,7 +1,8 @@
 import { displayTrail, tr } from "../i18n";
 import { Image, Text, View, Scroll } from "nsh";
-import { TextView } from "nsh/base";
-import { Button, inlineRow as row, small, safe, box, palette } from "../../Ui";
+import { MarkdownBody } from "./MarkdownBody";
+import { PdfText } from "./PdfText";
+import { Button, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
@@ -17,11 +18,13 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             {r.original.url() ? (
               <Button id="pdf-text" label={tr("返回文字")} press={r.original.clear} />
             ) : (
-              <Button id="pdf-original" label={r.original.busy() ? tr("正在定位…") : tr("查看原页")}
+              <Button id="pdf-original" label={r.original.busy() ? tr("正在渲染原页…") : tr("查看原页")}
                 press={() => void r.original.open()} disabled={r.original.busy()} />
             )}
-            <Button id="pdf-locate" label={tr("重新选择原件")} press={() => void r.original.open(true)} disabled={r.original.busy()} />
-            <Text style={{ ...small(), flex: 1 }}>{tr("原件仅在本次会话中使用")}</Text>
+            {r.original.linked()
+              ? <Button id="pdf-unlink" label={tr("取消关联")} press={() => void r.original.unlink()} disabled={r.original.busy()} />
+              : <Button id="pdf-locate" label={tr("关联原件")} press={() => void r.original.open(true)} disabled={r.original.busy()} />}
+            <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : "") : tr("关联后将在本机记住原件路径")}</Text>
           </View>
           {r.original.error() ? <Text style={{ ...small(), color: palette().warning }}>{r.original.error()}</Text> : null}
         </View>
@@ -41,30 +44,14 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             onError={() => { r.original.clear(); r.original.error.set(tr("无法显示原页，请重新选择原件")); }} />
         </Scroll>
       ) : (
+      r.original.busy() ? <View style={{ flex: 1 }} /> :
       <Scroll testID="detail-scroll" style={{ flex: 1 }}>
-        {r.current()?.rss || /\.(txt|pdf)$/i.test(r.current()?.name ?? "") ? (
-          <Text
-            style={{
-              userSelect: "text",
-              ...r.appearance.type(compact()), color: palette().ink,
-            }}
-          >
-            {r.body()}
-          </Text>
+        {r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
+          <Text style={{ userSelect: "text", ...r.appearance.type(compact()), color: palette().ink }}>{r.body()}</Text>
+        ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
+          <PdfText r={r} compact={compact} />
         ) : (
-          <TextView
-            selectable
-            markdown={r.body()}
-            options={safe}
-            styles={{
-              root: { ...r.appearance.type(compact()), color: palette().ink },
-              codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
-              codeBlockCode: {
-                color: "#eef0fb",
-                ...r.appearance.type(compact(), true),
-              },
-            }}
-          />
+          <MarkdownBody r={r} compact={compact} />
         )}
       </Scroll>
       )}

@@ -147,7 +147,9 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             <View testID="summary" style={{ flex: 1, overflow: "hidden" }}>
               {r.current()?.rss || /\.(txt|pdf)$/i.test(r.current()?.name ?? "") ? (
                 <Text style={{ ...r.appearance.type(compact()), color: palette().ink }}>
-                  {r.current()?.summary}
+                  {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "")
+                    ? r.current()?.summary?.replace(/^(#{1,2}) (.+) \1$/gm, "$2").replace(/^    /gm, "")
+                    : r.current()?.summary}
                 </Text>
               ) : (
                 <TextView

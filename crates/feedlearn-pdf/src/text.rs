@@ -9,6 +9,9 @@ use std::{
 struct Line {
     text: String,
     point: Option<(f32, f32)>,
+    height: f32,
+    mono: bool,
+    bold: bool,
 }
 
 fn show(encoding: &Encoding<'_>, obj: &Object, line: &mut String) -> Result<(), ()> {
@@ -33,6 +36,7 @@ pub(super) fn page(
     doc: &Document,
     id: ObjectId,
     cancel: &AtomicBool,
+    legacy: bool,
 ) -> Result<(String, bool), ()> {
     let bytes = doc
         .get_page_content_with_limit(id, STREAM_LIMIT)
@@ -42,6 +46,11 @@ pub(super) fn page(
     let mut encodings = BTreeMap::new();
     let mut font = None;
     let mut stack = Vec::new();
+    let mut matrix = (1f32, 1f32, 0f32, 0f32);
+    let mut position = None;
+    let mut scale = (1f32, 1f32);
+    let mut leading = 0f32;
+    let mut font_size = 0f32;
     let mut lines = vec![];
     let mut line = Line::default();
     let mut size = 0;
@@ -58,6 +67,7 @@ pub(super) fn page(
         };
         let operator = op.operator.as_str();
         let new_line = match operator {
+            "Tm" if !legacy => true,
             "Td" | "TD" => point(0).is_some_and(|(_, dy)| dy.abs() > 0.5),
             "Tm" => match (line.point, point(4)) {
                 (Some((x, y)), Some((a, b))) => (y - b).abs() > 0.5 || (a - x).abs() > 140.,
@@ -77,12 +87,81 @@ pub(super) fn page(
             }
         }
         match operator {
-            "q" => stack.push(font),
-            "Q" => font = stack.pop().unwrap_or(None),
-            "Tm" => line.point = point(4),
-            "Tf" => font = args.first().and_then(|o| o.as_name().ok()),
+            "q" => stack.push((font, font_size, matrix, leading)),
+            "Q" => {
+                if let Some(state) = stack.pop() {
+                    (font, font_size, matrix, leading) = state;
+                }
+            }
+            "cm" => {
+                let ((a, b), (c, d), (x, y)) = (
+                    point(0).ok_or(())?,
+                    point(2).ok_or(())?,
+                    point(4).ok_or(())?,
+                );
+                let (sx, sy, tx, ty) = matrix;
+                matrix = if b != 0. || c != 0. {
+                    (0., 0., 0., 0.)
+                } else {
+                    (sx * a, sy * d, tx + sx * x, ty + sy * y)
+                };
+            }
+            "BT" => {
+                position = None;
+                scale = (1., 1.);
+            }
+            "Tm" => {
+                if legacy {
+                    line.point = point(4);
+                }
+                let ((a, b), (c, d)) = (point(0).ok_or(())?, point(2).ok_or(())?);
+                scale = if b != 0. || c != 0. { (0., 0.) } else { (a, d) };
+                position = point(4);
+            }
+            "TL" => leading = args.first().and_then(|v| v.as_float().ok()).unwrap_or(0.),
+            "Td" | "TD" => {
+                let (dx, dy) = point(0).ok_or(())?;
+                let (x, y) = position.unwrap_or((0., 0.));
+                position = Some((x + scale.0 * dx, y + scale.1 * dy));
+                if operator == "TD" {
+                    leading = -dy;
+                }
+            }
+            "T*" => position = advance(position, leading * scale.1),
+            "Tf" => {
+                font = args.first().and_then(|o| o.as_name().ok());
+                font_size = args.get(1).and_then(|o| o.as_float().ok()).unwrap_or(0.);
+            }
             "Tj" | "TJ" | "'" | "\"" => {
                 let name = font.ok_or(())?;
+                if !legacy && line.text.is_empty() {
+                    if matches!(operator, "'" | "\"") {
+                        position = advance(position, leading * scale.1);
+                    }
+                    let (sx, sy, tx, ty) = matrix;
+                    line.height = (font_size * scale.1 * sy).abs();
+                    line.point =
+                        position
+                            .map(|(x, y)| (tx + sx * x, ty + sy * y))
+                            .filter(|(x, y)| {
+                                x.is_finite()
+                                    && y.is_finite()
+                                    && sx > 0.
+                                    && scale.0 > 0.
+                                    && (0.1..=1000.).contains(&line.height)
+                            });
+                    if let Some(base) = fonts
+                        .get(name)
+                        .and_then(|f| f.get(b"BaseFont").ok())
+                        .and_then(|v| v.as_name().ok())
+                    {
+                        let family = String::from_utf8_lossy(base).to_ascii_lowercase();
+                        line.mono = ["mono", "courier", "consol", "menlo", "fixedsys"]
+                            .iter()
+                            .any(|s| family.contains(s));
+                        line.bold = family.contains("bold");
+                    }
+                }
                 let enc = match encodings.entry(name) {
                     std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                     std::collections::btree_map::Entry::Vacant(e) => {
@@ -106,10 +185,22 @@ pub(super) fn page(
     if !line.text.trim().is_empty() {
         lines.push(line);
     }
+    if !legacy {
+        lines = visual_rows(lines);
+    }
     let columns = order_columns(&mut lines);
+    if !legacy {
+        style_rows(&mut lines);
+    }
     let text = lines
         .iter()
-        .map(|l| l.text.trim())
+        .map(|l| {
+            if !legacy && l.mono {
+                l.text.trim_end()
+            } else {
+                l.text.trim()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let bad = text
@@ -150,4 +241,87 @@ fn order_columns(lines: &mut [Line]) -> bool {
     }
     lines.sort_by_key(|l| l.point.is_some_and(|(x, _)| x > left + 70.));
     true
+}
+
+fn advance(point: Option<(f32, f32)>, distance: f32) -> Option<(f32, f32)> {
+    if distance == 0. {
+        None
+    } else {
+        point.map(|(x, y)| (x, y - distance))
+    }
+}
+
+// Several fonts often draw on one baseline. Keep unpositioned or rotated
+// pages in drawing order rather than guessing a horizontal reading order.
+fn visual_rows(mut runs: Vec<Line>) -> Vec<Line> {
+    if runs.iter().any(|r| r.point.is_none()) {
+        return runs;
+    }
+    runs.sort_by(|a, b| b.point.unwrap().1.total_cmp(&a.point.unwrap().1));
+    let mut rows: Vec<Line> = Vec::new();
+    let mut start = 0;
+    while start < runs.len() {
+        let y = runs[start].point.unwrap().1;
+        let tolerance = (runs[start].height * 0.15).clamp(0.5, 3.);
+        let mut end = start + 1;
+        while end < runs.len() && (runs[end].point.unwrap().1 - y).abs() <= tolerance {
+            end += 1;
+        }
+        runs[start..end].sort_by(|a, b| a.point.unwrap().0.total_cmp(&b.point.unwrap().0));
+        let mut right = f32::NEG_INFINITY;
+        for part in &mut runs[start..end] {
+            let x = part.point.unwrap().0;
+            let gap = x - right;
+            let width = part
+                .text
+                .chars()
+                .map(|c| if c.is_ascii() { 0.55 } else { 1. })
+                .sum::<f32>()
+                * part.height;
+            if gap > part.height * 2.5 {
+                rows.push(std::mem::take(part));
+            } else if let Some(row) = rows.last_mut() {
+                if gap > part.height * 0.22
+                    && !row.text.ends_with(' ')
+                    && !part.text.starts_with(' ')
+                {
+                    row.text.push(' ');
+                }
+                row.text.push_str(&part.text);
+                row.height = row.height.max(part.height);
+                row.bold |= part.bold;
+                row.mono |= part.mono;
+            }
+            right = x + width;
+        }
+        start = end;
+    }
+    rows
+}
+
+// Only record heading and indented-code notation. Never execute markup in a PDF.
+fn style_rows(rows: &mut [Line]) {
+    let base = rows
+        .iter()
+        .filter(|r| r.point.is_some() && !r.bold)
+        .map(|r| r.height)
+        .filter(|v| *v >= 5.)
+        .reduce(f32::min)
+        .unwrap_or(0.);
+    for row in rows {
+        if row.point.is_none() {
+            continue;
+        }
+        if row.mono {
+            row.text.insert_str(0, "    ");
+        } else if row.text.chars().take(101).count() <= 100 && base > 0. {
+            if row.height >= base * 1.85 {
+                row.text.insert_str(0, "# ");
+                row.text.push_str(" #");
+            } else if row.height >= base * 1.3 || row.bold && row.height >= base * 1.08 {
+                row.text.insert_str(0, "## ");
+                row.text.push_str(" ##");
+            }
+        }
+    }
 }

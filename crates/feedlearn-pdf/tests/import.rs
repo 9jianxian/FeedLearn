@@ -9,6 +9,9 @@ fn pdf(pages: &[&str]) -> Vec<u8> {
     let latin = doc.add_object(dictionary! {
         "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
     });
+    let mono = doc.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Courier",
+    });
     let chinese = doc.add_object(dictionary! {
         "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "STSong-Light",
         "Encoding" => "UniGB-UCS2-H",
@@ -19,7 +22,7 @@ fn pdf(pages: &[&str]) -> Vec<u8> {
         let id = doc.add_object(dictionary! {
             "Type" => "Page", "Parent" => tree, "Contents" => stream,
             "MediaBox" => vec![0.into(),0.into(),600.into(),800.into()],
-            "Resources" => dictionary! {"Font" => dictionary! {"F" => latin, "C" => chinese}},
+            "Resources" => dictionary! {"Font" => dictionary! {"F" => latin, "C" => chinese, "M" => mono}},
         });
         ids.push(id.into());
     }
@@ -315,4 +318,27 @@ fn six_thousand_pages_can_be_selected_without_decoding_skipped_pages() {
         .unwrap();
     assert_eq!(progress, [(0, 2), (1, 2), (2, 2)]);
     assert_eq!(data.sections[1].trail, "PDF · 第 6000 页");
+}
+
+#[test]
+fn markdown_export_reassembles_mixed_fonts_and_styles_in_visual_order() {
+    let page = "q 1 0 0 -1 0 800 cm \
+        BT /C 28 Tf 1 0 0 -1 40 60 Tm <4E003001> Tj ET \
+        BT /F 28 Tf 1 0 0 -1 96 60 Tm (Windows) Tj ET \
+        BT /C 28 Tf 1 0 0 -1 204 60 Tm <7CFB7EDF> Tj ET \
+        BT /F 20 Tf 1 0 0 -1 40 156 Tm (2. Notes) Tj ET \
+        BT /M 12 Tf 1 0 0 -1 54 120 Tm (let x = 1;) Tj ET \
+        BT /F 20 Tf 1 0 0 -1 40 95 Tm (1. Files) Tj ET Q";
+    let data = pdf(&[page]);
+    let result = extract(&data, &AtomicBool::new(false), |_, _| {}).unwrap();
+    let first = &result.sections[0];
+    assert_eq!(first.title, "一、Windows系统");
+    assert_eq!(
+        first.body,
+        "# 一、Windows系统 #\n## 1. Files ##\n    let x = 1;\n## 2. Notes ##"
+    );
+    let source = feedlearn_pdf::Source::load(&data).unwrap();
+    assert!(source.contains(1, &first.body));
+    assert!(source.contains(1, "一、\nWindows\n系统\n2. Notes\nlet x = 1;\n1. Files"));
+    assert!(!source.contains(1, "unrelated text"));
 }
