@@ -10,6 +10,7 @@ const controls = [
   "later",
   "nav-dismissed",
   "backup",
+  "feeds",
   "search",
   "detail",
   "favorite",

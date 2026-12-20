@@ -1,4 +1,4 @@
-import { batch, computed, signal, Picker } from "nsh";
+import { batch, computed, signal, Picker, openUrl } from "nsh";
 import process from "process";
 import { Notebook } from "feedlearn-native";
 
@@ -6,6 +6,7 @@ export type Card = {
   id: number;
   name: string;
   sample: boolean;
+  rss: boolean;
   title: string;
   summary: string;
   trail: string;
@@ -20,6 +21,7 @@ type Shelf = { cards: Card[]; current: number | null };
 // [id,documentId,title,trail,flags,lastRead]. Flags: favorite=1, mastered=2, dismissed=4, later=8.
 type IndexShelf = {
   documents: [number, string, boolean][];
+  subscriptions: number[];
   cards: [number, number, string, string, number, number | null][];
   current: number | null;
 };
@@ -76,7 +78,12 @@ type FolderScan = { root: string; items: FolderEntry[] };
 type Draft = { name: string; text: string; revision: number; titles: string[] };
 type SearchRow = Pick<Card, "id" | "title" | "name" | "summary">;
 type SearchPage = { page: number; total: number; pages: number; rows: SearchRow[] };
-export type Mode = "smart" | "later" | "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
+type Subscription = {
+  id: number; name: string; title: string; host: string; checked: number | null;
+  enabled: boolean; error: string | null; count: number;
+};
+type Refresh = { total: number; completed: number; added: number; failed: number };
+export type Mode = "mixed" | "articles" | "notes" | "smart" | "later" | "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
 type Flag = "later" | "favorite" | "mastered" | "dismissed";
 
 const read = <T>(json: string): T => {
@@ -92,6 +99,7 @@ export function createReader(directory = process.dataDir ?? "") {
     // Startup needs identities and states for every card, but only the card on
     // screen needs its Markdown summary. Keep the rest out of the first frame.
     const index = read<IndexShelf>(db.index());
+    const feeds = new Set(index.subscriptions);
     const documents = new Map(index.documents.map((document) => [document[0], document] as const));
     const shelf: Shelf = {
       current: index.current,
@@ -102,6 +110,7 @@ export function createReader(directory = process.dataDir ?? "") {
           id,
           name: document[1],
           sample: document[2],
+          rss: feeds.has(documentId),
           title,
           summary: "",
           trail,
@@ -139,8 +148,14 @@ export function createReader(directory = process.dataDir ?? "") {
   const selected = signal<number | null>(initial.current);
   const message = signal(failure);
   const overlay = signal<
-    "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
+    "feeds" | "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >(failure ? "message" : "");
+  const subscriptions = signal<Subscription[]>([]);
+  const address = signal("");
+  const refreshStatus = signal("");
+  const refreshing = signal(false);
+  const article = signal<string | null>(null);
+  let refreshTimer: number | undefined;
   const folderPath = signal("");
   const roots = signal<string[]>([]);
   const scanning = signal(false);
@@ -177,15 +192,16 @@ export function createReader(directory = process.dataDir ?? "") {
   let noticeTimer: number | undefined;
   const sources = computed(() => {
     const counts = new Map<string, number>();
-    for (const card of cards()) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
+    for (const card of cards()) if (!card.rss) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
     return Array.from(counts, ([name, count]) => ({ name, count }));
   });
   const visible = computed(() => {
     const filter = mode();
     const order = shuffled();
-    const ranked = filter === "smart" ? session() : null;
+    const ranked = filter === "smart" || filter === "mixed" || filter === "articles" ? session() : null;
     const list = cards().filter((c) => {
-      if (filter === "smart") return !c.dismissed && !!ranked?.has(c.id);
+      if (filter === "notes") return !c.rss && !c.dismissed;
+      if (filter === "smart" || filter === "mixed" || filter === "articles") return !c.dismissed && !!ranked?.has(c.id);
       if (filter === "file") return c.name === source();
       if (filter === "feed") return !c.dismissed;
       if (filter === "history") return c.lastRead !== null;
@@ -243,6 +259,8 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function close() {
+    if (overlay() === "feeds" && refreshing()) stopRefresh();
+    article.set(null);
     if (overlay() === "search") {
       clearTimeout(searchTimer);
       db.cancelSearch();
@@ -342,6 +360,15 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function choose(which: Mode, name = "", id: number | null = null) {
     let ranked = new Map<number, { rank: number; reason: string }>();
+    if (which === "mixed" || which === "articles") {
+      try {
+        const ids = read<number[]>(db.streamIds(which === "mixed"));
+        ranked = new Map(ids.map((id, rank) => [id, { rank, reason: "" }] as const));
+      } catch (e) {
+        notify(reason(e));
+        return;
+      }
+    }
     if (which === "smart") {
       try {
         const rows = read<[number, string][]>(db.recommendations());
@@ -404,6 +431,7 @@ export function createReader(directory = process.dataDir ?? "") {
     guard(() => {
       ensureSummary(c);
       body.set(read<string>(db.detail(c.id)));
+      article.set(c.rss ? read<string | null>(db.articleLink(c.id)) : null);
       read(db.mark(c.id, "read", true));
       cards.set(
         cards().map((item) => (item.id === c.id ? { ...c, lastRead: Math.floor(Date.now() / 1000) } : item)),
@@ -638,6 +666,105 @@ export function createReader(directory = process.dataDir ?? "") {
     toggle: toggleFile, review: reviewFile, apply: applyFolder,
     selectAll: () => selectedFiles.set(new Set(selectedFiles().size === available().length ? [] : available())),
   };
+  function loadFeeds() {
+    subscriptions.set(read<Subscription[]>(db.subscriptions()));
+  }
+  function openFeeds() {
+    if (overlay()) return;
+    guard(() => {
+      loadFeeds();
+      address.set("");
+      refreshStatus.set("");
+      notice.set("");
+      overlay.set("feeds");
+    });
+  }
+  function feedAction(action: () => void) {
+    if (refreshing()) return;
+    try {
+      action();
+      loadFeeds();
+    } catch (e) {
+      refreshStatus.set(reason(e));
+    }
+  }
+  function addFeed() {
+    if (!address().trim()) return;
+    feedAction(() => {
+      read(db.subscribe(address().trim()));
+      address.set("");
+      refreshStatus.set("已添加，点击刷新获取摘要");
+    });
+  }
+  function enableFeed(source: Subscription) {
+    feedAction(() => {
+      read(db.setSubscription(source.id, !source.enabled));
+      refreshStatus.set(source.enabled ? "已停订，保留本地摘要和标记" : "已恢复订阅");
+    });
+  }
+  function reloadFeeds() {
+    const old = current();
+    const shelf = readIndex();
+    batch(() => {
+      resetCards(shelf.cards);
+      if (old && mode() === "file" && old.rss) {
+        source.set(shelf.cards.find(c => c.id === old.id)?.name ?? old.name);
+      }
+      if (old) selected.set(old.id);
+    });
+    const c = current();
+    if (c) ensureSummary(c);
+    loadFeeds();
+  }
+  function finishRefresh(status: string) {
+    clearTimeout(refreshTimer);
+    db.stopRefresh();
+    refreshing.set(false);
+    refreshStatus.set(status);
+    try { reloadFeeds(); } catch (e) { refreshStatus.set(reason(e)); }
+  }
+  function stopRefresh() {
+    finishRefresh("已停止，已完成的更新保留");
+  }
+  function pollRefresh() {
+    if (!refreshing()) return;
+    try {
+      const p = read<Refresh>(db.pollRefresh());
+      if (p.completed === p.total) {
+        finishRefresh("刷新完成 · 新增 " + p.added + " 篇 · 失败 " + p.failed + " 个源");
+        return;
+      }
+      refreshStatus.set("正在刷新 · 已完成 " + p.completed + " / " + p.total);
+      refreshTimer = setTimeout(pollRefresh, 100);
+    } catch (e) {
+      finishRefresh(reason(e));
+    }
+  }
+  function refresh(id = 0) {
+    if (refreshing()) return;
+    try {
+      read(db.startRefresh(id));
+      refreshing.set(true);
+      pollRefresh();
+    } catch (e) {
+      refreshStatus.set(reason(e));
+    }
+  }
+  async function openArticle() {
+    const url = article();
+    if (!url || overlay() !== "detail") return;
+    try {
+      if (!(await openUrl(url)).opened) notify("未能打开原文，可在详情中复制链接");
+    } catch {
+      notify("未能打开原文，可在详情中复制链接");
+    }
+  }
+  const feeds = {
+    open: openFeeds, subscriptions, address, status: refreshStatus, refreshing, add: addFeed,
+    enable: enableFeed, refresh, stop: stopRefresh, article, openArticle,
+    read: (mode: "mixed" | "articles" | "notes") => choose(mode),
+    source: (name: string) => choose("file", name),
+  };
   function openArchives() {
     if (overlay()) return;
     guard(() => {
@@ -687,7 +814,7 @@ export function createReader(directory = process.dataDir ?? "") {
     guard(() => notify("已创建本地数据库快照\n\n" + read<string>(db.backup())));
   }
   function shuffle() {
-    if (mode() === "smart") return choose("smart");
+    if (mode() === "smart" || mode() === "mixed" || mode() === "articles") return choose(mode());
     if (shuffled()) {
       shuffled.set(null);
       return;
@@ -698,6 +825,7 @@ export function createReader(directory = process.dataDir ?? "") {
     move(1);
   }
   return {
+    feeds,
     folder,
     folderItem,
     leaveFile,

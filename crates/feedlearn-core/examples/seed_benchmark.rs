@@ -149,6 +149,22 @@ fn run() -> Result<()> {
         )?;
         fs::write(&file, "# 新章节\n不同的内容")?;
 
+        // Offline fixture. Never contact the example domain.
+        let url = "https://example.org/feed";
+        let source = library.subscribe(url)?;
+        let job = library.refresh_requests(Some(source))?.pop().unwrap();
+        let xml = r#"<rss version="2.0"><channel><title>开发者周刊</title>
+        <item><guid>one</guid><title>离线阅读的实践</title><description><![CDATA[<p>用本地缓存保留阅读进度。</p><img src="/pixel">]]></description><link>/post</link></item>
+        <item><guid>two</guid><title>分层测试指南</title><description>用合成样本覆盖异常路径。</description></item></channel></rss>"#;
+        library.apply_refresh(
+            &job,
+            Ok(feedlearn_core::feeds::Response::Fresh {
+                feed: feedlearn_core::feeds::parse_feed(xml.as_bytes(), url)?,
+                etag: None,
+                modified: None,
+            }),
+        )?;
+
         let name = "界面压力测试.md";
         let text = visual_note();
         let preview = library.preview(name, &text)?;

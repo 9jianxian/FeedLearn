@@ -278,3 +278,25 @@ test("full text search pages and cancellation", async () => {
   expect(app.texts()).toContain("分页条目25");
   expect(app.shows("id:query")).toBe(false);
 });
+
+test("reader subscription controls stay local until explicitly refreshed", async () => {
+  const app = await open("./App.tsx", { width: 890, height: 660 });
+  await app.press("id:feeds");
+  await app.waitFor("还没有订阅");
+  await app.type("id:feed-url", "file:///a");
+  await app.press("id:feed-add");
+  await app.waitFor("请使用不含账号密码的 HTTPS 订阅地址");
+  await app.clear("id:feed-url");
+  await app.type("id:feed-url", "https://example.org/news.xml");
+  await app.press("id:feed-add");
+  await app.waitFor("已添加，点击刷新获取摘要");
+  expect(app.texts()).toContain("0 篇");
+  await app.press("id:feed-toggle-0");
+  await app.waitFor("恢复订阅");
+  expect(app.shows("id:feed-fetch-0")).toBe(false);
+  await app.press("id:feed-toggle-0");
+  await app.waitFor("停订");
+  await app.press("id:feed-notes");
+  await app.waitFor("本地笔记");
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+});

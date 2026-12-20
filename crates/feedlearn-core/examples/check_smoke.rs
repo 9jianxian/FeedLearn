@@ -7,7 +7,7 @@ fn main() -> rusqlite::Result<()> {
     let integrity: String = db.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     assert_eq!(integrity, "ok");
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    assert_eq!(version, 3, "search and review migration must be installed");
+    assert_eq!(version, 4, "feed migration must be installed");
     let count: i64 = db.query_row(
         "SELECT count(*) FROM card c JOIN document d ON c.document_id=d.id
          JOIN card_state s ON s.card_id=c.id WHERE d.sample=1 AND c.archived=0",

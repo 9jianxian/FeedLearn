@@ -1,9 +1,14 @@
 {
   "name": "FeedLearn",
   "id": "io.github.9jianxian.feedlearn",
-  "version": "0.3.0",
-  "build": 8,
+  "version": "0.4.0",
+  "build": 9,
   "singleInstance": true,
+  "capabilities": {
+    "windows": { "kinds": ["normal"], "max": 1 },
+    "picker": true,
+    "openUrl": { "schemes": ["https", "http"] }
+  },
   "dependencies": {
     "feedlearn-native": { "path": "ext/feedlearn-native" }
   }

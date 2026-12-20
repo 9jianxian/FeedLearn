@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v3"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v4"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,7 +40,7 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 3);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 4);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
@@ -64,7 +64,7 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=4").unwrap();
+    db.execute_batch("PRAGMA user_version=5").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
 }
 
@@ -109,7 +109,7 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
     for entry in std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v3"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v4"))
     {
         let copy = Connection::open(entry.path()).unwrap();
         assert_eq!(version(&copy), 2);
@@ -119,4 +119,42 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
             7
         );
     }
+}
+
+#[test]
+fn v3_upgrade_preserves_search_and_rolls_back_failed_schema() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("old.db");
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("../migrations/001.sql"))
+        .unwrap();
+    db.execute_batch(include_str!("../migrations/002.sql"))
+        .unwrap();
+    db.execute_batch(include_str!("../migrations/003.sql"))
+        .unwrap();
+    db.execute_batch("INSERT INTO document(id,name) VALUES(1,'a.md'); INSERT INTO card VALUES(7,1,0,'a','','全文检索',0);
+        INSERT INTO card_state(card_id,later) VALUES(7,1);
+        CREATE TABLE rss_item(dummy INTEGER);").unwrap();
+    assert!(Library::open(&path).is_err());
+    assert_eq!(version(&db), 3);
+    assert!(db.prepare("SELECT * FROM rss_source").is_err());
+    db.execute_batch("DROP TABLE rss_item").unwrap();
+    drop(db);
+    drop(Library::open(&path).unwrap());
+    let db = Library::open(&path).unwrap();
+    assert_eq!(db.index().unwrap().cards[0].4, 8);
+    assert_eq!(
+        db.search_page(&db.search("全文检索").unwrap(), 0)
+            .unwrap()
+            .rows[0]
+            .id,
+        7
+    );
+    assert!(db.subscriptions().unwrap().is_empty());
+    let snapshot = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v4"))
+        .unwrap();
+    assert_eq!(version(&Connection::open(snapshot.path()).unwrap()), 3);
 }

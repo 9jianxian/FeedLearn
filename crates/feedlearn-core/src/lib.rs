@@ -2,6 +2,7 @@
 mod library;
 mod parse;
 pub use library::discovery::{Recommendation, SearchHits, SearchPage};
+pub use library::feeds;
 pub use library::folder::{FileChange, FolderChoice, FolderDraft, FolderItem, FolderScan};
 pub use library::{
     Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
@@ -14,6 +15,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("请使用不含账号密码的 HTTPS 订阅地址")]
+    FeedUrl,
+    #[error("该订阅已存在，请在列表中刷新或恢复订阅")]
+    FeedExists,
+    #[error("需要有效的 UTF-8 RSS 2.0 或 Atom 订阅文件（最多 2 MiB）")]
+    InvalidFeed,
     #[error("搜索词不能包含空字符或超过 512 个字符")]
     InvalidQuery,
     #[error("请选择文件名有效的 Markdown 或 TXT 文件")]

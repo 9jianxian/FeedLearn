@@ -29,7 +29,7 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $data)) {
 
 # Stage the unmodified UI, reader and native extension at the same depth as
 # apps/desktop. Only the test entry point supplies an isolated database path.
-Copy-Item "$source/nsh.json","$source/nsh.lock","$source/App.tsx","$source/FolderPanel.tsx","$source/Art.tsx","$source/tsconfig.json" $dir
+Copy-Item "$source/nsh.json","$source/nsh.lock","$source/App.tsx","$source/FolderPanel.tsx","$source/FeedPanel.tsx","$source/Art.tsx","$source/tsconfig.json" $dir
 Copy-Item "$source/$ext/Cargo.toml","$source/$ext/Cargo.lock","$source/$ext/src" "$dir/$ext" -Recurse
 if (Test-Path "$source/.nsh/rust/Cargo.lock") {
     $null = New-Item -ItemType Directory -Path "$dir/.nsh/rust"
@@ -99,7 +99,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 17';Windows='windows 500';Update='update 10000'}[$scenario]
+$marker = @{Walk='walk 6000';Visual='visual 20';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -107,7 +107,7 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 17) { throw "Expected 17 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 20) { throw "Expected 20 screenshots, found $($shots.Count)" }
 } elseif ($scenario -eq 'Walk') {
     $rows = @(foreach ($line in $log) {
         if ($line -match 'WALK (\{.*\})') {

@@ -112,6 +112,34 @@ test("visual stress screenshots", async () => {
   await app.press("id:close");
   await app.wait(350);
 
+  await app.press("id:feeds");
+  await app.waitFor("开发者周刊");
+  await app.wait(350);
+  expect(app.texts()).toContain("2 篇");
+  await app.screenshot(shots + "windows-feeds.png");
+  await app.press("id:feed-mixed");
+  await app.waitFor("混合阅读");
+  await app.wait(350);
+  await app.press("id:next");
+  await app.press("id:next");
+  await app.waitFor("离线阅读的实践");
+  await app.screenshot(shots + "windows-mixed.png");
+  await app.press("id:detail");
+  await app.waitFor("id:open-article");
+  expect(app.texts()).toContain("https://example.org/post");
+  expect(app.texts()).toContain("用本地缓存保留阅读进度。");
+  expect(app.shows("id:open-article")).toBe(true);
+  await app.screenshot(shots + "windows-article.png");
+  await app.press("id:close");
+  await app.wait(350);
+  await app.press("id:feeds");
+  await app.waitFor("只读订阅");
+  await app.press("id:feed-articles");
+  await app.waitFor("订阅文章");
+  await app.wait(350);
+  await app.press("id:next");
+  await app.waitFor("分层测试指南");
+
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
   await compact.setViewport(890, 660);
   await compact.wait(350);
@@ -120,5 +148,5 @@ test("visual stress screenshots", async () => {
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.layout("id:source-list").height >= 34).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 17");
+  console.log("BENCH_OK visual 20");
 }, 120000);

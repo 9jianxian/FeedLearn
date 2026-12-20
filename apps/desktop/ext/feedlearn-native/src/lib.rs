@@ -1,4 +1,5 @@
 mod folders;
+mod refresh;
 mod search;
 use feedlearn_core::{Action, Decision, Library};
 use nsh_core::prelude::*;
@@ -18,6 +19,7 @@ pub struct Notebook {
     directory: PathBuf,
     folder: folders::Worker,
     search: Option<search::Search>,
+    refresh: Option<refresh::Refresh>,
 }
 
 fn reply<T: Serialize>(result: Result<T, String>) -> String {
@@ -65,7 +67,76 @@ impl Notebook {
             directory,
             folder: Default::default(),
             search: None,
+            refresh: None,
         }
+    }
+
+    /// List local subscriptions without making requests.
+    pub fn subscriptions(&self) -> String {
+        self.read(Library::subscriptions)
+    }
+
+    /// Add one URL locally. A fetch requires a separate explicit request.
+    pub fn subscribe(&mut self, url: String) -> String {
+        reply(
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())
+                .and_then(|db| db.subscribe(&url).map_err(|e| e.to_string())),
+        )
+    }
+
+    /// Stop or restore future refreshes while retaining offline content.
+    pub fn set_subscription(&mut self, id: i32, enabled: bool) -> String {
+        reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
+            db.set_subscription(id.into(), enabled)
+                .map_err(|e| e.to_string())
+        }))
+    }
+
+    /// Start a manual refresh for one source, or all active sources (zero).
+    pub fn start_refresh(&mut self, id: i32) -> String {
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| {
+                    db.refresh_requests((id != 0).then_some(id.into()))
+                        .map_err(|e| e.to_string())
+                })
+                .and_then(refresh::Refresh::start)
+                .map(|job| {
+                    self.refresh = Some(job);
+                    true
+                }),
+        )
+    }
+
+    /// Commit at most one completed download and return aggregate progress.
+    pub fn poll_refresh(&mut self) -> String {
+        let result = (|| {
+            let db = self.db.as_mut().map_err(|e| e.clone())?;
+            self.refresh.as_mut().ok_or("刷新任务不存在")?.poll(db)
+        })();
+        if !matches!(&result,Ok(p) if p.completed<p.total) {
+            self.refresh = None;
+        }
+        reply(result)
+    }
+
+    /// Do not commit outstanding downloads or request further sources.
+    pub fn stop_refresh(&mut self) {
+        self.refresh = None;
+    }
+
+    /// Freeze an ordered sequence of visible card IDs for this session.
+    pub fn stream_ids(&self, mixed: bool) -> String {
+        self.read(|db| db.stream_ids(mixed))
+    }
+
+    /// Return the stored web link only on explicit detail navigation.
+    pub fn article_link(&self, id: i32) -> String {
+        self.read(|db| db.article_link(id.into()))
     }
 
     /// Start a new literal search, replacing any prior worker.

@@ -1,4 +1,5 @@
 pub mod discovery;
+pub mod feeds;
 pub mod folder;
 mod matching;
 use crate::{
@@ -46,6 +47,7 @@ pub struct Shelf {
 #[derive(Serialize)]
 pub struct IndexShelf {
     pub documents: Vec<IndexDocument>,
+    pub subscriptions: Vec<i64>,
     pub cards: Vec<IndexCard>,
     pub current: Option<i64>,
 }
@@ -189,14 +191,14 @@ impl Library {
         db.pragma_update(None, "foreign_keys", true)?;
         let _: String = db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?;
-        if matches!(version, 1 | 2) {
+        if matches!(version, 1..=3) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v3-{stamp}.db"));
+            copy.push(format!(".pre-v4-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -213,7 +215,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=3 => {}
+            1..=4 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -221,6 +223,9 @@ impl Library {
         }
         if current < 3 {
             tx.execute_batch(include_str!("../migrations/003.sql"))?;
+        }
+        if current < 4 {
+            tx.execute_batch(include_str!("../migrations/004.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db, Default::default()))
@@ -443,7 +448,13 @@ impl Library {
             .0
             .query_row("SELECT card_id FROM resume WHERE slot=1", [], |r| r.get(0))
             .optional()?;
+        let subscriptions = self
+            .0
+            .prepare("SELECT document_id FROM rss_source")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(IndexShelf {
+            subscriptions,
             documents,
             cards,
             current,

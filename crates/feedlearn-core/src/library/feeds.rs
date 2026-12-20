@@ -1,0 +1,259 @@
+//! Local feed identities, refresh transactions and repeatable mixed reading.
+mod parse;
+use super::{Error, Library, Result};
+pub use parse::{Feed, Item, MAX_BYTES, feed_url, parse_feed};
+use rusqlite::{OptionalExtension, params};
+use serde::Serialize;
+use std::collections::VecDeque;
+
+#[derive(Serialize)]
+pub struct Source {
+    pub id: i64,
+    pub name: String,
+    pub title: String,
+    pub host: String,
+    pub enabled: bool,
+    pub checked: Option<i64>,
+    pub error: Option<String>,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct Request {
+    pub id: i64,
+    pub url: String,
+    pub etag: Option<String>,
+    pub modified: Option<String>,
+    revision: i64,
+}
+
+#[derive(Debug)]
+pub enum Response {
+    Unchanged,
+    Fresh {
+        feed: Feed,
+        etag: Option<String>,
+        modified: Option<String>,
+    },
+}
+
+impl Library {
+    pub fn subscriptions(&self) -> Result<Vec<Source>> {
+        let mut stmt=self.0.prepare("SELECT d.id,d.name,s.title,s.url,s.enabled,s.checked,s.last_error,
+            (SELECT count(*) FROM rss_item WHERE source_id=d.id)
+            FROM rss_source s JOIN document d ON d.id=s.document_id ORDER BY s.enabled DESC,d.id DESC")?;
+        let rows = stmt.query_map([], |r| {
+            let url: String = r.get(3)?;
+            let host = feed_url(&url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .unwrap_or_default();
+            Ok(Source {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                title: r.get(2)?,
+                host,
+                enabled: r.get(4)?,
+                checked: r.get(5)?,
+                error: r.get(6)?,
+                count: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn subscribe(&mut self, address: &str) -> Result<i64> {
+        let url = feed_url(address)?;
+        let title = url.host_str().ok_or(Error::FeedUrl)?;
+        let tx = self.0.transaction()?;
+        if tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM rss_source WHERE url=?1)",
+            [url.as_str()],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Err(Error::FeedExists);
+        }
+        // A slash is not legal in standalone source names or root labels.
+        tx.execute("INSERT INTO document(name) VALUES('RSS/new')", [])?;
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "UPDATE document SET name=?1 WHERE id=?2",
+            params![format!("RSS/{id} · {title}"), id],
+        )?;
+        tx.execute(
+            "INSERT INTO rss_source(document_id,url,title) VALUES(?1,?2,?3)",
+            params![id, url.as_str(), title],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    pub fn set_subscription(&mut self, id: i64, enabled: bool) -> Result<()> {
+        let tx = self.0.transaction()?;
+        if tx.execute(
+            "UPDATE rss_source SET enabled=?2 WHERE document_id=?1",
+            params![id, enabled],
+        )? != 1
+        {
+            return Err(Error::Stale);
+        }
+        tx.execute("UPDATE document SET revision=revision+1 WHERE id=?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn refresh_requests(&self, id: Option<i64>) -> Result<Vec<Request>> {
+        let mut stmt = self.0.prepare(
+            "SELECT d.id,s.url,s.etag,s.modified,d.revision
+            FROM rss_source s JOIN document d ON d.id=s.document_id
+            WHERE s.enabled=1 AND (?1 IS NULL OR d.id=?1) ORDER BY d.id DESC",
+        )?;
+        Ok(stmt
+            .query_map([id], |r| {
+                Ok(Request {
+                    id: r.get(0)?,
+                    url: r.get(1)?,
+                    etag: r.get(2)?,
+                    modified: r.get(3)?,
+                    revision: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// One source per transaction. A network failure changes status only.
+    pub fn apply_refresh(
+        &mut self,
+        req: &Request,
+        result: std::result::Result<Response, String>,
+    ) -> Result<usize> {
+        let tx = self.0.transaction()?;
+        if tx.execute(
+            "UPDATE document SET revision=revision+1 WHERE id=?1 AND revision=?2
+            AND EXISTS(SELECT 1 FROM rss_source WHERE document_id=?1 AND enabled=1 AND url=?3)",
+            params![req.id, req.revision, req.url],
+        )? != 1
+        {
+            return Err(Error::Stale);
+        }
+        let mut added = 0;
+        let mut failure = None;
+        match result {
+            Err(e) => failure = Some(e),
+            Ok(Response::Unchanged) if req.etag.is_none() && req.modified.is_none() => {
+                return Err(Error::InvalidFeed);
+            }
+            Ok(Response::Unchanged) => {}
+            Ok(Response::Fresh {
+                feed,
+                etag,
+                modified,
+            }) => {
+                tx.execute(
+                    "UPDATE rss_source SET title=?2,etag=?3,modified=?4 WHERE document_id=?1",
+                    params![req.id, feed.title, etag, modified],
+                )?;
+                tx.execute(
+                    "UPDATE document SET name=?2 WHERE id=?1",
+                    params![req.id, format!("RSS/{} · {}", req.id, feed.title)],
+                )?;
+                let mut pos: i64 = tx.query_row(
+                    "SELECT coalesce(min(position),0) FROM card WHERE document_id=?1",
+                    [req.id],
+                    |r| r.get(0),
+                )?;
+                for item in feed.items.into_iter().rev() {
+                    let old: Option<i64> = tx
+                        .query_row(
+                            "SELECT card_id FROM rss_item WHERE source_id=?1 AND identity=?2",
+                            params![req.id, item.identity],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    if let Some(card) = old {
+                        tx.execute("UPDATE card SET title=?2,body=?3 WHERE id=?1 AND (title<>?2 OR body<>?3)",params![card,item.title,item.summary])?;
+                        tx.execute("UPDATE rss_item SET link=?2,published=coalesce(?3,published) WHERE card_id=?1",params![card,item.link,item.published])?;
+                    } else {
+                        pos -= 1;
+                        tx.execute("INSERT INTO card(document_id,position,title,trail,body) VALUES(?1,?2,?3,'',?4)",params![req.id,pos,item.title,item.summary])?;
+                        let card = tx.last_insert_rowid();
+                        tx.execute("INSERT INTO card_state(card_id) VALUES(?1)", [card])?;
+                        tx.execute("INSERT INTO rss_item(card_id,source_id,identity,link,published) VALUES(?1,?2,?3,?4,coalesce(?5,unixepoch()))",
+                           params![card,req.id,item.identity,item.link,item.published])?;
+                        added += 1;
+                    }
+                }
+            }
+        }
+        tx.execute(
+            "UPDATE rss_source SET checked=unixepoch(),last_error=?2 WHERE document_id=?1",
+            params![req.id, failure],
+        )?;
+        tx.commit()?;
+        Ok(added)
+    }
+
+    pub fn article_link(&self, id: i64) -> Result<Option<String>> {
+        let link: Option<String> = self
+            .0
+            .query_row("SELECT link FROM rss_item WHERE card_id=?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .flatten();
+        Ok(link.and_then(parse::valid_link))
+    }
+
+    pub fn stream_ids(&self, mixed: bool) -> Result<Vec<i64>> {
+        let mut stmt = self.0.prepare(
+            "SELECT c.id FROM rss_item i JOIN card c ON i.card_id=c.id
+          JOIN card_state s ON c.id=s.card_id WHERE c.archived=0 AND s.dismissed=0
+          ORDER BY i.published DESC,i.card_id DESC",
+        )?;
+        let articles = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<VecDeque<i64>>>()?;
+        if !mixed {
+            return Ok(articles.into());
+        }
+        let mut stmt = self.0.prepare(
+            "SELECT c.id FROM document d JOIN card c ON d.id=c.document_id
+          JOIN card_state s ON c.id=s.card_id WHERE c.archived=0 AND s.dismissed=0
+          AND NOT EXISTS (SELECT 1 FROM rss_source WHERE document_id=d.id)
+          ORDER BY d.sample,d.id DESC,c.position,c.id",
+        )?;
+        let notes = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<VecDeque<i64>>>()?;
+        Ok(interleave(notes, articles))
+    }
+}
+
+fn interleave(mut notes: VecDeque<i64>, mut articles: VecDeque<i64>) -> Vec<i64> {
+    let mut order = Vec::with_capacity(notes.len() + articles.len());
+    for slot in 0..notes.len() + articles.len() {
+        let (first, spare) = if matches!(slot % 10, 2 | 5 | 9) {
+            (&mut articles, &mut notes)
+        } else {
+            (&mut notes, &mut articles)
+        };
+        if let Some(id) = first.pop_front().or_else(|| spare.pop_front()) {
+            order.push(id);
+        }
+    }
+    order
+}
+
+#[test]
+fn quotas_preserve_both_cursors_and_fill_short_pages() {
+    let ids = interleave((1..=15).collect(), (101..=107).collect());
+    assert_eq!(
+        ids,
+        [
+            1, 2, 101, 3, 4, 102, 5, 6, 7, 103, 8, 9, 104, 10, 11, 105, 12, 13, 14, 106, 15, 107
+        ]
+    );
+    assert_eq!(interleave([1].into(), [2, 3, 4].into()), [1, 2, 3, 4]);
+    assert_eq!(interleave([1, 2, 3, 4].into(), [].into()), [1, 2, 3, 4]);
+    assert!(interleave([].into(), [].into()).is_empty());
+}

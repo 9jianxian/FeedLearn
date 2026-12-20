@@ -1,3 +1,4 @@
+import { FeedPanel } from "./FeedPanel";
 import { FolderPanel } from "./FolderPanel";
 import { cleanup, computed, fontScale, Image, keymap, List, mount, Scroll, Text, View, windowSize } from "nsh";
 import { Dialog, Input, TextView } from "nsh/base";
@@ -109,7 +110,7 @@ function Reader() {
     Math.min(760, Math.max(280, windowSize().height - dialogPadding() * 2)),
   );
   const dialogHeight = computed(() =>
-    r.overlay() === "folder" || r.overlay() === "detail" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
+    r.overlay() === "feeds" || r.overlay() === "folder" || r.overlay() === "detail" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
       ? dialogMax()
       : r.overlay() === "search"
         ? Math.min(dialogMax(), compact() ? 340 : 470)
@@ -118,13 +119,14 @@ function Reader() {
           : undefined,
   );
   const heading = computed(() =>
-    r.mode() === "file" ? r.source() : (nav.find((n) => n.mode === r.mode())?.label ?? ""),
+    r.mode() === "mixed" ? "混合阅读" : r.mode() === "articles" ? "订阅文章" :
+    r.mode() === "notes" ? "本地笔记" : r.mode() === "file" ? r.source() : (nav.find((n) => n.mode === r.mode())?.label ?? ""),
   );
   const count = (mode: Mode) =>
     r.cards().filter((c) => {
       if (mode === "feed" || mode === "smart") return !c.dismissed;
       if (mode === "history") return c.lastRead !== null;
-      if (mode === "file") return false;
+      if (mode === "file" || mode === "mixed" || mode === "articles" || mode === "notes") return false;
       return c[mode];
     }).length;
   const search = r.search;
@@ -354,13 +356,19 @@ function Reader() {
           <Text style={{ fontSize: compact() ? 16 : 19, fontWeight: "600", color: ink, flex: 1, numberOfLines: 1 }}>
             {heading()}
           </Text>
+          <View role="button" testID="feeds" onPress={r.feeds.open}
+            style={{ ...row, ...box, backgroundColor: "#fff2e7", paddingHorizontal: compact() ? 9 : 13,
+              borderRadius: 9, gap: 6, height: compact() ? 32 : 36 }} hoverStyle={{ backgroundColor: "#ffe6d2" }}>
+            <Icon name="rss" color="#be531a" size={16} />
+            <Text style={{ color: "#a84110", fontSize: 14, fontWeight: "600" }}>订阅</Text>
+          </View>
           <View
             testID="search"
             onPress={search}
             hoverStyle={{ backgroundColor: "#eeeff9" }}
             style={{
               ...row,
-              width: compact() ? 154 : 228,
+              width: compact() ? 138 : 206,
               gap: compact() ? 6 : 9,
               cursor: "pointer",
               backgroundColor: "#f5f6fa",
@@ -445,7 +453,7 @@ function Reader() {
                 >
                   <Icon name="shuffle" color={r.shuffled() ? violet : muted} size={compact() ? 14 : 16} />
                   <Text style={{ ...small, color: r.shuffled() ? violet : muted }}>
-                    {r.mode() === "smart" ? "换一轮" : r.shuffled() ? "恢复顺序" : "随机浏览"}
+                    {r.mode() === "mixed" || r.mode() === "articles" ? "从头阅读" : r.mode() === "smart" ? "换一轮" : r.shuffled() ? "恢复顺序" : "随机浏览"}
                   </Text>
                 </View>
               </View>
@@ -477,6 +485,7 @@ function Reader() {
                       >
                         {r.current()?.trail || r.current()?.name}
                       </Text>
+                      {r.current()?.rss ? <Tag label="RSS" color="#a84110" background="#ffead5" /> : null}
                       {r.mode() === "smart" ? (
                         <Tag label={r.recommendation()} color="#5145b3" background="#e3dfff" />
                       ) : null}
@@ -504,7 +513,7 @@ function Reader() {
                   }}
                 >
                   <View style={{ flex: 1, overflow: "hidden" }}>
-                    {r.current()?.name.toLowerCase().endsWith(".txt") ? (
+                    {r.current()?.rss || r.current()?.name.toLowerCase().endsWith(".txt") ? (
                       <Text style={{ fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 30, color: ink }}>
                         {r.current()?.summary}
                       </Text>
@@ -543,7 +552,7 @@ function Reader() {
                     onPress={r.openDetail}
                     testID="detail"
                   >
-                    <Text style={{ color: violet, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>阅读全文</Text>
+                    <Text style={{ color: violet, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>{r.current()?.rss ? "查看摘要与出处" : "阅读全文"}</Text>
                     <Icon name="arrow" color={violet} size={compact() ? 14 : 16} />
                   </View>
                 </View>
@@ -665,7 +674,7 @@ function Reader() {
         >
           <View style={{ ...row, gap: compact() ? 10 : 15 }}>
             <Text style={{ flex: 1, color: ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
-              {r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
+              {r.overlay() === "feeds" ? "订阅与阅读" : r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
                 ? r.current()?.title
                 : r.overlay() === "preview"
                   ? r.draft()?.revision
@@ -694,14 +703,24 @@ function Reader() {
               <Icon name="close" color={muted} />
             </View>
           </View>
+          {r.overlay() === "feeds" ? <FeedPanel feeds={r.feeds} /> : null}
           {r.overlay() === "folder" ? <FolderPanel folder={r.folder} /> : null}
           {r.overlay() === "detail" ? (
             <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
               <Text style={{ ...small, numberOfLines: 1 }}>
-                {r.current()?.name + "   /   " + (r.current()?.trail || "正文")}
+                {r.current()?.name + "   /   " + (r.current()?.rss ? "订阅摘要" : r.current()?.trail || "正文")}
               </Text>
+              {r.feeds.article() ? (
+                <View style={{ ...row, gap: 12 }}>
+                  <Text style={{ ...small, flex: 1, userSelect: "text", numberOfLines: 2 }}>{r.feeds.article() ?? ""}</Text>
+                  <View testID="open-article" role="button" onPress={() => void r.feeds.openArticle()}
+                    style={{ ...box, paddingHorizontal: 12, height: 36, borderRadius: 8, backgroundColor: "#eeecff" }}>
+                    <Text style={{ color: violet, fontSize: 14 }}>浏览器打开原文 ↗</Text>
+                  </View>
+                </View>
+              ) : null}
               <Scroll testID="detail-scroll" style={{ flex: 1 }}>
-                {r.current()?.name.toLowerCase().endsWith(".txt") ? (
+                {r.current()?.rss || r.current()?.name.toLowerCase().endsWith(".txt") ? (
                   <Text
                     style={{
                       userSelect: "text",
