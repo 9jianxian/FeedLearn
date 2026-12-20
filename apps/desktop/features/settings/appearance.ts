@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { computed, signal, Storage } from "nsh";
 import { palette } from "./theme";
 
@@ -29,7 +30,7 @@ export function createAppearance() {
       const saved = await Storage.getItem(key);
       if (saved) value.set(validated(JSON.parse(saved)));
     } catch {
-      error.set("无法读取本机排版，已使用默认值。");
+      error.set(tr("无法读取本机排版，已使用默认值。"));
     } finally {
       busy.set(false);
     }
@@ -45,7 +46,7 @@ export function createAppearance() {
       value.set(next);
       error.set("");
     } catch {
-      error.set("本机未能保存排版。请检查应用数据目录的写入权限。");
+      error.set(tr("本机未能保存排版。请检查应用数据目录的写入权限。"));
     } finally {
       busy.set(false);
     }

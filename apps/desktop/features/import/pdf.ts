@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { computed, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import type { Review } from "../../reader";
@@ -77,9 +78,9 @@ export function createPdf(db: Notebook, guard: (action: () => void) => void,
   }
   function apply() {
     const size = Number(length().trim());
-    if (!selected() || pages().length > 1300) return warning.set("请输入有效页码，如 1-5,8，范围不能超过文档总页数。");
+    if (!selected() || pages().length > 1300) return warning.set(tr("请输入有效页码，如 1-5,8，范围不能超过文档总页数。"));
     if (!/^\d+$/.test(length().trim()) || size < 300 || size > 4000)
-      return warning.set("每张卡片的字数上限须为 300 到 4000 之间的整数。");
+      return warning.set(tr("每张卡片的字数上限须为 300 到 4000 之间的整数。"));
     const rules: Rules = { pages: pages().trim(), length: size, sentences: sentences() };
     progress.set({ done: 0, total: 0 });
     running();

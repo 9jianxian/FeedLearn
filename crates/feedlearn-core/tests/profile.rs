@@ -148,3 +148,40 @@ fn missing_chosen_source_cannot_silently_initialize_or_restore_stale_data() {
     let db = Library::relocate(&chosen, &missing, Some(root)).unwrap();
     assert_eq!(db.notes().unwrap()[0].name, "previous.txt");
 }
+
+#[test]
+fn active_switch_copies_wal_and_never_replaces_or_merges_libraries() {
+    let tmp = tempdir().unwrap();
+    let src = tmp.path().join("source");
+    let dest = tmp.path().join("另一处");
+    fs::create_dir(&dest).unwrap();
+    let mut live = Library::open_profile(&src, &tmp.path().join("old")).unwrap();
+    live.import("a.txt", "live WAL content", 0).unwrap();
+    live.set_article_quota(6).unwrap();
+    assert!(src.join("library/feedlearn.db-wal").exists());
+    assert!(live.prepare_switch(&src, true).is_err());
+    assert!(live.prepare_switch(&src.join("library"), false).is_err());
+    assert!(live.prepare_switch(&dest, true).is_err());
+    live.prepare_switch(&dest, false).unwrap();
+    let copy = Library::open_selected(&dest).unwrap();
+    assert_eq!(copy.notes().unwrap()[0].name, "a.txt");
+    assert_eq!(copy.article_quota().unwrap(), 6);
+    drop(copy);
+    live.import("b.txt", "only in original", 0).unwrap();
+    assert!(live.prepare_switch(&dest, false).is_err());
+    live.prepare_switch(&dest, true).unwrap();
+    assert_eq!(
+        Library::open_selected(&dest)
+            .unwrap()
+            .notes()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(live.notes().unwrap().len(), 2);
+    let broken = tmp.path().join("broken");
+    fs::create_dir_all(broken.join("library")).unwrap();
+    fs::write(broken.join("library/feedlearn.db"), b"invalid").unwrap();
+    assert!(live.prepare_switch(&broken, true).is_err());
+    assert_eq!(live.notes().unwrap().len(), 2);
+}

@@ -83,7 +83,8 @@ test("long content and dialogs remain usable at minimum window and 150 percent U
 
     await app.press("id:detail");
     await app.wait(350);
-    assertInside(app, ["dialog-panel", "close", "detail-scroll"], 890, 660);
+    assertInside(app, ["detail-page", "close", "detail-scroll", "toggle-sidebar"], 890, 660);
+    expect(app.shows("id:dialog-panel")).toBe(false);
     await app.keyboard.press("escape");
     await app.wait(350);
 
@@ -102,7 +103,8 @@ test("system text scaling keeps card controls inside the minimum window", async 
     assertInside(app, controls, 890, 660);
     await app.press("id:detail");
     await app.wait(350);
-    assertInside(app, ["dialog-panel", "close", "detail-scroll"], 890, 660);
+    assertInside(app, ["detail-page", "close", "detail-scroll", "toggle-sidebar"], 890, 660);
+    expect(app.shows("id:dialog-panel")).toBe(false);
   }
 }, 120000);
 
@@ -177,5 +179,28 @@ test("settings fit minimum windows with large fonts and display scaling", async 
     await app.press("id:close");
     await app.wait(350);
     assertInside(app, controls, 890, 660);
+  }
+}, 60000);
+
+test("English controls fit the minimum window and expanded full text", async () => {
+  for (const uiScale of [1, 1.5]) {
+    const app = await open("../App.tsx", {
+      platform: "windows", width: 890, height: 660, uiScale,
+      storage: { "feedlearn.desktop.v1": '{"lang":"en"}' },
+    });
+    await app.waitFor("Settings");
+    assertInside(app, [...controls, "toggle-sidebar"], 890, 660);
+    await app.press("id:settings");
+    await app.wait(350);
+    assertInside(app, ["lang-en", "lang-zh", "settings-data", "close"], 890, 660);
+    await app.press("id:settings-data");
+    await app.waitFor("Change folder");
+    assertInside(app, ["change-storage", "close"], 890, 660);
+    await app.press("id:close");
+    await app.wait(350);
+    await app.press("id:detail");
+    await app.press("id:toggle-sidebar");
+    await app.waitUntil(() => !app.shows("id:sidebar"));
+    assertInside(app, ["toggle-sidebar", "close", "detail-scroll"], 890, 660);
   }
 }, 60000);

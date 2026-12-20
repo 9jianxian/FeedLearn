@@ -1,3 +1,4 @@
+import { pdfTrail, tr } from "../i18n";
 import { Text, View, windowSize } from "nsh";
 import { TextView } from "nsh/base";
 import { Icon, type Glyph } from "../../Art";
@@ -69,12 +70,12 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
           {r.mode() === "mixed" ? (
             <View testID="edit-quota" role="button" onPress={r.editQuota} style={{ cursor: "pointer", paddingVertical: 4 }}>
-              <Text style={{ ...small(), color: palette().accent }}>来源配额</Text>
+              <Text style={{ ...small(), color: palette().accent }}>{tr("来源配额")}</Text>
             </View>
           ) : null}
           {!r.current()?.rss && !r.current()?.dismissed ? (
             <View testID="sequence" role="button" onPress={r.sequence} style={{ cursor: "pointer", paddingVertical: 4 }}>
-              <Text style={{ ...small(), color: palette().accent }}>{r.sequential() ? "退出顺读" : "顺序阅读"}</Text>
+              <Text style={{ ...small(), color: palette().accent }}>{r.sequential() ? tr("退出顺读") : tr("顺序阅读")}</Text>
             </View>
           ) : null}
           <View
@@ -84,7 +85,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           >
             <Icon name="shuffle" color={r.shuffled() ? palette().accent : palette().muted} size={compact() ? 14 : 16} />
             <Text style={{ ...small(), color: r.shuffled() ? palette().accent : palette().muted }}>
-              {r.sequential() || r.mode() === "mixed" || r.mode() === "articles" ? "从头阅读" : r.mode() === "smart" ? "换一轮" : r.shuffled() ? "恢复顺序" : "随机浏览"}
+              {r.sequential() || r.mode() === "mixed" || r.mode() === "articles" ? tr("从头阅读") : r.mode() === "smart" ? tr("换一轮") : r.shuffled() ? tr("恢复顺序") : tr("随机浏览")}
             </Text>
           </View>
         </View>
@@ -115,7 +116,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                 <Text
                   style={{ fontSize: 13, fontWeight: "500", flex: 1, numberOfLines: 1, color: palette().accent }}
                 >
-                  {/\.pdf$/i.test(r.current()?.name ?? "") ? r.current()?.trail + "   /   " + r.current()?.name : r.current()?.trail || r.current()?.name}
+                  {/\.pdf$/i.test(r.current()?.name ?? "") ? pdfTrail(r.current()?.trail) + "   /   " + r.current()?.name : r.current()?.trail || r.current()?.name}
                 </Text>
                 {r.current()?.rss ? <Tag label="RSS" color={palette().warning} background={palette().warningBg} /> : null}
                 {r.mode() === "smart" ? (
@@ -182,7 +183,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               onPress={r.openDetail}
               testID="detail"
             >
-              <Text style={{ color: palette().accent, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>{r.current()?.rss ? "查看详情与出处" : "阅读全文"}</Text>
+              <Text style={{ color: palette().accent, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>{r.current()?.rss ? tr("查看详情与出处") : tr("阅读全文")}</Text>
               <Icon name="arrow" color={palette().accent} size={compact() ? 14 : 16} />
             </View>
           </View>
@@ -201,21 +202,21 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               id="favorite"
               icon="bookmark"
               active={!!r.current()?.favorite}
-              label={r.current()?.favorite ? "已收藏" : "收藏"}
+              label={r.current()?.favorite ? tr("已收藏") : tr("收藏")}
               onPress={() => r.toggle("favorite")}
             />
             <Action
               id="later"
               icon="clock"
               active={!!r.current()?.later}
-              label={r.current()?.later ? "已加入稍后" : "稍后"}
+              label={r.current()?.later ? tr("已加入稍后") : tr("稍后")}
               onPress={() => r.toggle("later")}
             />
             <Action
               id="mastered"
               icon="check"
               active={!!r.current()?.mastered}
-              label={r.current()?.mastered ? "已掌握" : "掌握"}
+              label={r.current()?.mastered ? tr("已掌握") : tr("掌握")}
               onPress={() => r.toggle("mastered")}
             />
             <View style={{ flex: 1 }} />
@@ -223,19 +224,18 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               id="dismissed"
               icon={r.current()?.dismissed ? "restore" : "hide"}
               active={!!r.current()?.dismissed}
-              label={r.current()?.dismissed ? "恢复显示" : "不感兴趣"}
+              label={r.current()?.dismissed ? tr("恢复显示") : tr("不感兴趣")}
               onPress={() => r.toggle("dismissed")}
             />
           </View>
         </View>
         <View style={{ ...row, marginTop: compact() ? 8 : 18, gap: compact() ? 6 : 10 }}>
           <Text style={{ ...small(), flex: 1, numberOfLines: compact() ? 1 : 2 }}>
-            滚轮或 ↑ ↓ 翻页 · F 收藏 · M 掌握
-          </Text>
+            {tr("滚轮或 ↑ ↓ 翻页 · F 收藏 · M 掌握")}</Text>
           <View
             onPress={() => r.move(-1)}
             testID="prev"
-            accessibilityLabel="上一张"
+            accessibilityLabel={tr("上一张")}
             hoverStyle={{ backgroundColor: palette().control }}
             style={{
               ...box,
@@ -252,7 +252,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           <View
             onPress={() => r.move(1)}
             testID="next"
-            accessibilityLabel="下一张"
+            accessibilityLabel={tr("下一张")}
             hoverStyle={{ backgroundColor: palette().fillHover }}
             style={{
               ...row,
@@ -264,7 +264,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               borderRadius: 7,
             }}
           >
-            <Text style={{ color: "#fff", fontWeight: "600", fontSize: compact() ? 13 : 14 }}>下一张</Text>
+            <Text style={{ color: "#fff", fontWeight: "600", fontSize: compact() ? 13 : 14 }}>{tr("下一张")}</Text>
             <Icon name="down" color="#fff" size={compact() ? 15 : 17} />
           </View>
         </View>

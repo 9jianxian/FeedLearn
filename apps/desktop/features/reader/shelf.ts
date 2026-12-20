@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import type { Card } from "../../reader";
 import type { Notebook } from "feedlearn-native";
 import { read } from "../native";
@@ -22,7 +23,7 @@ export function readShelf(db: Notebook): Shelf {
     current: index.current,
     cards: index.cards.map(([id, documentId, title, trail, flags, lastRead]) => {
       const document = documents.get(documentId);
-      if (!document) throw new Error("笔记索引不完整");
+      if (!document) throw new Error(tr("笔记索引不完整"));
       return {
         id,
         name: document[1],

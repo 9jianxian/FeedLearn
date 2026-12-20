@@ -1,3 +1,4 @@
+import { tr } from "./features/i18n";
 import { Text, View } from "nsh";
 
 import { palette } from "./features/settings/theme";
@@ -45,14 +46,14 @@ export function StateTags(p: {
   };
 }) {
   const flags = [
-    { on: p.card.favorite, label: p.card.favorite ? "已收藏" : "未收藏" },
-    { on: p.card.mastered, label: p.card.mastered ? "已掌握" : "未掌握" },
-    { on: p.card.dismissed, label: p.card.dismissed ? "已隐藏" : "未隐藏" },
-    { on: p.card.lastRead !== null, label: p.card.lastRead !== null ? "已读" : "未读" },
+    { on: p.card.favorite, label: p.card.favorite ? tr("已收藏") : tr("未收藏") },
+    { on: p.card.mastered, label: p.card.mastered ? tr("已掌握") : tr("未掌握") },
+    { on: p.card.dismissed, label: p.card.dismissed ? tr("已隐藏") : tr("未隐藏") },
+    { on: p.card.lastRead !== null, label: p.card.lastRead !== null ? tr("已读") : tr("未读") },
   ];
   return (
     <View style={{ ...inlineRow, flexWrap: "wrap", gap: 5 }}>
-      {p.card.archived ? <Tag label="归档旧卡" color={palette().success} background={palette().successBg} /> : null}
+      {p.card.archived ? <Tag label={tr("归档旧卡")} color={palette().success} background={palette().successBg} /> : null}
       {flags.map((flag) => (
         <Tag
           label={flag.label}

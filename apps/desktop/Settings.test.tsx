@@ -36,7 +36,7 @@ test("settings persist appearance on reopen and reset each field independently",
   expect(reopened.spanStyle("id:summary >> text:" + text).fontSize).toBe(18);
   await reopened.press("id:detail");
   await reopened.wait(350);
-  expect(reopened.viewStyle("id:dialog-panel")?.backgroundColor).toBe("#fbf4e4ff");
+  expect(reopened.viewStyle("id:detail-page")?.backgroundColor).toBe("#fbf4e4ff");
   expect(reopened.spanStyle("id:detail-scroll >> text:" + text).lineHeight).toBe(36);
   await reopened.press("id:close");
   await reopened.wait(350);
@@ -170,7 +170,7 @@ test("settings dark palette and exit policy persist independently of paper and r
   expect(next.viewStyle("id:reading-card")?.backgroundColor).toBe("#302b24ff");
   await next.press("id:detail");
   await next.wait(350);
-  expect(next.viewStyle("id:dialog-panel")?.backgroundColor).toBe("#302b24ff");
+  expect(next.viewStyle("id:detail-page")?.backgroundColor).toBe("#302b24ff");
   await next.window("main").pressClose();
   expect(next.quit()).toBe(true);
   await app.press("id:settings");
@@ -200,4 +200,34 @@ test("settings invalid saved close action defaults to ask and can remember exit"
   await app.press("id:close-quit");
   expect(app.quit()).toBe(true);
   expect(JSON.parse(app.storage()[deviceKey])).toEqual({ scheme: "light", close: "quit" });
+});
+
+test("settings language and sidebar persist, full text replaces the cards", async () => {
+  const app = await open("./App.tsx", screen);
+  await app.press("id:settings");
+  await app.wait(350);
+  await app.press("id:lang-en");
+  await app.waitFor("General");
+  await app.press("id:settings-data");
+  await app.waitFor("Change folder");
+  await app.press("id:close");
+  await app.wait(350);
+  await app.press("id:toggle-sidebar");
+  await app.waitUntil(() => !app.shows("id:sidebar"));
+  await app.press("id:detail");
+  await app.waitFor("Back to cards");
+  expect(app.shows("id:dialog-panel")).toBe(false);
+  expect(app.layout("id:detail-page")?.width).toBe(screen.width);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:reading-card");
+  await app.waitUntil(() => JSON.parse(app.storage()[deviceKey]).collapsed === true);
+  const next = await open("./App.tsx", { ...screen, storage: app.storage() });
+  expect(next.shows("id:sidebar")).toBe(false);
+  await next.keyboard.press("mod+b");
+  await next.waitFor("id:sidebar");
+  await next.press("id:settings");
+  await next.waitFor("General");
+  await next.wait(350);
+  await next.press("id:lang-zh");
+  await next.waitFor("通用");
 });

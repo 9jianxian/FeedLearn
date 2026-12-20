@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { Text, View, List } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "../../Art";
@@ -11,7 +12,7 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       <Input
         autoFocus
         testID="query"
-        placeholder="搜索标题、来源、章节路径和完整正文"
+        placeholder={tr("搜索标题、来源、章节路径和完整正文")}
         value={r.query()}
         onChange={(e) => r.setQuery(e.value)}
         style={{
@@ -27,18 +28,18 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       />
       <View style={{ ...row, gap: 12, height: 32 }}>
         <Text style={{ ...small(), flex: 1 }}>
-          {r.searching() ? "正在搜索…" : (r.page()?.total ?? 0) + " 张匹配的卡片"}
+          {r.searching() ? tr("正在搜索…") : (r.page()?.total ?? 0) + tr(" 张匹配的卡片")}
         </Text>
         {(r.page()?.pages ?? 0) > 1 ? (
           <View style={{ ...row, gap: 12 }}>
             <View role="button" testID="search-prev" onPress={() => r.turnPage(-1)}
               style={{ ...box, backgroundColor: palette().surface, paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
-              <Text style={{ ...small(), color: r.page()?.page ? palette().accent : palette().muted }}>上一页</Text>
+              <Text style={{ ...small(), color: r.page()?.page ? palette().accent : palette().muted }}>{tr("上一页")}</Text>
             </View>
             <Text style={small()}>{((r.page()?.page ?? 0) + 1) + " / " + r.page()?.pages}</Text>
             <View role="button" testID="search-next" onPress={() => r.turnPage(1)}
               style={{ ...box, backgroundColor: palette().surface, paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
-              <Text style={{ ...small(), color: (r.page()?.page ?? 0) + 1 < (r.page()?.pages ?? 0) ? palette().accent : palette().muted }}>下一页</Text>
+              <Text style={{ ...small(), color: (r.page()?.page ?? 0) + 1 < (r.page()?.pages ?? 0) ? palette().accent : palette().muted }}>{tr("下一页")}</Text>
             </View>
           </View>
         ) : null}
@@ -46,7 +47,7 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       {r.searching() ? <View style={{ flex: 1 }} /> : !r.results().length ? (
         <View style={{ ...box, flex: 1, gap: 8, cursor: "default" }}>
           <Icon name="search" color={palette().muted} size={26} />
-          <Text style={small()}>试试更短的关键词，或到归档中查找</Text>
+          <Text style={small()}>{tr("试试更短的关键词，或到归档中查找")}</Text>
         </View>
       ) : (
         <List style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 70 : 83}>

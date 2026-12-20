@@ -1,15 +1,16 @@
+import { tr } from "../i18n";
 import { Scroll, Text, View } from "nsh";
 import { Icon } from "../../Art";
-import { box, hint, palette, row } from "../../Ui";
+import { Button, box, hint, palette, row } from "../../Ui";
 import type { CloseAction, DeviceSettings, Scheme } from "./device";
 
-const themes: { id: Scheme; name: string }[] = [
-  { id: "light", name: "浅色" }, { id: "dark", name: "深色" }, { id: "system", name: "跟随系统" },
+const themes = (): { id: Scheme; name: string }[] => [
+  { id: "light", name: tr("浅色") }, { id: "dark", name: tr("深色") }, { id: "system", name: tr("跟随系统") },
 ];
-const actions: { id: CloseAction; name: string; caption: string }[] = [
-  { id: "ask", name: "每次询问", caption: "关闭前选择最小化或退出" },
-  { id: "tray", name: "最小化到托盘", caption: "保留阅读现场，继续自动刷新" },
-  { id: "quit", name: "退出应用", caption: "停止后台运行和自动刷新" },
+const actions = (): { id: CloseAction; name: string; caption: string }[] => [
+  { id: "ask", name: tr("每次询问"), caption: tr("关闭前选择最小化或退出") },
+  { id: "tray", name: tr("最小化到托盘"), caption: tr("保留阅读现场，继续自动刷新") },
+  { id: "quit", name: tr("退出应用"), caption: tr("停止后台运行和自动刷新") },
 ];
 
 function MiniPage(p: { dark: boolean }) {
@@ -35,9 +36,14 @@ export function GeneralOptions(p: { device: DeviceSettings }) {
   return (
     <Scroll testID="general-options" style={{ flex: 1 }}>
       <View style={{ gap: 14 }}>
-        <Text style={{ fontSize: 15, fontWeight: "600", color: palette().ink }}>外观主题</Text>
+        <View style={row}>
+          <Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: palette().ink }}>{tr("界面语言")}</Text>
+          <Button id="lang-zh" label="简体中文" primary={d.value().lang !== "en"} disabled={d.busy()} press={() => void d.save({ lang: "zh" })} />
+          <Button id="lang-en" label="English" primary={d.value().lang === "en"} disabled={d.busy()} press={() => void d.save({ lang: "en" })} />
+        </View>
+        <Text style={{ fontSize: 15, fontWeight: "600", color: palette().ink }}>{tr("外观主题")}</Text>
         <View style={{ ...row, gap: 12 }}>
-          {themes.map(t => (
+          {themes().map(t => (
             <View role="button" accessibilityLabel={t.name} testID={"theme-" + t.id}
               onPress={() => void d.save({ scheme: t.id })} style={{ flex: 1, gap: 8, cursor: "pointer" }}>
               <View style={{ height: 70, padding: 3, borderRadius: 10, borderWidth: 2,
@@ -53,9 +59,9 @@ export function GeneralOptions(p: { device: DeviceSettings }) {
           ))}
         </View>
         <View style={{ height: 1, backgroundColor: palette().line, marginVertical: 4 }} />
-        <Text style={{ fontSize: 15, fontWeight: "600", color: palette().ink }}>关闭主窗口时</Text>
+        <Text style={{ fontSize: 15, fontWeight: "600", color: palette().ink }}>{tr("关闭主窗口时")}</Text>
         <View style={{ gap: 4 }}>
-          {actions.map(a => (
+          {actions().map(a => (
             <View role="button" accessibilityLabel={a.name} testID={"behavior-" + a.id}
               onPress={() => void d.save({ close: a.id })} hoverStyle={{ backgroundColor: palette().hover }}
               style={{ ...row, gap: 12, cursor: "pointer", paddingHorizontal: 12, paddingVertical: 10, borderRadius: 9,

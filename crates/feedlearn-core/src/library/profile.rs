@@ -18,6 +18,41 @@ impl Library {
         Ok(db)
     }
 
+    /// Prepare an explicitly confirmed switch while keeping the active library open.
+    /// A destination that appeared after picking must never turn a copy into a switch.
+    pub fn prepare_switch(&self, root: &Path, existing: bool) -> Result<()> {
+        super::folder::check_path(root)?;
+        let current = Path::new(self.0.path().ok_or(Error::Incomplete)?)
+            .parent()
+            .ok_or(Error::Incomplete)?
+            .canonicalize()?;
+        let target = root.canonicalize()?;
+        if target.starts_with(&current) || target.join("library") == current {
+            return Err(Error::Folder);
+        }
+        if existing {
+            let db = Self::open_selected(root)?;
+            return db.verify_profile();
+        }
+        if !root.is_dir()
+            || root.join("library").try_exists()?
+            || root.join(DATABASE).try_exists()?
+        {
+            return Err(Error::Exists);
+        }
+        let staging = tempfile::Builder::new()
+            .prefix(".switch-")
+            .tempdir_in(root)?;
+        let staged = staging.path().join(DATABASE);
+        self.0.backup(rusqlite::MAIN_DB, &staged, None)?;
+        Self::publish_profile(
+            staging,
+            Self::open_existing(&staged)?,
+            &root.join("library"),
+        )?;
+        Ok(())
+    }
+
     /// Copy into a new profile after the user confirmed the destination. A
     /// previously configured source must never fall back to an older version.
     pub fn relocate(root: &Path, current: &Path, legacy: Option<&Path>) -> Result<Self> {
@@ -67,15 +102,29 @@ impl Library {
         } else {
             Self::open(&staged)?
         };
-        let check: String = db.0.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
-        if check != "ok" || db.0.prepare("PRAGMA foreign_key_check")?.exists([])? {
+        Self::publish_profile(staging, db, &directory)
+    }
+
+    fn publish_profile(staging: tempfile::TempDir, db: Self, directory: &Path) -> Result<Self> {
+        db.verify_profile()?;
+        db.0.close().map_err(|(_, err)| err)?;
+        if directory.try_exists()? {
+            return Err(Error::Exists);
+        }
+        fs::rename(staging.path(), directory)?;
+        let _ = staging.keep();
+        Self::open_existing(&directory.join(DATABASE))
+    }
+
+    fn verify_profile(&self) -> Result<()> {
+        let check: String = self
+            .0
+            .query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+        if check != "ok" || self.0.prepare("PRAGMA foreign_key_check")?.exists([])? {
             return Err(Error::Incomplete);
         }
-        db.index()?;
-        db.0.close().map_err(|(_, err)| err)?;
-        fs::rename(staging.path(), &directory)?;
-        let _ = staging.keep();
-        Self::open_existing(&current)
+        self.index()?;
+        Ok(())
     }
 }
 

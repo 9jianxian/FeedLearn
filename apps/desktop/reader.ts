@@ -1,3 +1,4 @@
+import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
 import { createOriginal } from "./features/reader/original";
 import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
@@ -213,7 +214,7 @@ export function createReader(directory = process.dataDir ?? "") {
   });
   const original = createOriginal(db, current);
   let pickedPdf: File | null = null;
-  const recommendation = computed(() => session().get(current()?.id ?? -1)?.reason ?? "");
+  const recommendation = computed(() => nativeMessage(session().get(current()?.id ?? -1)?.reason ?? ""));
   const archiveSources = computed(() => {
     const counts = new Map<string, number>();
     for (const card of archives()) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
@@ -250,6 +251,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function close() {
+    if (overlay() === "settings") storage.reset();
     if (overlay() === "detail") original.clear();
     if (overlay() === "pdf" || overlay() === "pdfOptions" || draft()?.pdf) {
       pdf.clear();
@@ -332,6 +334,7 @@ export function createReader(directory = process.dataDir ?? "") {
   function openSettings(page: ReturnType<typeof settingsPage> = "general") {
     if (overlay() && (overlay() !== "settings" || settingsPage() === page)) return;
     guard(() => {
+      if (settingsPage() === "data") storage.reset();
       if (page === "mix") quota.set(read<number>(db.articleQuota()));
       if (page === "refresh" && !refreshing()) refreshStatus.set("");
       notice.set("");
@@ -399,7 +402,7 @@ export function createReader(directory = process.dataDir ?? "") {
     if (overlay()) return;
     const n = visible().length;
     if (sequential() && (index() + step < 0 || index() + step >= n)) {
-      flash(step > 0 ? "已读到本篇末尾" : "已到本篇开头");
+      flash(step > 0 ? tr("已读到本篇末尾") : tr("已到本篇开头"));
       return;
     }
     if (n < 2) return;
@@ -471,11 +474,11 @@ export function createReader(directory = process.dataDir ?? "") {
       const [picked] = await Picker.pickFiles({
         multiple: false,
         maxSize: pdfLimit,
-        filters: [{ name: "笔记与 PDF", extensions: ["md", "markdown", "txt", "pdf"] }],
+        filters: [{ name: tr("笔记与 PDF"), extensions: ["md", "markdown", "txt", "pdf"] }],
       });
       if (!picked || overlay()) return;
       if (picked.name.toLowerCase().endsWith(".pdf")) {
-        if (!picked.file || picked.size > pdfLimit) throw new Error("PDF 文件超过 128 MiB，请分卷导入");
+        if (!picked.file || picked.size > pdfLimit) throw new Error(tr("PDF 文件超过 128 MiB，请分卷导入"));
         const bytes = new Uint8Array(await picked.file.arrayBuffer());
         if (overlay()) return;
         overlay.set("pdf");
@@ -483,12 +486,12 @@ export function createReader(directory = process.dataDir ?? "") {
         pdf.start(picked.name, bytes);
         return;
       }
-      if (!picked.file || picked.size > 5 * 1024 * 1024) throw new Error("文件过大，请选择不超过 5 MiB 的笔记");
+      if (!picked.file || picked.size > 5 * 1024 * 1024) throw new Error(tr("文件过大，请选择不超过 5 MiB 的笔记"));
       let text: string;
       try {
         text = new TextDecoder("utf-8", { fatal: true }).decode(await picked.file.arrayBuffer());
       } catch {
-        throw new Error("无法读取文本，请确认文件使用 UTF-8 编码");
+        throw new Error(tr("无法读取文本，请确认文件使用 UTF-8 编码"));
       }
       previewNote(picked.name, text);
     } catch (e) {
@@ -518,7 +521,7 @@ export function createReader(directory = process.dataDir ?? "") {
       const next = new Map(decisions());
       next.set(index, oldId);
       const updated = read<Review>(db.review(data.name, data.text, choiceJson(next)));
-      if (updated.revision !== data.revision) throw new Error("笔记已发生变化，请重新预览。");
+      if (updated.revision !== data.revision) throw new Error(tr("笔记已发生变化，请重新预览。"));
       batch(() => {
         resetInspection();
         decisions.set(next);
@@ -556,7 +559,7 @@ export function createReader(directory = process.dataDir ?? "") {
     const before = review();
     const counts = before?.counts;
     try {
-      if (!counts || counts.conflicts > 0) throw new Error("请先处理所有待确认章节");
+      if (!counts || counts.conflicts > 0) throw new Error(tr("请先处理所有待确认章节"));
       const file = folderItem();
       if (file !== null) {
         const next = new Map(reviewed());
@@ -576,17 +579,17 @@ export function createReader(directory = process.dataDir ?? "") {
       archiveCount.set(read<number>(db.archiveCount()));
       const c = shelf.cards.find((card) => card.id === id);
       choose("file", c?.name ?? data.name, id);
-      const restored = counts.restored ? `、恢复 ${counts.restored}` : "";
+      const restored = counts.restored ? tr("、恢复 {0}", counts.restored) : "";
       flash(
         data.revision
-          ? `已更新“${data.name}”：新增 ${counts.added}、修改 ${counts.modified}、归档 ${counts.toArchive}${restored}`
-          : `已导入“${data.name}”的 ${counts.added} 张卡片`,
+          ? tr("已更新“{0}”：新增 {1}、修改 {2}、归档 {3}{4}", data.name, counts.added, counts.modified, counts.toArchive, restored)
+          : tr("已导入“{0}”的 {1} 张卡片", data.name, counts.added),
       );
     } catch (e) {
       const text = reason(e);
       notify(
-        text.includes("请刷新后再试")
-          ? "笔记已在预览后发生变化，请重新预览。"
+        String(e).includes("请刷新后再试")
+          ? tr("笔记已在预览后发生变化，请重新预览。")
           : text,
       );
     }
@@ -660,7 +663,7 @@ export function createReader(directory = process.dataDir ?? "") {
       const choices = reviewed().get(index)?.choices ?? new Map<number, number | null>();
       const preview = choices.size
         ? read<Review>(db.review(file.name, file.text, choiceJson(choices))) : file.preview;
-      if (preview.revision !== file.preview.revision) throw new Error("请重新扫描");
+      if (preview.revision !== file.preview.revision) throw new Error(tr("请重新扫描"));
       batch(() => {
         folderItem.set(index);
         draft.set({ name: file.name, text: file.text, titles: preview.titles, revision: preview.revision });
@@ -695,7 +698,7 @@ export function createReader(directory = process.dataDir ?? "") {
       resetCards(shelf.cards);
       archiveCount.set(read<number>(db.archiveCount()));
       choose("feed", "", id);
-      flash("已同步 " + selected.length + " 个文件，原文件保持不变");
+      flash(tr("已同步 ") + selected.length + tr(" 个文件，原文件保持不变"));
     });
   }
   const folder = {
@@ -731,7 +734,7 @@ export function createReader(directory = process.dataDir ?? "") {
     feedAction(() => {
       read(db.subscribe(address().trim()));
       address.set("");
-      refreshStatus.set(interval() ? "已添加，将自动获取内容" : "已添加，点击刷新获取内容");
+      refreshStatus.set(interval() ? tr("已添加，将自动获取内容") : tr("已添加，点击刷新获取内容"));
       if (interval()) schedule(800);
     });
   }
@@ -753,7 +756,7 @@ export function createReader(directory = process.dataDir ?? "") {
     if (!source || refreshing() || (fetch && !source.enabled)) return;
     const length = Number(excerptLength().trim());
     if (manual() && (!/^\d+$/.test(excerptLength().trim()) || length < 1 || length > 800)) {
-      settingsError.set("截取长度须为 1 到 800 的整数");
+      settingsError.set(tr("截取长度须为 1 到 800 的整数"));
       return;
     }
     const rules = manual() ? {
@@ -763,7 +766,7 @@ export function createReader(directory = process.dataDir ?? "") {
       read(db.setFeedRules(source.id, JSON.stringify(rules)));
       loadFeeds();
       editing.set(null);
-      refreshStatus.set("解析设置已保存，下次刷新此订阅时生效");
+      refreshStatus.set(tr("解析设置已保存，下次刷新此订阅时生效"));
       if (fetch) refresh(source.id);
     } catch (e) {
       settingsError.set(reason(e));
@@ -772,7 +775,7 @@ export function createReader(directory = process.dataDir ?? "") {
   function enableFeed(source: Subscription) {
     feedAction(() => {
       read(db.setSubscription(source.id, !source.enabled));
-      refreshStatus.set(source.enabled ? "已暂停，保留本地内容和标记" : "已恢复订阅");
+      refreshStatus.set(source.enabled ? tr("已暂停，保留本地内容和标记") : tr("已恢复订阅"));
       if (!source.enabled && interval()) schedule(800);
     });
   }
@@ -804,7 +807,7 @@ export function createReader(directory = process.dataDir ?? "") {
     feedAction(() => {
       read(db.unsubscribe(item.id));
       afterRemoval(new Set([item.name]));
-      refreshStatus.set("已退订，已清除该来源的文章、标记和解析设置");
+      refreshStatus.set(tr("已退订，已清除该来源的文章、标记和解析设置"));
     });
   }
   function schedule(delay = 60000, minutes = interval()) {
@@ -832,7 +835,7 @@ export function createReader(directory = process.dataDir ?? "") {
       read(db.setRefreshInterval(minutes));
       interval.set(minutes);
       schedule(800);
-      refreshStatus.set(minutes ? "已开启自动刷新，每 " + minutes + " 分钟更新" : "已关闭自动刷新");
+      refreshStatus.set(minutes ? tr("已开启自动刷新，每 ") + minutes + tr(" 分钟更新") : tr("已关闭自动刷新"));
     });
   }
   function reloadFeeds() {
@@ -858,18 +861,18 @@ export function createReader(directory = process.dataDir ?? "") {
     try { reloadFeeds(); } catch (e) { refreshStatus.set(reason(e)); }
   }
   function stopRefresh() {
-    finishRefresh("已停止，已完成的更新保留");
+    finishRefresh(tr("已停止，已完成的更新保留"));
   }
   function pollRefresh() {
     if (!refreshing()) return;
     try {
       const p = read<Refresh>(db.pollRefresh());
       if (p.completed === p.total) {
-        if (background && p.added && !overlay()) flash("订阅新增 " + p.added + " 篇 · 在订阅中查看");
-        finishRefresh("刷新完成 · 新增 " + p.added + " 篇 · 失败 " + p.failed + " 个源");
+        if (background && p.added && !overlay()) flash(tr("订阅新增 ") + p.added + tr(" 篇 · 在订阅中查看"));
+        finishRefresh(tr("刷新完成 · 新增 ") + p.added + tr(" 篇 · 失败 ") + p.failed + tr(" 个源"));
         return;
       }
-      refreshStatus.set("正在刷新 · 已完成 " + p.completed + " / " + p.total);
+      refreshStatus.set(tr("正在刷新 · 已完成 ") + p.completed + " / " + p.total);
       refreshTimer = setTimeout(pollRefresh, 100);
     } catch (e) {
       finishRefresh(reason(e));
@@ -890,9 +893,9 @@ export function createReader(directory = process.dataDir ?? "") {
     const url = article();
     if (!url || overlay() !== "detail") return;
     try {
-      if (!(await openUrl(url)).opened) notify("未能打开原文，可在详情中复制链接");
+      if (!(await openUrl(url)).opened) notify(tr("未能打开原文，可在详情中复制链接"));
     } catch {
-      notify("未能打开原文，可在详情中复制链接");
+      notify(tr("未能打开原文，可在详情中复制链接"));
     }
   }
   const feeds = {
@@ -944,7 +947,7 @@ export function createReader(directory = process.dataDir ?? "") {
       archiveCount.set(read<number>(db.archiveCount()));
       close();
       choose("file", card.name, id);
-      flash(`已恢复“${card.title}”到“${card.name}”`);
+      flash(tr("已恢复“{0}”到“{1}”", card.title, card.name));
     });
   }
   function restored(path: string) {
@@ -970,7 +973,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
     const c = current();
     if (c) ensureSummary(c);
-    notify("恢复完成，自动刷新已关闭。原知识库快照已保存至\n\n" + path);
+    notify(tr("恢复完成，自动刷新已关闭。原知识库快照已保存至\n\n") + path);
   }
   const storage = createStorage(db);
   const transfer = createTransfer(db, {

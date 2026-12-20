@@ -91,7 +91,7 @@ impl Notebook {
     pub fn new(dir: String) -> Self {
         let legacy = PathBuf::from(dir);
         let (directory, db) = open_directory(legacy.clone());
-        let recovery = storage::Recovery::new(&legacy, db.is_err());
+        let recovery = storage::Recovery::new(&legacy);
         Self {
             db,
             directory,
@@ -107,7 +107,7 @@ impl Notebook {
         }
     }
 
-    /// Start a native directory picker only when the packaged library failed.
+    /// Choose a destination for an active library or startup recovery.
     pub fn choose_storage(&mut self) -> String {
         reply(self.recovery.choose())
     }
@@ -119,7 +119,10 @@ impl Notebook {
 
     /// Accept only the last folder supplied by the Windows picker.
     pub fn confirm_storage(&mut self) -> String {
-        reply(self.recovery.confirm())
+        if self.refresh.is_some() || self.dav.is_some() {
+            return reply::<()>(Err("请等待刷新和备份完成".into()));
+        }
+        reply(self.recovery.confirm(self.db.as_ref().ok()))
     }
 
     /// Actual destination of backups and exports.

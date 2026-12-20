@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
@@ -41,14 +42,14 @@ export function createDav(db: Notebook, preview: (info: ImportInfo) => void, rep
       password.set(""); saved.set(action !== "forget");
       if (result) { address.set(result.address); user.set(result.user); ids.set([]); }
       if (action === "forget") { address.set(""); user.set(""); ids.set([]); }
-      status.set(action === "forget" ? "已删除本机保存的连接" : action === "save" ? "已保存到 Windows 凭据管理器" : "已载入保存的连接");
+      status.set(action === "forget" ? tr("已删除本机保存的连接") : action === "save" ? tr("已保存到 Windows 凭据管理器") : tr("已载入保存的连接"));
     } catch (e) { error.set(reason(e)); }
   }
   function start(action: DavTask, id = "") {
     if (busy()) return;
     const token = generation;
     busy.set(true); error.set(""); confirm.set("");
-    status.set(action === "list" ? "正在读取版本列表…" : action === "upload" ? "正在上传并回读校验…" : "正在下载并校验…");
+    status.set(action === "list" ? tr("正在读取版本列表…") : action === "upload" ? tr("正在上传并回读校验…") : tr("正在下载并校验…"));
     function failed(e: unknown) {
       busy.set(false); status.set("");
       if (token === generation) error.set(reason(e));
@@ -61,15 +62,15 @@ export function createDav(db: Notebook, preview: (info: ImportInfo) => void, rep
         busy.set(false); status.set("");
         if (token !== generation) {
           if (result.preview) db.discardJson();
-          if (result.uploaded) report("WebDAV 备份已上传并校验");
+          if (result.uploaded) report(tr("WebDAV 备份已上传并校验"));
           return;
         }
         if (result.ids) {
           ids.set(result.ids);
-          status.set(result.ids.length ? "共 " + result.ids.length + " 份备份" : "连接成功，目录中没有备份");
+          status.set(result.ids.length ? tr("共 ") + result.ids.length + tr(" 份备份") : tr("连接成功，目录中没有备份"));
         } else if (result.uploaded) {
           ids.set([result.uploaded, ...ids()]);
-          status.set("上传和回读校验成功");
+          status.set(tr("上传和回读校验成功"));
         } else if (result.preview) preview(result.preview);
       } catch (e) { failed(e); }
     }

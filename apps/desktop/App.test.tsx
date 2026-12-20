@@ -166,6 +166,15 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   await app.wait(350);
   await app.press("id:pdf-original");
   await app.waitFor("id:pdf-image");
+  const page = app.layout("id:pdf-image")!;
+  expect(Math.abs(page.width / page.height - 0.75) < 0.01).toBe(true);
+  await app.press("id:toggle-sidebar");
+  await app.waitUntil(() => !app.shows("id:sidebar"));
+  const wide = app.layout("id:pdf-image")!;
+  expect(wide.width > page.width).toBe(true);
+  expect(Math.abs(wide.width / wide.height - 0.75) < 0.01).toBe(true);
+  await app.press("id:toggle-sidebar");
+  await app.waitFor("id:sidebar");
   await app.press("id:pdf-text");
   await app.press("id:close");
   await app.wait(350);
@@ -183,6 +192,15 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   expect(app.texts()).toContain("Second page");
   await app.press("下一张");
   expect(app.texts()).toContain("Last chapter");
+  await app.press("id:settings");
+  await app.wait(350);
+  await app.press("id:lang-en");
+  await app.waitFor("General");
+  await app.press("id:close");
+  await app.wait(350);
+  expect(app.texts().some(t => t.includes("PDF · Page 3") && t.includes("Guide.pdf"))).toBe(true);
+  await app.press("id:detail");
+  expect(app.texts().some(t => t.includes("Guide.pdf") && t.includes("PDF · Page 3"))).toBe(true);
 });
 
 test("mixed article quota saves only on confirmation", async () => {

@@ -1,3 +1,4 @@
+import { displayTrail, tr } from "../i18n";
 import { Text, View, Scroll } from "nsh";
 import { TextView } from "nsh/base";
 import { StateTags, inlineRow as row, small, safe, box, palette } from "../../Ui";
@@ -8,7 +9,7 @@ export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: 
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
       <Text style={{ ...small(), numberOfLines: 1 }}>
-        {r.archiveSelected()?.name + (r.archiveSelected()?.trail ? "   /   " + r.archiveSelected()?.trail : "")}
+        {r.archiveSelected()?.name + (r.archiveSelected()?.trail ? "   /   " + displayTrail(r.archiveSelected()) : "")}
       </Text>
       <StateTags card={{ ...r.archiveSelected()!, archived: true }} />
       <Scroll testID="archive-scroll" style={{ flex: 1 }}>
@@ -44,23 +45,22 @@ export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: 
         <View
           testID="archive-back"
           role="button"
-          accessibilityLabel="返回归档列表"
+          accessibilityLabel={tr("返回归档列表")}
           onPress={r.backToArchives}
           style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: 12, borderRadius: 7, backgroundColor: palette().control, cursor: "pointer" }}
         >
-          <Text style={{ fontSize: compact() ? 13 : 14, color: palette().body }}>返回归档列表</Text>
+          <Text style={{ fontSize: compact() ? 13 : 14, color: palette().body }}>{tr("返回归档列表")}</Text>
         </View>
         <View
           testID="restore"
           role="button"
-          accessibilityLabel="恢复到当前笔记"
+          accessibilityLabel={tr("恢复到当前笔记")}
           onPress={r.restoreArchived}
           hoverStyle={{ backgroundColor: palette().fillHover }}
           style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: compact() ? 11 : 14, borderRadius: 7, backgroundColor: palette().fill, cursor: "pointer" }}
         >
           <Text style={{ color: "#fff", fontSize: compact() ? 13 : 14, fontWeight: "600" }}>
-            恢复到当前笔记
-          </Text>
+            {tr("恢复到当前笔记")}</Text>
         </View>
       </View>
     </View>

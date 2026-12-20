@@ -1,14 +1,17 @@
+import { language, tr } from "../i18n";
 import { setColorScheme, signal, Storage } from "nsh";
 
 export type Scheme = "light" | "dark" | "system";
 export type CloseAction = "ask" | "tray" | "quit";
-type Preferences = { scheme: Scheme; close: CloseAction };
+type Preferences = { scheme: Scheme; close: CloseAction; lang?: "zh" | "en"; collapsed?: boolean };
 const key = "feedlearn.desktop.v1";
 const defaults: Preferences = { scheme: "light", close: "ask" };
 
 function decode(text: string | null): Preferences {
   const saved = text ? JSON.parse(text) : null;
   return {
+    ...(saved?.lang === "en" ? { lang: "en" as const } : {}),
+    ...(saved?.collapsed === true ? { collapsed: true } : {}),
     scheme: saved?.scheme === "dark" || saved?.scheme === "system" ? saved.scheme : "light",
     close: saved?.close === "tray" || saved?.close === "quit" ? saved.close : "ask",
   };
@@ -33,10 +36,11 @@ export function createDeviceSettings(host: { tray: () => void; quit: () => void 
     try {
       const saved = decode(await Storage.getItem(key));
       setColorScheme(saved.scheme);
+      language.set(saved.lang ?? "zh");
       value.set(saved);
     } catch {
       setColorScheme("light");
-      error.set("无法读取本机设置，暂时使用浅色并在关闭时询问。");
+      error.set(tr("无法读取本机设置，暂时使用浅色并在关闭时询问。"));
     } finally { finish(); }
   }
   void load();
@@ -48,11 +52,12 @@ export function createDeviceSettings(host: { tray: () => void; quit: () => void 
     try {
       await Storage.setItem(key, JSON.stringify(next));
       if (next.scheme !== value().scheme) setColorScheme(next.scheme);
+      language.set(next.lang ?? "zh");
       value.set(next);
       error.set("");
       return true;
     } catch {
-      error.set("无法保存本机设置，请检查应用数据目录的写入权限。");
+      error.set(tr("无法保存本机设置，请检查应用数据目录的写入权限。"));
       return false;
     } finally { finish(); }
   }

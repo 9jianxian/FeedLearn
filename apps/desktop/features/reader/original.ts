@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { Picker, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import type { Card } from "../../reader";
@@ -10,7 +11,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
   const url = signal("");
   const error = signal("");
   const busy = signal(false);
-  const height = signal(760);
+  const aspectRatio = signal(1);
   let cached: { name: string; file: File } | null = null;
   let timer: number | undefined;
   let generation = 0;
@@ -41,10 +42,10 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       let file = !reselect && cached?.name === card.name ? cached.file : null;
       if (!file) {
         const [picked] = await Picker.pickFiles({ multiple: false, maxSize: pdfLimit,
-          filters: [{ name: "定位 PDF 原件", extensions: ["pdf"] }] });
+          filters: [{ name: tr("定位 PDF 原件"), extensions: ["pdf"] }] });
         if (token !== generation) return;
         if (!picked) { busy.set(false); return; }
-        if (!picked.file || picked.size > pdfLimit) throw new Error("原件不能超过 128 MiB");
+        if (!picked.file || picked.size > pdfLimit) throw new Error(tr("原件不能超过 128 MiB"));
         file = picked.file;
       }
       const original = file;
@@ -58,7 +59,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
           remember(name, original);
           const png = db.takePage();
           const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
-          height.set(Math.ceil(620 * view.getUint32(20) / view.getUint32(16)));
+          aspectRatio.set(view.getUint32(16) / view.getUint32(20));
           url.set(URL.createObjectURL(new Blob([png], { type: "image/png" })));
           busy.set(false);
         } catch (e) { failed(e); }
@@ -66,5 +67,5 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       poll();
     } catch (e) { failed(e); }
   }
-  return { url, height, busy, error, open, remember, forget, clear };
+  return { url, aspectRatio, busy, error, open, remember, forget, clear };
 }

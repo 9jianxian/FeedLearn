@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { List, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Button, hint, row, palette } from "../../Ui";
@@ -18,27 +19,27 @@ export function PdfOptions(p: { r: ReturnType<typeof createReader> }) {
   return (
     <View style={{ flex: 1, gap: 12 }}>
       <Text style={{ ...hint(), color: palette().accent, numberOfLines: 1 }}>
-        {f.filename() + "   /   共 " + info.pages + " 页"}
+        {f.filename() + tr("   /   共 ") + info.pages + tr(" 页")}
       </Text>
       <View style={row}>
-        <Text style={{ color: palette().ink, width: 68 }}>导入页码</Text>
-        <Input testID="pdf-range" value={f.pages()} placeholder="留空导入全部，例 1-5,8,12-20"
+        <Text style={{ color: palette().ink, width: 68 }}>{tr("导入页码")}</Text>
+        <Input testID="pdf-range" value={f.pages()} placeholder={tr("留空导入全部，例 1-5,8,12-20")}
           onChange={e => { f.pages.set(e.value); f.warning.set(""); }} style={{ ...field(), flex: 1 }} />
-        <Button id="pdf-all" label="全部页" press={() => f.pages.set("")} />
+        <Button id="pdf-all" label={tr("全部页")} press={() => f.pages.set("")} />
       </View>
       <View style={row}>
-        <Text style={{ color: palette().ink, width: 68 }}>每卡上限</Text>
+        <Text style={{ color: palette().ink, width: 68 }}>{tr("每卡上限")}</Text>
         <Input testID="pdf-length" value={f.length()} onChange={e => f.length.set(e.value)}
           style={{ ...field(), width: 78 }} />
-        <Text style={hint()}>字（300–4000）</Text>
+        <Text style={hint()}>{tr("字（300–4000）")}</Text>
         <View style={{ flex: 1 }} />
-        <Button id="pdf-natural" label="优先断句" primary={f.sentences()} press={() => f.sentences.set(true)} />
-        <Button id="pdf-fixed" label="固定字数" primary={!f.sentences()} press={() => f.sentences.set(false)} />
+        <Button id="pdf-natural" label={tr("优先断句")} primary={f.sentences()} press={() => f.sentences.set(true)} />
+        <Button id="pdf-fixed" label={tr("固定字数")} primary={!f.sentences()} press={() => f.sentences.set(false)} />
       </View>
-      <Text style={hint()}>按物理页切分，短页不合并。确认导入后记住设置，范围外的旧卡会保留。</Text>
+      <Text style={hint()}>{tr("按物理页切分，短页不合并。确认导入后记住设置，范围外的旧卡会保留。")}</Text>
       {info.chapters.length ? (
         <View style={{ flex: 1, gap: 5 }}>
-          <Text style={{ fontSize: 14, color: palette().ink, fontWeight: "600" }}>按书签选择章节（可多选）</Text>
+          <Text style={{ fontSize: 14, color: palette().ink, fontWeight: "600" }}>{tr("按书签选择章节（可多选）")}</Text>
           <List each={info.chapters} style={{ flex: 1 }} estimatedItemSize={42}>
             {(chapter, i) => (
               <View role="button" testID={"pdf-chapter-" + i()} onPress={() => f.toggle(chapter()[0], chapter()[1])}
@@ -46,22 +47,22 @@ export function PdfOptions(p: { r: ReturnType<typeof createReader> }) {
                 hoverStyle={{ backgroundColor: palette().raised }}>
                 <Text style={{ color: palette().accent }}>{checked(chapter()[0], chapter()[1]) ? "☑" : "☐"}</Text>
                 <Text style={{ color: palette().ink, flex: 1, numberOfLines: 1 }}>{chapter()[2]}</Text>
-                <Text style={hint()}>{chapter()[0] + "–" + chapter()[1] + " 页"}</Text>
+                <Text style={hint()}>{chapter()[0] + "–" + chapter()[1] + tr(" 页")}</Text>
               </View>
             )}
           </List>
         </View>
       ) : (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: palette().raised, borderRadius: 8 }}>
-          <Text style={hint()}>未找到可定位的书签，可直接输入页码范围。</Text>
+          <Text style={hint()}>{tr("未找到可定位的书签，可直接输入页码范围。")}</Text>
         </View>
       )}
       {f.warning() ? <Text style={{ ...hint(), color: palette().warning }}>{f.warning()}</Text> : null}
       <View style={row}>
-        <Text style={{ ...hint(), flex: 1 }}>{f.selected() ? "将解析 " + (f.selected()!.size || info.pages) + " 页" : "范围无效"}</Text>
-        <Button id="pdf-default" label="恢复默认" press={() => f.reset()} />
-        <Button id="pdf-return" label={p.r.draft() ? "返回" : "取消"} press={p.r.returnPdf} />
-        <Button id="pdf-apply" label="重新预览" primary press={f.apply} />
+        <Text style={{ ...hint(), flex: 1 }}>{f.selected() ? tr("将解析 ") + (f.selected()!.size || info.pages) + tr(" 页") : tr("范围无效")}</Text>
+        <Button id="pdf-default" label={tr("恢复默认")} press={() => f.reset()} />
+        <Button id="pdf-return" label={p.r.draft() ? tr("返回") : tr("取消")} press={p.r.returnPdf} />
+        <Button id="pdf-apply" label={tr("重新预览")} primary press={f.apply} />
       </View>
     </View>
   );

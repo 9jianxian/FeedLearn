@@ -1,6 +1,8 @@
 import { Image } from "nsh";
 
 const shapes = {
+  sidebar: "M3 4h18v16H3zM9 4v16M5 8h2M5 12h2",
+  back: "M20 12H4M11 5l-7 7 7 7",
   settings: "M3 7h4M11 7h10M3 17h10M17 17h4M11 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0",
   rss: "M4 5a15 15 0 0 1 15 15M4 11a9 9 0 0 1 9 9M7 19a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0",
   clock: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M12 7v5l3 2",

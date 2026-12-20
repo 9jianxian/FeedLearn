@@ -75,13 +75,9 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
-    pub fn new(legacy: &Path, failed: bool) -> Self {
+    pub fn new(legacy: &Path) -> Self {
         Self {
-            profile: if failed {
-                Profile::from_host(legacy)
-            } else {
-                None
-            },
+            profile: Profile::from_host(legacy),
             ..Self::default()
         }
     }
@@ -131,10 +127,16 @@ impl Recovery {
         Ok(json!({"path":path,"existing":existing}))
     }
 
-    pub fn confirm(&mut self) -> Result<(), String> {
+    pub fn confirm(&mut self, active: Option<&Library>) -> Result<(), String> {
         let profile = self.profile.as_ref().ok_or("当前无法切换目录")?;
         let choice = self.choice.take().ok_or("请重新选择目录")?;
         let root = &choice.root;
+        if let Some(active) = active {
+            active
+                .prepare_switch(root, choice.existing)
+                .map_err(|e| format!("无法启用所选目录 · {e}"))?;
+            return preference::save(&profile.id, root);
+        }
         let db = if choice.existing {
             Library::open_selected(root)
         } else {
