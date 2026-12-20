@@ -55,6 +55,8 @@ test("visual stress screenshots", async () => {
   await app.press("取消");
   await app.wait(350);
 
+  await app.press("id:notes");
+  await app.waitFor("id:folders");
   await app.press("id:folders");
   await app.waitFor("id:folder-path");
   await app.screenshot(shots + "windows-folders.png");
@@ -71,6 +73,16 @@ test("visual stress screenshots", async () => {
   await app.press("id:folder-all");
   await app.press("id:folder-apply");
   await app.wait(500);
+  await app.press("id:notes");
+  await app.waitFor("id:folders");
+  await app.waitFor("id:note-delete-0");
+  await app.wait(300);
+  await app.screenshot(shots + "windows-notes.png");
+  await app.press("id:note-delete-0");
+  await app.waitFor("id:note-confirm");
+  await app.screenshot(shots + "windows-notes-confirm.png");
+  await app.press("id:note-cancel");
+  await app.waitFor("id:folders");
   await app.press("id:folders");
   await app.waitFor("id:rescan-0");
   await app.press("id:rescan-0");
@@ -79,6 +91,8 @@ test("visual stress screenshots", async () => {
   await app.press("id:close");
   await app.wait(350);
 
+  await app.press("id:notes");
+  await app.waitFor("id:folders");
   await app.press("id:folders");
   await app.waitFor("id:rescan-1");
   await app.press("id:rescan-1");
@@ -94,6 +108,8 @@ test("visual stress screenshots", async () => {
   await app.waitFor("已选 1 个文件");
   await app.press("id:folder-apply");
   await app.wait(500);
+  await app.press("id:notes");
+  await app.waitFor("id:folders");
   await app.press("id:folders");
   await app.press("id:rescan-1");
   await app.waitFor("1 项 · 0 项变更");
@@ -132,6 +148,8 @@ test("visual stress screenshots", async () => {
   await app.type("id:parse-content", "content:encoded");
   await app.screenshot(shots + "windows-feed-rules.png");
   await app.press("id:parse-cancel");
+  await app.press("id:close");
+  await app.wait(350);
   await app.waitFor("id:feed-mixed");
   await app.press("id:feed-mixed");
   await app.waitFor("混合阅读");
@@ -151,7 +169,10 @@ test("visual stress screenshots", async () => {
   await app.press("id:close");
   await app.wait(350);
   await app.press("id:feeds");
-  await app.waitFor("只读订阅");
+  await app.waitFor("id:feed-auto");
+  await app.press("id:close");
+  await app.wait(350);
+  await app.waitFor("id:feed-articles");
   await app.press("id:feed-articles");
   await app.waitFor("订阅文章");
   await app.wait(350);
@@ -171,5 +192,5 @@ test("visual stress screenshots", async () => {
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.layout("id:source-list").height >= 34).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 24");
+  console.log("BENCH_OK visual 26");
 }, 120000);

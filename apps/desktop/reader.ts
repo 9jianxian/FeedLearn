@@ -84,6 +84,10 @@ type Subscription = {
   id: number; name: string; title: string; host: string; checked: number | null;
   enabled: boolean; error: string | null; count: number;
 };
+type NoteInfo = {
+  id: number; revision: number; name: string; root: string | null; relative: string | null;
+  active: number; archived: number; favorites: number;
+};
 type ImportInfo = { documents: number; cards: number; subscriptions: number; archived: number; favorites: number; current_cards: number };
 type Refresh = { total: number; completed: number; added: number; failed: number };
 export type Mode = "mixed" | "articles" | "notes" | "smart" | "later" | "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
@@ -153,8 +157,19 @@ export function createReader(directory = process.dataDir ?? "") {
   const selected = signal<number | null>(initial.current);
   const message = signal(failure);
   const overlay = signal<
-    "transfer" | "feeds" | "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
+    "notes" | "transfer" | "feeds" | "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >(failure ? "message" : "");
+  const imports = signal<NoteInfo[]>([]);
+  const noteFilter = signal<"all" | "file" | "folder">("all");
+  const noteQuery = signal("");
+  const checkedNotes = signal(new Set<number>());
+  const deleting = signal<NoteInfo[]>([]);
+  const filteredNotes = computed(() => {
+    const type = noteFilter();
+    const text = noteQuery().trim().toLowerCase();
+    return imports().filter(n => (type === "all" || (type === "folder") === !!n.root) &&
+      (!text || (n.name + " " + (n.root ?? "") + " " + (n.relative ?? "")).toLowerCase().includes(text)));
+  });
   const importInfo = signal<ImportInfo | null>(null);
   const removing = signal<Subscription | null>(null);
   const scheduleOpen = signal(false);
@@ -278,6 +293,13 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function close() {
     if (overlay() === "feeds" && refreshing() && !background) stopRefresh();
+    if (overlay() === "notes") {
+      deleting.set([]);
+      imports.set([]);
+      checkedNotes.set(new Set());
+      noteQuery.set("");
+      noteFilter.set("all");
+    }
     if (importInfo()) db.discardJson();
     importInfo.set(null);
     removing.set(null);
@@ -761,26 +783,77 @@ export function createReader(directory = process.dataDir ?? "") {
       if (!source.enabled && interval()) schedule(800);
     });
   }
+  function afterRemoval(names: Set<string>) {
+    const previous = current()?.id;
+    const shelf = readIndex();
+    const remaining = new Set(shelf.cards.map(c => c.id));
+    batch(() => {
+      resetCards(shelf.cards);
+      session.set(new Map(Array.from(session()).filter(([id]) => remaining.has(id))));
+      if (shuffled()) shuffled.set(new Map(Array.from(shuffled()!).filter(([id]) => remaining.has(id))));
+      if (mode() === "file" && names.has(source())) {
+        mode.set("feed");
+        source.set("");
+      }
+      selected.set(previous && remaining.has(previous) ? previous : shelf.current);
+      archiveCount.set(read<number>(db.archiveCount()));
+    });
+    const c = current();
+    if (c) ensureSummary(c);
+    notice.set("");
+  }
+  function openNotes() {
+    if (overlay()) return;
+    guard(() => {
+      imports.set(read<NoteInfo[]>(db.notes()));
+      notice.set("");
+      overlay.set("notes");
+    });
+  }
+  function selectNote(id: number) {
+    const next = new Set(checkedNotes());
+    if (next.has(id)) next.delete(id); else next.add(id);
+    checkedNotes.set(next);
+  }
+  function deleteNotes() {
+    const list = deleting();
+    if (!list.length || overlay() !== "notes") return;
+    guard(() => {
+      read(db.removeNotes(JSON.stringify(list)));
+      afterRemoval(new Set(list.map(n => n.name)));
+      batch(() => {
+        imports.set(read<NoteInfo[]>(db.notes()));
+        checkedNotes.set(new Set());
+        deleting.set([]);
+        noteQuery.set("");
+        noteFilter.set("all");
+      });
+    });
+  }
+  const allChecked = computed(() => filteredNotes().length > 0 && filteredNotes().every(n => checkedNotes().has(n.id)));
+  const notes = {
+    open: openNotes, imports, query: noteQuery, filter: noteFilter, filtered: filteredNotes,
+    checked: checkedNotes, select: selectNote, deleting, remove: deleteNotes, allChecked,
+    toggleAll: () => {
+      const next = new Set(checkedNotes());
+      for (const n of filteredNotes()) {
+        if (allChecked()) next.delete(n.id); else next.add(n.id);
+      }
+      checkedNotes.set(next);
+    },
+    confirm: () => deleting.set(imports().filter(n => checkedNotes().has(n.id))),
+    read: (note: NoteInfo) => choose("file", note.name),
+    archive: (name = "") => { close(); openArchives(name); },
+    folders: () => { close(); openFolders(); },
+    pick: () => { close(); void pick(); },
+  };
   function removeFeed() {
     const item = removing();
     if (!item || refreshing()) return;
     removing.set(null);
     feedAction(() => {
       read(db.unsubscribe(item.id));
-      const shelf = readIndex();
-      const remaining = new Set(shelf.cards.map(c => c.id));
-      batch(() => {
-        resetCards(shelf.cards);
-        session.set(new Map(Array.from(session()).filter(([id]) => remaining.has(id))));
-        shuffled.set(null);
-        if (mode() === "file" && source() === item.name) {
-          mode.set("feed");
-          source.set("");
-        }
-        if (!remaining.has(selected() ?? -1)) selected.set(shelf.current);
-      });
-      const c = current();
-      if (c) ensureSummary(c);
+      afterRemoval(new Set([item.name]));
       refreshStatus.set("已退订，已清除该来源的文章、标记和解析设置");
     });
   }
@@ -877,10 +950,9 @@ export function createReader(directory = process.dataDir ?? "") {
     open: openFeeds, subscriptions, address, status: refreshStatus, refreshing, add: addFeed,
     enable: enableFeed, refresh, stop: stopRefresh, article, openArticle,
     editing, editRules, saveRules, manual, titleField, summaryField, contentField, excerptLength, settingsError,
-    read: (mode: "mixed" | "articles" | "notes") => choose(mode),
     source: (name: string) => choose("file", name),
   };
-  function openArchives() {
+  function openArchives(filter = "") {
     if (overlay()) return;
     guard(() => {
       const list = read<Card[]>(db.archives());
@@ -888,7 +960,7 @@ export function createReader(directory = process.dataDir ?? "") {
         archives.set(list);
         archiveCount.set(list.length);
         archiveQuery.set("");
-        archiveSource.set("");
+        archiveSource.set(filter);
         archiveSelected.set(null);
         archiveBody.set("");
         overlay.set("archive");
@@ -987,6 +1059,7 @@ export function createReader(directory = process.dataDir ?? "") {
     move(1);
   }
   return {
+    notes,
     feeds,
     folder,
     folderItem,

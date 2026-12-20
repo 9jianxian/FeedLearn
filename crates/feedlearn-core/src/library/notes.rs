@@ -1,0 +1,92 @@
+//! Imported notes only. Removing a library entry never accesses the source file.
+use super::{Error, Library, Result};
+use rusqlite::{Connection, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NoteInfo {
+    pub id: i64,
+    pub revision: i64,
+    pub name: String,
+    pub root: Option<String>,
+    pub relative: Option<String>,
+    pub active: u32,
+    pub archived: u32,
+    pub favorites: u32,
+}
+
+fn inventory(db: &Connection) -> Result<Vec<NoteInfo>> {
+    let mut stmt = db.prepare(
+        "SELECT d.id,d.revision,d.name,r.path,f.relative,
+            count(c.id) FILTER (WHERE c.archived=0),
+            count(c.id) FILTER (WHERE c.archived=1),
+            count(c.id) FILTER (WHERE s.favorite=1)
+         FROM document d
+         LEFT JOIN folder_source f ON f.document_id=d.id
+         LEFT JOIN folder_root r ON r.id=f.root_id
+         LEFT JOIN card c ON c.document_id=d.id
+         LEFT JOIN card_state s ON s.card_id=c.id
+         WHERE d.sample=0 AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id)
+         GROUP BY d.id ORDER BY d.id DESC",
+    )?;
+    Ok(stmt
+        .query_map([], |r| {
+            Ok(NoteInfo {
+                id: r.get(0)?,
+                revision: r.get(1)?,
+                name: r.get(2)?,
+                root: r.get(3)?,
+                relative: r.get(4)?,
+                active: r.get(5)?,
+                archived: r.get(6)?,
+                favorites: r.get(7)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+impl Library {
+    pub fn notes(&self) -> Result<Vec<NoteInfo>> {
+        inventory(&self.0)
+    }
+
+    /// Revalidate the entire confirmation before deleting any rows.
+    pub fn remove_notes(&mut self, selection: &[NoteInfo]) -> Result<()> {
+        if selection.is_empty() {
+            return Err(Error::InvalidDecision);
+        }
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut live: HashMap<_, _> = inventory(&tx)?.into_iter().map(|n| (n.id, n)).collect();
+        for note in selection {
+            if live.remove(&note.id).as_ref() != Some(note) {
+                return Err(Error::Stale);
+            }
+        }
+        // Keep the statement size constant even when selecting thousands of notes.
+        tx.execute_batch(
+            "CREATE TEMP TABLE removing_notes(id INTEGER PRIMARY KEY,root_id INTEGER);",
+        )?;
+        {
+            let mut add=tx.prepare("INSERT INTO removing_notes VALUES(?1,(SELECT root_id FROM folder_source WHERE document_id=?1))")?;
+            for note in selection {
+                add.execute([note.id])?;
+            }
+        }
+        tx.execute_batch(
+            "DELETE FROM resume WHERE card_id IN (SELECT id FROM card WHERE document_id IN (SELECT id FROM removing_notes));
+             DELETE FROM card_state WHERE card_id IN (SELECT id FROM card WHERE document_id IN (SELECT id FROM removing_notes));
+             DELETE FROM card WHERE document_id IN (SELECT id FROM removing_notes);
+             DELETE FROM folder_source WHERE document_id IN (SELECT id FROM removing_notes);
+             DELETE FROM folder_root WHERE id IN (SELECT root_id FROM removing_notes)
+                AND NOT EXISTS (SELECT 1 FROM folder_source WHERE root_id=folder_root.id);
+             DELETE FROM document WHERE id IN (SELECT id FROM removing_notes);
+             DROP TABLE removing_notes;")?;
+        tx.commit()?;
+        self.discard_preview();
+        Ok(())
+    }
+}

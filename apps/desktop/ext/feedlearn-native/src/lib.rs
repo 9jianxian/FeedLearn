@@ -86,6 +86,27 @@ impl Notebook {
         }
     }
 
+    /// List imported notes, their origins and the counts shown before removal.
+    pub fn notes(&self) -> String {
+        self.read(Library::notes)
+    }
+
+    /// Remove the confirmed imports from the library only.
+    pub fn remove_notes(&mut self, selection: String) -> String {
+        reply((|| -> Result<(), String> {
+            let notes: Vec<feedlearn_core::NoteInfo> = serde_json::from_str(&selection)
+                .map_err(|_| feedlearn_core::Error::InvalidDecision.to_string())?;
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())?
+                .remove_notes(&notes)
+                .map_err(|e| e.to_string())?;
+            self.folder.clear();
+            self.search = None;
+            Ok(())
+        })())
+    }
+
     /// List local subscriptions without making requests.
     pub fn subscriptions(&self) -> String {
         self.read(Library::subscriptions)

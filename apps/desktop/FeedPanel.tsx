@@ -2,30 +2,15 @@ import { List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
+import { Button, accent, hint, ink, muted, row } from "./Ui";
 type Feeds = ReturnType<typeof createReader>["feeds"];
-const ink = "#20263c", accent = "#5145c7", muted = "#666b82";
-const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
-const hint = { color: muted, fontSize: 13, lineHeight: 18 } as const;
-
-function Button(p: { id: string; label: string; press: () => void; primary?: boolean; danger?: boolean; disabled?: boolean }) {
-  return (
-    <View testID={p.id} role="button" onPress={() => { if (!p.disabled) p.press(); }}
-      style={{ height: 34, paddingHorizontal: 11, borderRadius: 8, alignItems: "center", justifyContent: "center",
-        cursor: p.disabled ? "default" : "pointer",
-        backgroundColor: p.disabled ? "#f4f4f8" : p.danger ? "#bf3946" : p.primary ? accent : "#eeecff" }}>
-      <Text style={{ fontSize: 13, fontWeight: "600", color: p.disabled ? muted : p.primary || p.danger ? "#fff" : accent }}>
-        {p.label}
-      </Text>
-    </View>
-  );
-}
 
 function RuleInput(p: { id: string; label: string; hint: string; value: Feeds["titleField"] }) {
   return (
     <View style={row}>
       <Text style={{ width: 68, fontSize: 14, color: ink }}>{p.label}</Text>
       <Input testID={p.id} value={p.value()} onChange={e => p.value.set(e.value)}
-        placeholder={p.hint} style={{ flex: 1, height: 37, borderRadius: 8, borderWidth: 1, borderColor: "#dfe1ec",
+        placeholder={p.hint} style={{ flex: 1, height: 37, borderRadius: 8, borderWidth: 1, borderColor: "#dbe2de",
           paddingHorizontal: 11, fontSize: 14, color: ink }} />
     </View>
   );
@@ -58,7 +43,7 @@ function FeedRulesPanel(p: { feeds: Feeds }) {
             <Text style={hint}>缺少摘要时才从正文截取。选择自动解析并保存，即可恢复默认设置。</Text>
           </View>
         ) : (
-          <View style={{ gap: 10, backgroundColor: "#f6f6fd", borderRadius: 10, padding: 16 }}>
+          <View style={{ gap: 10, backgroundColor: "#f5f7f5", borderRadius: 10, padding: 16 }}>
             <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>优先使用订阅源提供的摘要</Text>
             <Text style={hint}>自动读取 summary 或 description。没有摘要时，从正文开头截取最多 320 个字符。</Text>
             <Text style={hint}>详情展示 content 或 content:encoded 中的文字。来源只提供摘要时，详情保留摘要与出处。</Text>
@@ -103,7 +88,7 @@ export function TransferPanel(p: { transfer: ReturnType<typeof createReader>["tr
             <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>本机备份</Text>
             <Text style={hint}>将完整数据库快照保存到应用数据目录，用于回退或留存。</Text>
             <View style={row}><Button id="snapshot" label="备份知识库" press={t.backup} /></View>
-            <View style={{ height: 1, backgroundColor: "#e6e7f0" }} />
+            <View style={{ height: 1, backgroundColor: "#dbe2de" }} />
             <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>迁移到另一台电脑</Text>
             <Text style={hint}>导出到应用数据目录，复制 JSON 文件到新电脑后选择导入。迁移包为明文，含笔记、文件路径、订阅地址及查询参数，请勿公开分享。</Text>
             <View style={row}>
@@ -173,23 +158,17 @@ export function FeedPanel(p: { feeds: Feeds }) {
 
 function FeedList(p: { feeds: Feeds }) {
   const f = p.feeds;
-  const hasArticles = () => f.subscriptions().some(s => s.count > 0);
   return (
-    <View style={{ flex: 1, gap: 11 }}>
+    <View style={{ flex: 1, gap: 13 }}>
       <View style={row}>
-        <Button id="feed-mixed" label="混合阅读" primary disabled={!hasArticles() || f.refreshing()} press={() => f.read("mixed")} />
-        <Button id="feed-articles" label="只读订阅" disabled={!hasArticles() || f.refreshing()} press={() => f.read("articles")} />
-        <Button id="feed-notes" label="只读笔记" disabled={f.refreshing()} press={() => f.read("notes")} />
-      </View>
-      <View style={row}>
+        <Text style={{ ...hint, flex: 1 }}>{f.subscriptions().length + " 个订阅源"}</Text>
         <Button id="feed-auto" label={f.interval() ? "自动刷新 · " + f.interval() + " 分钟" : "自动刷新 · 关"} disabled={f.refreshing()} press={() => f.scheduleOpen.set(true)} />
-        <Text style={{ ...hint, flex: 1 }}>混合阅读每 10 张含 7 张笔记和 3 篇订阅。</Text>
       </View>
       <View style={row}>
         <Input testID="feed-url" value={f.address()} onChange={e => f.address.set(e.value)}
           placeholder="粘贴 HTTPS 订阅地址（RSS / Atom）"
-          style={{ flex: 1, height: 38, paddingHorizontal: 11, borderWidth: 1, borderColor: "#dfe1ec",
-            borderRadius: 9, fontSize: 14, color: ink }} />
+          style={{ flex: 1, height: 38, paddingHorizontal: 11, borderWidth: 1, borderColor: "#dbe2de",
+            borderRadius: 7, fontSize: 14, color: ink }} />
         <Button id="feed-add" label="添加" primary disabled={!f.address().trim() || f.refreshing()} press={f.add} />
       </View>
       <View style={row}>
@@ -210,7 +189,7 @@ function FeedList(p: { feeds: Feeds }) {
       ) : (
         <List each={f.subscriptions()} estimatedItemSize={104} style={{ flex: 1 }}>
           {(s, i) => (
-            <View style={{ height: 104, justifyContent: "center", borderTopWidth: 1, borderColor: "#ececf5", gap: 5 }}>
+            <View style={{ height: 104, justifyContent: "center", borderTopWidth: 1, borderColor: "#dbe2de", gap: 5 }}>
               <View style={row}>
                 <Text style={{ color: ink, fontSize: 15, fontWeight: "600", flex: 1, numberOfLines: 1 }}>{s().title}</Text>
                 {s().rules ? <Text style={{ ...hint, color: accent }}>手动解析</Text> : null}

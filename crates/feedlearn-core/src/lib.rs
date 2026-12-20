@@ -5,8 +5,8 @@ pub use library::discovery::{Recommendation, SearchHits, SearchPage};
 pub use library::folder::{FileChange, FolderChoice, FolderDraft, FolderItem, FolderScan};
 pub use library::{
     Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
-    IndexShelf, Library, OldCardView, PendingArchive, Preview, ReviewCounts, ReviewDetail,
-    ReviewItem, SectionView, Shelf,
+    IndexShelf, Library, NoteInfo, OldCardView, PendingArchive, Preview, ReviewCounts,
+    ReviewDetail, ReviewItem, SectionView, Shelf,
 };
 pub use library::{feeds, transfer};
 pub use parse::parse;

@@ -331,6 +331,8 @@ test("reader subscription controls stay local until explicitly refreshed", async
   await app.press("id:feed-auto");
   await app.press("id:auto-0");
   await app.waitFor("自动刷新 · 关");
+  await app.press("id:close");
+  await app.wait(350);
   await app.press("id:feed-notes");
   await app.waitFor("本地笔记");
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
@@ -346,3 +348,41 @@ test("transfer rejects damaged package without replacing the library", async () 
   await app.press("id:close");
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
 });
+
+test("manage imports, cancel a deletion and remove a filtered batch", async () => {
+  const app = await open("./App.tsx", {width: 890, height: 660});
+  await app.press("id:notes");
+  await app.waitFor("还没有导入笔记");
+  for (const name of ["留下.md", "周记一.md", "周记二.md"]) {
+    app.onPick(() => [{name, data: new TextEncoder().encode("# 标题\n正文" + name)}]);
+    await app.press(name === "留下.md" ? "id:note-file" : "id:import");
+    await app.waitFor("确认导入");
+    await app.press("id:save");
+    await app.wait(400);
+  }
+  await app.press("id:favorite");
+  await app.press("id:notes");
+  await app.waitFor("3 份笔记");
+  await app.press("id:note-filter-folder");
+  await app.waitFor("没有匹配的笔记");
+  await app.press("id:note-filter-file");
+  await app.type("id:note-query", "周记");
+  await app.waitFor("2 份笔记");
+  await app.press("id:note-delete-0");
+  await app.waitFor("从知识库删除 1 份笔记？");
+  await app.press("id:note-cancel");
+  await app.waitFor("2 份笔记");
+  await app.press("id:note-all");
+  await app.waitFor("已选 2 份");
+  await app.press("id:note-remove");
+  await app.waitFor("从知识库删除 2 份笔记？");
+  expect(app.texts()).toContain("2 张卡片  ·  0 张归档  ·  1 张收藏");
+  await app.press("id:note-confirm");
+  await app.waitFor("1 份笔记");
+  expect(app.texts()).not.toContain("周记二.md");
+  await app.press("id:note-open-0");
+  await app.wait(350);
+  expect(app.texts()).toContain("正文留下.md");
+  await app.press("id:nav-favorite");
+  await app.waitFor("这里还没有卡片");
+}, 30000);

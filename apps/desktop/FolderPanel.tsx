@@ -2,12 +2,11 @@ import { List, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
+import { accent, hint, ink, muted, row } from "./Ui";
+
 type Folder = ReturnType<typeof createReader>["folder"];
-const ink = "#20263c", accent = "#5145c7", muted = "#656c83";
-const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
-const hint = { color: muted, fontSize: 13, lineHeight: 19 } as const;
-const button = { borderRadius: 9, paddingHorizontal: 13, height: 36, cursor: "pointer",
-  alignItems: "center", justifyContent: "center", backgroundColor: "#eeecff" } as const;
+const button = { borderRadius: 7, paddingHorizontal: 13, height: 36, cursor: "pointer",
+  alignItems: "center", justifyContent: "center", backgroundColor: "#eef3f0" } as const;
 const labels = {
   added: "新增", changed: "更新", moved: "移动", skipped: "跳过", missing: "缺失", unchanged: "未变",
 };
@@ -33,7 +32,7 @@ export function FolderPanel(p: { folder: Folder }) {
           <View style={row}>
             <Input testID="folder-path" value={f.path()} onChange={(e) => f.path.set(e.value)}
               placeholder="或粘贴文件夹完整路径"
-              style={{ flex: 1, height: 38, paddingHorizontal: 12, borderWidth: 1, borderColor: "#dfe1ec", borderRadius: 9, color: ink }} />
+              style={{ flex: 1, height: 38, paddingHorizontal: 12, borderWidth: 1, borderColor: "#dbe2de", borderRadius: 7, color: ink }} />
             <View testID="folder-start" role="button" onPress={() => {
               const path = f.path().trim().replace(/^"|"$/g, "");
               if (path) f.start(path);
@@ -46,7 +45,7 @@ export function FolderPanel(p: { folder: Folder }) {
             <List each={f.roots()} style={{ flex: 1 }} estimatedItemSize={54}>
               {(root, i) => (
                 <View testID={"rescan-" + i()} role="button" onPress={() => f.start(root())}
-                  style={{ ...row, height: 54, cursor: "pointer", borderBottomWidth: 1, borderColor: "#ececf5" }}>
+                  style={{ ...row, height: 54, cursor: "pointer", borderBottomWidth: 1, borderColor: "#dbe2de" }}>
                   <Text style={{ ...hint, color: ink, flex: 1, numberOfLines: 2 }}>{root()}</Text>
                   <Text style={{ fontSize: 13, color: accent }}>重新扫描 ›</Text>
                 </View>
@@ -79,13 +78,13 @@ export function FolderPanel(p: { folder: Folder }) {
                 const counts = () => f.reviewed().get(i())?.counts ?? entry().counts;
                 const locked = () => !["added","changed","moved"].includes(entry().change) || !!counts().conflicts;
                 return (
-                  <View style={{ ...row, height: 68, borderBottomWidth: 1, borderColor: "#ececf5" }}>
+                  <View style={{ ...row, height: 68, borderBottomWidth: 1, borderColor: "#dbe2de" }}>
                     <View testID={"folder-file-" + i()} role="button"
                       onPress={() => { if (!locked()) f.toggle(i()); }}
                       style={{ ...row, flex: 1, height: 64, cursor: locked() ? "default" : "pointer" }}>
                       <View style={{ width: 18, height: 18, borderRadius: 5, alignItems: "center", justifyContent: "center",
-                        borderWidth: 1, borderColor: f.selected().has(i()) ? accent : "#d9dbe6",
-                        backgroundColor: locked() ? "#ececf3" : f.selected().has(i()) ? accent : "#ffffff" }}>
+                        borderWidth: 1, borderColor: f.selected().has(i()) ? accent : "#dbe2de",
+                        backgroundColor: locked() ? "#dbe2de" : f.selected().has(i()) ? accent : "#ffffff" }}>
                         <Text style={{ fontSize: 13, color: "#ffffff" }}>{f.selected().has(i()) ? "✓" : ""}</Text>
                       </View>
                       <View style={{ flex: 1, gap: 4 }}>
@@ -115,7 +114,7 @@ export function FolderPanel(p: { folder: Folder }) {
           <View style={{ ...row, justifyContent: "flex-end" }}>
             <Text style={{ ...hint, flex: 1 }}>{"已选 " + f.selected().size + " 个文件"}</Text>
             <View testID="folder-apply" role="button" onPress={f.apply}
-              style={{ ...button, backgroundColor: f.selected().size ? accent : "#bbbcd2", height: 40 }}>
+              style={{ ...button, backgroundColor: f.selected().size ? accent : "#dbe2de", height: 40 }}>
               <Text style={{ color: "#ffffff", fontWeight: "600" }}>确认同步</Text>
             </View>
           </View>

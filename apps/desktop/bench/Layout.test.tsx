@@ -2,6 +2,9 @@ import { expect, open, test } from "nsh/test";
 
 const controls = [
   "import",
+  "notes",
+  "feed-mixed",
+  "feed-articles",
   "archives",
   "source-list",
   "nav-feed",
@@ -68,6 +71,15 @@ test("long content and dialogs remain usable at minimum window and 150 percent U
     await app.wait(350);
     assertInside(app, controls, 890, 660);
     expect(app.layout("id:source-list").height >= 34).toBe(true);
+    await app.press("id:notes");
+    await app.waitFor("id:note-delete-0");
+    assertInside(app, ["note-file", "folders", "note-archives", "note-select-0", "note-delete-0", "note-remove"], 890, 660);
+    await app.press("id:note-delete-0");
+    await app.waitFor("id:note-confirm");
+    assertInside(app, ["note-cancel", "note-confirm"], 890, 660);
+    await app.press("id:note-cancel");
+    await app.press("id:close");
+    await app.wait(350);
 
     await app.press("id:detail");
     await app.wait(350);

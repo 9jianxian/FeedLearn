@@ -2,6 +2,8 @@ pub mod discovery;
 pub mod feeds;
 pub mod folder;
 mod matching;
+mod notes;
+pub use notes::NoteInfo;
 pub mod transfer;
 use crate::{
     Error, Result,
