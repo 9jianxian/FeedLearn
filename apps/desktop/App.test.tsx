@@ -386,3 +386,36 @@ test("manage imports, cancel a deletion and remove a filtered batch", async () =
   await app.press("id:nav-favorite");
   await app.waitFor("这里还没有卡片");
 }, 30000);
+
+test("WebDAV requires confirmation and rejects insecure addresses before sending anything", async () => {
+  const app = await open("./App.tsx", { width: 890, height: 660 });
+  await app.press("id:backup");
+  await app.press("id:webdav");
+  await app.press("id:dav-upload");
+  await app.waitFor("请先填写目录、账号和应用密码，或载入已保存的连接");
+  await app.type("id:dav-address", "http://example.invalid/dav/");
+  await app.type("id:dav-user", "fixture");
+  await app.type("id:dav-password", "fake-only");
+  await app.press("id:dav-upload");
+  await app.waitFor("上传当前知识库？");
+  await app.press("id:dav-cancel");
+  await app.press("id:dav-upload");
+  await app.press("id:dav-confirm");
+  await app.waitFor("请输入已有的 HTTPS WebDAV 文件夹地址，不含账号、查询参数或片段");
+  await app.press("id:dav-back");
+  await app.press("id:webdav");
+  await app.press("id:dav-save");
+  await app.waitFor("请先填写目录、账号和应用密码，或载入已保存的连接");
+  expect(app.texts().join(" ")).not.toContain("example.invalid");
+  await app.type("id:dav-address", "https://example.invalid/backups/");
+  await app.type("id:dav-user", "new-account");
+  await app.press("id:dav-save");
+  await app.waitFor("请先填写目录、账号和应用密码，或载入已保存的连接");
+  await app.type("id:dav-password", "fake-only");
+  await app.press("id:dav-save");
+  expect(app.texts()).toContain("在本机保存此连接？");
+  expect(app.texts().join(" ")).toContain("new-account  ·  https://example.invalid/backups/");
+  await app.press("id:dav-cancel");
+  await app.press("id:close");
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+});

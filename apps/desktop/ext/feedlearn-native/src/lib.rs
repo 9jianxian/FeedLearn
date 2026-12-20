@@ -1,3 +1,4 @@
+mod dav;
 mod folders;
 mod refresh;
 mod search;
@@ -23,6 +24,7 @@ pub struct Notebook {
     search: Option<search::Search>,
     refresh: Option<refresh::Refresh>,
     import_plan: Option<feedlearn_core::transfer::ImportPlan>,
+    dav: Option<dav::Job>,
 }
 
 fn reply<T: Serialize>(result: Result<T, String>) -> String {
@@ -93,6 +95,7 @@ impl Notebook {
             search: None,
             refresh: None,
             import_plan: None,
+            dav: None,
         }
     }
 
@@ -459,6 +462,63 @@ impl Notebook {
             let action: Action = serde_json::from_value(json!(key)).map_err(|e| e.to_string())?;
             db.mark(id.into(), action, value).map_err(|e| e.to_string())
         }))
+    }
+
+    /// Manage one explicitly saved connection. No saved password crosses into JS.
+    pub fn dav_account(&self, action: String, connection: String) -> String {
+        reply(dav::account(&action, &connection))
+    }
+
+    /// Export on this connection before handing just the bytes to the network thread.
+    pub fn start_dav(&mut self, action: String, connection: String, version: String) -> String {
+        reply((|| {
+            if self.dav.is_some() || self.refresh.is_some() || self.import_plan.is_some() {
+                return Err("请等待当前操作结束".into());
+            }
+            let db = self.db.as_mut().map_err(|e| e.clone())?;
+            self.dav = Some(dav::start(db, &action, &connection, version)?);
+            Ok(())
+        })())
+    }
+
+    /// Only a verified download may enter the normal JSON preview and restore flow.
+    pub fn poll_dav(&mut self) -> String {
+        reply((|| {
+            let job = self.dav.as_ref().ok_or("没有待处理的 WebDAV 操作")?;
+            if !job.is_finished() {
+                return Ok(serde_json::Value::Null);
+            }
+            match self
+                .dav
+                .take()
+                .unwrap()
+                .join()
+                .map_err(|_| "WebDAV 操作意外结束")??
+            {
+                dav::Completed::Versions(ids) => Ok(json!({"ids":ids})),
+                dav::Completed::Uploaded(id) => Ok(json!({"uploaded":id})),
+                dav::Completed::Downloaded(bytes) => {
+                    let db = self.db.as_ref().map_err(Clone::clone)?;
+                    let plan = db.preview_json(&bytes).map_err(|e| e.to_string())?;
+                    let result = json!({"preview":plan.preview});
+                    self.import_plan = Some(plan);
+                    Ok(result)
+                }
+            }
+        })())
+    }
+
+    /// Save a verified preview in a fresh directory without replacing the active database.
+    pub fn save_import_copy(&self) -> String {
+        reply((|| {
+            let plan = self.import_plan.as_ref().ok_or("请重新选择备份")?;
+            if self.directory.as_os_str().is_empty() {
+                return Err("当前环境没有本机目录".into());
+            }
+            plan.save_copy(&self.directory)
+                .map(|p| p.display().to_string())
+                .map_err(|e| e.to_string())
+        })())
     }
 
     /// Write a portable JSON archive to a new file in the data directory.

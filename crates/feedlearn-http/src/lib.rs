@@ -1,4 +1,6 @@
-//! Network boundary for explicit desktop refresh. Never send library text or state.
+//! Feed refresh never sends library text or state. Only an explicitly requested
+//! WebDAV backup uses the separate authenticated client.
+pub mod dav;
 use feedlearn_core::feeds::{MAX_BYTES, Request, Response, feed_url, parse_with_rules};
 use std::time::Duration;
 

@@ -146,3 +146,30 @@ fn matching_checksum_does_not_bypass_relationship_checks() {
     assert!(db.preview_json(forged.as_bytes()).is_err());
     assert_eq!(db.export_json().unwrap(), bytes);
 }
+
+#[test]
+fn preview_copy_reopens_independently_without_replacing_either_library() {
+    let dir = tempdir().unwrap();
+    let mut source = Library::open(":memory:").unwrap();
+    let id = source
+        .import("notes.md", "# one\ntext\n# two\nmore", 0)
+        .unwrap();
+    source.mark(id, Action::Favorite, true).unwrap();
+    source.import("notes.md", "# one\nupdated", 1).unwrap();
+    let mut active = Library::open(":memory:").unwrap();
+    let before = active.export_json().unwrap();
+    let bytes = source.export_json().unwrap();
+    let plan = active.preview_json(&bytes).unwrap();
+    let first = plan.save_copy(dir.path()).unwrap();
+    let second = plan.save_copy(dir.path()).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(
+        Library::open_selected(&first)
+            .unwrap()
+            .export_json()
+            .unwrap(),
+        bytes
+    );
+    assert!(plan.save_copy(&dir.path().join("missing")).is_err());
+    assert_eq!(active.export_json().unwrap(), before);
+}

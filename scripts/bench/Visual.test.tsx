@@ -183,6 +183,16 @@ test("visual stress screenshots", async () => {
   await app.press("id:backup");
   await app.waitFor("导入 JSON");
   await app.screenshot(shots + "windows-transfer.png");
+  await app.press("id:webdav");
+  await app.waitFor("上传新备份");
+  await app.screenshot(shots + "windows-dav.png");
+  await app.type("id:dav-address", "https://example.invalid/dav/FeedLearn/");
+  await app.type("id:dav-user", "demo");
+  await app.type("id:dav-password", "fake-only");
+  await app.press("id:dav-upload");
+  await app.waitFor("上传当前知识库？");
+  await app.screenshot(shots + "windows-dav-confirm.png");
+  await app.press("id:dav-cancel");
   await app.press("id:close");
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
   await compact.setViewport(890, 660);
@@ -192,5 +202,5 @@ test("visual stress screenshots", async () => {
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.layout("id:source-list").height >= 34).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 26");
+  console.log("BENCH_OK visual 28");
 }, 120000);

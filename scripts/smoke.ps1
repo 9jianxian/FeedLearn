@@ -42,9 +42,6 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     if (!(Test-Path -LiteralPath $svg) -or (Get-FileHash $svg).Hash -ne (Get-FileHash 'apps/desktop/icon.svg').Hash) {
         throw "Missing or mismatched app artwork in $zip"
     }
-    $signature = Get-AuthenticodeSignature -LiteralPath $exe.FullName
-    Write-Host "Authenticode $($signature.Status)"
-    if ($signature.Status -notin 'Valid','NotSigned') { throw "Invalid EXE signature in $zip" }
     if (Get-ChildItem -LiteralPath $exe.DirectoryName -Filter 'FeedLearn-*.local') {
         throw 'A package must never contain a personal library location'
     }

@@ -2,7 +2,7 @@ import { List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
-import { Button, accent, hint, ink, muted, row } from "./Ui";
+import { Button, accent, hint, ink, line, muted, row } from "./Ui";
 type Feeds = ReturnType<typeof createReader>["feeds"];
 
 function RuleInput(p: { id: string; label: string; hint: string; value: Feeds["titleField"] }) {
@@ -61,6 +61,96 @@ function FeedRulesPanel(p: { feeds: Feeds }) {
   );
 }
 
+type Transfer = ReturnType<typeof createReader>["transfer"];
+
+function DavPanel(p: { transfer: Transfer }) {
+  const d = p.transfer.dav;
+  const input = { flex: 1, height: 36, borderRadius: 7, borderWidth: 1, borderColor: line,
+    paddingHorizontal: 10, fontSize: 14, color: ink } as const;
+  const blocked = () => p.transfer.busy();
+  const requestConfirmation = (action: "upload" | "save") => {
+    if (!d.address().trim() || !d.user().trim() || (!d.saved() && !d.password())) {
+      d.error.set("请先填写目录、账号和应用密码，或载入已保存的连接");
+      return;
+    }
+    d.confirm.set(action);
+  };
+  const ask = () => {
+    const action = d.confirm();
+    if (action === "upload") d.start("upload");
+    else if (action) d.account(action);
+  };
+  return (
+    <View style={{ flex: 1, gap: 12 }}>
+      <Scroll style={{ flex: 1 }}>
+        {d.confirm() ? (
+          <View style={{ gap: 14 }}>
+            <Text style={{ fontSize: 16, fontWeight: "600", color: ink }}>
+              {d.confirm() === "upload" ? "上传当前知识库？" : d.confirm() === "save" ? "在本机保存此连接？" : "删除本机保存的连接？"}
+            </Text>
+            {d.confirm() !== "forget" ? <Text style={{ ...hint, userSelect: "text" }}>{d.user().trim() + "  ·  " + d.address().trim()}</Text> : null}
+            <Text style={{ ...hint, fontSize: 14, lineHeight: 22 }}>
+              {d.confirm() === "upload" ? "将通过 HTTPS 上传明文 JSON，包含笔记正文、阅读记录、本机路径和完整订阅地址。服务端可读取这些内容。请核对目标，每次只新建一个版本。"
+                : d.confirm() === "save" ? "应用密码将保存在当前用户的 Windows 凭据管理器，替换之前保存的 WebDAV 连接。此操作不测试连接。"
+                  : "只删除此设备上 FeedLearn 保存的 WebDAV 连接。不会删除服务器中的备份。"}
+            </Text>
+          </View>
+        ) : d.busy() ? (
+          <Text style={hint}>可以关闭面板继续阅读。上传会继续执行，关闭面板会放弃本次下载预览。</Text>
+        ) : (
+          <View style={{ gap: 12 }}>
+            <Text style={hint}>填写已有的 HTTPS 文件夹地址。使用 Basic 认证，建议使用专用应用密码。</Text>
+            <View style={row}>
+              <Text style={{ ...hint, width: 60 }}>目录</Text>
+              <Input testID="dav-address" value={d.address()} onChange={e => d.edit("address", e.value)}
+                placeholder="https://example.org/dav/FeedLearn/" style={input} />
+            </View>
+            <View style={row}>
+              <Text style={{ ...hint, width: 60 }}>账号</Text>
+              <Input testID="dav-user" value={d.user()} onChange={e => d.edit("user", e.value)} placeholder="WebDAV 用户名" style={input} />
+            </View>
+            <View style={row}>
+              <Text style={{ ...hint, width: 60 }}>密码</Text>
+              <Input testID="dav-password" value={d.password()} masked onChange={e => d.edit("password", e.value)}
+                placeholder={d.saved() ? "使用已保存的应用密码" : "本次使用，默认不保存"} style={input} />
+            </View>
+            <View style={{ ...row, flexWrap: "wrap" }}>
+              <Button id="dav-load" label="载入连接" press={() => d.account("load")} />
+              <Button id="dav-save" label="保存连接" disabled={d.saved()} press={() => requestConfirmation("save")} />
+              <Button id="dav-forget" label="忘记连接" press={() => d.confirm.set("forget")} />
+            </View>
+            {d.ids().length ? <View style={{ height: 1, backgroundColor: line }} /> : null}
+            {d.ids().map(id => (
+              <View style={row}>
+                <Text style={{ ...hint, color: ink, flex: 1 }}>
+                  {new Date(Number(id.slice(13, 26))).toISOString().slice(0, 19).replace("T"," ") + " UTC  ·  " + id.slice(-6)}
+                </Text>
+                <Button id={"dav-preview-" + id} label="下载预览" disabled={blocked()} press={() => d.start("download", id)} />
+              </View>
+            ))}
+          </View>
+        )}
+      </Scroll>
+      {!d.confirm() && (d.error() || d.status()) ? <Text style={{ ...hint, color: d.error() ? "#a83228" : accent }}>{d.error() || d.status()}</Text> : null}
+      {d.confirm() ? (
+        <View style={row}>
+          <Button id="dav-cancel" label="取消" press={() => d.confirm.set("")} />
+          <View style={{ flex: 1 }} />
+          <Button id="dav-confirm" label={d.confirm() === "upload" ? "确认上传" : d.confirm() === "save" ? "确认保存" : "确认删除"}
+            primary danger={d.confirm() === "forget"} press={ask} />
+        </View>
+      ) : (
+        <View style={{ ...row, flexWrap: "wrap" }}>
+          <Button id="dav-back" label="返回" disabled={d.busy()} press={d.clear} />
+          <View style={{ flex: 1 }} />
+          <Button id="dav-list" label="查看备份" disabled={blocked()} press={() => d.start("list")} />
+          <Button id="dav-upload" label="上传新备份" primary disabled={blocked()} press={() => requestConfirmation("upload")} />
+        </View>
+      )}
+    </View>
+  );
+}
+
 export function TransferPanel(p: { transfer: ReturnType<typeof createReader>["transfer"] }) {
   const t = p.transfer;
   return (
@@ -72,23 +162,28 @@ export function TransferPanel(p: { transfer: ReturnType<typeof createReader>["tr
               <Text style={{ color: ink, fontSize: 16, fontWeight: "600" }}>迁移包已通过校验</Text>
               <Text style={hint}>{t.info()?.documents + " 份笔记（含示例）  ·  " + t.info()?.subscriptions + " 个订阅"}</Text>
               <Text style={hint}>{t.info()?.cards + " 张卡片  ·  " + t.info()?.favorites + " 张收藏  ·  " + t.info()?.archived + " 张归档"}</Text>
-              <Text style={{ ...hint, color: "#a83228" }}>{"将替换当前知识库的全部 " + t.info()?.current_cards + " 张卡片。两份知识库不会合并。"}</Text>
-              <Text style={hint}>确认后先备份当前库，再恢复迁移包。恢复后自动刷新关闭。请只恢复可信文件。</Text>
+              <Text style={{ ...hint, color: "#a83228" }}>{"选择替换会覆盖当前知识库的全部 " + t.info()?.current_cards + " 张卡片。两份知识库不会合并。"}</Text>
+              <Text style={hint}>另存为独立库会在当前数据目录生成新文件夹。替换前会备份当前库，恢复后自动刷新关闭。请只恢复可信来源。</Text>
             </View>
           </Scroll>
           <View style={row}>
             <Button id="transfer-cancel" label="取消" press={t.cancel} />
             <View style={{ flex: 1 }} />
+            <Button id="transfer-copy" label="另存为独立库" press={t.copy} />
             <Button id="transfer-restore" label="备份并替换" danger press={t.restore} />
           </View>
         </View>
-      ) : (
+      ) : t.dav.visible() ? <DavPanel transfer={t} /> : (
         <Scroll style={{ flex: 1 }}>
           <View style={{ gap: 15 }}>
-            <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>本机备份</Text>
+            <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>知识库备份</Text>
             <Text style={hint}>将完整数据库快照保存到当前知识库目录，用于回退或留存。</Text>
-              {t.directory ? <Text style={{ ...hint, userSelect: "text" }}>{t.directory}</Text> : null}
-            <View style={row}><Button id="snapshot" label="备份知识库" press={t.backup} /></View>
+            {t.directory ? <Text style={{ ...hint, userSelect: "text" }}>{t.directory}</Text> : null}
+            <View style={row}>
+              <Button id="snapshot" label="备份知识库" press={t.backup} />
+              <Button id="webdav" label={t.dav.busy() ? "WebDAV 处理中…" : "WebDAV 备份"}
+                disabled={t.busy()} press={() => t.dav.visible.set(true)} />
+            </View>
             <View style={{ height: 1, backgroundColor: "#dbe2de" }} />
             <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>迁移到另一台电脑</Text>
             <Text style={hint}>导出到应用数据目录，复制 JSON 文件到新电脑后选择导入。迁移包为明文，含笔记、文件路径、订阅地址及查询参数，请勿公开分享。</Text>

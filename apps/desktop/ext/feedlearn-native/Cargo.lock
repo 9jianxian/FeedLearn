@@ -357,7 +357,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "feedlearn-core"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "html5ever",
@@ -374,15 +374,23 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-http"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
+ "base64",
  "feedlearn-core",
+ "getrandom 0.4.4",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sha2",
  "ureq",
+ "url",
+ "zeroize",
 ]
 
 [[package]]
 name = "feedlearn-native"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "feedlearn-core",
  "feedlearn-http",
@@ -392,6 +400,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "windows",
+ "zeroize",
 ]
 
 [[package]]

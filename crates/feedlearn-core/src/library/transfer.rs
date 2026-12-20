@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{io::Write, path::Path};
 
-const LIMIT: usize = 64 * 1024 * 1024;
+pub const LIMIT: usize = 64 * 1024 * 1024;
 const FORMAT: &str = "FeedLearn/1";
 
 #[derive(Serialize, Deserialize)]
@@ -179,6 +179,25 @@ pub struct Preview {
 pub struct ImportPlan {
     stage: Library,
     pub preview: Preview,
+}
+
+impl ImportPlan {
+    /// Write the already-validated preview into its own, newly allocated profile.
+    /// Failure drops the temporary folder. No active connection is replaced.
+    pub fn save_copy(&self, parent: &Path) -> Result<std::path::PathBuf> {
+        let root = tempfile::Builder::new()
+            .prefix("FeedLearn-restored-")
+            .tempdir_in(parent)?;
+        let directory = root.path().join("library");
+        std::fs::create_dir(&directory)?;
+        self.stage.backup(&directory.join("feedlearn.db"))?;
+        let copy = Library::open_selected(root.path())?;
+        if copy.index()?.cards.len() != self.preview.cards - self.preview.archived {
+            return Err(Error::Incomplete);
+        }
+        drop(copy);
+        Ok(root.keep())
+    }
 }
 
 impl Library {
