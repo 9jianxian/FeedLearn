@@ -1,5 +1,6 @@
 mod dav;
 mod folders;
+mod pdf;
 mod refresh;
 mod search;
 mod storage;
@@ -21,6 +22,7 @@ pub struct Notebook {
     directory: PathBuf,
     recovery: storage::Recovery,
     folder: folders::Worker,
+    pdf: Option<pdf::Job>,
     search: Option<search::Search>,
     refresh: Option<refresh::Refresh>,
     import_plan: Option<feedlearn_core::transfer::ImportPlan>,
@@ -92,6 +94,7 @@ impl Notebook {
             directory,
             recovery,
             folder: Default::default(),
+            pdf: None,
             search: None,
             refresh: None,
             import_plan: None,
@@ -379,6 +382,33 @@ impl Notebook {
         self.read(|db| db.detail(id.into()))
     }
 
+    /// Start extracting a user-picked binary PDF off the window thread.
+    pub fn start_pdf(&mut self, name: String, bytes: Vec<u8>) -> String {
+        reply((|| -> Result<(), String> {
+            if self.pdf.is_some() {
+                return Err("已有 PDF 正在解析".into());
+            }
+            self.discard_preview();
+            self.pdf = Some(pdf::Job::start(name, bytes)?);
+            Ok(())
+        })())
+    }
+
+    /// Progress or a read-only import preview plus page diagnostics.
+    pub fn poll_pdf(&mut self) -> String {
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| pdf::poll(&mut self.pdf, db)),
+        )
+    }
+
+    /// Discard the worker without accepting a late preview.
+    pub fn cancel_pdf(&mut self) {
+        self.pdf = None;
+    }
+
     /// Validate a note and return its headings without writing to the library.
     pub fn preview(&self, name: String, text: String) -> String {
         self.read(|db| db.preview(&name, &text))
@@ -566,6 +596,7 @@ impl Notebook {
             let path = self.output("db")?;
             let plan = self.import_plan.take().ok_or("请重新选择迁移包")?;
             self.folder.clear();
+            self.cancel_pdf();
             self.search = None;
             self.db
                 .as_mut()

@@ -104,7 +104,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                 <Text
                   style={{ fontSize: 13, fontWeight: "500", flex: 1, numberOfLines: 1, color: accent }}
                 >
-                  {r.current()?.trail || r.current()?.name}
+                  {/\.pdf$/i.test(r.current()?.name ?? "") ? r.current()?.trail + "   /   " + r.current()?.name : r.current()?.trail || r.current()?.name}
                 </Text>
                 {r.current()?.rss ? <Tag label="RSS" color="#a84110" background="#ffead5" /> : null}
                 {r.mode() === "smart" ? (
@@ -133,7 +133,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             }}
           >
             <View style={{ flex: 1, overflow: "hidden" }}>
-              {r.current()?.rss || r.current()?.name.toLowerCase().endsWith(".txt") ? (
+              {r.current()?.rss || /\.(txt|pdf)$/i.test(r.current()?.name ?? "") ? (
                 <Text style={{ fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 30, color: ink }}>
                   {r.current()?.summary}
                 </Text>

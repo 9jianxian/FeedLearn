@@ -21,6 +21,7 @@ struct Draft {
     name: String,
     text: String,
     sections: std::sync::Arc<[Section]>,
+    partial_pdf: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -258,8 +259,54 @@ impl Library {
             name: name.into(),
             text: content.into(),
             sections: sections.into(),
+            partial_pdf: false,
         });
         self.review(name, content, &[])
+    }
+
+    /// Stage a validated snapshot from the binary extractor. Only this exact
+    /// snapshot may be saved, and cancelling revokes the preview.
+    pub fn preview_pdf(
+        &self,
+        name: &str,
+        sections: Vec<Section>,
+        partial: bool,
+    ) -> Result<Preview> {
+        self.discard_preview();
+        if !name.to_ascii_lowercase().ends_with(".pdf")
+            || name.chars().count() > 240
+            || name.contains(['/', '\\', '\0'])
+            || name[..name.len() - 4].trim().is_empty()
+        {
+            return Err(Error::Name);
+        }
+        if sections.is_empty()
+            || sections.len() > 5000
+            || sections.iter().any(|s| {
+                s.body.trim().is_empty()
+                    || s.title.trim().is_empty()
+                    || s.title.len() > 2048
+                    || s.trail.len() > 2048
+                    || !s.trail.starts_with("PDF · 第 ")
+                    || [&s.title, &s.trail, &s.body]
+                        .iter()
+                        .any(|v| v.contains('\0'))
+            })
+            || sections.iter().map(|s| s.body.len()).sum::<usize>() > 8 * 1024 * 1024
+        {
+            return Err(Error::TooComplex);
+        }
+        *self.1.borrow_mut() = Some(Draft {
+            name: name.into(),
+            text: String::new(),
+            sections: sections.into(),
+            partial_pdf: partial,
+        });
+        let result = self.review(name, "", &[]);
+        if result.is_err() {
+            self.discard_preview();
+        }
+        result
     }
 
     /// Only immutable input is reused. Re-read current state for each plan.
@@ -302,6 +349,15 @@ impl Library {
             None => Vec::new(),
         };
         let plan = plan_import(&old, &sections, decisions)?;
+        if plan.counts.conflicts == 0
+            && self
+                .1
+                .borrow()
+                .as_ref()
+                .is_some_and(|draft| draft.partial_pdf && draft.name == name && content.is_empty())
+        {
+            protect_pdf(&old, &sections, &plan)?;
+        }
         review_metadata(&sections, revision, &old, &plan)
     }
 
@@ -348,8 +404,16 @@ impl Library {
         revision: i64,
         decisions: &[Decision],
     ) -> Result<i64> {
-        self.discard_preview();
-        let parts = parse(name, content)?;
+        let draft = self.1.get_mut().take();
+        let (parts, partial_pdf): (std::sync::Arc<[Section]>, bool) =
+            if name.to_ascii_lowercase().ends_with(".pdf") {
+                let draft = draft
+                    .filter(|d| d.name == name && content.is_empty())
+                    .ok_or(Error::Stale)?;
+                (draft.sections, draft.partial_pdf)
+            } else {
+                (parse(name, content)?.into(), false)
+            };
         let tx = self.0.transaction()?;
         let (doc_id, existing) = match document(&tx, name)? {
             Some((id, v)) if v == revision => (id, true),
@@ -359,7 +423,7 @@ impl Library {
             }
             _ => return Err(Error::Stale),
         };
-        let first = write_sections(&tx, doc_id, existing, &parts, decisions)?;
+        let first = write_sections(&tx, doc_id, existing, &parts, decisions, partial_pdf)?;
         let current = tx
             .query_row(
                 "SELECT c.id FROM resume r JOIN card c ON c.id=r.card_id
@@ -645,12 +709,27 @@ impl Library {
     }
 }
 
+fn protect_pdf(old: &[OldCard], parts: &[Section], plan: &PlannedImport) -> Result<()> {
+    // A missing or undecodable page is not evidence of deletion. For
+    // incomplete PDFs only accept updates preserving every active body.
+    if plan.counts.to_archive > 0
+        || plan.items.iter().zip(parts).any(|(item, new)| {
+            item.old
+                .is_some_and(|i| !old[i].archived && old[i].body != new.body)
+        })
+    {
+        return Err(Error::PartialPdf);
+    }
+    Ok(())
+}
+
 fn write_sections(
     tx: &Connection,
     doc_id: i64,
     existing: bool,
     parts: &[Section],
     decisions: &[Decision],
+    partial_pdf: bool,
 ) -> Result<i64> {
     let old = if existing {
         old_cards(tx, doc_id)?
@@ -658,6 +737,9 @@ fn write_sections(
         Vec::new()
     };
     let plan = plan_import(&old, parts, decisions)?;
+    if partial_pdf {
+        protect_pdf(&old, parts, &plan)?;
+    }
     if plan.counts.conflicts > 0 {
         return Err(Error::Unresolved);
     }

@@ -1,11 +1,11 @@
 [workspace]
-members = ["crates/feedlearn-core", "crates/feedlearn-http"]
+members = ["crates/feedlearn-core", "crates/feedlearn-http", "crates/feedlearn-pdf"]
 resolver = "2"
 
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
-version = "0.6.2"
+version = "0.7.0"
 
 [profile.dev]
 debug = 0

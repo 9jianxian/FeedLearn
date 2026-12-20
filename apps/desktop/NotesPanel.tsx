@@ -111,7 +111,7 @@ function LibraryList(p: { notes: Notes }) {
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}>
           <Icon name="library" color={muted} size={30} />
           <Text style={{ color: ink, fontWeight: "600", fontSize: 16 }}>还没有导入笔记</Text>
-          <Text style={hint}>导入 Markdown 或 TXT 文件，或选择文件夹批量导入。</Text>
+          <Text style={hint}>可导入 Markdown、TXT 和文本型 PDF。文件夹批量导入支持 Markdown 和 TXT。</Text>
         </View>
       )}
     </View>

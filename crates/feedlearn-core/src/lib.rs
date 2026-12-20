@@ -15,6 +15,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("部分页面未能提取，更新可能覆盖或归档旧卡。已保留原库，请修复文件或改名后另行导入")]
+    PartialPdf,
     #[error("自动刷新仅支持关闭或 15、30、60、180 分钟")]
     Interval,
     #[error("迁移包无效、已损坏或版本不兼容，请选择 FeedLearn 导出的 JSON")]
@@ -31,7 +33,7 @@ pub enum Error {
     InvalidFeed,
     #[error("搜索词不能包含空字符或超过 512 个字符")]
     InvalidQuery,
-    #[error("请选择文件名有效的 Markdown 或 TXT 文件")]
+    #[error("请选择文件名有效的 Markdown、TXT 或 PDF 文件")]
     Name,
     #[error("只支持 5 MiB 以内的 UTF-8 文本")]
     InvalidFile,

@@ -1,3 +1,4 @@
+import { PdfCards, PdfSummary } from "./PdfPreview";
 import { computed, Text, View, List, Scroll } from "nsh";
 import { Input } from "nsh/base";
 import { Tag, StateTags, inlineRow as row, small, box, accent, ink, muted, line } from "../../Ui";
@@ -62,6 +63,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
       <Text style={{ fontSize: compact() ? 13 : 15, color: accent, numberOfLines: 1 }}>
         {r.draft()?.name + "  ·  " + r.draft()?.titles.length + " 张卡片"}
       </Text>
+      {r.draft()?.pdf && !r.reviewDetail() ? <PdfSummary info={r.draft()!.pdf!} /> : null}
       {r.draft()?.revision && r.review() ? (
         r.pendingOpen() ? (
           <View testID="pending-list" style={{ flex: 1, gap: 10 }}>
@@ -384,7 +386,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
             </List>
           </View>
         )
-      ) : (
+      ) : r.draft()?.pdf ? <PdfCards r={r} /> : (
         <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 28 : 36}>
           {(item, i) => (
             <View style={{ height: compact() ? 28 : 36, justifyContent: "center" }}>

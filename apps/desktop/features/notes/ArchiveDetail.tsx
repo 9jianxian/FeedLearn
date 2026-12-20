@@ -12,7 +12,7 @@ export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: 
       </Text>
       <StateTags card={{ ...r.archiveSelected()!, archived: true }} />
       <Scroll testID="archive-scroll" style={{ flex: 1 }}>
-        {r.archiveSelected()?.name.toLowerCase().endsWith(".txt") ? (
+        {/\.(txt|pdf)$/i.test(r.archiveSelected()?.name ?? "") ? (
           <Text
             style={{
               userSelect: "text",

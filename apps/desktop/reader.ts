@@ -1,3 +1,4 @@
+import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
 import { createTask } from "./features/task";
 import { createNotes } from "./features/notes/notes";
 import { createSearch } from "./features/search/search";
@@ -52,7 +53,7 @@ type Candidate = {
   lastRead: number | null;
   archived: boolean;
 };
-type Review = {
+export type Review = {
   titles: string[];
   revision: number;
   counts: ReviewCounts;
@@ -73,7 +74,7 @@ type FolderEntry = {
   counts: ReviewCounts;
 };
 type FolderScan = { root: string; items: FolderEntry[] };
-type Draft = { name: string; text: string; revision: number; titles: string[] };
+type Draft = { pdf?: PdfReport; name: string; text: string; revision: number; titles: string[] };
 type FeedRules = { title: string; summary: string; content: string; length: number };
 type Subscription = {
   rules: FeedRules | null;
@@ -113,7 +114,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const selected = signal<number | null>(initial.current);
   const message = signal("");
   const overlay = signal<
-    "notes" | "transfer" | "feeds" | "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
+    "notes" | "transfer" | "feeds" | "folder" | "pdf" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >("");
   const notes = createNotes(db, {
     overlay, guard, afterRemoval, choose, close, openArchives, openFolders, pick,
@@ -235,6 +236,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function close() {
+    if (overlay() === "pdf") pdf.cancel();
     if (overlay() === "feeds" && refreshing() && !background) stopRefresh();
     if (overlay() === "notes") notes.clear();
     transfer.clear();
@@ -389,16 +391,29 @@ export function createReader(directory = process.dataDir ?? "") {
       overlay.set("detail");
     });
   }
+  const pdf = createPdf(db, guard, (name, preview, report) => {
+    showPreview(name, "", preview, report);
+  });
+  let picking = false;
   async function pick() {
-    if (overlay()) return;
+    if (overlay() || picking) return;
+    picking = true;
     try {
       const [picked] = await Picker.pickFiles({
         multiple: false,
-        maxSize: 5242880,
-        filters: [{ name: "笔记", extensions: ["md", "markdown", "txt"] }],
+        maxSize: pdfLimit,
+        filters: [{ name: "笔记与 PDF", extensions: ["md", "markdown", "txt", "pdf"] }],
       });
-      if (!picked) return;
-      if (!picked.file) throw new Error("文件过大，请选择不超过 5 MiB 的笔记");
+      if (!picked || overlay()) return;
+      if (picked.name.toLowerCase().endsWith(".pdf")) {
+        if (!picked.file || picked.size > pdfLimit) throw new Error("PDF 文件超过 32 MiB，请分卷导入");
+        const bytes = new Uint8Array(await picked.file.arrayBuffer());
+        if (overlay()) return;
+        overlay.set("pdf");
+        pdf.start(picked.name, bytes);
+        return;
+      }
+      if (!picked.file || picked.size > 5 * 1024 * 1024) throw new Error("文件过大，请选择不超过 5 MiB 的笔记");
       let text: string;
       try {
         text = new TextDecoder("utf-8", { fatal: true }).decode(await picked.file.arrayBuffer());
@@ -408,20 +423,22 @@ export function createReader(directory = process.dataDir ?? "") {
       previewNote(picked.name, text);
     } catch (e) {
       notify(reason(e));
+    } finally {
+      picking = false;
     }
   }
   function previewNote(name: string, text: string) {
     if (overlay()) return;
-    guard(() => {
-      const preview = read<Review>(db.preview(name, text));
-      batch(() => {
-        draft.set({ name, text, titles: preview.titles, revision: preview.revision });
-        review.set(preview);
-        decisions.set(new Map());
-        expandedReview.set(null);
-        reviewDetail.set(null);
-        overlay.set("preview");
-      });
+    guard(() => showPreview(name, text, read<Review>(db.preview(name, text))));
+  }
+  function showPreview(name: string, text: string, preview: Review, pdf?: PdfReport) {
+    batch(() => {
+      draft.set({ name, text, pdf, titles: preview.titles, revision: preview.revision });
+      review.set(preview);
+      decisions.set(new Map());
+      expandedReview.set(null);
+      reviewDetail.set(null);
+      overlay.set("preview");
     });
   }
   function decide(index: number, oldId: number | null) {
@@ -944,6 +961,7 @@ export function createReader(directory = process.dataDir ?? "") {
     close,
     pick,
     previewNote,
+    pdf,
     save,
     transfer,
     shuffle,

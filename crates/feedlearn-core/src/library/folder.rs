@@ -449,6 +449,7 @@ impl Library {
         let name = source.name.clone();
         let sections = parse(filename(&item.relative), &text)?;
         *self.1.borrow_mut() = Some(super::Draft {
+            partial_pdf: false,
             name: name.clone(),
             text: text.clone(),
             sections: sections.into(),
@@ -520,7 +521,7 @@ impl Library {
                         return Err(Error::Stale);
                     }
                     let first = if item.change == FileChange::Changed {
-                        write_sections(&tx, prev.id, true, &parts()?, &choice.decisions)?
+                        write_sections(&tx, prev.id, true, &parts()?, &choice.decisions, false)?
                     } else {
                         tx.execute(
                             "UPDATE document SET revision=revision+1 WHERE id=?1",

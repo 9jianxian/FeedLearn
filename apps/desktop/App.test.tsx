@@ -1,3 +1,4 @@
+import { samplePdf } from "./pdfFixture";
 import { expect, open, test } from "nsh/test";
 test("reader navigation and marks", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
@@ -106,11 +107,42 @@ test("wheel throttle and modal guard keep the current card", async () => {
   expect(app.texts()).toContain("给未来的自己留一点上下文");
   expect(app.texts()).not.toContain("用代码验证一个猜想");
 });
+test("PDF preview, cancel and import keep physical page numbers", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const data = samplePdf(["BT /F 12 Tf (First page) Tj T* (# Literal) Tj ET",
+    "0 0 40 30 re f", "BT /F 12 Tf (Final page) Tj ET"]);
+  app.onPick(() => [{ name: "讲义.PDF", data }]);
+  await app.press("导入笔记");
+  await app.waitFor("id:pdf-card-0");
+  await app.wait(350);
+  expect(app.texts().some(t => t.includes("无文字，已跳过第 2 页"))).toBe(true);
+  expect(app.texts()).toContain("PDF · 第 3 页");
+  await app.press("id:pdf-card-0");
+  await app.waitFor("id:pdf-back");
+  expect(app.texts()).toContain("First page\n# Literal");
+  await app.press("id:pdf-back");
+  await app.waitFor("id:pdf-card-0");
+  await app.press("取消");
+  await app.wait(350);
+  expect(app.texts()).not.toContain("First page");
+  await app.press("导入笔记");
+  await app.waitFor("确认导入");
+  await app.wait(350);
+  await app.press("确认导入");
+  await app.wait(350);
+  expect(app.texts()).toContain("First page\n# Literal");
+  await app.press("下一张");
+  expect(app.texts()).toContain("Final page");
+  expect(app.texts().some(t => t.includes("PDF · 第 3 页") && t.includes("讲义.PDF"))).toBe(true);
+});
+
 test("invalid imports show clear messages and keep the library", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
   const cases: { name: string; data: Uint8Array; message: string }[] = [
     { name: "空白.md", data: new Uint8Array(), message: "没有可导入的正文，请在标题下添加内容" },
-    { name: "图片.pdf", data: new TextEncoder().encode("x"), message: "请选择文件名有效的 Markdown 或 TXT 文件" },
+    { name: "扫描件.pdf", data: samplePdf(["0 0 40 30 re f"]), message: "没有提取到可用文字，可能是扫描件或图片。当前版本不支持 OCR 文字识别" },
+    { name: "图片.pdf", data: new TextEncoder().encode("x"), message: "无法读取 PDF，请检查文件是否完整" },
+    { name: "其他.docx", data: new TextEncoder().encode("x"), message: "请选择文件名有效的 Markdown、TXT 或 PDF 文件" },
     { name: "坏编码.md", data: new Uint8Array([0xff, 0xfe, 0xfd]), message: "无法读取文本，请确认文件使用 UTF-8 编码" },
     { name: "太大.md", data: new Uint8Array(5242881), message: "文件过大，请选择不超过 5 MiB 的笔记" },
   ];

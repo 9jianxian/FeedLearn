@@ -20,7 +20,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         </View>
       ) : null}
       <Scroll testID="detail-scroll" style={{ flex: 1 }}>
-        {r.current()?.rss || r.current()?.name.toLowerCase().endsWith(".txt") ? (
+        {r.current()?.rss || /\.(txt|pdf)$/i.test(r.current()?.name ?? "") ? (
           <Text
             style={{
               userSelect: "text",

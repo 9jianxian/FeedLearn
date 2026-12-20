@@ -55,6 +55,20 @@ test("visual stress screenshots", async () => {
   await app.press("取消");
   await app.wait(350);
 
+  await app.press("id:import");
+  await app.waitFor("id:pdf-card-0");
+  await app.wait(350);
+  expect(app.layout("id:pdf-info").height > 15).toBe(true);
+  expect(app.shows("确认导入")).toBe(true);
+  await app.screenshot(shots + "windows-pdf-pages.png");
+  await app.press("id:pdf-card-0");
+  await app.waitFor("id:pdf-back");
+  await app.wait(350);
+  expect(app.layout("id:pdf-body").height > 20).toBe(true);
+  await app.screenshot(shots + "windows-pdf-text.png");
+  await app.press("取消");
+  await app.wait(350);
+
   await app.press("id:notes");
   await app.waitFor("id:folders");
   await app.press("id:folders");
@@ -202,5 +216,5 @@ test("visual stress screenshots", async () => {
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.layout("id:source-list").height >= 34).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 28");
+  console.log("BENCH_OK visual 30");
 }, 120000);

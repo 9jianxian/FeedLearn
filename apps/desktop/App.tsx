@@ -1,3 +1,4 @@
+import { PdfProgress } from "./features/import/PdfPreview";
 import { SearchPanel } from "./features/search/SearchPanel";
 import { ImportPreview } from "./features/import/ImportPreview";
 import { ArchiveList } from "./features/notes/ArchiveList";
@@ -321,7 +322,7 @@ function Reader() {
         >
           <View style={{ ...row, gap: compact() ? 10 : 15 }}>
             <Text style={{ flex: 1, color: ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
-              {r.overlay() === "notes" ? (r.notes.deleting().length ? "删除笔记" : "笔记管理") : r.overlay() === "transfer" ? (r.transfer.info() ? "确认恢复知识库" : r.transfer.dav.visible() ? "WebDAV 备份" : "备份与迁移") : r.overlay() === "feeds" ? (r.feeds.removing() ? "确认退订" : r.feeds.scheduleOpen() ? "自动刷新" : r.feeds.editing() ? "解析设置" : "订阅管理") : r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
+              {r.overlay() === "pdf" ? "解析 PDF" : r.overlay() === "notes" ? (r.notes.deleting().length ? "删除笔记" : "笔记管理") : r.overlay() === "transfer" ? (r.transfer.info() ? "确认恢复知识库" : r.transfer.dav.visible() ? "WebDAV 备份" : "备份与迁移") : r.overlay() === "feeds" ? (r.feeds.removing() ? "确认退订" : r.feeds.scheduleOpen() ? "自动刷新" : r.feeds.editing() ? "解析设置" : "订阅管理") : r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
                 ? r.current()?.title
                 : r.overlay() === "preview"
                   ? r.draft()?.revision
@@ -372,6 +373,7 @@ function Reader() {
           {r.overlay() === "search" ? (
             <SearchPanel r={r} compact={compact} />
           ) : null}
+          {r.overlay() === "pdf" ? <PdfProgress r={r} /> : null}
           {r.overlay() === "preview" ? (
             <ImportPreview r={r} compact={compact} dismiss={dismiss} />
           ) : null}

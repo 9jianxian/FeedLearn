@@ -1,35 +1,36 @@
 # FeedLearn 开发进度
 
-**当前版本**　0.6.2 Windows 开发预览，构建号 16。**文档版本**　3.0。**数据库版本**　6。
+**当前版本**　0.7.0 Windows 开发预览，构建号 17。**文档版本**　3.0。**数据库版本**　6。
 
-## v0.6.2 交接
+## v0.7.0 交接
 
-- [M6-02 和 M6-03](docs/tasks/M6/README.md) 合并交付，未单独发布 0.6.1。阅读、导入、搜索、归档和备份视图已拆分，笔记、搜索、备份与存储选择状态有独立模块。继续通过阅读会话装配。边界见[当前架构](docs/02-技术架构设计.md)和[目标架构](docs/11-目标架构与演进规划.md)。
-- Markdown 与 TXT 共用解析入口，保留既有切分、匹配和继承行为。搜索和文件夹扫描共用任务控制器，检查文件时可见进度。订阅与 WebDAV 各自的后台逻辑未改。
-- [PDF 引擎实测](docs/performance/v0.6.2-pdf.md)用 7 份合成资料运行 70 次。两个引擎均出现双栏顺序错误。纯 Rust 探针还需处理图片页和加密文档，正式包不含 PDF 功能。
-- 使用过自选目录的用户请保留 EXE 旁的 `FeedLearn-*.local`。见[恢复说明](docs/03-数据库设计.md)。真实 WebDAV 服务、实体触控板、高 DPI 和干净机器仍需现场验证。
+- [M7-01](docs/tasks/M7/README.md) 支持在“导入笔记”选择单份文本型 PDF。逐页提取、进度与取消、跳页提示、按卡预览、同名更新和备份恢复均已接入。单份最多 32 MiB、1500 页、8 MiB 提取正文和 5000 张卡。
+- [独立提取器](crates/feedlearn-pdf/src/lib.rs)使用纯 Rust。页码和长页分段写入现有 `trail`。只保存提取文字和相关元数据，原件需自行保留。跳过页面的更新不能归档活动卡或替换其正文。数据库及迁移包格式不变。
+- 仍需人工核对复杂排版和字体。暂不支持 OCR、加密文件、按章节或页码选择、文件夹批量 PDF 及打开原文件。使用自选目录请保留 EXE 旁的 `FeedLearn-*.local`。见[恢复说明](docs/03-数据库设计.md)。
 
 ## 本地便携包
 
-按 `release` 范围合并验证，记录见 `.tools/verify/20261220-201810-931/`。73 项 Rust 测试通过。拆分阅读视图后首次回归发现滚轮节流失效，修复后从类型检查续跑，25 项无头和 4 项 Windows 用例通过。6000 次翻页、28 张截图、500 次 Windows 代理按键与万张卡片更新通过。另在 `.tools/compare062/` 对比 72 组新旧内核输入，切分、预览、收藏和导出一致。
+按 `release` 范围合并验证，记录见 `.tools/verify/20261220-204924-564/`。79 项 Rust 回归通过，后补正文覆盖保护用例并重跑全部 7 项 PDF 集成测试，去重后合计 80 项。26 项无头测试和 4 项 Windows 用例通过。中断后从类型检查和 Windows 宿主续跑。6000 次翻页、30 张截图、500 次 Windows 代理按键及万张卡片更新通过。另复核 7 份合成 PDF。无头测试使用虚拟选择器，Windows 截图在选择器返回位置注入合成 PDF，未手动操作系统文件选择框。
 
-两个包均单独解压，用合成资料核对全新启动、旧库迁移和自选路径重开，检查资源、版本、数据库完整性和原库哈希。测试窗口隐藏时由脚本停止对应进程，未验证手动退出。
+两个包均单独解压，用合成资料核对全新启动、旧库迁移和自选路径重开，检查资源、版本、数据库完整性和原库哈希。测试窗口隐藏时由脚本停止对应进程，未验证手动退出。真实 WebDAV 服务、实体触控板、高 DPI 和干净机器仍需现场验证。
 
 | release/ 下的文件 | ZIP | 解压后 | EXE | SHA256 |
 | --- | ---: | ---: | ---: | --- |
-| FeedLearn-0.6.2-windows.zip | 36.70 MiB | 88.14 MiB | 66.51 MiB | `795CDFF5E39B9598EBEA243BB2A9CC134F279331745588617616475513078D9E` |
-| FeedLearn-0.6.2-windows-compact.zip | 10.83 MiB | 21.58 MiB | 21.38 MiB | `870676F558572A94CC1A1F29F8F0C3BB3896FA30B69202D667ED1BC85D7DB20C` |
+| FeedLearn-0.7.0-windows.zip | 37.84 MiB | 90.73 MiB | 69.09 MiB | `FF628F68A60288FAF9DAF518D6424319C972DF90CCB06356E4F5E5A7D23C85CA` |
+| FeedLearn-0.7.0-windows-compact.zip | 11.51 MiB | 22.84 MiB | 22.64 MiB | `84AEB24ECF54CED045BDB4B173AF1B39539FFB3625540F660D61F4A749A344F9` |
 
-精简包为实验性构建。两包均未签名，未上传。当前环境没有 Inno Setup，未生成安装器。
+精简包为实验性构建。两个包均未签名，未上传。本机没有 Inno Setup，未生成安装器。
 
 ## 接手方式
 
 1. `git status --short --branch`、`git log -5 --oneline`，先读本文件、[开发约定](AGENTS.md)、[任务清单](docs/tasks/README.md)。
 2. 文档/脚本用 `.\scripts\verify.ps1 quick`；Rust 用 `.\scripts\verify.ps1 core`；桌面用 `.\scripts\verify.ps1 ui`（可加 `-Filter`）；交付用 `.\scripts\verify.ps1 release`（包含 full）。成功只回传计数与结论，完整日志在 `.tools/verify/<时间>/`。
 3. 合成数据、原始日志和截图在 `.tools/bench*` / `.tools/verify`，不得提交；不要使用真实用户库做故障注入。`scripts/perf.ps1 -Update` 可重跑万张更新测量；`-Visual` 需要合成 visual 档位并人工查看 `shots/`。
-4. 下一项为 [M7-01](docs/tasks/README.md)，按[选型实测](docs/performance/v0.6.2-pdf.md)先验证逐页容错、加密识别和中文文本质量，再接入正式 PDF 预览。
+4. 下一项为 [M7-02](docs/tasks/README.md)，设计章节、页码范围与单文件切分设置。缩小选择范围时要区分未选择的页和已删除的内容。
 
 ## 已保留的历史成果
+
+- v0.6.1 和 v0.6.2 合并交付。拆分桌面模块、统一文本解析与后台任务，完成 [PDF 引擎对照](docs/performance/v0.6.2-pdf.md)。见 [M6](docs/tasks/M6/README.md) 和 Git 提交 `229709c`。
 
 - v0.6.0 新增手动 WebDAV 版本备份、回读校验和独立库恢复，移除开发签名流程。见 [M6](docs/tasks/M6/README.md) 和 Git 提交 `42bc55a`。
 
