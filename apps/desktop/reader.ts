@@ -11,12 +11,13 @@ export type Card = {
   trail: string;
   favorite: boolean;
   mastered: boolean;
+  later: boolean;
   dismissed: boolean;
   lastRead: number | null;
 };
 type Shelf = { cards: Card[]; current: number | null };
 // Compact bridge payload: documents [id,name,sample], cards
-// [id,documentId,title,trail,flags,lastRead]. Flags: favorite=1, mastered=2, dismissed=4.
+// [id,documentId,title,trail,flags,lastRead]. Flags: favorite=1, mastered=2, dismissed=4, later=8.
 type IndexShelf = {
   documents: [number, string, boolean][];
   cards: [number, number, string, string, number, number | null][];
@@ -73,8 +74,10 @@ type FolderEntry = {
 };
 type FolderScan = { root: string; items: FolderEntry[] };
 type Draft = { name: string; text: string; revision: number; titles: string[] };
-export type Mode = "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
-type Flag = "favorite" | "mastered" | "dismissed";
+type SearchRow = Pick<Card, "id" | "title" | "name" | "summary">;
+type SearchPage = { page: number; total: number; pages: number; rows: SearchRow[] };
+export type Mode = "smart" | "later" | "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
+type Flag = "later" | "favorite" | "mastered" | "dismissed";
 
 const read = <T>(json: string): T => {
   const result = JSON.parse(json);
@@ -104,6 +107,7 @@ export function createReader(directory = process.dataDir ?? "") {
           trail,
           favorite: (flags & 1) !== 0,
           mastered: (flags & 2) !== 0,
+          later: (flags & 8) !== 0,
           dismissed: (flags & 4) !== 0,
           lastRead,
         };
@@ -147,6 +151,11 @@ export function createReader(directory = process.dataDir ?? "") {
   const reviewed = signal(new Map<number, { choices: Map<number, number | null>; counts: ReviewCounts }>());
   let scanTimer: number | undefined;
   const query = signal("");
+  const page = signal<SearchPage | null>(null);
+  const searching = signal(false);
+  const results = computed(() => page()?.rows ?? []);
+  let searchTimer: number | undefined;
+  const session = signal(new Map<number, { rank: number; reason: string }>());
   const draft = signal<Draft | null>(null);
   const body = signal("");
   const shuffled = signal<Map<number, number> | null>(null);
@@ -174,13 +183,16 @@ export function createReader(directory = process.dataDir ?? "") {
   const visible = computed(() => {
     const filter = mode();
     const order = shuffled();
+    const ranked = filter === "smart" ? session() : null;
     const list = cards().filter((c) => {
+      if (filter === "smart") return !c.dismissed && !!ranked?.has(c.id);
       if (filter === "file") return c.name === source();
       if (filter === "feed") return !c.dismissed;
       if (filter === "history") return c.lastRead !== null;
       return c[filter];
     });
-    if (order) list.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+    if (ranked) list.sort((a, b) => ranked.get(a.id)!.rank - ranked.get(b.id)!.rank);
+    else if (order) list.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
     else if (filter === "history") list.sort((a, b) => (b.lastRead ?? 0) - (a.lastRead ?? 0));
     return list;
   });
@@ -194,12 +206,7 @@ export function createReader(directory = process.dataDir ?? "") {
     const summary = summaries().byId.get(card.id);
     return summary === undefined ? card : { ...card, summary };
   });
-  const results = computed(() => {
-    const q = query().trim().toLowerCase();
-    return cards().filter(
-      (c) => !q || [c.title, c.trail, c.name, c.summary].some((s) => s.toLowerCase().includes(q)),
-    );
-  });
+  const recommendation = computed(() => session().get(current()?.id ?? -1)?.reason ?? "");
   const archiveSources = computed(() => {
     const counts = new Map<string, number>();
     for (const card of archives()) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
@@ -236,6 +243,12 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function close() {
+    if (overlay() === "search") {
+      clearTimeout(searchTimer);
+      db.cancelSearch();
+      searching.set(false);
+      page.set(null);
+    }
     if (scan() || scanning()) resetFolder();
     if (draft()) db.discardPreview();
     resetInspection();
@@ -287,21 +300,60 @@ export function createReader(directory = process.dataDir ?? "") {
     byId.set(card.id, read<string>(db.summary(card.id)));
     summaries.set({ byId });
   }
-  function loadSummaries() {
-    if (cards().every((card) => card.summary)) return;
-    resetCards(read<Shelf>(db.shelf()).cards);
+  function pollSearch() {
+    if (overlay() !== "search") return;
+    guard(() => {
+      const data = read<SearchPage | null>(db.pollSearch());
+      if (!data) {
+        searchTimer = setTimeout(pollSearch, 16);
+        return;
+      }
+      batch(() => {
+        page.set(data);
+        searching.set(false);
+      });
+    });
+  }
+  function setQuery(text: string) {
+    if (overlay() !== "search") return;
+    clearTimeout(searchTimer);
+    db.cancelSearch();
+    query.set(text);
+    page.set(null);
+    searching.set(true);
+    searchTimer = setTimeout(() => guard(() => {
+      read(db.beginSearch(text));
+      pollSearch();
+    }), text ? 120 : 0);
+  }
+  function turnPage(delta: number) {
+    const data = page();
+    if (!data || searching() || data.page + delta < 0 || data.page + delta >= data.pages) return;
+    guard(() => {
+      searching.set(true);
+      read(db.searchPage(data.page + delta));
+      pollSearch();
+    });
   }
   function search() {
     if (overlay()) return;
-    guard(() => {
-      // Search deliberately covers summaries, so hydrate them only when asked.
-      loadSummaries();
-      overlay.set("search");
-    });
+    overlay.set("search");
+    setQuery("");
   }
   function choose(which: Mode, name = "", id: number | null = null) {
+    let ranked = new Map<number, { rank: number; reason: string }>();
+    if (which === "smart") {
+      try {
+        const rows = read<[number, string][]>(db.recommendations());
+        ranked = new Map(rows.map(([id, reason], rank) => [id, { rank, reason }] as const));
+      } catch (e) {
+        notify(reason(e));
+        return;
+      }
+    }
     batch(() => {
       close();
+      session.set(ranked);
       source.set(name);
       mode.set(which);
       selected.set(id);
@@ -635,6 +687,7 @@ export function createReader(directory = process.dataDir ?? "") {
     guard(() => notify("已创建本地数据库快照\n\n" + read<string>(db.backup())));
   }
   function shuffle() {
+    if (mode() === "smart") return choose("smart");
     if (shuffled()) {
       shuffled.set(null);
       return;
@@ -657,6 +710,11 @@ export function createReader(directory = process.dataDir ?? "") {
     index,
     sources,
     results,
+    recommendation,
+    page,
+    searching,
+    setQuery,
+    turnPage,
     query,
     message,
     draft,

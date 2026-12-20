@@ -3,7 +3,11 @@ import { expect, open, test } from "nsh/test";
 const controls = [
   "import",
   "archives",
+  "source-list",
   "nav-feed",
+  "nav-smart",
+  "nav-later",
+  "later",
   "nav-dismissed",
   "backup",
   "search",
@@ -62,6 +66,7 @@ test("long content and dialogs remain usable at minimum window and 150 percent U
     await app.press("id:save");
     await app.wait(350);
     assertInside(app, controls, 890, 660);
+    expect(app.layout("id:source-list").height >= 34).toBe(true);
 
     await app.press("id:detail");
     await app.wait(350);

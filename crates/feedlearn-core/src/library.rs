@@ -1,3 +1,4 @@
+pub mod discovery;
 pub mod folder;
 mod matching;
 use crate::{
@@ -41,7 +42,7 @@ pub struct Shelf {
 /// Compact startup metadata. Field names are omitted from the wire format:
 /// documents are `[id, name, sample]`; cards are
 /// `[id, documentId, title, trail, flags, lastRead]`, where flags is the bitmask
-/// favorite=1, mastered=2, dismissed=4. Summaries are fetched separately.
+/// favorite=1, mastered=2, dismissed=4, later=8. Summaries are fetched separately.
 #[derive(Serialize)]
 pub struct IndexShelf {
     pub documents: Vec<IndexDocument>,
@@ -68,6 +69,7 @@ pub enum Action {
     Favorite,
     Mastered,
     Dismissed,
+    Later,
     Read,
     Resume,
 }
@@ -187,14 +189,14 @@ impl Library {
         db.pragma_update(None, "foreign_keys", true)?;
         let _: String = db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?;
-        if version == 1 {
+        if matches!(version, 1 | 2) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v2-{stamp}.db"));
+            copy.push(format!(".pre-v3-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -211,11 +213,14 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1 | 2 => {}
+            1..=3 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
             tx.execute_batch(include_str!("../migrations/002.sql"))?;
+        }
+        if current < 3 {
+            tx.execute_batch(include_str!("../migrations/003.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db, Default::default()))
@@ -408,7 +413,7 @@ impl Library {
         };
         let mut stmt = self.0.prepare(
             "SELECT c.id,c.document_id,c.title,c.trail,
-                    s.favorite,s.mastered,s.dismissed,s.last_read
+                    s.favorite,s.mastered,s.dismissed,s.last_read,s.later
              FROM card c JOIN card_state s ON c.id=s.card_id
              WHERE c.document_id=?1 AND c.archived=0 ORDER BY c.position",
         )?;
@@ -423,7 +428,10 @@ impl Library {
                     r.get(1)?,
                     r.get(2)?,
                     r.get(3)?,
-                    u8::from(favorite) | (u8::from(mastered) << 1) | (u8::from(dismissed) << 2),
+                    u8::from(favorite)
+                        | (u8::from(mastered) << 1)
+                        | (u8::from(dismissed) << 2)
+                        | (u8::from(r.get::<_, bool>(8)?) << 3),
                     r.get(7)?,
                 ))
             })?;
@@ -469,6 +477,7 @@ impl Library {
                 let field = match action {
                     Action::Favorite => "favorite=?2",
                     Action::Mastered => "mastered=?2",
+                    Action::Later => "later=?2",
                     Action::Dismissed => "dismissed=?2",
                     Action::Read => "last_read=CASE WHEN ?2 THEN unixepoch() ELSE NULL END",
                     Action::Resume => unreachable!(),
@@ -663,8 +672,8 @@ fn write_sections(
                 if let Some(source) = copy_from {
                     // Explicit inheritance from a different archived version never edits its row.
                     let copied = tx.execute(
-                            "INSERT INTO card_state(card_id,favorite,mastered,dismissed,last_read)
-                             SELECT ?1,favorite,mastered,dismissed,last_read FROM card_state WHERE card_id=?2",
+                            "INSERT INTO card_state(card_id,favorite,mastered,dismissed,last_read,later)
+                             SELECT ?1,favorite,mastered,dismissed,last_read,later FROM card_state WHERE card_id=?2",
                             params![id,old[source].id],
                         )?;
                     if copied != 1 {

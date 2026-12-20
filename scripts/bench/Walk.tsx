@@ -16,13 +16,21 @@ function Walk() {
     if (count === 6000) {
       const before = performance.now();
       reader.search();
-      reader.query.set("笔记2第1234节");
-      const matches = reader.results();
-      if (reader.overlay() !== "search" || matches.length !== 1 || !matches[0].summary) {
-        throw new Error("Search did not return the expected card");
+      reader.setQuery("笔记2第1234节");
+      function check() {
+        if (reader.searching() && performance.now() - before < 10000) {
+          setTimeout(check, 16);
+          return;
+        }
+        const matches = reader.results();
+        if (reader.overlay() !== "search" || matches.length !== 1 || !matches[0].summary ||
+            !matches[0].title.startsWith("笔记2第1234节")) {
+          throw new Error("Search did not return the expected card");
+        }
+        console.log("WALK", JSON.stringify({ count: "search", searchMs: performance.now() - before }));
+        status.set("search ok");
       }
-      console.log("WALK", JSON.stringify({ count: "search", searchMs: performance.now() - before }));
-      status.set("search ok");
+      check();
       return;
     }
     for (let j = 0; j < 50; j++) {

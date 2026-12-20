@@ -1,6 +1,7 @@
 //! Offline library for FeedLearn. No desktop or network dependencies.
 mod library;
 mod parse;
+pub use library::discovery::{Recommendation, SearchHits, SearchPage};
 pub use library::folder::{FileChange, FolderChoice, FolderDraft, FolderItem, FolderScan};
 pub use library::{
     Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
@@ -13,6 +14,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("搜索词不能包含空字符或超过 512 个字符")]
+    InvalidQuery,
     #[error("请选择文件名有效的 Markdown 或 TXT 文件")]
     Name,
     #[error("只支持 5 MiB 以内的 UTF-8 文本")]

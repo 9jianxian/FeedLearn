@@ -14,6 +14,8 @@ const box = { alignItems: "center", justifyContent: "center", cursor: "pointer" 
 const small = { fontSize: 13, color: muted } as const;
 const nav: { mode: Mode; icon: Glyph; label: string }[] = [
   { mode: "feed", icon: "stream", label: "全部卡片" },
+  { mode: "smart", icon: "spark", label: "智能回顾" },
+  { mode: "later", icon: "clock", label: "稍后再看" },
   { mode: "favorite", icon: "bookmark", label: "我的收藏" },
   { mode: "history", icon: "history", label: "阅读历史" },
   { mode: "mastered", icon: "check", label: "已掌握" },
@@ -32,7 +34,7 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
         cursor: "pointer",
         gap: 7,
         borderRadius: 9,
-        paddingHorizontal: 12,
+        paddingHorizontal: windowSize().width < 780 ? 4 : 12,
         height: 38,
         backgroundColor: p.active ? "#eeecff" : "#ffffff",
       }}
@@ -120,7 +122,7 @@ function Reader() {
   );
   const count = (mode: Mode) =>
     r.cards().filter((c) => {
-      if (mode === "feed") return !c.dismissed;
+      if (mode === "feed" || mode === "smart") return !c.dismissed;
       if (mode === "history") return c.lastRead !== null;
       if (mode === "file") return false;
       return c[mode];
@@ -195,9 +197,9 @@ function Reader() {
           style={{
             ...row,
             gap: compact() ? 8 : 10,
-            marginTop: compact() ? 12 : 26,
+            marginTop: compact() ? 8 : 26,
             marginLeft: compact() ? 6 : 9,
-            marginBottom: compact() ? 12 : 31,
+            marginBottom: compact() ? 8 : 31,
           }}
         >
           <Image src={logo} style={{ width: compact() ? 28 : 34, height: compact() ? 28 : 34 }} />
@@ -229,18 +231,18 @@ function Reader() {
           <Text style={{ color: violet, fontWeight: "600", fontSize: compact() ? 13 : 14 }}>文件夹</Text>
         </View>
         </View>
-        <Text style={{ ...small, marginLeft: compact() ? 8 : 12, marginBottom: compact() ? 6 : 10 }}>学习空间</Text>
+        {!compact() ? <Text style={{ ...small, marginLeft: 12, marginBottom: 10 }}>学习空间</Text> : null}
         {nav.map((n) => (
           <View
             testID={"nav-" + n.mode}
-            onPress={() => r.choose(n.mode)}
+            onPress={() => { r.notice.set(""); r.choose(n.mode); }}
             style={{
               ...row,
               gap: compact() ? 9 : 12,
-              height: compact() ? 34 : 43,
+              height: compact() ? 27 : windowSize().height < 730 ? 35 : 41,
               cursor: "pointer",
               paddingHorizontal: compact() ? 8 : 12,
-              marginBottom: compact() ? 2 : 3,
+              marginBottom: compact() ? 1 : 3,
               borderRadius: 9,
               backgroundColor: r.mode() === n.mode ? "#efedff" : "#ffffff",
             }}
@@ -267,7 +269,7 @@ function Reader() {
             height: 1,
             backgroundColor: line,
             marginHorizontal: compact() ? 8 : 10,
-            marginVertical: compact() ? 9 : 19,
+            marginVertical: compact() ? 6 : windowSize().height < 730 ? 9 : 16,
           }}
         />
         <View
@@ -294,7 +296,7 @@ function Reader() {
             </Text>
           </View>
         </View>
-        <List style={{ flex: 1 }} each={r.sources()} estimatedItemSize={compact() ? 34 : 42}>
+        <List testID="source-list" style={{ flex: 1 }} each={r.sources()} estimatedItemSize={compact() ? 34 : 42}>
           {(item) => (
             <View
               style={{
@@ -443,7 +445,7 @@ function Reader() {
                 >
                   <Icon name="shuffle" color={r.shuffled() ? violet : muted} size={compact() ? 14 : 16} />
                   <Text style={{ ...small, color: r.shuffled() ? violet : muted }}>
-                    {r.shuffled() ? "恢复顺序" : "随机浏览"}
+                    {r.mode() === "smart" ? "换一轮" : r.shuffled() ? "恢复顺序" : "随机浏览"}
                   </Text>
                 </View>
               </View>
@@ -475,6 +477,9 @@ function Reader() {
                       >
                         {r.current()?.trail || r.current()?.name}
                       </Text>
+                      {r.mode() === "smart" ? (
+                        <Tag label={r.recommendation()} color="#5145b3" background="#e3dfff" />
+                      ) : null}
                     </View>
                     <Text
                       style={{
@@ -558,6 +563,13 @@ function Reader() {
                     active={!!r.current()?.favorite}
                     label={r.current()?.favorite ? "已收藏" : "收藏"}
                     onPress={() => r.toggle("favorite")}
+                  />
+                  <Action
+                    id="later"
+                    icon="clock"
+                    active={!!r.current()?.later}
+                    label={r.current()?.later ? "已加入稍后" : "稍后"}
+                    onPress={() => r.toggle("later")}
                   />
                   <Action
                     id="mastered"
@@ -736,9 +748,9 @@ function Reader() {
               <Input
                 autoFocus
                 testID="query"
-                placeholder="搜索标题、来源与摘要"
+                placeholder="搜索标题、来源、章节路径和完整正文"
                 value={r.query()}
-                onChange={(e) => r.query.set(e.value)}
+                onChange={(e) => r.setQuery(e.value)}
                 style={{
                   fontSize: compact() ? 14 : 16,
                   paddingHorizontal: compact() ? 10 : 12,
@@ -750,26 +762,45 @@ function Reader() {
                   color: ink,
                 }}
               />
-              <Text style={small}>{r.results().length + " 张匹配的卡片"}</Text>
-              <List style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 46 : 58}>
-                {(item) => (
-                  <View
-                    style={{
-                      height: compact() ? 46 : 58,
-                      gap: compact() ? 2 : 4,
-                      cursor: "pointer",
-                      paddingHorizontal: 8,
-                      justifyContent: "center",
-                      borderRadius: 7,
-                    }}
-                    hoverStyle={{ backgroundColor: "#f2f1fd" }}
-                    onPress={() => r.choose("file", item().name, item().id)}
-                  >
-                    <Text style={{ fontSize: compact() ? 13 : 15, color: ink, numberOfLines: 1 }}>{item().title}</Text>
-                    <Text style={{ ...small, numberOfLines: 1 }}>{item().name}</Text>
+              <View style={{ ...row, gap: 12, height: 32 }}>
+                <Text style={{ ...small, flex: 1 }}>
+                  {r.searching() ? "正在搜索…" : (r.page()?.total ?? 0) + " 张匹配的卡片"}
+                </Text>
+                {(r.page()?.pages ?? 0) > 1 ? (
+                  <View style={{ ...row, gap: 12 }}>
+                    <View role="button" testID="search-prev" onPress={() => r.turnPage(-1)}
+                      style={{ ...box, backgroundColor: "#f0efff", paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
+                      <Text style={{ ...small, color: r.page()?.page ? violet : muted }}>上一页</Text>
+                    </View>
+                    <Text style={small}>{((r.page()?.page ?? 0) + 1) + " / " + r.page()?.pages}</Text>
+                    <View role="button" testID="search-next" onPress={() => r.turnPage(1)}
+                      style={{ ...box, backgroundColor: "#f0efff", paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
+                      <Text style={{ ...small, color: (r.page()?.page ?? 0) + 1 < (r.page()?.pages ?? 0) ? violet : muted }}>下一页</Text>
+                    </View>
                   </View>
-                )}
-              </List>
+                ) : null}
+              </View>
+              {r.searching() ? <View style={{ flex: 1 }} /> : !r.results().length ? (
+                <View style={{ ...box, flex: 1, gap: 8, cursor: "default" }}>
+                  <Icon name="search" color={muted} size={26} />
+                  <Text style={small}>试试更短的关键词，或到归档中查找</Text>
+                </View>
+              ) : (
+                <List style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 70 : 83}>
+                  {(item) => (
+                    <View role="button" testID={"hit-" + item().id}
+                      style={{ height: compact() ? 70 : 83, gap: compact() ? 3 : 5, cursor: "pointer",
+                        paddingHorizontal: 10, justifyContent: "center", borderRadius: 7 }}
+                      hoverStyle={{ backgroundColor: "#f2f1fd" }}
+                      onPress={() => r.choose("file", item().name, item().id)}
+                    >
+                      <Text style={{ fontSize: compact() ? 13 : 15, fontWeight: "600", color: ink, numberOfLines: 1 }}>{item().title}</Text>
+                      <Text style={{ ...small, numberOfLines: 1 }}>{item().summary.replace(/\s+/g, " ")}</Text>
+                      <Text style={{ fontSize: 12, color: violet, numberOfLines: 1 }}>{item().name}</Text>
+                    </View>
+                  )}
+                </List>
+              )}
             </View>
           ) : null}
           {r.overlay() === "preview" ? (

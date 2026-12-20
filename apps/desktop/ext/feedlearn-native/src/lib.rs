@@ -1,4 +1,5 @@
 mod folders;
+mod search;
 use feedlearn_core::{Action, Decision, Library};
 use nsh_core::prelude::*;
 use serde::Serialize;
@@ -16,6 +17,7 @@ pub struct Notebook {
     db: Result<Library, String>,
     directory: PathBuf,
     folder: folders::Worker,
+    search: Option<search::Search>,
 }
 
 fn reply<T: Serialize>(result: Result<T, String>) -> String {
@@ -62,7 +64,57 @@ impl Notebook {
             db,
             directory,
             folder: Default::default(),
+            search: None,
         }
+    }
+
+    /// Start a new literal search, replacing any prior worker.
+    pub fn begin_search(&mut self, query: String) -> String {
+        self.search = None;
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| db.scan_reader().map_err(|e| e.to_string()))
+                .and_then(|reader| search::Search::start(reader, query))
+                .map(|worker| {
+                    self.search = Some(worker);
+                    true
+                }),
+        )
+    }
+
+    /// Request a zero-based page in the current result set.
+    pub fn search_page(&self, page: i32) -> String {
+        reply(
+            self.search
+                .as_ref()
+                .ok_or_else(|| "请重新搜索".to_owned())
+                .and_then(|worker| worker.request(page as usize)),
+        )
+    }
+
+    /// Return a page or null while the worker is busy.
+    pub fn poll_search(&self) -> String {
+        reply(
+            self.search
+                .as_ref()
+                .ok_or_else(|| "请重新搜索".to_owned())
+                .and_then(search::Search::poll),
+        )
+    }
+
+    /// Interrupt the active search and discard its results.
+    pub fn cancel_search(&mut self) {
+        self.search = None;
+    }
+
+    /// Build a new weighted review session with display reasons.
+    pub fn recommendations(&self) -> String {
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        self.read(|db| db.recommendations(now.as_secs() as i64, now.as_nanos() as u64))
     }
 
     /// List previously confirmed folder roots.

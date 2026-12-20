@@ -63,6 +63,7 @@ test("update preview counts, lazy details, cancel and cache refresh", async () =
   await app.press("id:search");
   await app.wait(300);
   await app.type("id:query", "旧甲正文ALPHA");
+  await app.waitFor("0 张匹配的卡片");
   expect(app.texts()).toContain("0 张匹配的卡片");
   expect(app.texts()).not.toContain("旧甲正文ALPHA");
   await app.clear("id:query");

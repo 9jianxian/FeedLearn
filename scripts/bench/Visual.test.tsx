@@ -100,12 +100,25 @@ test("visual stress screenshots", async () => {
   await app.press("id:close");
   await app.wait(350);
 
+  await app.press("id:nav-smart");
+  await app.waitFor("换一轮");
+  await app.screenshot(shots + "windows-smart.png");
+  await app.press("id:search");
+  await app.wait(350);
+  await app.type("id:query", "内容");
+  await app.wait(450);
+  expect(app.texts().some(t => t.endsWith("张匹配的卡片"))).toBe(true);
+  await app.screenshot(shots + "windows-search.png");
+  await app.press("id:close");
+  await app.wait(350);
+
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
   await compact.setViewport(890, 660);
   await compact.wait(350);
   await compact.screenshot(shots + "windows-minimum-ui-scale-150.png");
   expect(compact.shows("id:backup")).toBe(true);
   expect(compact.shows("id:favorite")).toBe(true);
+  expect(compact.layout("id:source-list").height >= 34).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 15");
+  console.log("BENCH_OK visual 17");
 }, 120000);

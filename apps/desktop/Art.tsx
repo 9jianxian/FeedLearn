@@ -1,6 +1,8 @@
 import { Image } from "nsh";
 
 const shapes = {
+  clock: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M12 7v5l3 2",
+  spark: "M10 3Q11 11 19 12Q11 13 10 21Q9 13 1 12Q9 11 10 3Z M19 2v6M16 5h6",
   stream: "M4 6h16v12H4z M7 3h10 M7 21h10 M9 10h6 M9 14h3",
   bookmark: "M6 4Q6 3 7 3H17Q18 3 18 4V21L12 17L6 21Z",
   check: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M8 12l3 3 5-6",

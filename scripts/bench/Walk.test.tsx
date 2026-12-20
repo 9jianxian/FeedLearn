@@ -10,6 +10,7 @@ test("6000 first visits retain correct positions and summaries", async () => {
     if (count % 500 === 0) await app.wait(250);
   }
   await app.press("id:walk");
+  await app.waitFor("search ok");
   expect(app.texts()).toContain("search ok");
   await app.wait(250);
   console.log("BENCH_OK walk 6000");

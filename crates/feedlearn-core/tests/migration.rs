@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v2"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v3"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,7 +40,7 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 2);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 3);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
@@ -64,6 +64,59 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=3").unwrap();
+    db.execute_batch("PRAGMA user_version=4").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
+}
+
+#[test]
+fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("notes.db");
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(include_str!("../migrations/001.sql"))
+        .unwrap();
+    conn.execute_batch(include_str!("../migrations/002.sql"))
+        .unwrap();
+    conn.execute_batch(
+        "INSERT INTO document(id,name) VALUES(1,'a.md');
+        INSERT INTO card VALUES(7,1,0,'a','','token_ABC',0);
+        INSERT INTO card_state(card_id,mastered) VALUES(7,1);
+        INSERT INTO folder_root VALUES(2,'root');
+        INSERT INTO folder_source VALUES(1,2,'a.md',zeroblob(32));
+        INSERT INTO resume VALUES(1,7);
+        CREATE TABLE card_search(dummy INTEGER);",
+    )
+    .unwrap();
+    assert!(Library::open(&path).is_err());
+    assert_eq!(version(&conn), 2);
+    assert!(conn.prepare("SELECT later FROM card_state").is_err());
+    conn.execute_batch("DROP TABLE card_search").unwrap();
+    drop(conn);
+    let mut db = Library::open(&path).unwrap();
+    db.mark(7, feedlearn_core::Action::Later, true).unwrap();
+    drop(db);
+    let db = Library::open(&path).unwrap();
+    assert_eq!(db.folders().unwrap(), ["root"]);
+    assert_eq!(db.index().unwrap().current, Some(7));
+    assert_eq!(db.index().unwrap().cards[0].4, 10);
+    assert_eq!(
+        db.search_page(&db.search("token_abc").unwrap(), 0)
+            .unwrap()
+            .rows[0]
+            .id,
+        7
+    );
+    for entry in std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v3"))
+    {
+        let copy = Connection::open(entry.path()).unwrap();
+        assert_eq!(version(&copy), 2);
+        assert_eq!(
+            copy.query_row("SELECT card_id FROM resume", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            7
+        );
+    }
 }

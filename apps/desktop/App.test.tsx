@@ -171,6 +171,7 @@ test("import a local note", async () => {
   await app.press("id:search");
   await app.wait(350);
   await app.type("id:query", "第二段");
+  await app.waitFor("0 张匹配的卡片");
   expect(app.texts()).toContain("0 张匹配的卡片");
 });
 
@@ -217,3 +218,63 @@ test("navigate a 10000-card library", async () => {
     if (step > 6) expect(app.texts()).toContain(title(1, 5006 - step));
   }
 }, 120000);
+
+test("reader smart review and later queue stay independent", async () => {
+  const app = await open("./App.tsx", { width: 890, height: 660 });
+  await app.press("id:later");
+  await app.press("id:nav-later");
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+  expect(app.texts()).toContain("已加入稍后");
+  await app.press("id:nav-smart");
+  expect(app.texts()).toContain("换一轮");
+  const names = ["费曼学习法，用自己的话讲清楚", "给未来的自己留一点上下文", "用代码验证一个猜想",
+    "在相似概念之间建立联系", "把长笔记拆成可以独立阅读的小节", "给回顾留一个轻松的入口"];
+  const titles = new Set<string>();
+  for (let i = 0; i < 6; i++) {
+    const texts = app.texts();
+    expect(texts.includes("还没读过") || texts.filter(t => t === "稍后再看").length === 2).toBe(true);
+    const at = texts.indexOf("已加入稍后");
+    if (at >= 0) expect(texts).toContain("费曼学习法，用自己的话讲清楚");
+    const title = names.find(t => texts.includes(t));
+    expect(!!title).toBe(true);
+    titles.add(title!);
+    await app.press("id:next");
+  }
+  expect(titles.size).toBe(6);
+  await app.press("id:nav-feed");
+  expect(app.texts()).not.toContain("换一轮");
+  await app.press("id:nav-later");
+  await app.press("id:later");
+  expect(app.texts()).toContain("这里还没有卡片");
+});
+
+test("full text search pages and cancellation", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const text = Array.from({ length: 26 }, (_, i) =>
+    "# 分页条目" + i + "\n" + "远".repeat(900) + "连接池 foo_bar-" + i).join("\n");
+  app.onPick(() => [{ name: "全文.md", data: new TextEncoder().encode(text) }]);
+  await app.press("导入笔记");
+  await app.waitFor("确认导入");
+  await app.press("确认导入");
+  await app.waitFor("分页条目0");
+  await app.wait(350);
+  await app.press("id:search");
+  await app.wait(350);
+  await app.type("id:query", "不存在");
+  await app.clear("id:query");
+  await app.type("id:query", "foo_bar");
+  await app.waitFor("26 张匹配的卡片");
+  expect(app.texts()).toContain("1 / 2");
+  await app.press("id:search-next");
+  await app.waitFor("分页条目25");
+  expect(app.texts()).toContain("2 / 2");
+  await app.press("id:search-prev");
+  await app.waitFor("1 / 2");
+  await app.waitFor("26 张匹配的卡片");
+  await app.press("id:search-next");
+  await app.waitFor("分页条目25");
+  await app.press("分页条目25");
+  await app.wait(350);
+  expect(app.texts()).toContain("分页条目25");
+  expect(app.shows("id:query")).toBe(false);
+});
