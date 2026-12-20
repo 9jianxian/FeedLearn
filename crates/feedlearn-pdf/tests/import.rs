@@ -93,8 +93,8 @@ fn rejects_malformed_empty_and_oversized_inputs_and_cancels_midway() {
     let error = |bytes: &[u8]| extract(bytes, &cancel, |_, _| {}).err().unwrap();
     assert!(error(b"%PDF-1.5\nbroken").contains("完整"));
     assert!(error(&pdf(&[BLANK])).contains("OCR"));
-    assert!(error(&vec![0; MAX_BYTES + 1]).contains("32 MiB"));
-    assert!(error(&pdf(&[BLANK; 1501])).contains("1500"));
+    assert!(error(&vec![0; MAX_BYTES + 1]).contains("128 MiB"));
+    assert!(error(&pdf(&[BLANK; 6001])).contains("6000"));
     let mut last = 0;
     let result = extract(&pdf(&[FIRST, LAST]), &cancel, |done, _| {
         last = done;
@@ -195,4 +195,124 @@ fn moved_page_keeps_favorite_search_and_location_after_restore() {
             .id,
         id
     );
+}
+
+use feedlearn_core::pdf::PdfRules;
+use feedlearn_pdf::Source;
+
+#[test]
+fn custom_ranges_are_sorted_bounded_and_split_without_changing_source_page() {
+    let text = format!("BT /F 12 Tf ({}) Tj ET", "A".repeat(610));
+    let source = Source::load(&pdf(&[FIRST, BLANK, &text, LAST])).unwrap();
+    let mut rules = PdfRules {
+        pages: "4， 3-4, 1".into(),
+        length: 300,
+        sentences: false,
+    };
+    assert_eq!(rules.selection(4).unwrap(), [1, 3, 4]);
+    let result = source
+        .extract(&rules, &AtomicBool::new(false), |_, _| {})
+        .unwrap();
+    assert!(!result.incomplete());
+    assert_eq!(result.sections.len(), 5);
+    assert_eq!(result.sections[2].trail, "PDF · 第 3 页 · 2/3");
+    assert_eq!(result.sections[3].body.len(), 10);
+    assert!(source.contains(3, &result.sections[2].body));
+    assert!(!source.contains(2, &result.sections[2].body));
+    for invalid in [
+        "0",
+        "2-1",
+        "5",
+        "-2",
+        "1-",
+        "x",
+        "1,,2",
+        "6001",
+        "3-99999999999999999999999",
+    ] {
+        rules.pages = invalid.into();
+        assert!(rules.selection(4).is_err());
+    }
+    rules.pages.clear();
+    for length in [0, 299, 4001] {
+        rules.length = length;
+        assert!(rules.selection(4).is_err());
+    }
+}
+
+#[test]
+fn range_preserves_old_cards_and_settings_follow_the_exact_document_and_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    let mut db = Library::open(&path).unwrap();
+    stage(&db, &[FIRST, LAST]).unwrap();
+    let id = db.import(NAME, "", 0).unwrap();
+    db.mark(id, Action::Favorite, true).unwrap();
+    let rules = PdfRules {
+        pages: "3".into(),
+        length: 555,
+        sentences: false,
+    };
+    let source = Source::load(&pdf(&[BLANK, BLANK, FIRST])).unwrap();
+    let preview = |db: &Library| {
+        let data = source
+            .extract(&rules, &AtomicBool::new(false), |_, _| {})
+            .unwrap();
+        db.preview_pdf_range(NAME, data.sections, false, rules.clone())
+            .unwrap()
+    };
+    let (plan, kept) = preview(&db);
+    assert_eq!(kept, 2);
+    assert_eq!(plan.counts.to_archive, 0);
+    assert_eq!(plan.counts.added, 1);
+    db.discard_preview();
+    assert_eq!(db.pdf_rules(NAME).unwrap(), PdfRules::default());
+    preview(&db);
+    assert!(db.import(NAME, "", 0).is_err());
+    assert_eq!(db.pdf_rules(NAME).unwrap(), PdfRules::default());
+    preview(&db);
+    assert_eq!(db.import(NAME, "", 1).unwrap(), id);
+    db.set_article_quota(7).unwrap();
+    drop(db);
+    let mut db = Library::open(&path).unwrap();
+    assert_eq!(db.pdf_rules(NAME).unwrap(), rules);
+    assert_eq!(db.pdf_rules("Another.pdf").unwrap(), PdfRules::default());
+    let cards: Vec<_> = db
+        .shelf()
+        .unwrap()
+        .cards
+        .into_iter()
+        .filter(|c| c.name == NAME)
+        .collect();
+    assert_eq!(cards.len(), 3);
+    assert_eq!(cards[0].id, id);
+    assert!(cards[0].favorite && !cards[2].favorite);
+    assert_eq!(cards[2].trail, "PDF · 第 3 页");
+    let bytes = db.export_json().unwrap();
+    let mut other = Library::open(dir.path().join("other.db")).unwrap();
+    let plan = other.preview_json(&bytes).unwrap();
+    other
+        .restore_json(plan, &dir.path().join("before.db"))
+        .unwrap();
+    assert_eq!(other.pdf_rules(NAME).unwrap(), rules);
+    assert_eq!(other.article_quota().unwrap(), 7);
+    assert_eq!(other.export_json().unwrap(), bytes);
+}
+
+#[test]
+fn six_thousand_pages_can_be_selected_without_decoding_skipped_pages() {
+    let bytes = pdf(&[FIRST; 6000]);
+    let source = Source::load(&bytes).unwrap();
+    let rules = PdfRules {
+        pages: "1,6000".into(),
+        ..Default::default()
+    };
+    let mut progress = vec![];
+    let data = source
+        .extract(&rules, &AtomicBool::new(false), |i, n| {
+            progress.push((i, n))
+        })
+        .unwrap();
+    assert_eq!(progress, [(0, 2), (1, 2), (2, 2)]);
+    assert_eq!(data.sections[1].trail, "PDF · 第 6000 页");
 }

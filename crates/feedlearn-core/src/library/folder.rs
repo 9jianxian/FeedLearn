@@ -450,6 +450,7 @@ impl Library {
         let sections = parse(filename(&item.relative), &text)?;
         *self.1.borrow_mut() = Some(super::Draft {
             partial_pdf: false,
+            pdf_rules: None,
             name: name.clone(),
             text: text.clone(),
             sections: sections.into(),

@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v6"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v7"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,7 +40,7 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 6);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 7);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
@@ -64,7 +64,7 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=7").unwrap();
+    db.execute_batch("PRAGMA user_version=8").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
 }
 
@@ -109,7 +109,7 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
     for entry in std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v6"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v7"))
     {
         let copy = Connection::open(entry.path()).unwrap();
         assert_eq!(version(&copy), 2);
@@ -154,7 +154,7 @@ fn v3_upgrade_preserves_search_and_rolls_back_failed_schema() {
     let snapshot = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v6"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v7"))
         .unwrap();
     assert_eq!(version(&Connection::open(snapshot.path()).unwrap()), 3);
 }
@@ -244,5 +244,68 @@ fn v5_migration_keeps_cache_and_starts_offline() {
     assert!(db.due_requests().unwrap().is_empty());
     assert_eq!(db.detail(7).unwrap(), "缓存正文");
     assert_eq!(db.index().unwrap().cards[0].4, 8);
-    assert_eq!(version(&Connection::open(&path).unwrap()), 6);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 7);
+}
+
+#[test]
+fn v6_pdf_upgrade_rolls_back_preserves_page_and_reopens() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("v6.db");
+    let old = Connection::open(&path).unwrap();
+    for sql in [
+        include_str!("../migrations/001.sql"),
+        include_str!("../migrations/002.sql"),
+        include_str!("../migrations/003.sql"),
+        include_str!("../migrations/004.sql"),
+        include_str!("../migrations/005.sql"),
+        include_str!("../migrations/006.sql"),
+    ] {
+        old.execute_batch(sql).unwrap();
+    }
+    old.execute_batch(
+        "PRAGMA journal_mode=WAL;
+        INSERT INTO document(id,name) VALUES(1,'book.pdf');
+        INSERT INTO card VALUES(2,1,0,'标题','PDF · 第 18 页','中文',0);
+        INSERT INTO card_state(card_id,favorite) VALUES(2,1);
+        INSERT INTO resume VALUES(1,2);
+        CREATE TABLE reading_settings(dummy INTEGER);",
+    )
+    .unwrap();
+    assert!(Library::open(&path).is_err());
+    assert_eq!(version(&old), 6);
+    assert!(old.prepare("SELECT * FROM pdf_rules").is_err());
+    old.execute_batch("DROP TABLE reading_settings").unwrap();
+    drop(old);
+    let db = Library::open(&path).unwrap();
+    assert_eq!(db.pdf_rules("book.pdf").unwrap(), Default::default());
+    assert_eq!(db.article_quota().unwrap(), 3);
+    assert!(db.set_article_quota(0).is_err());
+    assert!(db.set_article_quota(10).is_err());
+    db.set_article_quota(6).unwrap();
+    drop(db);
+    let db = Library::open(&path).unwrap();
+    assert_eq!(db.article_quota().unwrap(), 6);
+    assert_eq!(db.index().unwrap().current, Some(2));
+    assert!(db.shelf().unwrap().cards[0].favorite);
+    assert_eq!(
+        db.pdf_card(2).unwrap(),
+        ("PDF · 第 18 页".into(), "中文".into())
+    );
+    assert_eq!(version(&Connection::open(&path).unwrap()), 7);
+    let copies: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v7"))
+        .collect();
+    assert_eq!(copies.len(), 2);
+    for copy in copies {
+        let old = Connection::open(copy.path()).unwrap();
+        assert_eq!(version(&old), 6);
+        assert_eq!(
+            old.query_row("SELECT body FROM card WHERE id=2", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "中文"
+        );
+    }
 }

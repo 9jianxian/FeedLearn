@@ -27,7 +27,7 @@
 | — | [v0.5.3 迁移与笔记管理](tasks/M5/README.md) | JSON 恢复、导入清理、Windows 普通权限启动和旧库迁移 |
 | — | [v0.6.0 WebDAV 手动备份](tasks/M6/README.md) | 版本化备份、下载校验和独立库恢复 |
 | — | [v0.6.2 PDF 引擎对照](performance/v0.6.2-pdf.md) | 合成样本、资源开销与下一阶段接入条件 |
-| — | [v0.7.0 PDF 导入](tasks/M7/README.md) | 页码、预览、异常处理、更新与备份恢复 |
+| — | [v0.7.2 PDF 导入与阅读](tasks/M7/README.md) | 页码、预览、异常处理、更新与备份恢复 |
 | ADR | [架构决策](decisions/README.md) | 关键决定的理由与重新评估条件 |
 | Tasks | [任务清单](tasks/README.md) | 当前优先级、验收要求和交接 |
 

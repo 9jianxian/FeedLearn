@@ -136,6 +136,73 @@ test("PDF preview, cancel and import keep physical page numbers", async () => {
   expect(app.texts().some(t => t.includes("PDF · 第 3 页") && t.includes("讲义.PDF"))).toBe(true);
 });
 
+test("PDF chapters, original page, saved range and sequential navigation", async () => {
+  const app = await open("./App.tsx", { width: 1050, height: 780 });
+  const data = samplePdf(["First chapter", "Second page", "Last chapter"].map(t =>
+    "BT /F 16 Tf 30 700 Td (" + t + ") Tj ET"));
+  app.onPick(() => [{ name: "Guide.pdf", data }]);
+  await app.press("导入笔记");
+  await app.waitFor("id:pdf-options");
+  await app.press("id:pdf-options");
+  await app.waitFor("id:pdf-chapter-0");
+  await app.type("id:pdf-range", "4");
+  await app.press("id:pdf-apply");
+  await app.waitFor("范围无效");
+  await app.press("id:pdf-all");
+  await app.press("id:pdf-chapter-0");
+  await app.press("id:pdf-fixed");
+  expect(app.texts()).toContain("将解析 2 页");
+  await app.press("id:pdf-apply");
+  await app.waitFor("id:pdf-card-0");
+  expect(app.texts()).not.toContain("Last chapter");
+  await app.press("确认导入");
+  await app.wait(350);
+  await app.press("id:sequence");
+  await app.press("下一张");
+  expect(app.texts()).toContain("Second page");
+  await app.press("下一张");
+  expect(app.texts()).toContain("Second page");
+  await app.press("id:detail");
+  await app.wait(350);
+  await app.press("id:pdf-original");
+  await app.waitFor("id:pdf-image");
+  await app.press("id:pdf-text");
+  await app.press("id:close");
+  await app.wait(350);
+  await app.press("导入笔记");
+  await app.waitFor("确认更新");
+  expect(app.texts().some(t => t.includes("选取第 1-2 页") && t.includes("固定字数"))).toBe(true);
+  await app.press("id:pdf-options");
+  await app.press("id:pdf-all");
+  await app.press("id:pdf-chapter-1");
+  await app.press("id:pdf-apply");
+  await app.waitFor("确认更新");
+  expect(app.texts().some(t => t.includes("保留范围外 2 张旧卡"))).toBe(true);
+  await app.press("确认更新");
+  await app.wait(350);
+  expect(app.texts()).toContain("Second page");
+  await app.press("下一张");
+  expect(app.texts()).toContain("Last chapter");
+});
+
+test("mixed article quota saves only on confirmation", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  await app.press("混合阅读");
+  await app.press("id:edit-quota");
+  await app.wait(350);
+  await app.press("id:quota-more");
+  await app.press("id:quota-save");
+  await app.wait(350);
+  await app.press("id:edit-quota");
+  await app.wait(350);
+  expect(app.texts()).toContain("笔记 6    /    订阅 4");
+  await app.press("id:quota-default");
+  await app.press("id:quota-cancel");
+  await app.wait(350);
+  await app.press("id:edit-quota");
+  await app.waitFor("笔记 6    /    订阅 4");
+});
+
 test("invalid imports show clear messages and keep the library", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
   const cases: { name: string; data: Uint8Array; message: string }[] = [

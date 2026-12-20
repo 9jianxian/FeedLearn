@@ -302,6 +302,24 @@ impl Library {
         Ok(link.and_then(parse::valid_link))
     }
 
+    pub fn article_quota(&self) -> Result<u8> {
+        Ok(self.0.query_row(
+            "SELECT articles FROM reading_settings WHERE slot=1",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+    pub fn set_article_quota(&self, count: u8) -> Result<()> {
+        if !(1..=9).contains(&count) {
+            return Err(Error::Quota);
+        }
+        self.0.execute(
+            "UPDATE reading_settings SET articles=?1 WHERE slot=1",
+            [count],
+        )?;
+        Ok(())
+    }
+
     pub fn stream_ids(&self, mixed: bool) -> Result<Vec<i64>> {
         let mut stmt = self.0.prepare(
             "SELECT c.id FROM rss_item i JOIN card c ON i.card_id=c.id
@@ -323,14 +341,21 @@ impl Library {
         let notes = stmt
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<VecDeque<i64>>>()?;
-        Ok(interleave(notes, articles))
+        Ok(interleave(notes, articles, self.article_quota()?))
     }
 }
 
-fn interleave(mut notes: VecDeque<i64>, mut articles: VecDeque<i64>) -> Vec<i64> {
+fn interleave(mut notes: VecDeque<i64>, mut articles: VecDeque<i64>, quota: u8) -> Vec<i64> {
     let mut order = Vec::with_capacity(notes.len() + articles.len());
     for slot in 0..notes.len() + articles.len() {
-        let (first, spare) = if matches!(slot % 10, 2 | 5 | 9) {
+        let i = slot % 10;
+        let n = quota as usize;
+        let article = if n == 3 {
+            matches!(i, 2 | 5 | 9)
+        } else {
+            (i + 1) * n / 10 > i * n / 10
+        };
+        let (first, spare) = if article {
             (&mut articles, &mut notes)
         } else {
             (&mut notes, &mut articles)
@@ -344,14 +369,27 @@ fn interleave(mut notes: VecDeque<i64>, mut articles: VecDeque<i64>) -> Vec<i64>
 
 #[test]
 fn quotas_preserve_both_cursors_and_fill_short_pages() {
-    let ids = interleave((1..=15).collect(), (101..=107).collect());
+    let ids = interleave((1..=15).collect(), (101..=107).collect(), 3);
     assert_eq!(
         ids,
         [
             1, 2, 101, 3, 4, 102, 5, 6, 7, 103, 8, 9, 104, 10, 11, 105, 12, 13, 14, 106, 15, 107
         ]
     );
-    assert_eq!(interleave([1].into(), [2, 3, 4].into()), [1, 2, 3, 4]);
-    assert_eq!(interleave([1, 2, 3, 4].into(), [].into()), [1, 2, 3, 4]);
-    assert!(interleave([].into(), [].into()).is_empty());
+    assert_eq!(interleave([1].into(), [2, 3, 4].into(), 3), [1, 2, 3, 4]);
+    assert_eq!(interleave([1, 2, 3, 4].into(), [].into(), 3), [1, 2, 3, 4]);
+    assert!(interleave([].into(), [].into(), 3).is_empty());
+}
+
+#[test]
+fn every_mixed_quota_preserves_order_and_exhausts_both_sources() {
+    for quota in 1..=9 {
+        let order = interleave((1..=100).collect(), (101..=200).collect(), quota);
+        for group in order[..100].chunks(10) {
+            assert_eq!(group.iter().filter(|&&id| id > 100).count(), quota as usize);
+        }
+        let (notes, articles): (Vec<_>, Vec<_>) = order.into_iter().partition(|&n| n <= 100);
+        assert_eq!(notes, (1..=100).collect::<Vec<_>>());
+        assert_eq!(articles, (101..=200).collect::<Vec<_>>());
+    }
 }

@@ -1,5 +1,6 @@
 mod dav;
 mod folders;
+mod page;
 mod pdf;
 mod refresh;
 mod search;
@@ -22,7 +23,9 @@ pub struct Notebook {
     directory: PathBuf,
     recovery: storage::Recovery,
     folder: folders::Worker,
-    pdf: Option<pdf::Job>,
+    pdf: pdf::Session,
+    page: Option<page::Render>,
+    image: Vec<u8>,
     search: Option<search::Search>,
     refresh: Option<refresh::Refresh>,
     import_plan: Option<feedlearn_core::transfer::ImportPlan>,
@@ -94,7 +97,9 @@ impl Notebook {
             directory,
             recovery,
             folder: Default::default(),
-            pdf: None,
+            pdf: Default::default(),
+            page: None,
+            image: vec![],
             search: None,
             refresh: None,
             import_plan: None,
@@ -251,6 +256,52 @@ impl Notebook {
         self.read(|db| db.stream_ids(mixed))
     }
 
+    /// Article slots per ten cards in mixed reading.
+    pub fn article_quota(&self) -> String {
+        self.read(Library::article_quota)
+    }
+    /// Save the article quota for future mixed sessions.
+    pub fn set_article_quota(&self, count: i32) -> String {
+        self.read(|db| {
+            db.set_article_quota(count.try_into().map_err(|_| feedlearn_core::Error::Quota)?)
+        })
+    }
+
+    /// Verify a source PDF against the selected card and render its original page.
+    pub fn start_page(&mut self, id: i32, bytes: Vec<u8>) -> String {
+        self.cancel_page();
+        reply((|| -> Result<(), String> {
+            let db = self.db.as_ref().map_err(Clone::clone)?;
+            let (trail, body) = db.pdf_card(id.into()).map_err(|e| e.to_string())?;
+            self.page = Some(page::start(bytes, trail, body)?);
+            Ok(())
+        })())
+    }
+    /// Report whether the page image is ready to collect.
+    pub fn poll_page(&mut self) -> String {
+        reply((|| -> Result<bool, String> {
+            if !self.page.as_ref().ok_or("原页预览已关闭")?.is_finished() {
+                return Ok(false);
+            }
+            self.image = self
+                .page
+                .take()
+                .unwrap()
+                .join()
+                .map_err(|_| "无法显示原页")??;
+            Ok(true)
+        })())
+    }
+    /// Consume the rendered PNG for the current preview.
+    pub fn take_page(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.image)
+    }
+    /// Drop any pending or rendered page.
+    pub fn cancel_page(&mut self) {
+        self.page = None;
+        self.image.clear()
+    }
+
     /// Return the stored web link only on explicit detail navigation.
     pub fn article_link(&self, id: i32) -> String {
         self.read(|db| db.article_link(id.into()))
@@ -385,11 +436,25 @@ impl Notebook {
     /// Start extracting a user-picked binary PDF off the window thread.
     pub fn start_pdf(&mut self, name: String, bytes: Vec<u8>) -> String {
         reply((|| -> Result<(), String> {
-            if self.pdf.is_some() {
-                return Err("已有 PDF 正在解析".into());
-            }
             self.discard_preview();
-            self.pdf = Some(pdf::Job::start(name, bytes)?);
+            let rules = self
+                .db
+                .as_ref()
+                .map_err(Clone::clone)?
+                .pdf_rules(&name)
+                .map_err(|e| e.to_string())?;
+            self.pdf.start(name, bytes, rules)
+        })())
+    }
+
+    /// Rebuild a preview with new page and splitting options.
+    pub fn configure_pdf(&mut self, rules: String) -> String {
+        reply((|| -> Result<(), String> {
+            let options = serde_json::from_str(&rules).map_err(|_| "切分设置无效")?;
+            self.pdf.configure(options)?;
+            if let Ok(db) = &self.db {
+                db.discard_preview()
+            }
             Ok(())
         })())
     }
@@ -400,13 +465,13 @@ impl Notebook {
             self.db
                 .as_ref()
                 .map_err(Clone::clone)
-                .and_then(|db| pdf::poll(&mut self.pdf, db)),
+                .and_then(|db| self.pdf.poll(db)),
         )
     }
 
     /// Discard the worker without accepting a late preview.
     pub fn cancel_pdf(&mut self) {
-        self.pdf = None;
+        self.pdf = Default::default();
     }
 
     /// Validate a note and return its headings without writing to the library.
@@ -443,7 +508,8 @@ impl Notebook {
     }
 
     /// Drop the input cache on cancel or window dismissal.
-    pub fn discard_preview(&self) {
+    pub fn discard_preview(&mut self) {
+        self.cancel_pdf();
         if let Ok(db) = &self.db {
             db.discard_preview();
         }
@@ -597,6 +663,7 @@ impl Notebook {
             let plan = self.import_plan.take().ok_or("请重新选择迁移包")?;
             self.folder.clear();
             self.cancel_pdf();
+            self.cancel_page();
             self.search = None;
             self.db
                 .as_mut()

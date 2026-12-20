@@ -1,7 +1,7 @@
 import { PdfCards, PdfSummary } from "./PdfPreview";
 import { computed, Text, View, List, Scroll } from "nsh";
 import { Input } from "nsh/base";
-import { Tag, StateTags, inlineRow as row, small, box, accent, ink, muted, line } from "../../Ui";
+import { Button, Tag, StateTags, inlineRow as row, small, box, accent, ink, muted, line } from "../../Ui";
 import type { createReader, ReviewItem } from "../../reader";
 
 const changeLabels: Record<string, string> = {
@@ -60,9 +60,14 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
   }
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 14 }}>
-      <Text style={{ fontSize: compact() ? 13 : 15, color: accent, numberOfLines: 1 }}>
-        {r.draft()?.name + "  ·  " + r.draft()?.titles.length + " 张卡片"}
-      </Text>
+      <View style={{ ...row, gap: 10 }}>
+        <Text style={{ flex: 1, fontSize: compact() ? 13 : 15, color: accent, numberOfLines: 1 }}>
+          {r.draft()?.name + "  ·  " + r.draft()?.titles.length + " 张卡片"}
+        </Text>
+        {r.draft()?.pdf && !r.reviewDetail() ? (
+          <Button id="pdf-options" label="章节与切分" press={r.editPdf} />
+        ) : null}
+      </View>
       {r.draft()?.pdf && !r.reviewDetail() ? <PdfSummary info={r.draft()!.pdf!} /> : null}
       {r.draft()?.revision && r.review() ? (
         r.pendingOpen() ? (

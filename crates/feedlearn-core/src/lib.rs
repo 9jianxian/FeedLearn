@@ -8,7 +8,7 @@ pub use library::{
     IndexShelf, Library, NoteInfo, OldCardView, PendingArchive, Preview, ReviewCounts,
     ReviewDetail, ReviewItem, SectionView, Shelf,
 };
-pub use library::{feeds, transfer};
+pub use library::{feeds, pdf, transfer};
 pub use parse::{DocumentFormat, MAX_TEXT_BYTES, ParsedDocument, Section, parse, parse_document};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -17,6 +17,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("部分页面未能提取，更新可能覆盖或归档旧卡。已保留原库，请修复文件或改名后另行导入")]
     PartialPdf,
+    #[error("请检查页码范围（如 1-5,8）和每张卡片的字数（300–4000）")]
+    PdfRules,
+    #[error("PDF 合计最多 20000 张卡片、32 MiB 正文，请缩小范围或分卷导入")]
+    PdfLimit,
+    #[error("混合阅读每 10 张应包含 1 至 9 篇订阅文章")]
+    Quota,
     #[error("自动刷新仅支持关闭或 15、30、60、180 分钟")]
     Interval,
     #[error("迁移包无效、已损坏或版本不兼容，请选择 FeedLearn 导出的 JSON")]

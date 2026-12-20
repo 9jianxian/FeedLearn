@@ -67,6 +67,16 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               }}
             />
           </View>
+          {r.mode() === "mixed" ? (
+            <View testID="edit-quota" role="button" onPress={r.editQuota} style={{ cursor: "pointer", paddingVertical: 4 }}>
+              <Text style={{ ...small, color: accent }}>来源配额</Text>
+            </View>
+          ) : null}
+          {!r.current()?.rss && !r.current()?.dismissed ? (
+            <View testID="sequence" role="button" onPress={r.sequence} style={{ cursor: "pointer", paddingVertical: 4 }}>
+              <Text style={{ ...small, color: accent }}>{r.sequential() ? "退出顺读" : "顺序阅读"}</Text>
+            </View>
+          ) : null}
           <View
             style={{ ...row, cursor: "pointer", gap: compact() ? 4 : 6, paddingVertical: compact() ? 3 : 5 }}
             onPress={r.shuffle}
@@ -74,7 +84,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           >
             <Icon name="shuffle" color={r.shuffled() ? accent : muted} size={compact() ? 14 : 16} />
             <Text style={{ ...small, color: r.shuffled() ? accent : muted }}>
-              {r.mode() === "mixed" || r.mode() === "articles" ? "从头阅读" : r.mode() === "smart" ? "换一轮" : r.shuffled() ? "恢复顺序" : "随机浏览"}
+              {r.sequential() || r.mode() === "mixed" || r.mode() === "articles" ? "从头阅读" : r.mode() === "smart" ? "换一轮" : r.shuffled() ? "恢复顺序" : "随机浏览"}
             </Text>
           </View>
         </View>

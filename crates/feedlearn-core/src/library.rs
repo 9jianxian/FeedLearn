@@ -3,6 +3,7 @@ pub mod feeds;
 pub mod folder;
 mod matching;
 mod notes;
+pub mod pdf;
 mod profile;
 pub use notes::NoteInfo;
 pub mod transfer;
@@ -22,6 +23,7 @@ struct Draft {
     text: String,
     sections: std::sync::Arc<[Section]>,
     partial_pdf: bool,
+    pdf_rules: Option<pdf::PdfRules>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -206,14 +208,14 @@ impl Library {
         if version == 0 && !allow_new {
             return Err(Error::Incomplete);
         }
-        if matches!(version, 1..=5) {
+        if matches!(version, 1..=6) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v6-{stamp}.db"));
+            copy.push(format!(".pre-v7-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -230,7 +232,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=6 => {}
+            1..=7 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -248,6 +250,9 @@ impl Library {
         if current < 6 {
             tx.execute_batch(include_str!("../migrations/006.sql"))?;
         }
+        if current < 7 {
+            tx.execute_batch(include_str!("../migrations/007.sql"))?;
+        }
         tx.commit()?;
         Ok(Self(db, Default::default()))
     }
@@ -260,6 +265,7 @@ impl Library {
             text: content.into(),
             sections: sections.into(),
             partial_pdf: false,
+            pdf_rules: None,
         });
         self.review(name, content, &[])
     }
@@ -272,6 +278,16 @@ impl Library {
         sections: Vec<Section>,
         partial: bool,
     ) -> Result<Preview> {
+        self.stage_pdf(name, sections, partial, pdf::PdfRules::default())
+    }
+
+    fn stage_pdf(
+        &self,
+        name: &str,
+        sections: Vec<Section>,
+        partial: bool,
+        rules: pdf::PdfRules,
+    ) -> Result<Preview> {
         self.discard_preview();
         if !name.to_ascii_lowercase().ends_with(".pdf")
             || name.chars().count() > 240
@@ -281,26 +297,27 @@ impl Library {
             return Err(Error::Name);
         }
         if sections.is_empty()
-            || sections.len() > 5000
+            || sections.len() > pdf::MAX_CARDS
             || sections.iter().any(|s| {
                 s.body.trim().is_empty()
                     || s.title.trim().is_empty()
                     || s.title.len() > 2048
                     || s.trail.len() > 2048
-                    || !s.trail.starts_with("PDF · 第 ")
+                    || pdf::page_number(&s.trail).is_none()
                     || [&s.title, &s.trail, &s.body]
                         .iter()
                         .any(|v| v.contains('\0'))
             })
-            || sections.iter().map(|s| s.body.len()).sum::<usize>() > 8 * 1024 * 1024
+            || sections.iter().map(|s| s.body.len()).sum::<usize>() > pdf::MAX_TEXT
         {
-            return Err(Error::TooComplex);
+            return Err(Error::PdfLimit);
         }
         *self.1.borrow_mut() = Some(Draft {
             name: name.into(),
             text: String::new(),
             sections: sections.into(),
             partial_pdf: partial,
+            pdf_rules: Some(rules),
         });
         let result = self.review(name, "", &[]);
         if result.is_err() {
@@ -405,14 +422,14 @@ impl Library {
         decisions: &[Decision],
     ) -> Result<i64> {
         let draft = self.1.get_mut().take();
-        let (parts, partial_pdf): (std::sync::Arc<[Section]>, bool) =
+        let (parts, partial_pdf, rules): (std::sync::Arc<[Section]>, bool, _) =
             if name.to_ascii_lowercase().ends_with(".pdf") {
                 let draft = draft
-                    .filter(|d| d.name == name && content.is_empty())
+                    .filter(|d| d.name == name && d.pdf_rules.is_some() && content.is_empty())
                     .ok_or(Error::Stale)?;
-                (draft.sections, draft.partial_pdf)
+                (draft.sections, draft.partial_pdf, draft.pdf_rules)
             } else {
-                (parse(name, content)?.into(), false)
+                (parse(name, content)?.into(), false, None)
             };
         let tx = self.0.transaction()?;
         let (doc_id, existing) = match document(&tx, name)? {
@@ -424,6 +441,9 @@ impl Library {
             _ => return Err(Error::Stale),
         };
         let first = write_sections(&tx, doc_id, existing, &parts, decisions, partial_pdf)?;
+        if let Some(rules) = rules {
+            rules.write(&tx, doc_id)?;
+        }
         let current = tx
             .query_row(
                 "SELECT c.id FROM resume r JOIN card c ON c.id=r.card_id

@@ -1,34 +1,37 @@
 # FeedLearn 开发进度
 
-**当前版本**　0.7.0 Windows 开发预览，构建号 17。**文档版本**　3.0。**数据库版本**　6。
+**当前版本**　0.7.2 Windows 开发预览，构建号 19。**文档版本**　3.0。**数据库版本**　7。
 
-## v0.7.0 交接
+## v0.7.2 交接
 
-- [M7-01](docs/tasks/M7/README.md) 支持在“导入笔记”选择单份文本型 PDF。逐页提取、进度与取消、跳页提示、按卡预览、同名更新和备份恢复均已接入。单份最多 32 MiB、1500 页、8 MiB 提取正文和 5000 张卡。
-- [独立提取器](crates/feedlearn-pdf/src/lib.rs)使用纯 Rust。页码和长页分段写入现有 `trail`。只保存提取文字和相关元数据，原件需自行保留。跳过页面的更新不能归档活动卡或替换其正文。数据库及迁移包格式不变。
-- 仍需人工核对复杂排版和字体。暂不支持 OCR、加密文件、按章节或页码选择、文件夹批量 PDF 及打开原文件。使用自选目录请保留 EXE 旁的 `FeedLearn-*.local`。见[恢复说明](docs/03-数据库设计.md)。
+- [M7-02 和 M7-03](docs/tasks/M7/README.md) 一起交付。支持 PDF 书签多选、指定页码、按文件保存字数和切分方式。缩小范围时保留未选页的旧卡和标记。PDF 限制提高至 128 MiB、6000 页、32 MiB 提取正文、20000 张卡。
+- 详情可查看原页，使用 Windows 系统组件在内存中渲染。应用只暂存最近一个原件，重启后需重新选取。复杂排版需人工核对。命名目的地书签可能无法列出，可手动选页。暂不支持 OCR 和加密文件。
+- 顺序阅读按当前笔记的章节或页码顺序前进并跳过隐藏卡。混合阅读每 10 张可选 1～9 篇订阅，默认 3。原件不写入知识库。
+- 版本 1～6 的库升级前自动生成 `pre-v7` 快照。PDF 规则与配额随迁移包恢复。使用自选目录请保留 EXE 旁的 `FeedLearn-*.local`。见[恢复说明](docs/03-数据库设计.md)。
 
 ## 本地便携包
 
-按 `release` 范围合并验证，记录见 `.tools/verify/20261220-204924-564/`。79 项 Rust 回归通过，后补正文覆盖保护用例并重跑全部 7 项 PDF 集成测试，去重后合计 80 项。26 项无头测试和 4 项 Windows 用例通过。中断后从类型检查和 Windows 宿主续跑。6000 次翻页、30 张截图、500 次 Windows 代理按键及万张卡片更新通过。另复核 7 份合成 PDF。无头测试使用虚拟选择器，Windows 截图在选择器返回位置注入合成 PDF，未手动操作系统文件选择框。
+按 `release` 范围合并验证，记录见 `.tools/verify/20261220-231733-755/`。85 项 Rust 测试通过。桌面测试发现提示遮挡顺读按钮，修复后从桌面回归续跑，28 项无头测试、4 项 Windows 测试、6000 次翻页、33 张截图、500 次 Windows 代理按键及万张卡片更新通过。另在 `.tools/pdf072/` 用合成资料验证 128 MiB 虚拟选择器、6000 页及 20000 卡上限。Windows 视觉测试在选择器返回位置注入合成文件，未手动操作系统文件选择框。
 
 两个包均单独解压，用合成资料核对全新启动、旧库迁移和自选路径重开，检查资源、版本、数据库完整性和原库哈希。测试窗口隐藏时由脚本停止对应进程，未验证手动退出。真实 WebDAV 服务、实体触控板、高 DPI 和干净机器仍需现场验证。
 
 | release/ 下的文件 | ZIP | 解压后 | EXE | SHA256 |
 | --- | ---: | ---: | ---: | --- |
-| FeedLearn-0.7.0-windows.zip | 37.84 MiB | 90.73 MiB | 69.09 MiB | `FF628F68A60288FAF9DAF518D6424319C972DF90CCB06356E4F5E5A7D23C85CA` |
-| FeedLearn-0.7.0-windows-compact.zip | 11.51 MiB | 22.84 MiB | 22.64 MiB | `84AEB24ECF54CED045BDB4B173AF1B39539FFB3625540F660D61F4A749A344F9` |
+| FeedLearn-0.7.2-windows.zip | 37.93 MiB | 91.01 MiB | 69.36 MiB | `D25CA7934828898D877927358AE8FC751373851C24D0EDEBBFDD4B772FEDD85A` |
+| FeedLearn-0.7.2-windows-compact.zip | 11.55 MiB | 22.93 MiB | 22.71 MiB | `CEC73E9120E40EFE3724732EEB91E027385BE132A9DF8C88833786FF86701363` |
 
-精简包为实验性构建。两个包均未签名，未上传。本机没有 Inno Setup，未生成安装器。
+精简包为实验性构建。两个包均未签名，未上传。本机缺少 Inno Setup，未生成安装器。
 
 ## 接手方式
 
 1. `git status --short --branch`、`git log -5 --oneline`，先读本文件、[开发约定](AGENTS.md)、[任务清单](docs/tasks/README.md)。
 2. 文档/脚本用 `.\scripts\verify.ps1 quick`；Rust 用 `.\scripts\verify.ps1 core`；桌面用 `.\scripts\verify.ps1 ui`（可加 `-Filter`）；交付用 `.\scripts\verify.ps1 release`（包含 full）。成功只回传计数与结论，完整日志在 `.tools/verify/<时间>/`。
 3. 合成数据、原始日志和截图在 `.tools/bench*` / `.tools/verify`，不得提交；不要使用真实用户库做故障注入。`scripts/perf.ps1 -Update` 可重跑万张更新测量；`-Visual` 需要合成 visual 档位并人工查看 `shots/`。
-4. 下一项为 [M7-02](docs/tasks/README.md)，设计章节、页码范围与单文件切分设置。缩小选择范围时要区分未选择的页和已删除的内容。
+4. 下一项为 [M8-01](docs/tasks/README.md)，统一设置中心并优化阅读体验。
 
 ## 已保留的历史成果
+
+- v0.7.0 首次支持单份文本型 PDF，包含逐页解析、预览和部分更新保护。见 [M7](docs/tasks/M7/README.md) 和 Git 提交 `05344c7`。
 
 - v0.6.1 和 v0.6.2 合并交付。拆分桌面模块、统一文本解析与后台任务，完成 [PDF 引擎对照](docs/performance/v0.6.2-pdf.md)。见 [M6](docs/tasks/M6/README.md) 和 Git 提交 `229709c`。
 

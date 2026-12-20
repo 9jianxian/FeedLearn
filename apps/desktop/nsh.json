@@ -1,8 +1,8 @@
 {
   "name": "FeedLearn",
   "id": "io.github.9jianxian.feedlearn",
-  "version": "0.7.0",
-  "build": 17,
+  "version": "0.7.2",
+  "build": 19,
   "icon": "icon.svg",
   "singleInstance": true,
   "capabilities": {

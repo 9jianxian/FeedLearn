@@ -61,10 +61,12 @@ $picker = if ($scenario -eq 'Visual') {
       return reader.previewNote("归档示例.md", "# 更新的收藏\n新版本已替换旧正文。\n# 新草稿\n现在的草稿正文。");
     }
     reader.overlay.set("pdf");
-    reader.pdf.start("学习方法讲义.pdf", samplePdf([
-      "BT /F 12 Tf (Active recall) Tj T* (Close the book and explain the main idea.) Tj ET",
+    const data = samplePdf([
+      "BT /F 20 Tf 40 735 Td 30 TL (Active recall) Tj T* (Close the book and explain the main idea.) Tj ET",
       "0 0 40 30 re f", "BT /F 12 Tf (Spaced repetition) Tj ET",
-    ]));
+    ]);
+    reader.original.remember("学习方法讲义.pdf", new File([data], "学习方法讲义.pdf"));
+    reader.pdf.start("学习方法讲义.pdf", data);
   };
 "@
 } else { '' }
@@ -117,7 +119,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 30';Windows='windows 500';Update='update 10000'}[$scenario]
+$marker = @{Walk='walk 6000';Visual='visual 33';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -125,7 +127,7 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 30) { throw "Expected 30 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 33) { throw "Expected 33 screenshots, found $($shots.Count)" }
 } elseif ($scenario -eq 'Walk') {
     $rows = @(foreach ($line in $log) {
         if ($line -match 'WALK (\{.*\})') {

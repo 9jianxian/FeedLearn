@@ -1,3 +1,4 @@
+import { createOriginal } from "./features/reader/original";
 import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
 import { createTask } from "./features/task";
 import { createNotes } from "./features/notes/notes";
@@ -113,8 +114,10 @@ export function createReader(directory = process.dataDir ?? "") {
   const source = signal("");
   const selected = signal<number | null>(initial.current);
   const message = signal("");
+  const sequential = signal(false);
+  const quota = signal(3);
   const overlay = signal<
-    "notes" | "transfer" | "feeds" | "folder" | "pdf" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
+    "notes" | "transfer" | "feeds" | "folder" | "pdf" | "pdfOptions" | "quota" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >("");
   const notes = createNotes(db, {
     overlay, guard, afterRemoval, choose, close, openArchives, openFolders, pick,
@@ -179,12 +182,18 @@ export function createReader(directory = process.dataDir ?? "") {
     const list = cards().filter((c) => {
       if (filter === "notes") return !c.rss && !c.dismissed;
       if (filter === "smart" || filter === "mixed" || filter === "articles") return !c.dismissed && !!ranked?.has(c.id);
-      if (filter === "file") return c.name === source();
+      if (filter === "file") return c.name === source() && (!sequential() || !c.dismissed);
       if (filter === "feed") return !c.dismissed;
       if (filter === "history") return c.lastRead !== null;
       return c[filter];
     });
-    if (ranked) list.sort((a, b) => ranked.get(a.id)!.rank - ranked.get(b.id)!.rank);
+    if (sequential() && filter === "file" && /\.pdf$/i.test(source())) {
+      const key = (c: Card) => {
+        const m = /^PDF · 第 (\d+) 页(?: · (\d+)\/\d+)?/.exec(c.trail);
+        return m ? Number(m[1]) * 100000 + Number(m[2] ?? 1) : Infinity;
+      };
+      list.sort((a, b) => key(a) - key(b));
+    } else if (ranked) list.sort((a, b) => ranked.get(a.id)!.rank - ranked.get(b.id)!.rank);
     else if (order) list.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
     else if (filter === "history") list.sort((a, b) => (b.lastRead ?? 0) - (a.lastRead ?? 0));
     return list;
@@ -199,6 +208,8 @@ export function createReader(directory = process.dataDir ?? "") {
     const summary = summaries().byId.get(card.id);
     return summary === undefined ? card : { ...card, summary };
   });
+  const original = createOriginal(db, current);
+  let pickedPdf: File | null = null;
   const recommendation = computed(() => session().get(current()?.id ?? -1)?.reason ?? "");
   const archiveSources = computed(() => {
     const counts = new Map<string, number>();
@@ -236,7 +247,11 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function close() {
-    if (overlay() === "pdf") pdf.cancel();
+    if (overlay() === "detail") original.clear();
+    if (overlay() === "pdf" || overlay() === "pdfOptions" || draft()?.pdf) {
+      pdf.clear();
+      pickedPdf = null;
+    }
     if (overlay() === "feeds" && refreshing() && !background) stopRefresh();
     if (overlay() === "notes") notes.clear();
     transfer.clear();
@@ -300,7 +315,30 @@ export function createReader(directory = process.dataDir ?? "") {
     overlay.set("search");
     lookup.view.setQuery("");
   }
-  function choose(which: Mode, name = "", id: number | null = null) {
+  let previousMode: Mode = "feed";
+  function sequence() {
+    const c = current();
+    if (!c || c.rss) return;
+    if (sequential()) {
+      choose(previousMode, previousMode === "file" ? c.name : "", c.id);
+    } else {
+      previousMode = mode();
+      choose("file", c.name, c.id, true);
+    }
+  }
+  function editQuota() {
+    guard(() => {
+      quota.set(read<number>(db.articleQuota()));
+      overlay.set("quota");
+    });
+  }
+  function saveQuota() {
+    guard(() => {
+      read(db.setArticleQuota(quota()));
+      choose("mixed");
+    });
+  }
+  function choose(which: Mode, name = "", id: number | null = null, ordered = false) {
     let ranked = new Map<number, { rank: number; reason: string }>();
     if (which === "mixed" || which === "articles") {
       try {
@@ -324,6 +362,7 @@ export function createReader(directory = process.dataDir ?? "") {
       close();
       session.set(ranked);
       source.set(name);
+      sequential.set(ordered);
       mode.set(which);
       selected.set(id);
       shuffled.set(null);
@@ -348,6 +387,10 @@ export function createReader(directory = process.dataDir ?? "") {
   function move(step: number) {
     if (overlay()) return;
     const n = visible().length;
+    if (sequential() && (index() + step < 0 || index() + step >= n)) {
+      flash(step > 0 ? "已读到本篇末尾" : "已到本篇开头");
+      return;
+    }
     if (n < 2) return;
     const next = visible()[(index() + step + n) % n];
     guard(() => {
@@ -392,8 +435,23 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   const pdf = createPdf(db, guard, (name, preview, report) => {
-    showPreview(name, "", preview, report);
-  });
+    if (preview) showPreview(name, "", preview, report);
+    else {
+      draft.set(null);
+      review.set(null);
+      overlay.set("pdfOptions");
+    }
+  }, () => overlay.set("pdf"));
+  function editPdf() {
+    const info = pdf.info();
+    if (!info) return;
+    pdf.reset(info.rules);
+    overlay.set("pdfOptions");
+  }
+  function returnPdf() {
+    if (draft()) overlay.set("preview");
+    else close();
+  }
   let picking = false;
   async function pick() {
     if (overlay() || picking) return;
@@ -406,10 +464,11 @@ export function createReader(directory = process.dataDir ?? "") {
       });
       if (!picked || overlay()) return;
       if (picked.name.toLowerCase().endsWith(".pdf")) {
-        if (!picked.file || picked.size > pdfLimit) throw new Error("PDF 文件超过 32 MiB，请分卷导入");
+        if (!picked.file || picked.size > pdfLimit) throw new Error("PDF 文件超过 128 MiB，请分卷导入");
         const bytes = new Uint8Array(await picked.file.arrayBuffer());
         if (overlay()) return;
         overlay.set("pdf");
+        pickedPdf = picked.file;
         pdf.start(picked.name, bytes);
         return;
       }
@@ -499,6 +558,7 @@ export function createReader(directory = process.dataDir ?? "") {
       const id = read<number>(
         db.save(data.name, data.text, data.revision, choiceJson(decisions())),
       );
+      if (data.pdf && pickedPdf) original.remember(data.name, pickedPdf);
       // A matched section can keep its id even when its body changes.
       const shelf = readIndex();
       resetCards(shelf.cards);
@@ -706,6 +766,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function afterRemoval(names: Set<string>) {
+    original.forget();
     const previous = current()?.id;
     const shelf = readIndex();
     const remaining = new Set(shelf.cards.map(c => c.id));
@@ -714,6 +775,7 @@ export function createReader(directory = process.dataDir ?? "") {
       session.set(new Map(Array.from(session()).filter(([id]) => remaining.has(id))));
       if (shuffled()) shuffled.set(new Map(Array.from(shuffled()!).filter(([id]) => remaining.has(id))));
       if (mode() === "file" && names.has(source())) {
+        sequential.set(false);
         mode.set("feed");
         source.set("");
       }
@@ -875,6 +937,8 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function restored(path: string) {
+    sequential.set(false);
+    original.forget();
     interval.set(0);
     schedule();
     const shelf = readIndex();
@@ -903,6 +967,7 @@ export function createReader(directory = process.dataDir ?? "") {
     active: () => overlay() === "transfer", refreshing, notify, flash, guard, restored,
   });
   function shuffle() {
+    if (sequential()) return choose("file", source(), null, true);
     if (mode() === "smart" || mode() === "mixed" || mode() === "articles") return choose(mode());
     if (shuffled()) {
       shuffled.set(null);
@@ -961,7 +1026,7 @@ export function createReader(directory = process.dataDir ?? "") {
     close,
     pick,
     previewNote,
-    pdf,
+    pdf, editPdf, returnPdf, original, sequence, sequential, quota, editQuota, saveQuota,
     save,
     transfer,
     shuffle,

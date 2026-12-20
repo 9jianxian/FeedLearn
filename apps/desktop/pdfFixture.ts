@@ -11,6 +11,14 @@ export function samplePdf(pages: string[]) {
       "/Resources << /Font << /F 3 0 R >> >> /Contents " + (5 + 2 * i) + " 0 R >>");
     objects.push("<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream");
   });
+  if (pages.length > 1) {
+    const root = objects.length + 1;
+    objects[0] = "<< /Type /Catalog /Pages 2 0 R /Outlines " + root + " 0 R >>";
+    objects.push("<< /Type /Outlines /First " + (root + 1) + " 0 R /Last " + (root + 2) + " 0 R /Count 2 >>");
+    objects.push("<< /Title (Introduction) /Parent " + root + " 0 R /Next " + (root + 2) + " 0 R /Dest [4 0 R /Fit] >>");
+    objects.push("<< /Title (Practice) /Parent " + root + " 0 R /Prev " + (root + 1) +
+      " 0 R /A << /S /GoTo /D [" + (4 + (pages.length - 1) * 2) + " 0 R /Fit] >> >>");
+  }
   let pdf = "%PDF-1.4\n";
   let table = "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n";
   objects.forEach((value, i) => {

@@ -22,7 +22,7 @@ fn show(encoding: &Encoding<'_>, obj: &Object, line: &mut String) -> Result<(), 
         } else if value.as_float().is_ok_and(|offset| offset < -150.) && !line.ends_with(' ') {
             line.push(' ');
         }
-        if line.len() > super::TEXT_LIMIT {
+        if line.len() > STREAM_LIMIT {
             return Err(());
         }
     }
@@ -96,7 +96,7 @@ pub(super) fn page(
                 let before = line.text.len();
                 show(enc, args.last().ok_or(())?, &mut line.text)?;
                 size += line.text.len() - before;
-                if size > super::TEXT_LIMIT {
+                if size > STREAM_LIMIT {
                     return Err(());
                 }
             }

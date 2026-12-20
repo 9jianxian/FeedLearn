@@ -1,6 +1,6 @@
 [package]
 name = "feedlearn-native"
-version = "0.7.0"
+version = "0.7.2"
 edition = "2024"
 publish = false
 
@@ -18,4 +18,4 @@ tempfile = "3"
 feedlearn-http = { path = "../../../../crates/feedlearn-http" }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_System_Com", "Win32_Security_Credentials", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Foundation"] }
+windows = { version = "0.62", features = ["Data_Pdf", "Storage_Streams", "Win32_System_WinRT", "Win32_System_Com", "Win32_Security_Credentials", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Foundation"] }

@@ -35,6 +35,10 @@ struct Data {
     articles: Vec<Article>,
     rules: Vec<Rule>,
     current: Option<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pdf: Vec<PdfRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    articles_per_ten: Option<u8>,
 }
 
 // Column names and SQL are fixed at compile time. Bind values only, never package identifiers.
@@ -60,6 +64,7 @@ macro_rules! rows {
         }
     }
 }
+rows!(PdfRule,pdf_rules,document_id:i32,pages:String,length:u32,sentences:bool);
 rows!(Document,document,id:i32,name:String,sample:bool,revision:i32);
 rows!(Root,folder_root,id:i32,path:String);
 rows!(FileSource,folder_source,document_id:i32,root_id:i32,relative:String,digest:Vec<u8>);
@@ -73,6 +78,14 @@ impl Data {
     fn read(db: &Connection) -> Result<Self> {
         Ok(Self {
             documents: Document::collect(db)?,
+            pdf: PdfRule::collect(db)?,
+            articles_per_ten: db
+                .query_row(
+                    "SELECT articles FROM reading_settings WHERE slot=1 AND articles<>3",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?,
             cards: Card::collect(db)?,
             states: State::collect(db)?,
             roots: Root::collect(db)?,
@@ -138,6 +151,18 @@ impl Data {
         let tx = stage.0.transaction()?;
         tx.execute_batch("DELETE FROM card_state; DELETE FROM card; DELETE FROM document;")?;
         Document::write(&tx, &self.documents)?;
+        for p in &self.pdf {
+            super::pdf::PdfRules {
+                pages: p.pages.clone(),
+                length: p.length as usize,
+                sentences: p.sentences,
+            }
+            .selection(super::pdf::MAX_PAGES)?;
+        }
+        PdfRule::write(&tx, &self.pdf)?;
+        if let Some(n) = self.articles_per_ten {
+            tx.execute("UPDATE reading_settings SET articles=?1 WHERE slot=1", [n])?;
+        }
         Root::write(&tx, &self.roots)?;
         FileSource::write(&tx, &self.files)?;
         Subscription::write(&tx, &self.subscriptions)?;
@@ -154,6 +179,9 @@ impl Data {
               LEFT JOIN folder_source f ON f.document_id=d.id
               WHERE (s.document_id IS NOT NULL AND (f.document_id IS NOT NULL OR d.sample=1 OR d.name<>'RSS/'||d.id||' · '||s.title))
                  OR (d.sample=1 AND f.document_id IS NOT NULL))
+             OR EXISTS (SELECT 1 FROM pdf_rules p JOIN document d ON p.document_id=d.id
+                WHERE d.sample OR lower(substr(d.name,-4))<>'.pdf' OR instr(d.name,'/')>0 OR instr(d.name,char(92))>0
+                OR EXISTS(SELECT 1 FROM folder_source f WHERE f.document_id=d.id))
              OR EXISTS (SELECT 1 FROM card c LEFT JOIN rss_source s ON s.document_id=c.document_id
               LEFT JOIN rss_item i ON c.id=i.card_id
               WHERE i.source_id IS NOT s.document_id OR (i.card_id IS NOT NULL AND c.archived=1))

@@ -23,6 +23,8 @@ export function PdfProgress(p: { r: Reader }) {
 export function PdfSummary(p: { info: PdfReport }) {
   const info = p.info;
   const notes = [
+    info.rules.pages ? "选取第 " + info.rules.pages + " 页" : "",
+    info.retained ? "保留范围外 " + info.retained + " 张旧卡" : "",
     info.empty.length ? "无文字，已跳过第 " + info.empty.join("、") + " 页" : "",
     info.failed.length ? "无法可靠读取，已跳过第 " + info.failed.join("、") + " 页" : "",
     info.columns.length ? "第 " + info.columns.join("、") + " 页按双栏排列" : "",
@@ -32,7 +34,7 @@ export function PdfSummary(p: { info: PdfReport }) {
       <Scroll testID="pdf-info" style={{ flex: 1 }}>
         <Text style={{ ...hint, color: info.empty.length || info.failed.length ? "#975014" : accent }}>
           {"共 " + info.pages + " 页 · " + (notes.length ? notes.join("。") + "。" : "") +
-            "仅导入文字，请检查断句与阅读顺序。"}
+            "每卡最多 " + info.rules.length + " 字，" + (info.rules.sentences ? "优先断句" : "固定字数") + "。请核对阅读顺序。"}
         </Text>
       </Scroll>
     </View>

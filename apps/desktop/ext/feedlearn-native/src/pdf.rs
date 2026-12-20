@@ -1,5 +1,6 @@
 use feedlearn_core::Library;
-use feedlearn_pdf::Extraction;
+use feedlearn_core::pdf::PdfRules;
+use feedlearn_pdf::{Extraction, Source};
 use serde_json::{Value, json};
 use std::{
     sync::{
@@ -16,10 +17,22 @@ struct Progress {
     cancelled: AtomicBool,
 }
 
-pub(super) struct Job {
+#[derive(Default)]
+pub(super) struct Session {
+    job: Option<Job>,
+    opened: Option<(String, Arc<Source>)>,
+}
+struct Output {
+    chapters: Vec<(usize, usize, String)>,
+    source: Arc<Source>,
+    result: Result<Option<Extraction>, &'static str>,
+}
+struct Job {
     name: String,
+    rules: PdfRules,
+    initial: bool,
     state: Cancel,
-    thread: JoinHandle<Result<Extraction, &'static str>>,
+    thread: JoinHandle<Result<Output, &'static str>>,
 }
 
 struct Cancel(Arc<Progress>);
@@ -30,47 +43,105 @@ impl Drop for Cancel {
     }
 }
 
-impl Job {
-    pub(super) fn start(name: String, bytes: Vec<u8>) -> Result<Self, String> {
+impl Session {
+    pub fn start(&mut self, name: String, bytes: Vec<u8>, rules: PdfRules) -> Result<(), String> {
+        if self.job.is_some() {
+            return Err("已有 PDF 正在解析".into());
+        }
+        self.opened = None;
+        self.run(name, rules, Some(bytes))
+    }
+
+    pub fn configure(&mut self, rules: PdfRules) -> Result<(), String> {
+        let (name, source) = self.opened.as_ref().ok_or("请重新选择 PDF")?;
+        rules.selection(source.pages()).map_err(|e| e.to_string())?;
+        self.run(name.clone(), rules, None)
+    }
+
+    fn run(&mut self, name: String, rules: PdfRules, bytes: Option<Vec<u8>>) -> Result<(), String> {
+        let initial = bytes.is_some();
+        let opened = self.opened.take();
         let state = Arc::new(Progress::default());
         let worker = state.clone();
+        let options = rules.clone();
         let thread = std::thread::Builder::new()
             .name("pdf-import".into())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
-                feedlearn_pdf::extract(&bytes, &worker.cancelled, |done, total| {
-                    worker.total.store(total, Ordering::Relaxed);
-                    worker.done.store(done, Ordering::Release);
+                let source = match (bytes, opened) {
+                    (Some(bytes), _) => Arc::new(Source::load(&bytes)?),
+                    (_, Some((_, source))) => source,
+                    _ => return Err("请重新选择 PDF"),
+                };
+                let result = if initial && source.pages() > 1500 && options.pages.is_empty() {
+                    Ok(None)
+                } else {
+                    source
+                        .extract(&options, &worker.cancelled, |done, total| {
+                            worker.total.store(total, Ordering::Relaxed);
+                            worker.done.store(done, Ordering::Release);
+                        })
+                        .map(Some)
+                };
+                let chapters = source.chapters();
+                Ok(Output {
+                    source,
+                    result,
+                    chapters,
                 })
             })
             .map_err(|_| "无法开始 PDF 解析")?;
-        Ok(Self {
+        self.job = Some(Job {
             name,
+            rules,
+            initial,
             state: Cancel(state),
             thread,
-        })
+        });
+        Ok(())
     }
-}
 
-// The worker never owns a database. Removing the slot on cancel makes late
-// results unreachable, including a completed but not yet polled extraction.
-pub(super) fn poll(slot: &mut Option<Job>, db: &Library) -> Result<Value, String> {
-    let job = slot.as_ref().ok_or("没有进行中的 PDF 导入")?;
-    if !job.thread.is_finished() {
-        let done = job.state.0.done.load(Ordering::Acquire);
-        return Ok(json!({"done":done,"total":job.state.0.total.load(Ordering::Relaxed)}));
+    pub fn poll(&mut self, db: &Library) -> Result<Value, String> {
+        let job = self.job.as_ref().ok_or("没有进行中的 PDF 导入")?;
+        if !job.thread.is_finished() {
+            let done = job.state.0.done.load(Ordering::Acquire);
+            return Ok(json!({"done":done,"total":job.state.0.total.load(Ordering::Relaxed)}));
+        }
+        let job = self.job.take().unwrap();
+        let output = job
+            .thread
+            .join()
+            .map_err(|_| "PDF 解析意外结束，请检查文件")??;
+        let pages = output.source.pages();
+        let chapters = output.chapters;
+        self.opened = Some((job.name.clone(), output.source));
+        let mut info = json!({"pages":pages,"rules":job.rules,"chapters":chapters,"empty":[],"failed":[],"columns":[],"retained":0,"warning":""});
+        let preview = match output.result {
+            Ok(Some(data)) => {
+                let partial = data.incomplete();
+                info["empty"] = json!(data.empty);
+                info["failed"] = json!(data.failed);
+                info["columns"] = json!(data.columns);
+                match db.preview_pdf_range(&job.name, data.sections, partial, job.rules) {
+                    Ok((preview, kept)) => {
+                        info["retained"] = json!(kept);
+                        Some(preview)
+                    }
+                    Err(e) => {
+                        info["warning"] = json!(e.to_string());
+                        None
+                    }
+                }
+            }
+            Ok(None) => None,
+            Err(e) if job.initial && job.rules.pages.is_empty() && e.contains("OCR") => {
+                return Err(e.into());
+            }
+            Err(e) => {
+                info["warning"] = json!(e);
+                None
+            }
+        };
+        Ok(json!({"preview":preview,"pdf":info}))
     }
-    let job = slot.take().unwrap();
-    let result = job
-        .thread
-        .join()
-        .map_err(|_| "PDF 解析意外结束，请检查文件")??;
-    let partial = result.incomplete();
-    let preview = db
-        .preview_pdf(&job.name, result.sections, partial)
-        .map_err(|e| e.to_string())?;
-    Ok(
-        json!({"preview":preview,"pdf":{"pages":result.pages,"empty":result.empty,
-        "failed":result.failed,"columns":result.columns}}),
-    )
 }
