@@ -351,7 +351,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "feedlearn-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "html5ever",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-http"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "feedlearn-core",
  "ureq",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-native"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "feedlearn-core",
  "feedlearn-http",

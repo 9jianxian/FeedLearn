@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v4"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v5"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,7 +40,7 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 4);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 5);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
@@ -64,7 +64,7 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=5").unwrap();
+    db.execute_batch("PRAGMA user_version=6").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
 }
 
@@ -109,7 +109,7 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
     for entry in std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v4"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v5"))
     {
         let copy = Connection::open(entry.path()).unwrap();
         assert_eq!(version(&copy), 2);
@@ -154,7 +154,62 @@ fn v3_upgrade_preserves_search_and_rolls_back_failed_schema() {
     let snapshot = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v4"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v5"))
         .unwrap();
     assert_eq!(version(&Connection::open(snapshot.path()).unwrap()), 3);
+}
+
+#[test]
+fn v4_refreshes_cached_feeds_once_after_upgrade_and_rolls_back_on_error() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("old.db");
+    let db = Connection::open(&path).unwrap();
+    for migration in [
+        include_str!("../migrations/001.sql"),
+        include_str!("../migrations/002.sql"),
+        include_str!("../migrations/003.sql"),
+        include_str!("../migrations/004.sql"),
+    ] {
+        db.execute_batch(migration).unwrap();
+    }
+    db.execute_batch("INSERT INTO document(id,name) VALUES(1,'RSS/1 · test');
+        INSERT INTO rss_source(document_id,url,title,etag,modified) VALUES(1,'https://example.org/rss','test','etag','date');
+        INSERT INTO card VALUES(7,1,0,'a','','旧摘要',0);
+        INSERT INTO card_state(card_id,later) VALUES(7,1);
+        INSERT INTO rss_item(card_id,source_id,identity,published) VALUES(7,1,'a',0);
+        CREATE TABLE rss_rules(dummy INTEGER);").unwrap();
+    assert!(Library::open(&path).is_err());
+    assert_eq!(version(&db), 4);
+    assert!(db.prepare("SELECT content FROM rss_item").is_err());
+    db.execute_batch("DROP TABLE rss_rules").unwrap();
+    drop(db);
+    let mut db = Library::open(&path).unwrap();
+    assert_eq!(db.detail(7).unwrap(), "旧摘要");
+    let job = db.refresh_requests(None).unwrap().pop().unwrap();
+    assert!(job.etag.is_none() && job.modified.is_none());
+    let feed = feedlearn_core::feeds::parse_feed(
+        b"<feed><title>test</title><entry><id>a</id><content>restored</content></entry></feed>",
+        &job.url,
+    )
+    .unwrap();
+    assert_eq!(
+        db.apply_refresh(
+            &job,
+            Ok(feedlearn_core::feeds::Response::Fresh {
+                feed,
+                etag: Some("again".into()),
+                modified: None
+            })
+        )
+        .unwrap(),
+        0
+    );
+    drop(db);
+    let db = Library::open(&path).unwrap();
+    assert_eq!(db.detail(7).unwrap(), "restored");
+    assert_eq!(db.index().unwrap().cards[0].4, 8);
+    assert_eq!(
+        db.refresh_requests(None).unwrap()[0].etag.as_deref(),
+        Some("again")
+    );
 }

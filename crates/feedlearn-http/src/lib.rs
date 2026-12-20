@@ -1,5 +1,5 @@
 //! Network boundary for explicit desktop refresh. Never send library text or state.
-use feedlearn_core::feeds::{MAX_BYTES, Request, Response, feed_url, parse_feed};
+use feedlearn_core::feeds::{MAX_BYTES, Request, Response, feed_url, parse_with_rules};
 use std::time::Duration;
 
 fn agent() -> ureq::Agent {
@@ -62,7 +62,8 @@ fn exchange(agent: &ureq::Agent, address: &str, req: &Request) -> Result<Respons
         .limit(MAX_BYTES as u64)
         .read_to_vec()
         .map_err(message)?;
-    let feed = parse_feed(&bytes, &req.url).map_err(|e| e.to_string())?;
+    let feed = parse_with_rules(&bytes, &req.url, &req.rules.clone().unwrap_or_default())
+        .map_err(|e| e.to_string())?;
     Ok(Response::Fresh {
         feed,
         etag,

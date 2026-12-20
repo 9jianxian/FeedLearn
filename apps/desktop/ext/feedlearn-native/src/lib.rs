@@ -86,6 +86,20 @@ impl Notebook {
         )
     }
 
+    /// Store field mapping for only the selected feed. JSON null restores automatic parsing.
+    pub fn set_feed_rules(&mut self, id: i32, rules: String) -> String {
+        let result = (|| -> Result<(), String> {
+            let fields: Option<feedlearn_core::feeds::ParseRules> = serde_json::from_str(&rules)
+                .map_err(|_| feedlearn_core::Error::FeedRules.to_string())?;
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())?
+                .set_feed_rules(id.into(), fields.as_ref())
+                .map_err(|e| e.to_string())
+        })();
+        reply(result)
+    }
+
     /// Stop or restore future refreshes while retaining offline content.
     pub fn set_subscription(&mut self, id: i32, enabled: bool) -> String {
         reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {

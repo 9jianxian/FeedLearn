@@ -552,7 +552,7 @@ function Reader() {
                     onPress={r.openDetail}
                     testID="detail"
                   >
-                    <Text style={{ color: violet, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>{r.current()?.rss ? "查看摘要与出处" : "阅读全文"}</Text>
+                    <Text style={{ color: violet, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>{r.current()?.rss ? "查看详情与出处" : "阅读全文"}</Text>
                     <Icon name="arrow" color={violet} size={compact() ? 14 : 16} />
                   </View>
                 </View>
@@ -674,7 +674,7 @@ function Reader() {
         >
           <View style={{ ...row, gap: compact() ? 10 : 15 }}>
             <Text style={{ flex: 1, color: ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
-              {r.overlay() === "feeds" ? "订阅与阅读" : r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
+              {r.overlay() === "feeds" ? (r.feeds.editing() ? "解析设置" : "订阅与阅读") : r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
                 ? r.current()?.title
                 : r.overlay() === "preview"
                   ? r.draft()?.revision
@@ -708,7 +708,7 @@ function Reader() {
           {r.overlay() === "detail" ? (
             <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
               <Text style={{ ...small, numberOfLines: 1 }}>
-                {r.current()?.name + "   /   " + (r.current()?.rss ? "订阅摘要" : r.current()?.trail || "正文")}
+                {r.current()?.name + "   /   " + (r.current()?.rss ? "订阅内容" : r.current()?.trail || "正文")}
               </Text>
               {r.feeds.article() ? (
                 <View style={{ ...row, gap: 12 }}>

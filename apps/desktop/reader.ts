@@ -78,7 +78,9 @@ type FolderScan = { root: string; items: FolderEntry[] };
 type Draft = { name: string; text: string; revision: number; titles: string[] };
 type SearchRow = Pick<Card, "id" | "title" | "name" | "summary">;
 type SearchPage = { page: number; total: number; pages: number; rows: SearchRow[] };
+type FeedRules = { title: string; summary: string; content: string; length: number };
 type Subscription = {
+  rules: FeedRules | null;
   id: number; name: string; title: string; host: string; checked: number | null;
   enabled: boolean; error: string | null; count: number;
 };
@@ -151,6 +153,13 @@ export function createReader(directory = process.dataDir ?? "") {
     "feeds" | "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >(failure ? "message" : "");
   const subscriptions = signal<Subscription[]>([]);
+  const editing = signal<Subscription | null>(null);
+  const manual = signal(false);
+  const titleField = signal("");
+  const summaryField = signal("");
+  const contentField = signal("");
+  const excerptLength = signal("320");
+  const settingsError = signal("");
   const address = signal("");
   const refreshStatus = signal("");
   const refreshing = signal(false);
@@ -260,6 +269,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function close() {
     if (overlay() === "feeds" && refreshing()) stopRefresh();
+    editing.set(null);
     article.set(null);
     if (overlay() === "search") {
       clearTimeout(searchTimer);
@@ -693,8 +703,42 @@ export function createReader(directory = process.dataDir ?? "") {
     feedAction(() => {
       read(db.subscribe(address().trim()));
       address.set("");
-      refreshStatus.set("已添加，点击刷新获取摘要");
+      refreshStatus.set("已添加，点击刷新获取内容");
     });
+  }
+  function editRules(item: Subscription) {
+    if (refreshing()) return;
+    const rules = item.rules;
+    batch(() => {
+      manual.set(rules !== null);
+      titleField.set(rules?.title ?? "");
+      summaryField.set(rules?.summary ?? "");
+      contentField.set(rules?.content ?? "");
+      excerptLength.set(String(rules?.length ?? 320));
+      settingsError.set("");
+      editing.set(item);
+    });
+  }
+  function saveRules(fetch: boolean) {
+    const source = editing();
+    if (!source || refreshing() || (fetch && !source.enabled)) return;
+    const length = Number(excerptLength().trim());
+    if (manual() && (!/^\d+$/.test(excerptLength().trim()) || length < 1 || length > 800)) {
+      settingsError.set("截取长度须为 1 到 800 的整数");
+      return;
+    }
+    const rules = manual() ? {
+      title: titleField().trim(), summary: summaryField().trim(), content: contentField().trim(), length,
+    } : null;
+    try {
+      read(db.setFeedRules(source.id, JSON.stringify(rules)));
+      loadFeeds();
+      editing.set(null);
+      refreshStatus.set("解析设置已保存，下次刷新此订阅时生效");
+      if (fetch) refresh(source.id);
+    } catch (e) {
+      settingsError.set(reason(e));
+    }
   }
   function enableFeed(source: Subscription) {
     feedAction(() => {
@@ -762,6 +806,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const feeds = {
     open: openFeeds, subscriptions, address, status: refreshStatus, refreshing, add: addFeed,
     enable: enableFeed, refresh, stop: stopRefresh, article, openArticle,
+    editing, editRules, saveRules, manual, titleField, summaryField, contentField, excerptLength, settingsError,
     read: (mode: "mixed" | "articles" | "notes") => choose(mode),
     source: (name: string) => choose("file", name),
   };

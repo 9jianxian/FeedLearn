@@ -177,3 +177,123 @@ fn ten_mixed_pages_use_quotas_and_keep_reading_position() {
         articles
     );
 }
+
+#[test]
+fn atom_missing_summary_uses_excerpt_and_keeps_complete_safe_content() {
+    let long = "内容".repeat(1300);
+    let xml = format!(
+        r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>Blog</title><entry><id>article</id>
+       <title>技术记录</title><summary>   </summary><content type="html">&lt;p&gt;开头 &amp;amp; 引言&lt;/p&gt;&lt;p&gt;{long}&lt;/p&gt;&lt;pre&gt;let a = 1;
+  let b = 2;&lt;/pre&gt;&lt;script&gt;ignored&lt;/script&gt;&lt;img src="https://example.org/t"/&gt;&lt;p&gt;末段&lt;/p&gt;</content></entry></feed>"#
+    );
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("cache.db");
+    let mut db = Library::open(&path).unwrap();
+    db.subscribe(BASE).unwrap();
+    let req = db.refresh_requests(None).unwrap().pop().unwrap();
+    db.apply_refresh(&req, fresh(&xml)).unwrap();
+    drop(db);
+    let db = Library::open(&path).unwrap();
+    let id = db.stream_ids(false).unwrap()[0];
+    let summary = db.summary(id).unwrap();
+    assert!(summary.starts_with("开头 & 引言 内容"));
+    assert!(summary.ends_with('…') && summary.chars().count() <= 320);
+    let full = db.detail(id).unwrap();
+    assert!(full.contains(&long) && full.ends_with("末段"));
+    assert!(full.contains("let a = 1;\n  let b = 2;"));
+    assert!(!full.contains("ignored") && !full.contains("https://"));
+}
+
+#[test]
+fn distinct_summary_and_content_with_xml_namespaces_and_no_external_fetch() {
+    let xml = r#"<rss xmlns:full="http://purl.org/rss/1.0/modules/content/"><channel><title>刊物</title>
+        <item><guid>1</guid><description>作者摘要</description><full:encoded><![CDATA[<p>正文甲</p><p>正文乙</p>]]></full:encoded></item>
+        <item><guid>2</guid><description>单独摘要</description><content src="https://example.org/remote"/></item>
+        <item><guid>3</guid><content>无摘要有正文</content></item></channel></rss>"#;
+    let mut db = Library::open(":memory:").unwrap();
+    db.subscribe(BASE).unwrap();
+    let req = db.refresh_requests(None).unwrap().pop().unwrap();
+    db.apply_refresh(&req, fresh(xml)).unwrap();
+    let ids = db.stream_ids(false).unwrap();
+    assert_eq!(db.summary(ids[0]).unwrap(), "作者摘要");
+    assert_eq!(db.detail(ids[0]).unwrap(), "正文甲\n\n正文乙");
+    assert_eq!(db.detail(ids[1]).unwrap(), "单独摘要");
+    assert_eq!(db.summary(ids[2]).unwrap(), "无摘要有正文");
+    let atom = r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>F</title><entry><id>1</id>
+       <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>one</p><p>two</p></div></content></entry>
+       <entry><id>2</id><content type="text">Vec&lt;T&gt;</content></entry></feed>"#;
+    let f = parse_feed(atom.as_bytes(), BASE).unwrap();
+    assert_eq!(f.items[0].content.as_deref(), Some("one\n\ntwo"));
+    assert_eq!(f.items[1].summary, "Vec<T>");
+}
+
+#[test]
+fn custom_mapping_is_per_url_and_resets_only_its_own_validators() {
+    use feedlearn_core::feeds::{ParseRules, parse_with_rules};
+    let xml = r#"<rss xmlns:x="urn:example"><channel><title>News</title><item><guid>a</guid><title>普通标题</title>
+       <x:headline>自定义标题</x:headline><x:brief>手动摘要</x:brief><x:body>完整内容供测试</x:body><content>自动正文</content>
+       </item></channel></rss>"#;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("sites.db");
+    let mut db = Library::open(&path).unwrap();
+    let a = db.subscribe(BASE).unwrap();
+    let b = db.subscribe("https://example.org/other").unwrap();
+    let get = |db: &Library, id| db.refresh_requests(Some(id)).unwrap().pop().unwrap();
+    for job in db.refresh_requests(None).unwrap() {
+        db.apply_refresh(&job, fresh(xml)).unwrap();
+    }
+    let id = db.stream_ids(false).unwrap()[0];
+    db.mark(id, Action::Favorite, true).unwrap();
+    let old = get(&db, a);
+    let mut rules = ParseRules {
+        title: "x:headline".into(),
+        summary: "x:brief".into(),
+        content: "x:body".into(),
+        length: 4,
+    };
+    db.set_feed_rules(a, Some(&rules)).unwrap();
+    assert!(matches!(
+        db.apply_refresh(&old, Ok(Response::Unchanged)),
+        Err(Error::Stale)
+    ));
+    drop(db);
+    let mut db = Library::open(&path).unwrap();
+    let req = get(&db, a);
+    assert_eq!(req.rules.as_ref(), Some(&rules));
+    assert!(req.etag.is_none());
+    assert!(get(&db, b).rules.is_none() && get(&db, b).etag.is_some());
+    let feed = parse_with_rules(xml.as_bytes(), BASE, req.rules.as_ref().unwrap()).unwrap();
+    assert_eq!(feed.items[0].title, "自定义标题");
+    assert_eq!(feed.items[0].summary, "手动摘要");
+    assert_eq!(feed.items[0].content.as_deref(), Some("完整内容供测试"));
+    rules.summary.clear();
+    let fallback = parse_with_rules(xml.as_bytes(), BASE, &rules).unwrap();
+    assert_eq!(fallback.items[0].summary, "完整内…");
+    assert_eq!(
+        db.apply_refresh(
+            &req,
+            Ok(Response::Fresh {
+                feed,
+                etag: Some("next".into()),
+                modified: None
+            })
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(db.detail(id).unwrap(), "完整内容供测试");
+    assert!(
+        db.shelf()
+            .unwrap()
+            .cards
+            .iter()
+            .any(|c| c.id == id && c.favorite)
+    );
+    rules.content = "a/../b".into();
+    assert!(db.set_feed_rules(a, Some(&rules)).is_err());
+    assert_eq!(get(&db, a).etag.as_deref(), Some("next"));
+    db.set_feed_rules(a, None).unwrap();
+    assert!(get(&db, a).rules.is_none() && get(&db, a).etag.is_none());
+    db.apply_refresh(&get(&db, a), fresh(xml)).unwrap();
+    assert_eq!(db.detail(id).unwrap(), "自动正文");
+}

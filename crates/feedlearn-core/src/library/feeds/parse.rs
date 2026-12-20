@@ -2,10 +2,54 @@ use crate::{Error, Result};
 use chrono::DateTime;
 use html5ever::tokenizer::{BufferQueue, StartTag, Token, TokenSink, TokenSinkResult, Tokenizer};
 use roxmltree::{Document, Node, ParsingOptions};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use url::Url;
 
 pub const MAX_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ParseRules {
+    pub title: String,
+    pub summary: String,
+    pub content: String,
+    pub length: u32,
+}
+
+impl ParseRules {
+    pub(super) fn validate(&self) -> Result<()> {
+        fn valid(name: &str) -> bool {
+            name.is_empty()
+                || (name.len() <= 128
+                    && name.split(':').count() <= 2
+                    && name.split(':').all(|part| {
+                        let mut chars = part.chars();
+                        chars.next().is_some_and(|c| c == '_' || c.is_alphabetic())
+                            && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+                    }))
+        }
+        if !(1..=800).contains(&self.length)
+            || ![&self.title, &self.summary, &self.content]
+                .iter()
+                .all(|s| valid(s))
+        {
+            return Err(Error::FeedRules);
+        }
+        Ok(())
+    }
+}
+
+impl Default for ParseRules {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            summary: String::new(),
+            content: String::new(),
+            length: 320,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct Feed {
@@ -18,6 +62,7 @@ pub struct Item {
     pub identity: String,
     pub title: String,
     pub summary: String,
+    pub content: Option<String>,
     pub link: Option<String>,
     pub published: Option<i64>,
 }
@@ -47,35 +92,68 @@ pub(super) fn valid_link(link: String) -> Option<String> {
     web_url(&link).map(Into::into)
 }
 
-// Extract text only. No DOM, embedded resources, or executable Markdown.
+// Only text is ever rendered. Keep paragraph and code boundaries in article detail.
 #[derive(Default)]
 struct TextOnly {
     text: String,
     blocked: Option<String>,
+    pre: bool,
+    space: bool,
+    breaks: usize,
 }
+
+impl TextOnly {
+    fn push(&mut self, s: &str) {
+        for c in s.chars() {
+            if !self.pre && c.is_whitespace() {
+                self.space = true;
+                continue;
+            }
+            if !self.text.is_empty() {
+                if self.breaks > 0 {
+                    self.text
+                        .push_str(if self.breaks == 2 { "\n\n" } else { "\n" });
+                } else if self.space {
+                    self.text.push(' ');
+                }
+            }
+            self.breaks = 0;
+            self.space = false;
+            self.text.push(c);
+        }
+    }
+}
+
 impl TokenSink for TextOnly {
     type Handle = ();
     fn process_token(&mut self, token: Token, _: u64) -> TokenSinkResult<()> {
         match token {
-            Token::CharacterTokens(s) if self.blocked.is_none() => self.text.push_str(&s),
+            Token::CharacterTokens(s) if self.blocked.is_none() => self.push(&s),
             Token::TagToken(t) => {
-                let tag = t.name.as_ref();
-                if t.kind == StartTag
-                    && matches!(
-                        tag,
-                        "script" | "style" | "iframe" | "noscript" | "template" | "svg"
-                    )
-                    && self.blocked.is_none()
-                {
-                    self.blocked = Some(tag.to_owned());
-                } else if t.kind != StartTag && self.blocked.as_deref() == Some(tag) {
-                    self.blocked = None;
-                }
-                if matches!(
+                let tag = t.name.rsplit(':').next().unwrap_or_default();
+                if let Some(hidden) = &self.blocked {
+                    if t.kind != StartTag && hidden == tag {
+                        self.blocked = None;
+                    }
+                } else if matches!(
                     tag,
-                    "p" | "br" | "li" | "div" | "section" | "h1" | "h2" | "h3"
+                    "script" | "style" | "iframe" | "noscript" | "template" | "svg" | "object"
                 ) {
-                    self.text.push(' ');
+                    if t.kind == StartTag && !t.self_closing {
+                        self.blocked = Some(tag.to_owned());
+                    }
+                } else {
+                    match tag {
+                        "pre" => {
+                            self.pre = t.kind == StartTag;
+                            self.breaks = 2;
+                        }
+                        "p" | "div" | "section" | "article" | "blockquote" | "h1" | "h2" | "h3"
+                        | "h4" | "h5" | "h6" => self.breaks = 2,
+                        "br" | "li" | "tr" | "hr" => self.breaks = self.breaks.max(1),
+                        "th" | "td" => self.space = true,
+                        _ => {}
+                    }
                 }
             }
             _ => {}
@@ -84,21 +162,103 @@ impl TokenSink for TextOnly {
     }
 }
 
-fn plain(s: &str, max: usize) -> String {
+fn html_text(s: &str) -> String {
     let mut input = BufferQueue::default();
     input.push_back(s.into());
     let mut tokenizer = Tokenizer::new(TextOnly::default(), Default::default());
     let _ = tokenizer.feed(&mut input);
     tokenizer.end();
-    tokenizer
-        .sink
-        .text
+    tokenizer.sink.text
+}
+
+fn plain(s: &str, max: usize) -> String {
+    html_text(s)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
         .take(max)
         .collect()
+}
+
+const CONTENT_NS: &str = "http://purl.org/rss/1.0/modules/content/";
+
+fn field<'a, 'b>(entry: Node<'a, 'b>, name: &str) -> Option<Node<'a, 'b>> {
+    if name.is_empty() {
+        return None;
+    }
+    if let Some((prefix, local)) = name.split_once(':') {
+        return entry.children().find(|n| {
+            n.is_element()
+                && n.tag_name().name() == local
+                && n.tag_name().namespace().is_some_and(|uri| {
+                    n.lookup_namespace_uri(Some(prefix)) == Some(uri)
+                        || (prefix == "content" && uri == CONTENT_NS)
+                })
+        });
+    }
+    child(entry, name).or_else(|| {
+        entry
+            .children()
+            .find(|n| n.is_element() && n.tag_name().name() == name)
+    })
+}
+
+fn body_text(node: Node<'_, '_>, atom: bool) -> Option<String> {
+    if node.attribute("src").is_some() {
+        return None;
+    }
+    let kind = node
+        .attribute("type")
+        .unwrap_or("")
+        .split(';')
+        .next()?
+        .trim()
+        .to_ascii_lowercase();
+    let text = if node.children().any(|n| n.is_element()) {
+        // Inline XHTML already contains markup, unlike escaped HTML or CDATA.
+        html_text(&node.document().input_text()[node.range()])
+    } else {
+        let raw = node
+            .children()
+            .filter(|n| n.is_text())
+            .filter_map(|n| n.text())
+            .collect::<String>();
+        match kind.as_str() {
+            "text" | "text/plain" => raw,
+            "html" | "text/html" | "xhtml" | "application/xhtml+xml" => html_text(&raw),
+            "" if atom && !raw.trim_start().starts_with('<') => raw,
+            "" => html_text(&raw),
+            _ => return None,
+        }
+    };
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn excerpt(text: &str, limit: usize) -> String {
+    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = compact.chars();
+    let mut short = chars.by_ref().take(limit).collect::<String>();
+    if chars.next().is_some() {
+        if let Some((at, end)) = short
+            .char_indices()
+            .rev()
+            .find(|(_, c)| matches!(c, '。' | '！' | '？' | '.' | '!' | '?' | ' '))
+            && at > short.len() * 3 / 4
+        {
+            short.truncate(at + end.len_utf8());
+        }
+        short.truncate(short.trim_end().len());
+        if short.chars().count() == limit {
+            short.pop();
+        }
+        if limit == 1 {
+            return compact.chars().take(1).collect();
+        }
+        short.push('…');
+    }
+    short
 }
 
 fn child<'a, 'b>(node: Node<'a, 'b>, name: &str) -> Option<Node<'a, 'b>> {
@@ -128,6 +288,11 @@ fn value(node: Node<'_, '_>, name: &str) -> String {
 }
 
 pub fn parse_feed(bytes: &[u8], base: &str) -> Result<Feed> {
+    parse_with_rules(bytes, base, &ParseRules::default())
+}
+
+pub fn parse_with_rules(bytes: &[u8], base: &str, rules: &ParseRules) -> Result<Feed> {
+    rules.validate()?;
     if bytes.len() > MAX_BYTES {
         return Err(Error::InvalidFeed);
     }
@@ -190,11 +355,43 @@ pub fn parse_feed(bytes: &[u8], base: &str) -> Result<Feed> {
         if identity.len() > 4096 || !seen.insert(identity.clone()) {
             continue;
         }
-        let mut title = plain(&value(n, "title"), 300);
-        let mut summary = plain(
-            &value(n, if atom { "summary" } else { "description" }),
-            1500,
-        );
+        let extract = |node| body_text(node, atom);
+        let custom = |key: &str| field(n, key).and_then(extract);
+        let content = custom(&rules.content)
+            .or_else(|| child(n, "content").and_then(extract))
+            .or_else(|| {
+                n.children()
+                    .find(|k| k.has_tag_name((CONTENT_NS, "encoded")))
+                    .and_then(extract)
+            });
+        let mut title = custom(&rules.title)
+            .or_else(|| child(n, "title").and_then(extract))
+            .map(|v| {
+                v.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        let mut summary = custom(&rules.summary)
+            .or_else(|| child(n, if atom { "summary" } else { "description" }).and_then(extract))
+            .or_else(|| child(n, if atom { "description" } else { "summary" }).and_then(extract))
+            .map(|v| {
+                v.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(1500)
+                    .collect::<String>()
+            })
+            .or_else(|| {
+                content
+                    .as_deref()
+                    .map(|body| excerpt(body, rules.length as usize))
+            })
+            .unwrap_or_default();
         if title.is_empty() {
             title = summary.chars().take(64).collect();
         }
@@ -216,6 +413,7 @@ pub fn parse_feed(bytes: &[u8], base: &str) -> Result<Feed> {
             identity,
             title,
             summary,
+            content,
             link,
             published,
         });

@@ -117,17 +117,27 @@ test("visual stress screenshots", async () => {
   await app.wait(350);
   expect(app.texts()).toContain("2 篇");
   await app.screenshot(shots + "windows-feeds.png");
+  await app.press("id:feed-rules-0");
+  await app.waitFor("id:parse-manual");
+  await app.press("id:parse-manual");
+  await app.waitFor("id:parse-content");
+  await app.type("id:parse-content", "content:encoded");
+  await app.screenshot(shots + "windows-feed-rules.png");
+  await app.press("id:parse-cancel");
+  await app.waitFor("id:feed-mixed");
   await app.press("id:feed-mixed");
   await app.waitFor("混合阅读");
   await app.wait(350);
   await app.press("id:next");
   await app.press("id:next");
   await app.waitFor("离线阅读的实践");
+  expect(app.texts()).toContain("用本地缓存保留阅读进度。");
   await app.screenshot(shots + "windows-mixed.png");
   await app.press("id:detail");
   await app.waitFor("id:open-article");
   expect(app.texts()).toContain("https://example.org/post");
   expect(app.texts()).toContain("用本地缓存保留阅读进度。");
+  expect(app.texts().some(t => t.includes("缓存正文第一段。") && t.includes("断网后仍可继续阅读。"))).toBe(true);
   expect(app.shows("id:open-article")).toBe(true);
   await app.screenshot(shots + "windows-article.png");
   await app.press("id:close");
@@ -139,6 +149,7 @@ test("visual stress screenshots", async () => {
   await app.wait(350);
   await app.press("id:next");
   await app.waitFor("分层测试指南");
+  expect(app.texts()).toContain("用合成样本覆盖异常路径。");
 
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
   await compact.setViewport(890, 660);
@@ -148,5 +159,5 @@ test("visual stress screenshots", async () => {
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.layout("id:source-list").height >= 34).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 20");
+  console.log("BENCH_OK visual 21");
 }, 120000);

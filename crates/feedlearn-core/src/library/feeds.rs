@@ -1,7 +1,7 @@
 //! Local feed identities, refresh transactions and repeatable mixed reading.
 mod parse;
 use super::{Error, Library, Result};
-pub use parse::{Feed, Item, MAX_BYTES, feed_url, parse_feed};
+pub use parse::{Feed, Item, MAX_BYTES, ParseRules, feed_url, parse_feed, parse_with_rules};
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -16,6 +16,7 @@ pub struct Source {
     pub checked: Option<i64>,
     pub error: Option<String>,
     pub count: i64,
+    pub rules: Option<ParseRules>,
 }
 
 #[derive(Debug, Clone)]
@@ -24,6 +25,7 @@ pub struct Request {
     pub url: String,
     pub etag: Option<String>,
     pub modified: Option<String>,
+    pub rules: Option<ParseRules>,
     revision: i64,
 }
 
@@ -37,11 +39,48 @@ pub enum Response {
     },
 }
 
+fn read_rules(r: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<Option<ParseRules>> {
+    let Some(length) = r.get::<_, Option<u32>>(offset)? else {
+        return Ok(None);
+    };
+    Ok(Some(ParseRules {
+        length,
+        title: r.get(offset + 1)?,
+        summary: r.get(offset + 2)?,
+        content: r.get(offset + 3)?,
+    }))
+}
+
 impl Library {
+    pub fn set_feed_rules(&mut self, id: i64, rules: Option<&ParseRules>) -> Result<()> {
+        if let Some(r) = rules {
+            r.validate()?;
+        }
+        let tx = self.0.transaction()?;
+        if tx.execute(
+            "UPDATE rss_source SET etag=NULL,modified=NULL WHERE document_id=?1",
+            [id],
+        )? != 1
+        {
+            return Err(Error::Stale);
+        }
+        tx.execute("UPDATE document SET revision=revision+1 WHERE id=?1", [id])?;
+        if let Some(r) = rules {
+            tx.execute("INSERT INTO rss_rules(source_id,title_field,summary_field,content_field,excerpt_length)
+            VALUES(?1,?2,?3,?4,?5) ON CONFLICT(source_id) DO UPDATE SET title_field=?2,summary_field=?3,content_field=?4,excerpt_length=?5",
+            params![id,r.title,r.summary,r.content,r.length])?;
+        } else {
+            tx.execute("DELETE FROM rss_rules WHERE source_id=?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn subscriptions(&self) -> Result<Vec<Source>> {
         let mut stmt=self.0.prepare("SELECT d.id,d.name,s.title,s.url,s.enabled,s.checked,s.last_error,
-            (SELECT count(*) FROM rss_item WHERE source_id=d.id)
-            FROM rss_source s JOIN document d ON d.id=s.document_id ORDER BY s.enabled DESC,d.id DESC")?;
+            (SELECT count(*) FROM rss_item WHERE source_id=d.id),
+            p.excerpt_length,p.title_field,p.summary_field,p.content_field
+            FROM rss_source s JOIN document d ON d.id=s.document_id LEFT JOIN rss_rules p ON p.source_id=d.id ORDER BY s.enabled DESC,d.id DESC")?;
         let rows = stmt.query_map([], |r| {
             let url: String = r.get(3)?;
             let host = feed_url(&url)
@@ -57,6 +96,7 @@ impl Library {
                 checked: r.get(5)?,
                 error: r.get(6)?,
                 count: r.get(7)?,
+                rules: read_rules(r, 8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -104,8 +144,8 @@ impl Library {
 
     pub fn refresh_requests(&self, id: Option<i64>) -> Result<Vec<Request>> {
         let mut stmt = self.0.prepare(
-            "SELECT d.id,s.url,s.etag,s.modified,d.revision
-            FROM rss_source s JOIN document d ON d.id=s.document_id
+            "SELECT d.id,s.url,s.etag,s.modified,d.revision,p.excerpt_length,p.title_field,p.summary_field,p.content_field
+            FROM rss_source s JOIN document d ON d.id=s.document_id LEFT JOIN rss_rules p ON p.source_id=d.id
             WHERE s.enabled=1 AND (?1 IS NULL OR d.id=?1) ORDER BY d.id DESC",
         )?;
         Ok(stmt
@@ -116,6 +156,7 @@ impl Library {
                     etag: r.get(2)?,
                     modified: r.get(3)?,
                     revision: r.get(4)?,
+                    rules: read_rules(r, 5)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
@@ -172,14 +213,14 @@ impl Library {
                         .optional()?;
                     if let Some(card) = old {
                         tx.execute("UPDATE card SET title=?2,body=?3 WHERE id=?1 AND (title<>?2 OR body<>?3)",params![card,item.title,item.summary])?;
-                        tx.execute("UPDATE rss_item SET link=?2,published=coalesce(?3,published) WHERE card_id=?1",params![card,item.link,item.published])?;
+                        tx.execute("UPDATE rss_item SET link=?2,published=coalesce(?3,published),content=?4 WHERE card_id=?1",params![card,item.link,item.published,item.content])?;
                     } else {
                         pos -= 1;
                         tx.execute("INSERT INTO card(document_id,position,title,trail,body) VALUES(?1,?2,?3,'',?4)",params![req.id,pos,item.title,item.summary])?;
                         let card = tx.last_insert_rowid();
                         tx.execute("INSERT INTO card_state(card_id) VALUES(?1)", [card])?;
-                        tx.execute("INSERT INTO rss_item(card_id,source_id,identity,link,published) VALUES(?1,?2,?3,?4,coalesce(?5,unixepoch()))",
-                           params![card,req.id,item.identity,item.link,item.published])?;
+                        tx.execute("INSERT INTO rss_item(card_id,source_id,identity,link,published,content) VALUES(?1,?2,?3,?4,coalesce(?5,unixepoch()),?6)",
+                           params![card,req.id,item.identity,item.link,item.published,item.content])?;
                         added += 1;
                     }
                 }

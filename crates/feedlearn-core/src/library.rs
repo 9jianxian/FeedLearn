@@ -191,14 +191,14 @@ impl Library {
         db.pragma_update(None, "foreign_keys", true)?;
         let _: String = db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?;
-        if matches!(version, 1..=3) {
+        if matches!(version, 1..=4) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v4-{stamp}.db"));
+            copy.push(format!(".pre-v5-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -215,7 +215,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=4 => {}
+            1..=5 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -226,6 +226,9 @@ impl Library {
         }
         if current < 4 {
             tx.execute_batch(include_str!("../migrations/004.sql"))?;
+        }
+        if current < 5 {
+            tx.execute_batch(include_str!("../migrations/005.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db, Default::default()))
@@ -474,7 +477,8 @@ impl Library {
 
     pub fn detail(&self, id: i64) -> Result<String> {
         Ok(self.0.query_row(
-            "SELECT body FROM card WHERE id=?1 AND archived=0",
+            "SELECT coalesce(i.content,c.body) FROM card c LEFT JOIN rss_item i ON i.card_id=c.id
+             WHERE c.id=?1 AND c.archived=0",
             [id],
             |r| r.get(0),
         )?)
