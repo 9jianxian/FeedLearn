@@ -84,6 +84,7 @@ type Subscription = {
   id: number; name: string; title: string; host: string; checked: number | null;
   enabled: boolean; error: string | null; count: number;
 };
+type ImportInfo = { documents: number; cards: number; subscriptions: number; archived: number; favorites: number; current_cards: number };
 type Refresh = { total: number; completed: number; added: number; failed: number };
 export type Mode = "mixed" | "articles" | "notes" | "smart" | "later" | "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
 type Flag = "later" | "favorite" | "mastered" | "dismissed";
@@ -128,6 +129,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   let initial: Shelf;
   let initialArchiveCount = 0;
+  let initialInterval = 0;
   let failure = "";
   try {
     initial = readIndex();
@@ -136,6 +138,7 @@ export function createReader(directory = process.dataDir ?? "") {
       initial.cards.find((card) => !card.dismissed);
     if (first) first.summary = read<string>(db.summary(first.id));
     initialArchiveCount = read<number>(db.archiveCount());
+    initialInterval = read<number>(db.refreshInterval());
   } catch (e) {
     failure = e instanceof Error ? e.message : String(e);
     initial = { cards: [], current: null };
@@ -150,8 +153,14 @@ export function createReader(directory = process.dataDir ?? "") {
   const selected = signal<number | null>(initial.current);
   const message = signal(failure);
   const overlay = signal<
-    "feeds" | "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
+    "transfer" | "feeds" | "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >(failure ? "message" : "");
+  const importInfo = signal<ImportInfo | null>(null);
+  const removing = signal<Subscription | null>(null);
+  const scheduleOpen = signal(false);
+  const interval = signal(initialInterval);
+  let autoTimer: number | undefined;
+  let background = false;
   const subscriptions = signal<Subscription[]>([]);
   const editing = signal<Subscription | null>(null);
   const manual = signal(false);
@@ -268,7 +277,11 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function close() {
-    if (overlay() === "feeds" && refreshing()) stopRefresh();
+    if (overlay() === "feeds" && refreshing() && !background) stopRefresh();
+    if (importInfo()) db.discardJson();
+    importInfo.set(null);
+    removing.set(null);
+    scheduleOpen.set(false);
     editing.set(null);
     article.set(null);
     if (overlay() === "search") {
@@ -684,7 +697,7 @@ export function createReader(directory = process.dataDir ?? "") {
     guard(() => {
       loadFeeds();
       address.set("");
-      refreshStatus.set("");
+      if (!refreshing()) refreshStatus.set("");
       notice.set("");
       overlay.set("feeds");
     });
@@ -703,7 +716,8 @@ export function createReader(directory = process.dataDir ?? "") {
     feedAction(() => {
       read(db.subscribe(address().trim()));
       address.set("");
-      refreshStatus.set("已添加，点击刷新获取内容");
+      refreshStatus.set(interval() ? "已添加，将自动获取内容" : "已添加，点击刷新获取内容");
+      if (interval()) schedule(800);
     });
   }
   function editRules(item: Subscription) {
@@ -743,7 +757,59 @@ export function createReader(directory = process.dataDir ?? "") {
   function enableFeed(source: Subscription) {
     feedAction(() => {
       read(db.setSubscription(source.id, !source.enabled));
-      refreshStatus.set(source.enabled ? "已停订，保留本地摘要和标记" : "已恢复订阅");
+      refreshStatus.set(source.enabled ? "已暂停，保留本地内容和标记" : "已恢复订阅");
+      if (!source.enabled && interval()) schedule(800);
+    });
+  }
+  function removeFeed() {
+    const item = removing();
+    if (!item || refreshing()) return;
+    removing.set(null);
+    feedAction(() => {
+      read(db.unsubscribe(item.id));
+      const shelf = readIndex();
+      const remaining = new Set(shelf.cards.map(c => c.id));
+      batch(() => {
+        resetCards(shelf.cards);
+        session.set(new Map(Array.from(session()).filter(([id]) => remaining.has(id))));
+        shuffled.set(null);
+        if (mode() === "file" && source() === item.name) {
+          mode.set("feed");
+          source.set("");
+        }
+        if (!remaining.has(selected() ?? -1)) selected.set(shelf.current);
+      });
+      const c = current();
+      if (c) ensureSummary(c);
+      refreshStatus.set("已退订，已清除该来源的文章、标记和解析设置");
+    });
+  }
+  function schedule(delay = 60000, minutes = interval()) {
+    clearTimeout(autoTimer);
+    if (!minutes) return;
+    autoTimer = setTimeout(() => {
+      const panel = overlay();
+      if (!refreshing() && !editing() && !removing() && !scheduleOpen() &&
+          (panel === "" || panel === "feeds" || panel === "detail")) refresh(-1);
+      schedule();
+    }, delay);
+  }
+  function startSchedule() {
+    // Do not subscribe the Reader component to the timer's reactive settings.
+    if (initialInterval) schedule(1500, initialInterval);
+    return () => {
+      clearTimeout(autoTimer);
+      clearTimeout(refreshTimer);
+      db.stopRefresh();
+    };
+  }
+  function changeInterval(minutes: number) {
+    scheduleOpen.set(false);
+    feedAction(() => {
+      read(db.setRefreshInterval(minutes));
+      interval.set(minutes);
+      schedule(800);
+      refreshStatus.set(minutes ? "已开启自动刷新，每 " + minutes + " 分钟更新" : "已关闭自动刷新");
     });
   }
   function reloadFeeds() {
@@ -764,6 +830,7 @@ export function createReader(directory = process.dataDir ?? "") {
     clearTimeout(refreshTimer);
     db.stopRefresh();
     refreshing.set(false);
+    background = false;
     refreshStatus.set(status);
     try { reloadFeeds(); } catch (e) { refreshStatus.set(reason(e)); }
   }
@@ -775,6 +842,7 @@ export function createReader(directory = process.dataDir ?? "") {
     try {
       const p = read<Refresh>(db.pollRefresh());
       if (p.completed === p.total) {
+        if (background && p.added && !overlay()) flash("订阅新增 " + p.added + " 篇 · 在订阅中查看");
         finishRefresh("刷新完成 · 新增 " + p.added + " 篇 · 失败 " + p.failed + " 个源");
         return;
       }
@@ -787,7 +855,8 @@ export function createReader(directory = process.dataDir ?? "") {
   function refresh(id = 0) {
     if (refreshing()) return;
     try {
-      read(db.startRefresh(id));
+      if (!read<boolean>(db.startRefresh(id))) return;
+      background = id === -1;
       refreshing.set(true);
       pollRefresh();
     } catch (e) {
@@ -804,6 +873,7 @@ export function createReader(directory = process.dataDir ?? "") {
     }
   }
   const feeds = {
+    startSchedule, interval, scheduleOpen, changeInterval, removing, removeFeed,
     open: openFeeds, subscriptions, address, status: refreshStatus, refreshing, add: addFeed,
     enable: enableFeed, refresh, stop: stopRefresh, article, openArticle,
     editing, editRules, saveRules, manual, titleField, summaryField, contentField, excerptLength, settingsError,
@@ -855,6 +925,53 @@ export function createReader(directory = process.dataDir ?? "") {
       flash(`已恢复“${card.title}”到“${card.name}”`);
     });
   }
+  async function pickJson() {
+    if (overlay() !== "transfer" || refreshing()) return;
+    try {
+      const [file] = await Picker.pickFiles({
+        multiple: false, maxSize: 64 * 1024 * 1024,
+        filters: [{ name: "FeedLearn 迁移包", extensions: ["json"] }],
+      });
+      if (!file || overlay() !== "transfer") return;
+      if (!file.file) throw new Error("请选择 64 MiB 以内的 JSON 迁移包");
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.file.arrayBuffer());
+      if (overlay() === "transfer") importInfo.set(read<ImportInfo>(db.previewJson(text)));
+    } catch (e) { notify(reason(e)); }
+  }
+  function restoreJson() {
+    if (!importInfo() || refreshing()) return;
+    guard(() => {
+      const path = read<string>(db.restoreJson());
+      interval.set(0);
+      schedule();
+      const shelf = readIndex();
+      batch(() => {
+        resetCards(shelf.cards);
+        mode.set("feed");
+        source.set("");
+        session.set(new Map());
+        shuffled.set(null);
+        selected.set(shelf.current);
+        archiveCount.set(read<number>(db.archiveCount()));
+        roots.set([]);
+        folderPath.set("");
+        subscriptions.set([]);
+        refreshStatus.set("");
+        address.set("");
+        notice.set("");
+      });
+      const c = current();
+      if (c) ensureSummary(c);
+      notify("恢复完成，自动刷新已关闭。原知识库快照已保存至\n\n" + path);
+    });
+  }
+  const transfer = {
+    open: () => { if (!overlay()) overlay.set("transfer"); },
+    info: importInfo, pick: pickJson, restore: restoreJson, busy: refreshing,
+    cancel: () => { db.discardJson(); importInfo.set(null); },
+    exportFile: () => guard(() => notify("已导出 JSON 迁移包，请妥善保管\n\n" + read<string>(db.exportJson()))),
+    backup,
+  };
   function backup() {
     guard(() => notify("已创建本地数据库快照\n\n" + read<string>(db.backup())));
   }
@@ -919,7 +1036,7 @@ export function createReader(directory = process.dataDir ?? "") {
     pick,
     previewNote,
     save,
-    backup,
+    transfer,
     shuffle,
     search,
     decide,

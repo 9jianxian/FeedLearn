@@ -1,5 +1,5 @@
 //! Local feed identities, refresh transactions and repeatable mixed reading.
-mod parse;
+pub(super) mod parse;
 use super::{Error, Library, Result};
 pub use parse::{Feed, Item, MAX_BYTES, ParseRules, feed_url, parse_feed, parse_with_rules};
 use rusqlite::{OptionalExtension, params};
@@ -27,6 +27,7 @@ pub struct Request {
     pub modified: Option<String>,
     pub rules: Option<ParseRules>,
     revision: i64,
+    generation: Vec<u8>,
 }
 
 #[derive(Debug)]
@@ -121,7 +122,7 @@ impl Library {
             params![format!("RSS/{id} · {title}"), id],
         )?;
         tx.execute(
-            "INSERT INTO rss_source(document_id,url,title) VALUES(?1,?2,?3)",
+            "INSERT INTO rss_source(document_id,url,title,generation) VALUES(?1,?2,?3,randomblob(16))",
             params![id, url.as_str(), title],
         )?;
         tx.commit()?;
@@ -142,14 +143,69 @@ impl Library {
         Ok(())
     }
 
+    pub fn refresh_interval(&self) -> Result<u32> {
+        Ok(self.0.query_row(
+            "SELECT minutes FROM refresh_settings WHERE slot=1",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn set_refresh_interval(&mut self, minutes: u32) -> Result<()> {
+        if !matches!(minutes, 0 | 15 | 30 | 60 | 180) {
+            return Err(Error::Interval);
+        }
+        self.0.execute(
+            "UPDATE refresh_settings SET minutes=?1 WHERE slot=1",
+            [minutes],
+        )?;
+        Ok(())
+    }
+
+    pub fn unsubscribe(&mut self, id: i64) -> Result<()> {
+        let tx = self.0.transaction()?;
+        let count: i64 = tx.query_row(
+            "SELECT count(*) FROM rss_source WHERE document_id=?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        if count != 1 {
+            return Err(Error::Stale);
+        }
+        for sql in [
+            "DELETE FROM resume WHERE card_id IN (SELECT id FROM card WHERE document_id=?1)",
+            "DELETE FROM card_state WHERE card_id IN (SELECT id FROM card WHERE document_id=?1)",
+            "DELETE FROM rss_item WHERE source_id=?1",
+            "DELETE FROM card WHERE document_id=?1",
+            "DELETE FROM rss_rules WHERE source_id=?1",
+            "DELETE FROM rss_source WHERE document_id=?1",
+            "DELETE FROM document WHERE id=?1",
+        ] {
+            tx.execute(sql, [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn refresh_requests(&self, id: Option<i64>) -> Result<Vec<Request>> {
+        self.requests(id, false)
+    }
+
+    pub fn due_requests(&self) -> Result<Vec<Request>> {
+        self.requests(None, true)
+    }
+
+    fn requests(&self, id: Option<i64>, automatic: bool) -> Result<Vec<Request>> {
         let mut stmt = self.0.prepare(
-            "SELECT d.id,s.url,s.etag,s.modified,d.revision,p.excerpt_length,p.title_field,p.summary_field,p.content_field
+            "SELECT d.id,s.url,s.etag,s.modified,d.revision,p.excerpt_length,p.title_field,p.summary_field,p.content_field,s.generation
             FROM rss_source s JOIN document d ON d.id=s.document_id LEFT JOIN rss_rules p ON p.source_id=d.id
-            WHERE s.enabled=1 AND (?1 IS NULL OR d.id=?1) ORDER BY d.id DESC",
+            CROSS JOIN refresh_settings t
+            WHERE s.enabled=1 AND (?1 IS NULL OR d.id=?1)
+              AND (?2=0 OR (t.minutes>0 AND (s.checked IS NULL OR s.checked<=unixepoch()-60*t.minutes OR s.checked>unixepoch())))
+            ORDER BY d.id DESC",
         )?;
         Ok(stmt
-            .query_map([id], |r| {
+            .query_map(params![id, automatic], |r| {
                 Ok(Request {
                     id: r.get(0)?,
                     url: r.get(1)?,
@@ -157,6 +213,7 @@ impl Library {
                     modified: r.get(3)?,
                     revision: r.get(4)?,
                     rules: read_rules(r, 5)?,
+                    generation: r.get(9)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
@@ -171,8 +228,8 @@ impl Library {
         let tx = self.0.transaction()?;
         if tx.execute(
             "UPDATE document SET revision=revision+1 WHERE id=?1 AND revision=?2
-            AND EXISTS(SELECT 1 FROM rss_source WHERE document_id=?1 AND enabled=1 AND url=?3)",
-            params![req.id, req.revision, req.url],
+            AND EXISTS(SELECT 1 FROM rss_source WHERE document_id=?1 AND enabled=1 AND url=?3 AND generation=?4)",
+            params![req.id, req.revision, req.url, req.generation],
         )? != 1
         {
             return Err(Error::Stale);

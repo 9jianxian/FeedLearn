@@ -117,6 +117,14 @@ test("visual stress screenshots", async () => {
   await app.wait(350);
   expect(app.texts()).toContain("2 篇");
   await app.screenshot(shots + "windows-feeds.png");
+  await app.press("id:feed-auto");
+  await app.waitFor("每 15 分钟");
+  await app.screenshot(shots + "windows-schedule.png");
+  await app.press("id:auto-back");
+  await app.press("id:feed-remove-0");
+  await app.waitFor("退订并删除");
+  await app.screenshot(shots + "windows-remove.png");
+  await app.press("id:remove-cancel");
   await app.press("id:feed-rules-0");
   await app.waitFor("id:parse-manual");
   await app.press("id:parse-manual");
@@ -151,6 +159,10 @@ test("visual stress screenshots", async () => {
   await app.waitFor("分层测试指南");
   expect(app.texts()).toContain("用合成样本覆盖异常路径。");
 
+  await app.press("id:backup");
+  await app.waitFor("导入 JSON");
+  await app.screenshot(shots + "windows-transfer.png");
+  await app.press("id:close");
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
   await compact.setViewport(890, 660);
   await compact.wait(350);
@@ -159,5 +171,5 @@ test("visual stress screenshots", async () => {
   expect(compact.shows("id:favorite")).toBe(true);
   expect(compact.layout("id:source-list").height >= 34).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
-  console.log("BENCH_OK visual 21");
+  console.log("BENCH_OK visual 24");
 }, 120000);

@@ -1,4 +1,5 @@
 #requires -Version 7.0
+param([switch]$IsolatedId)
 # Check both archives in isolated directories and never launch against the user's library.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -21,12 +22,23 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     if (!$bundle.Length -or $manifest.version -ne $version -or $manifest.id -ne $app.id) {
         throw "Invalid metadata or bundle in $zip"
     }
-    if (Get-Process -Name FeedLearn -ErrorAction SilentlyContinue) {
+    $launchId = $app.id
+    if ($IsolatedId) {
+        # NSH uses the manifest id for both the single-instance mutex and the data folder.
+        # Only the extracted test copy gets an independent id. Never edit the archive.
+        if (!$manifest.singleInstance -or $manifest.dataDir -or $manifest.schemes -or $manifest.fileTypes) {
+            throw 'This manifest is not suitable for isolated-id testing.'
+        }
+        $launchId = "$($app.id).test$([guid]::NewGuid().ToString('N'))"
+        $manifest.id = $launchId
+        $manifest | ConvertTo-Json -Depth 20 -Compress | Set-Content -LiteralPath (Join-Path $exe.DirectoryName 'nsh/app.json') -Encoding utf8NoBOM
+        Write-Host "Isolated application id for extracted test copy: $launchId"
+    } elseif (Get-Process -Name FeedLearn -ErrorAction SilentlyContinue) {
         throw 'Close FeedLearn before running the single-instance smoke test.'
     }
     $roaming = New-Item -ItemType Directory -Path "$dir/roaming"
     $local = New-Item -ItemType Directory -Path "$dir/local"
-    $db = Join-Path $roaming.FullName "$($app.id)/feedlearn.db"
+    $db = Join-Path $roaming.FullName "$launchId/feedlearn.db"
     # Per-process environment avoids mutating (or blocking on) the caller's profile.
     $proc = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -WindowStyle Hidden -Environment @{
         APPDATA = $roaming.FullName

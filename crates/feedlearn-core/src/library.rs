@@ -2,6 +2,7 @@ pub mod discovery;
 pub mod feeds;
 pub mod folder;
 mod matching;
+pub mod transfer;
 use crate::{
     Error, Result,
     parse::{Section, parse},
@@ -191,14 +192,14 @@ impl Library {
         db.pragma_update(None, "foreign_keys", true)?;
         let _: String = db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?;
-        if matches!(version, 1..=4) {
+        if matches!(version, 1..=5) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v5-{stamp}.db"));
+            copy.push(format!(".pre-v6-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -215,7 +216,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=5 => {}
+            1..=6 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -229,6 +230,9 @@ impl Library {
         }
         if current < 5 {
             tx.execute_batch(include_str!("../migrations/005.sql"))?;
+        }
+        if current < 6 {
+            tx.execute_batch(include_str!("../migrations/006.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db, Default::default()))

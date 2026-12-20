@@ -1,4 +1,4 @@
-import { FeedPanel } from "./FeedPanel";
+import { FeedPanel, TransferPanel } from "./FeedPanel";
 import { FolderPanel } from "./FolderPanel";
 import { cleanup, computed, fontScale, Image, keymap, List, mount, Scroll, Text, View, windowSize } from "nsh";
 import { Dialog, Input, TextView } from "nsh/base";
@@ -101,6 +101,7 @@ const changeColors: Record<string, { color: string; background: string }> = {
 
 function Reader() {
   const r = createReader();
+  cleanup(r.feeds.startSchedule());
   const dismiss = () => r.folderItem() !== null ? r.leaveFile() : r.close();
   const compact = computed(
     () => windowSize().width < 780 || windowSize().height < 600 || fontScale() > 1.05,
@@ -110,7 +111,7 @@ function Reader() {
     Math.min(760, Math.max(280, windowSize().height - dialogPadding() * 2)),
   );
   const dialogHeight = computed(() =>
-    r.overlay() === "feeds" || r.overlay() === "folder" || r.overlay() === "detail" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
+    r.overlay() === "transfer" ? Math.min(455, dialogMax()) : r.overlay() === "feeds" || r.overlay() === "folder" || r.overlay() === "detail" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
       ? dialogMax()
       : r.overlay() === "search"
         ? Math.min(dialogMax(), compact() ? 340 : 470)
@@ -322,7 +323,7 @@ function Reader() {
           )}
         </List>
         <View
-          onPress={r.backup}
+          onPress={r.transfer.open}
           testID="backup"
           hoverStyle={{ backgroundColor: "#f6f7fb" }}
           style={{
@@ -337,7 +338,7 @@ function Reader() {
           }}
         >
           <Icon name="backup" color={muted} size={compact() ? 16 : 18} />
-          <Text style={{ fontSize: compact() ? 13 : 14, color: "#525f78" }}>备份知识库</Text>
+          <Text style={{ fontSize: compact() ? 13 : 14, color: "#525f78" }}>备份与迁移</Text>
         </View>
       </View>
 
@@ -674,7 +675,7 @@ function Reader() {
         >
           <View style={{ ...row, gap: compact() ? 10 : 15 }}>
             <Text style={{ flex: 1, color: ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
-              {r.overlay() === "feeds" ? (r.feeds.editing() ? "解析设置" : "订阅与阅读") : r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
+              {r.overlay() === "transfer" ? (r.transfer.info() ? "确认恢复知识库" : "备份与迁移") : r.overlay() === "feeds" ? (r.feeds.removing() ? "确认退订" : r.feeds.scheduleOpen() ? "自动刷新" : r.feeds.editing() ? "解析设置" : "订阅与阅读") : r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
                 ? r.current()?.title
                 : r.overlay() === "preview"
                   ? r.draft()?.revision
@@ -703,6 +704,7 @@ function Reader() {
               <Icon name="close" color={muted} />
             </View>
           </View>
+          {r.overlay() === "transfer" ? <TransferPanel transfer={r.transfer} /> : null}
           {r.overlay() === "feeds" ? <FeedPanel feeds={r.feeds} /> : null}
           {r.overlay() === "folder" ? <FolderPanel folder={r.folder} /> : null}
           {r.overlay() === "detail" ? (

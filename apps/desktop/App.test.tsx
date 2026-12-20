@@ -316,8 +316,33 @@ test("reader subscription controls stay local until explicitly refreshed", async
   await app.waitFor("恢复订阅");
   expect(app.shows("id:feed-fetch-0")).toBe(false);
   await app.press("id:feed-toggle-0");
-  await app.waitFor("停订");
+  await app.waitFor("暂停");
+  await app.press("id:feed-remove-0");
+  await app.waitFor("退订并删除");
+  await app.press("id:remove-cancel");
+  await app.waitFor("id:feed-remove-0");
+  await app.press("id:feed-remove-0");
+  await app.press("id:remove-confirm");
+  await app.waitFor("还没有订阅");
+  await app.press("id:feed-auto");
+  await app.waitFor("每 30 分钟");
+  await app.press("id:auto-30");
+  await app.waitFor("自动刷新 · 30 分钟");
+  await app.press("id:feed-auto");
+  await app.press("id:auto-0");
+  await app.waitFor("自动刷新 · 关");
   await app.press("id:feed-notes");
   await app.waitFor("本地笔记");
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+});
+
+test("transfer rejects damaged package without replacing the library", async () => {
+  const app = await open("./App.tsx", { width: 890, height: 660 });
+  app.onPick(() => [{ name: "broken.json", data: new TextEncoder().encode("{}") }]);
+  await app.press("id:backup");
+  await app.waitFor("导出 JSON");
+  await app.press("id:transfer-import");
+  await app.waitFor("迁移包无效、已损坏或版本不兼容，请选择 FeedLearn 导出的 JSON");
+  await app.press("id:close");
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
 });

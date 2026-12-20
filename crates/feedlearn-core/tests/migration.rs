@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v5"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v6"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,7 +40,7 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 5);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 6);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
@@ -64,7 +64,7 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=6").unwrap();
+    db.execute_batch("PRAGMA user_version=7").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
 }
 
@@ -109,7 +109,7 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
     for entry in std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v5"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v6"))
     {
         let copy = Connection::open(entry.path()).unwrap();
         assert_eq!(version(&copy), 2);
@@ -154,7 +154,7 @@ fn v3_upgrade_preserves_search_and_rolls_back_failed_schema() {
     let snapshot = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v5"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v6"))
         .unwrap();
     assert_eq!(version(&Connection::open(snapshot.path()).unwrap()), 3);
 }
@@ -212,4 +212,37 @@ fn v4_refreshes_cached_feeds_once_after_upgrade_and_rolls_back_on_error() {
         db.refresh_requests(None).unwrap()[0].etag.as_deref(),
         Some("again")
     );
+}
+
+#[test]
+fn v5_migration_keeps_cache_and_starts_offline() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("v5.db");
+    let conn = Connection::open(&path).unwrap();
+    for sql in [
+        include_str!("../migrations/001.sql"),
+        include_str!("../migrations/002.sql"),
+        include_str!("../migrations/003.sql"),
+        include_str!("../migrations/004.sql"),
+        include_str!("../migrations/005.sql"),
+    ] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.execute_batch("INSERT INTO document(id,name) VALUES(1,'RSS/1 · test');
+       INSERT INTO rss_source(document_id,url,title) VALUES(1,'https://example.org/feed','test');
+       INSERT INTO card VALUES(7,1,0,'a','','摘录',0);
+       INSERT INTO card_state(card_id,later) VALUES(7,1);
+       INSERT INTO rss_item(card_id,source_id,identity,published,content) VALUES(7,1,'a',0,'缓存正文');
+       CREATE TABLE refresh_settings(dummy INTEGER);").unwrap();
+    assert!(Library::open(&path).is_err());
+    assert_eq!(version(&conn), 5);
+    conn.execute_batch("DROP TABLE refresh_settings").unwrap();
+    drop(conn);
+    drop(Library::open(&path).unwrap());
+    let db = Library::open(&path).unwrap();
+    assert_eq!(db.refresh_interval().unwrap(), 0);
+    assert!(db.due_requests().unwrap().is_empty());
+    assert_eq!(db.detail(7).unwrap(), "缓存正文");
+    assert_eq!(db.index().unwrap().cards[0].4, 8);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 6);
 }

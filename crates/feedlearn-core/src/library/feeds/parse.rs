@@ -18,7 +18,7 @@ pub struct ParseRules {
 }
 
 impl ParseRules {
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         fn valid(name: &str) -> bool {
             name.is_empty()
                 || (name.len() <= 128
@@ -88,7 +88,7 @@ fn web_url(s: &str) -> Option<Url> {
     .then_some(u)
 }
 
-pub(super) fn valid_link(link: String) -> Option<String> {
+pub(crate) fn valid_link(link: String) -> Option<String> {
     web_url(&link).map(Into::into)
 }
 

@@ -2,19 +2,25 @@
 mod library;
 mod parse;
 pub use library::discovery::{Recommendation, SearchHits, SearchPage};
-pub use library::feeds;
 pub use library::folder::{FileChange, FolderChoice, FolderDraft, FolderItem, FolderScan};
 pub use library::{
     Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
     IndexShelf, Library, OldCardView, PendingArchive, Preview, ReviewCounts, ReviewDetail,
     ReviewItem, SectionView, Shelf,
 };
+pub use library::{feeds, transfer};
 pub use parse::parse;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("自动刷新仅支持关闭或 15、30、60、180 分钟")]
+    Interval,
+    #[error("迁移包无效、已损坏或版本不兼容，请选择 FeedLearn 导出的 JSON")]
+    Transfer,
+    #[error("迁移包超过 64 MiB，请使用 SQLite 快照")]
+    TransferSize,
     #[error("请使用不含账号密码的 HTTPS 订阅地址")]
     FeedUrl,
     #[error("字段须为单个 XML 标签名（可带前缀），截取长度为 1 至 800 的整数")]

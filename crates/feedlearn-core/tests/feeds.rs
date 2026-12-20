@@ -297,3 +297,88 @@ fn custom_mapping_is_per_url_and_resets_only_its_own_validators() {
     db.apply_refresh(&get(&db, a), fresh(xml)).unwrap();
     assert_eq!(db.detail(id).unwrap(), "自动正文");
 }
+
+#[test]
+fn only_due_enabled_sources_are_scheduled_and_errors_wait_for_next_interval() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("schedule.db");
+    let mut db = Library::open(&path).unwrap();
+    let a = db.subscribe(BASE).unwrap();
+    let b = db.subscribe("https://example.org/b").unwrap();
+    assert!(db.due_requests().unwrap().is_empty());
+    assert!(db.set_refresh_interval(1).is_err());
+    db.set_refresh_interval(15).unwrap();
+    db.set_subscription(b, false).unwrap();
+    drop(db);
+    let mut db = Library::open(&path).unwrap();
+    assert_eq!(db.refresh_interval().unwrap(), 15);
+    let jobs = db.due_requests().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].id, a);
+    db.apply_refresh(&jobs[0], Err("offline".into())).unwrap();
+    assert!(db.due_requests().unwrap().is_empty());
+    assert_eq!(db.refresh_requests(None).unwrap().len(), 1);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE rss_source SET checked=unixepoch()-900 WHERE document_id=?1",
+            [a],
+        )
+        .unwrap();
+    let job = db.due_requests().unwrap().pop().unwrap();
+    db.apply_refresh(&job, fresh(RSS)).unwrap();
+    assert!(db.due_requests().unwrap().is_empty());
+    db.set_subscription(b, true).unwrap();
+    assert_eq!(db.due_requests().unwrap()[0].id, b);
+    db.set_refresh_interval(0).unwrap();
+    assert!(db.due_requests().unwrap().is_empty());
+}
+
+#[test]
+fn unsubscribe_is_atomic_and_an_old_download_cannot_repopulate_a_readded_url() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("remove.db");
+    let mut db = Library::open(&path).unwrap();
+    let other = db.subscribe("https://example.org/b").unwrap();
+    let id = db.subscribe(BASE).unwrap();
+    let stale = db.refresh_requests(Some(id)).unwrap().pop().unwrap();
+    db.apply_refresh(&stale, fresh(RSS)).unwrap();
+    db.set_feed_rules(id, Some(&Default::default())).unwrap();
+    let card = db.stream_ids(false).unwrap()[0];
+    db.mark(card, Action::Favorite, true).unwrap();
+    db.mark(card, Action::Resume, true).unwrap();
+    assert!(db.unsubscribe(1).is_err());
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("CREATE TRIGGER fail_delete BEFORE DELETE ON rss_source BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+    assert!(db.unsubscribe(id).is_err());
+    assert_eq!(db.index().unwrap().current, Some(card));
+    assert_eq!(db.subscriptions().unwrap()[0].count, 2);
+    conn.execute_batch("DROP TRIGGER fail_delete").unwrap();
+    db.unsubscribe(id).unwrap();
+    drop(db);
+    let mut db = Library::open(&path).unwrap();
+    assert!(db.index().unwrap().current.is_none());
+    assert_eq!(db.subscriptions().unwrap().len(), 1);
+    assert_eq!(db.subscriptions().unwrap()[0].id, other);
+    assert_eq!(db.index().unwrap().cards.len(), 6);
+    assert!(db.detail(card).is_err());
+    assert_eq!(
+        db.search_page(&db.search("第一条").unwrap(), 0)
+            .unwrap()
+            .total,
+        0
+    );
+    for table in ["rss_rules", "rss_item", "resume"] {
+        assert_eq!(
+            conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+    db.subscribe(BASE).unwrap();
+    assert!(matches!(
+        db.apply_refresh(&stale, fresh(RSS)),
+        Err(Error::Stale)
+    ));
+}

@@ -20,6 +20,7 @@ pub struct Notebook {
     folder: folders::Worker,
     search: Option<search::Search>,
     refresh: Option<refresh::Refresh>,
+    import_plan: Option<feedlearn_core::transfer::ImportPlan>,
 }
 
 fn reply<T: Serialize>(result: Result<T, String>) -> String {
@@ -36,6 +37,19 @@ fn decisions(json: &str) -> Result<Vec<Decision>, String> {
 }
 
 impl Notebook {
+    fn output(&self, extension: &str) -> Result<PathBuf, String> {
+        if self.directory.as_os_str().is_empty() {
+            return Err("当前环境没有可写的应用数据目录".into());
+        }
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        Ok(self
+            .directory
+            .join(format!("feedlearn-{stamp}.{extension}")))
+    }
+
     fn read<T: Serialize>(&self, f: impl FnOnce(&Library) -> feedlearn_core::Result<T>) -> String {
         reply(
             self.db
@@ -68,6 +82,7 @@ impl Notebook {
             folder: Default::default(),
             search: None,
             refresh: None,
+            import_plan: None,
         }
     }
 
@@ -108,22 +123,53 @@ impl Notebook {
         }))
     }
 
-    /// Start a manual refresh for one source, or all active sources (zero).
-    pub fn start_refresh(&mut self, id: i32) -> String {
+    /// Return minutes between checks. Zero means manual refresh only.
+    pub fn refresh_interval(&self) -> String {
+        self.read(Library::refresh_interval)
+    }
+
+    /// Persist the chosen automatic check interval.
+    pub fn set_refresh_interval(&mut self, minutes: u32) -> String {
         reply(
             self.db
-                .as_ref()
-                .map_err(Clone::clone)
-                .and_then(|db| {
-                    db.refresh_requests((id != 0).then_some(id.into()))
-                        .map_err(|e| e.to_string())
-                })
-                .and_then(refresh::Refresh::start)
-                .map(|job| {
-                    self.refresh = Some(job);
-                    true
-                }),
+                .as_mut()
+                .map_err(|e| e.clone())
+                .and_then(|db| db.set_refresh_interval(minutes).map_err(|e| e.to_string())),
         )
+    }
+
+    /// Delete one confirmed subscription and all its local articles.
+    pub fn unsubscribe(&mut self, id: i32) -> String {
+        if self.refresh.is_some() {
+            return reply::<()>(Err("请先停止刷新".into()));
+        }
+        reply(
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())
+                .and_then(|db| db.unsubscribe(id.into()).map_err(|e| e.to_string())),
+        )
+    }
+
+    /// Positive id for one source, zero for all, -1 for scheduled checks only.
+    pub fn start_refresh(&mut self, id: i32) -> String {
+        reply((|| -> Result<bool, String> {
+            if self.refresh.is_some() {
+                return Err("刷新任务正在运行".into());
+            }
+            let db = self.db.as_ref().map_err(Clone::clone)?;
+            let jobs = if id == -1 {
+                db.due_requests()
+            } else {
+                db.refresh_requests((id != 0).then_some(id.into()))
+            }
+            .map_err(|e| e.to_string())?;
+            if jobs.is_empty() && id == -1 {
+                return Ok(false);
+            }
+            self.refresh = Some(refresh::Refresh::start(jobs)?);
+            Ok(true)
+        })())
     }
 
     /// Commit at most one completed download and return aggregate progress.
@@ -364,16 +410,67 @@ impl Notebook {
         }))
     }
 
+    /// Write a portable JSON archive to a new file in the data directory.
+    pub fn export_json(&mut self) -> String {
+        reply((|| -> Result<String, String> {
+            let path = self.output("json")?;
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())?
+                .export_file(&path)
+                .map_err(|e| e.to_string())?;
+            Ok(path.display().to_string())
+        })())
+    }
+
+    /// Validate in an isolated database and retain it until confirmation.
+    pub fn preview_json(&mut self, json: String) -> String {
+        self.import_plan = None;
+        let plan = self
+            .db
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|db| db.preview_json(json.as_bytes()).map_err(|e| e.to_string()));
+        match plan {
+            Ok(plan) => {
+                let result = reply(Ok(&plan.preview));
+                self.import_plan = Some(plan);
+                result
+            }
+            Err(e) => reply::<()>(Err(e)),
+        }
+    }
+
+    /// Drop a staged migration without changing the open library.
+    pub fn discard_json(&mut self) {
+        self.import_plan = None;
+    }
+
+    /// Back up the open library before installing the previewed database.
+    pub fn restore_json(&mut self) -> String {
+        reply((|| -> Result<String, String> {
+            if self.refresh.is_some() {
+                return Err("请先停止刷新".into());
+            }
+            let path = self.output("db")?;
+            let plan = self.import_plan.take().ok_or("请重新选择迁移包")?;
+            self.folder.clear();
+            self.search = None;
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())?
+                .restore_json(plan, &path)
+                .map_err(|e| e.to_string())?;
+            Ok(path.display().to_string())
+        })())
+    }
+
     /// Create a timestamped SQLite snapshot next to the active database.
     pub fn backup(&self) -> String {
-        if self.directory.as_os_str().is_empty() {
-            return reply::<String>(Err("无头测试环境不支持写入快照".into()));
-        }
-        let stamp = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        let file = self.directory.join(format!("feedlearn-{stamp}.db"));
+        let file = match self.output("db") {
+            Ok(file) => file,
+            Err(e) => return reply::<String>(Err(e)),
+        };
         self.read(|db| {
             db.backup(&file)?;
             Ok(file.display().to_string())
