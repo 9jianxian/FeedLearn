@@ -86,16 +86,9 @@ $stderr = "$dir/err.log"
 $arguments = @('test',"$run/bench/$scenario.test.tsx")
 if ($scenario -in 'Visual','Windows') { $arguments += @('--target','windows','--release','-v') }
 if ($scenario -eq 'Update') { $arguments += '--release' }
-# Keep build products outside the per-run directory and share the desktop cache.
-$previous = $env:CARGO_TARGET_DIR
-$env:CARGO_TARGET_DIR = Join-Path $PWD "$source/target"
 $worker = 'nsh-app-feedlearn-native-test'
 $old = @(Get-Process -Name $worker -ErrorAction SilentlyContinue | ForEach-Object Id)
-try {
-    $proc = Start-Process -FilePath (Get-Command nsh).Source -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-} finally {
-    $env:CARGO_TARGET_DIR = $previous
-}
+$proc = Start-Process -FilePath (Get-Command nsh).Source -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $memory = @{}
 try {
@@ -145,5 +138,16 @@ if ($scenario -eq 'Visual') {
 } elseif ($scenario -eq 'Update') {
     $log | Where-Object { $_ -match 'UPDATE \{' } | Select-Object -Last 1 | ForEach-Object { Write-Host $_.Trim() }
 }
+. "$PSScriptRoot/artifacts.ps1"
+if ($scenario -eq 'Visual') {
+    # Unlink just the junction created above, never recurse into the target.
+    $link = Get-Item -LiteralPath "$dir/data/notes/link"
+    if ((Test-ArtifactPath $link.Parent.FullName) -and $link.LinkType -eq 'Junction' -and
+        $link.LinkTarget -eq [IO.Path]::GetFullPath("$dir/data/outside")) {
+        [IO.Directory]::Delete($link.FullName)
+    }
+}
+Complete-ArtifactRun $dir "$scenario-$Dataset"
+& "$PSScriptRoot/cleanup.ps1" quick
 Write-Host "PASS $marker $run"
 exit 0

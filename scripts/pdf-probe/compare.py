@@ -4,6 +4,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import sys
+import tempfile
 
 root = Path(__file__).resolve().parents[2] / ".tools" / "pdf062"
 sys.path.insert(0, str(root / "packages"))
@@ -15,10 +16,12 @@ from reportlab.pdfgen.canvas import Canvas
 dll = root / "packages/pypdfium2_raw/pdfium.dll"
 pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
 cases = {}
+samples = tempfile.TemporaryDirectory(dir=root, prefix="samples-")
+sample_dir = Path(samples.name)
 
 
 def generate(name, pages, *, locked=False):
-    path = root / (name + ".pdf")
+    path = sample_dir / (name + ".pdf")
     doc = Canvas(str(path), invariant=1, encrypt="fixture" if locked else None)
     expected, bookmarks = [], []
     for i, lines in enumerate(pages, 1):
@@ -51,12 +54,12 @@ generate("mixed", [[(40, 740, "First")], [], [(40, 740, "Last")]])
 generate("locked", [[(40, 740, "Protected")]], locked=True)
 generate("volume", [[(40, 770 - 18*j, f"Page {i} line {j} reading sample")
                      for j in range(30)] for i in range(100)])
-(root / "damaged.pdf").write_bytes((root / "chinese.pdf").read_bytes()[:48])
+(sample_dir / "damaged.pdf").write_bytes((sample_dir / "chinese.pdf").read_bytes()[:48])
 cases["damaged"] = None
 
 
 def run(engine, name):
-    process = subprocess.run([root / (engine + ".exe"), root / (name + ".pdf"), dll],
+    process = subprocess.run([root / (engine + ".exe"), sample_dir / (name + ".pdf"), dll],
                              capture_output=True, timeout=30, check=True)
     rows = process.stdout.decode("utf8").splitlines()
     duration, peak = [int(row.split()[1]) for row in rows[:2]]
@@ -85,3 +88,5 @@ for engine in ("rust", "pdfium"):
         else:
             info["rejected"] = True
         print(engine, name, status, json.dumps(info))
+
+samples.cleanup()

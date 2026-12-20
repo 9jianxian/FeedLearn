@@ -10,6 +10,7 @@ $stage = New-Item -ItemType Directory -Path ".tools/smoke-$([guid]::NewGuid().To
 $null = New-Item -ItemType Directory -Force release
 $standard = "release/FeedLearn-$version-windows.zip"
 Copy-Item -LiteralPath '.nsh/out/FeedLearn.zip' -Destination $standard -Force
+$hashes = @()
 foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     $artifact = Get-Item -LiteralPath $zip
     $dir = Join-Path $stage.FullName $artifact.BaseName
@@ -123,6 +124,11 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
         Write-Host "Startup verified in $dir ($scenario, $shutdown)"
     }
     $hash = (Get-FileHash -LiteralPath $artifact.FullName -Algorithm SHA256).Hash
+    $hashes += $hash
     Write-Host ('ZIP {0} {1:N2} MiB EXE {2:N2} MiB SHA256 {3}' -f $zip,($artifact.Length / 1MB),($exe.Length / 1MB),$hash)
 }
+. "$PSScriptRoot/artifacts.ps1"
+Complete-ArtifactRun $stage.FullName 'smoke'
+Save-VerifiedPackages $version $hashes
+& "$PSScriptRoot/cleanup.ps1" quick
 exit 0

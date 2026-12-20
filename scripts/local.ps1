@@ -1,6 +1,11 @@
 # Optional project-local Rust and MinGW, otherwise use the system toolchain.
 $root = Split-Path -Parent $PSScriptRoot
 $tools = Join-Path $root ".tools"
+# Reuse compatible Cargo artifacts across the workspace, desktop and staged tests.
+# Explicit target directories (e.g. the compact launcher) still take precedence.
+if (!$env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $tools 'cache' }
+if (!$env:CARGO_PROFILE_DEV_DEBUG) { $env:CARGO_PROFILE_DEV_DEBUG = '0' }
+if (!$env:CARGO_PROFILE_TEST_DEBUG) { $env:CARGO_PROFILE_TEST_DEBUG = '0' }
 if (!$env:NSH_TSC -and (Test-Path "$tools/node_modules/.bin/tsc.cmd")) {
     $env:NSH_TSC = "$tools/node_modules/.bin/tsc.cmd"
 }

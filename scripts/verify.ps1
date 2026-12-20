@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 if ($Filter -and $Mode -notin 'core','ui') { throw '-Filter requires core or ui' }
 $logs = '.tools/verify/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff')
-$null = New-Item -ItemType Directory -Force $logs
+$null = New-Item -ItemType Directory -Path $logs
 Write-Host "VERIFY $Mode | $logs"
 
 function Invoke-VerificationStep {
@@ -88,7 +88,13 @@ Invoke-VerificationStep 'scripts' {
         if ($errors) { throw "$($path.Name) $($errors[0].Message)" }
     }
 }
-if ($Mode -eq 'quick') { exit 0 }
+function Complete-Verification {
+    . "$PSScriptRoot/artifacts.ps1"
+    Complete-ArtifactRun (Join-Path $PWD $logs) "verify-$Mode"
+    if ($Mode -eq 'quick') { & "$PSScriptRoot/cleanup.ps1" quick }
+    else { & "$PSScriptRoot/cleanup.ps1" auto }
+}
+if ($Mode -eq 'quick') { Complete-Verification; exit 0 }
 
 . "$PSScriptRoot/local.ps1"
 $complete = $Mode -in 'full','release'
@@ -109,6 +115,7 @@ if ($complete -or $Mode -eq 'ui') {
     } 'nsh'
 }
 if ($complete) {
+    Invoke-VerificationStep 'cleanup' { & ./scripts/test-cleanup.ps1 }
     Invoke-VerificationStep 'windows' { & ./scripts/desktop.ps1 windows } 'nsh'
     Invoke-VerificationStep 'walk' { & ./scripts/perf.ps1 -Dataset mixed } 'bench'
     Invoke-VerificationStep 'visual' { & ./scripts/perf.ps1 -Visual } 'bench'
@@ -120,5 +127,6 @@ if ($Mode -eq 'release') {
     Invoke-VerificationStep 'smoke' { & ./scripts/smoke.ps1 }
     Get-Content "$logs/smoke.log" | Select-String '^ZIP ' | ForEach-Object { Write-Host $_.Line }
 }
+Complete-Verification
 Write-Host "PASS $Mode"
 exit 0
