@@ -1,6 +1,7 @@
 import { Image } from "nsh";
 
 const shapes = {
+  settings: "M3 7h4M11 7h10M3 17h10M17 17h4M11 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0",
   rss: "M4 5a15 15 0 0 1 15 15M4 11a9 9 0 0 1 9 9M7 19a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0",
   clock: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M12 7v5l3 2",
   review: "M4 11a8 8 0 1 1 2 6M4 5v6h6M9 13l2 2 5-6",

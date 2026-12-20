@@ -45,9 +45,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           <Text
             style={{
               userSelect: "text",
-              fontSize: compact() ? 15 : 17,
-              color: ink,
-              lineHeight: compact() ? 25 : 30,
+              ...r.appearance.type(compact()), color: ink,
             }}
           >
             {r.body()}
@@ -58,12 +56,11 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             markdown={r.body()}
             options={safe}
             styles={{
-              root: { fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 29, color: ink },
+              root: { ...r.appearance.type(compact()), color: ink },
               codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
               codeBlockCode: {
                 color: "#eef0fb",
-                fontSize: compact() ? 13 : 14,
-                lineHeight: compact() ? 20 : 22,
+                ...r.appearance.type(compact(), true),
               },
             }}
           />

@@ -24,7 +24,7 @@
 
 v0.7.1 与 v0.7.2 合并交付。[PDF 与阅读](docs/tasks/M7/README.md)已支持多选书签、页码范围、切分设置、Windows 原页、单篇顺读和来源配额。
 
-下一项为 M8-01，统一设置入口与阅读偏好。优先级见[任务清单](docs/tasks/README.md)。
+[M8-01](docs/tasks/M8/README.md) 已将排版、配额、刷新和数据管理集中在设置中心。后续优先复核 Windows 安装、升级与恢复体验，范围见[任务清单](docs/tasks/README.md)。
 
 WebDAV 协议使用本地回环服务验证，真实服务兼容性仍需联调。实体触控板、真实高 DPI 与干净机器仍待验收。见[进度](PROGRESS.md)。
 

@@ -13,6 +13,7 @@ const controls = [
   "later",
   "nav-dismissed",
   "backup",
+  "settings",
   "feeds",
   "search",
   "detail",
@@ -158,3 +159,20 @@ test("conflict and archive panels stay bounded at minimum window and 150 percent
     expect(app.texts()).toContain("乙正文");
   }
 }, 120000);
+
+test("settings fit minimum windows with large fonts and display scaling", async () => {
+  for (const scale of [{ uiScale: 1.5 }, { fontScale: 1.5 }]) {
+    const app = await open("../App.tsx", {
+      width: 890, height: 660, platform: "windows", ...scale,
+      storage: { "feedlearn.appearance.v1": '{"size":24,"spacing":2,"paper":2}' },
+    });
+    await app.press("id:settings");
+    await app.wait(350);
+    assertInside(app, ["dialog-panel", "close", "settings-reading", "settings-mix", "settings-refresh", "settings-data", "reading-options"], 890, 660);
+    await app.press("id:settings-mix");
+    assertInside(app, ["quota-more", "quota-less", "quota-default", "quota-save"], 890, 660);
+    await app.press("id:close");
+    await app.wait(350);
+    assertInside(app, controls, 890, 660);
+  }
+}, 60000);

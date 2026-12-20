@@ -89,9 +89,10 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         </View>
         <View
+          testID="reading-card"
           style={{
             flex: 1,
-            backgroundColor: "#ffffff",
+            backgroundColor: r.appearance.background(),
             borderRadius: compact() ? 10 : 12,
             borderWidth: 1,
             borderColor: "#dbe2de",
@@ -105,7 +106,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               paddingTop: compact() ? 14 : 28,
               paddingHorizontal: compact() ? 20 : 34,
               gap: compact() ? 8 : 12,
-              backgroundColor: "#ffffff",
+              backgroundColor: r.appearance.background(),
             }}
           >
             <View style={{ flex: 1, gap: compact() ? 6 : 12 }}>
@@ -142,9 +143,9 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               overflow: "hidden",
             }}
           >
-            <View style={{ flex: 1, overflow: "hidden" }}>
+            <View testID="summary" style={{ flex: 1, overflow: "hidden" }}>
               {r.current()?.rss || /\.(txt|pdf)$/i.test(r.current()?.name ?? "") ? (
-                <Text style={{ fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 30, color: ink }}>
+                <Text style={{ ...r.appearance.type(compact()), color: ink }}>
                   {r.current()?.summary}
                 </Text>
               ) : (
@@ -152,7 +153,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                   markdown={r.current()?.summary ?? ""}
                   options={safe}
                   styles={{
-                    root: { fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 29, color: "#36433f" },
+                    root: { ...r.appearance.type(compact()), color: "#36433f" },
                     paragraph: { marginBottom: compact() ? 8 : 11 },
                     listItem: { marginBottom: 5 },
                     blockquote: {
@@ -164,8 +165,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                     codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
                     codeBlockCode: {
                       color: "#eef0fb",
-                      fontSize: compact() ? 13 : 14,
-                      lineHeight: compact() ? 20 : 22,
+                      ...r.appearance.type(compact(), true),
                     },
                   }}
                 />
@@ -190,6 +190,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             style={{
               ...row,
               height: compact() ? 56 : 70,
+              backgroundColor: "#ffffff",
               paddingHorizontal: compact() ? 10 : 21,
               borderTopWidth: 1,
               borderColor: line,

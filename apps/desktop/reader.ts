@@ -1,3 +1,4 @@
+import { createAppearance } from "./features/settings/appearance";
 import { createOriginal } from "./features/reader/original";
 import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
 import { createTask } from "./features/task";
@@ -115,9 +116,11 @@ export function createReader(directory = process.dataDir ?? "") {
   const selected = signal<number | null>(initial.current);
   const message = signal("");
   const sequential = signal(false);
+  const appearance = createAppearance();
+  const settingsPage = signal<"reading" | "mix" | "refresh" | "data">("reading");
   const quota = signal(3);
   const overlay = signal<
-    "notes" | "transfer" | "feeds" | "folder" | "pdf" | "pdfOptions" | "quota" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
+    "notes" | "transfer" | "feeds" | "folder" | "pdf" | "pdfOptions" | "settings" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >("");
   const notes = createNotes(db, {
     overlay, guard, afterRemoval, choose, close, openArchives, openFolders, pick,
@@ -326,16 +329,24 @@ export function createReader(directory = process.dataDir ?? "") {
       choose("file", c.name, c.id, true);
     }
   }
-  function editQuota() {
+  function openSettings(page: ReturnType<typeof settingsPage> = "reading") {
+    if (overlay() && (overlay() !== "settings" || settingsPage() === page)) return;
     guard(() => {
-      quota.set(read<number>(db.articleQuota()));
-      overlay.set("quota");
+      if (page === "mix") quota.set(read<number>(db.articleQuota()));
+      if (page === "refresh" && !refreshing()) refreshStatus.set("");
+      notice.set("");
+      settingsPage.set(page);
+      overlay.set("settings");
     });
+  }
+  function editQuota() {
+    openSettings("mix");
   }
   function saveQuota() {
     guard(() => {
       read(db.setArticleQuota(quota()));
-      choose("mixed");
+      if (mode() === "mixed") choose("mixed");
+      else close();
     });
   }
   function choose(which: Mode, name = "", id: number | null = null, ordered = false) {
@@ -980,6 +991,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   return {
     failure,
+    appearance, settingsPage, openSettings,
     storage,
     notes,
     feeds,

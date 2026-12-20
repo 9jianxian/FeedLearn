@@ -1,5 +1,5 @@
 import { PdfOptions } from "./features/import/PdfOptions";
-import { QuotaPanel } from "./features/reader/QuotaPanel";
+import { SettingsPanel } from "./features/settings/SettingsPanel";
 import { PdfProgress } from "./features/import/PdfPreview";
 import { SearchPanel } from "./features/search/SearchPanel";
 import { ImportPreview } from "./features/import/ImportPreview";
@@ -84,7 +84,7 @@ function Reader() {
     Math.min(760, Math.max(280, windowSize().height - dialogPadding() * 2)),
   );
   const dialogHeight = computed(() =>
-    r.overlay() === "notes" ? Math.min(r.notes.deleting().length ? 396 : 634, dialogMax()) : r.overlay() === "transfer" ? Math.min(r.transfer.dav.visible() ? 615 : 490, dialogMax()) : r.overlay() === "pdfOptions" || r.overlay() === "feeds" || r.overlay() === "folder" || r.overlay() === "detail" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
+    r.overlay() === "settings" ? Math.min(552, dialogMax()) : r.overlay() === "notes" ? Math.min(r.notes.deleting().length ? 396 : 634, dialogMax()) : r.overlay() === "transfer" ? Math.min(r.transfer.dav.visible() ? 615 : 490, dialogMax()) : r.overlay() === "pdfOptions" || r.overlay() === "feeds" || r.overlay() === "folder" || r.overlay() === "detail" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
       ? dialogMax()
       : r.overlay() === "search"
         ? Math.min(dialogMax(), compact() ? 340 : 470)
@@ -132,6 +132,7 @@ function Reader() {
         f: () => r.toggle("favorite"),
         m: () => r.toggle("mastered"),
         "mod+k": search,
+        "mod+,": () => { if (!r.overlay()) r.openSettings(); },
         "mod+o": () => void r.pick(),
       },
       { when: "notEditing" },
@@ -237,6 +238,7 @@ function Reader() {
           {manage("notes", "笔记管理", "library", r.notes.open)}
           {manage("feeds", "订阅管理", "rss", r.feeds.open)}
           {manage("backup", "备份与迁移", "backup", r.transfer.open)}
+          {manage("settings", "设置", "settings", () => r.openSettings())}
         </View>
       </View>
       <View style={{ flex: 1 }}>
@@ -317,7 +319,7 @@ function Reader() {
             maxWidth: 690,
             height: dialogHeight(),
             maxHeight: dialogMax(),
-            backgroundColor: "#ffffff",
+            backgroundColor: r.overlay() === "detail" ? r.appearance.background() : "#ffffff",
             padding: compact() ? 18 : 28,
             borderRadius: compact() ? 10 : 14,
             gap: compact() ? 12 : 18,
@@ -325,7 +327,7 @@ function Reader() {
         >
           <View style={{ ...row, gap: compact() ? 10 : 15 }}>
             <Text style={{ flex: 1, color: ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
-              {r.overlay() === "quota" ? "混合阅读配额" : r.overlay() === "pdfOptions" ? "章节与切分" : r.overlay() === "pdf" ? "解析 PDF" : r.overlay() === "notes" ? (r.notes.deleting().length ? "删除笔记" : "笔记管理") : r.overlay() === "transfer" ? (r.transfer.info() ? "确认恢复知识库" : r.transfer.dav.visible() ? "WebDAV 备份" : "备份与迁移") : r.overlay() === "feeds" ? (r.feeds.removing() ? "确认退订" : r.feeds.scheduleOpen() ? "自动刷新" : r.feeds.editing() ? "解析设置" : "订阅管理") : r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
+              {r.overlay() === "settings" ? "设置" : r.overlay() === "pdfOptions" ? "章节与切分" : r.overlay() === "pdf" ? "解析 PDF" : r.overlay() === "notes" ? (r.notes.deleting().length ? "删除笔记" : "笔记管理") : r.overlay() === "transfer" ? (r.transfer.info() ? "确认恢复知识库" : r.transfer.dav.visible() ? "WebDAV 备份" : "备份与迁移") : r.overlay() === "feeds" ? (r.feeds.removing() ? "确认退订" : r.feeds.scheduleOpen() ? "自动刷新" : r.feeds.editing() ? "解析设置" : "订阅管理") : r.overlay() === "folder" ? "文件夹管理" : r.overlay() === "detail"
                 ? r.current()?.title
                 : r.overlay() === "preview"
                   ? r.draft()?.revision
@@ -376,7 +378,7 @@ function Reader() {
           {r.overlay() === "search" ? (
             <SearchPanel r={r} compact={compact} />
           ) : null}
-          {r.overlay() === "quota" ? <QuotaPanel r={r} /> : null}
+          {r.overlay() === "settings" ? <SettingsPanel r={r} /> : null}
           {r.overlay() === "pdfOptions" ? <PdfOptions r={r} /> : null}
           {r.overlay() === "pdf" ? <PdfProgress r={r} /> : null}
           {r.overlay() === "preview" ? (

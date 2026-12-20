@@ -6,7 +6,7 @@ export function QuotaPanel(p: { r: ReturnType<typeof createReader> }) {
   const r = p.r;
   return (
     <View style={{ gap: 18 }}>
-      <Text style={hint}>每 10 张卡片的来源比例。一类读完后，另一类自动补足。</Text>
+      <Text style={hint}>每 10 张卡片的来源比例。一类读完后，另一类自动补足。保存后随知识库迁移。</Text>
       <View style={{ ...row, justifyContent: "center", gap: 18 }}>
         <Button id="quota-less" label="− 订阅" disabled={r.quota() <= 1} press={() => r.quota.set(r.quota() - 1)} />
         <Text style={{ fontSize: 17, color: ink, fontWeight: "600" }}>
@@ -23,7 +23,7 @@ export function QuotaPanel(p: { r: ReturnType<typeof createReader> }) {
         <Button id="quota-default" label="恢复默认" press={() => r.quota.set(3)} />
         <View style={{ flex: 1 }} />
         <Button id="quota-cancel" label="取消" press={r.close} />
-        <Button id="quota-save" label="保存并从头阅读" press={r.saveQuota} primary />
+        <Button id="quota-save" label={r.mode() === "mixed" ? "保存并从头阅读" : "保存比例"} press={r.saveQuota} primary />
       </View>
     </View>
   );
