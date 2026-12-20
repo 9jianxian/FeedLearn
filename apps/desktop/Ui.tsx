@@ -1,8 +1,9 @@
 import { Text, View } from "nsh";
 
-export const accent = "#166457", ink = "#232c2b", muted = "#65716e", line = "#e2e7e4";
+import { palette } from "./features/settings/theme";
+export { palette };
 export const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
-export const hint = { color: muted, fontSize: 13, lineHeight: 19 } as const;
+export const hint = () => ({ color: palette().muted, fontSize: 13, lineHeight: 19 } as const);
 
 export function Button(p: {
   id: string; label: string; press: () => void; primary?: boolean; danger?: boolean; disabled?: boolean;
@@ -10,11 +11,11 @@ export function Button(p: {
   return (
     <View testID={p.id} role="button" accessibilityLabel={p.label}
       onPress={() => { if (!p.disabled) p.press(); }}
-      hoverStyle={{ backgroundColor: p.disabled ? "#f3f5f4" : p.danger ? "#9c3027" : p.primary ? "#104f45" : "#e6eeea" }}
+      hoverStyle={{ backgroundColor: p.disabled ? palette().raised : p.danger ? "#9c3027" : p.primary ? palette().fillHover : palette().hover }}
       style={{ height: 34, paddingHorizontal: 11, borderRadius: 6, alignItems: "center", justifyContent: "center",
         cursor: p.disabled ? "default" : "pointer",
-        backgroundColor: p.disabled ? "#f3f5f4" : p.danger ? "#b83c31" : p.primary ? accent : "#f0f3f1" }}>
-      <Text style={{ fontSize: 13, fontWeight: "500", color: p.disabled ? "#909a97" : p.primary || p.danger ? "#fff" : ink }}>
+        backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : palette().control }}>
+      <Text style={{ fontSize: 13, fontWeight: "500", color: p.disabled ? palette().faint : p.primary || p.danger ? "#fff" : palette().ink }}>
         {p.label}
       </Text>
     </View>
@@ -23,7 +24,7 @@ export function Button(p: {
 
 export const inlineRow = { flexDirection: "row", alignItems: "center" } as const;
 export const box = { alignItems: "center", justifyContent: "center", cursor: "pointer" } as const;
-export const small = { fontSize: 13, color: muted } as const;
+export const small = () => ({ fontSize: 13, color: palette().muted } as const);
 export const safe = { images: false, html: false, links: false, math: false };
 
 export function Tag(p: { label: string; color: string; background: string }) {
@@ -51,12 +52,12 @@ export function StateTags(p: {
   ];
   return (
     <View style={{ ...inlineRow, flexWrap: "wrap", gap: 5 }}>
-      {p.card.archived ? <Tag label="归档旧卡" color="#186755" background="#e6f1eb" /> : null}
+      {p.card.archived ? <Tag label="归档旧卡" color={palette().success} background={palette().successBg} /> : null}
       {flags.map((flag) => (
         <Tag
           label={flag.label}
-          color={flag.on ? "#186755" : "#64716c"}
-          background={flag.on ? "#e6f1eb" : "#eef3f0"}
+          color={flag.on ? palette().success : palette().muted}
+          background={flag.on ? palette().successBg : palette().control}
         />
       ))}
     </View>

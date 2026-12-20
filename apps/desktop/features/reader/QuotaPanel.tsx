@@ -1,22 +1,22 @@
 import { Text, View } from "nsh";
 import type { createReader } from "../../reader";
-import { Button, accent, hint, ink, row } from "../../Ui";
+import { Button, hint, row, palette } from "../../Ui";
 
 export function QuotaPanel(p: { r: ReturnType<typeof createReader> }) {
   const r = p.r;
   return (
     <View style={{ gap: 18 }}>
-      <Text style={hint}>每 10 张卡片的来源比例。一类读完后，另一类自动补足。保存后随知识库迁移。</Text>
+      <Text style={hint()}>每 10 张卡片的来源比例。一类读完后，另一类自动补足。保存后随知识库迁移。</Text>
       <View style={{ ...row, justifyContent: "center", gap: 18 }}>
         <Button id="quota-less" label="− 订阅" disabled={r.quota() <= 1} press={() => r.quota.set(r.quota() - 1)} />
-        <Text style={{ fontSize: 17, color: ink, fontWeight: "600" }}>
+        <Text style={{ fontSize: 17, color: palette().ink, fontWeight: "600" }}>
           {"笔记 " + (10 - r.quota()) + "    /    订阅 " + r.quota()}
         </Text>
         <Button id="quota-more" label="+ 订阅" disabled={r.quota() >= 9} press={() => r.quota.set(r.quota() + 1)} />
       </View>
       <View style={{ ...row, gap: 5 }}>
         {[0,1,2,3,4,5,6,7,8,9].map(n => (
-          <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: n < 10 - r.quota() ? accent : "#d59753" }} />
+          <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: n < 10 - r.quota() ? palette().fill : "#d59753" }} />
         ))}
       </View>
       <View style={row}>

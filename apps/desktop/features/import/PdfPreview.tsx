@@ -1,5 +1,5 @@
 import { List, Scroll, Text, View } from "nsh";
-import { Button, accent, hint, ink, inlineRow as row, line } from "../../Ui";
+import { Button, hint, inlineRow as row, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 import type { PdfReport } from "./pdf";
 
@@ -9,8 +9,8 @@ export function PdfProgress(p: { r: Reader }) {
   const pdf = p.r.pdf;
   return (
     <View style={{ gap: 18 }}>
-      <Text style={{ color: ink, fontSize: 15, numberOfLines: 1 }}>{pdf.filename()}</Text>
-      <Text style={hint}>{pdf.progress().total
+      <Text style={{ color: palette().ink, fontSize: 15, numberOfLines: 1 }}>{pdf.filename()}</Text>
+      <Text style={hint()}>{pdf.progress().total
         ? "已检查 " + pdf.progress().done + " / " + pdf.progress().total + " 页"
         : "正在本地读取 PDF…"}</Text>
       <View style={{ ...row, justifyContent: "flex-end" }}>
@@ -32,7 +32,7 @@ export function PdfSummary(p: { info: PdfReport }) {
   return (
     <View style={{ height: notes.length ? 42 : 22 }}>
       <Scroll testID="pdf-info" style={{ flex: 1 }}>
-        <Text style={{ ...hint, color: info.empty.length || info.failed.length ? "#975014" : accent }}>
+        <Text style={{ ...hint(), color: info.empty.length || info.failed.length ? palette().warning : palette().accent }}>
           {"共 " + info.pages + " 页 · " + (notes.length ? notes.join("。") + "。" : "") +
             "每卡最多 " + info.rules.length + " 字，" + (info.rules.sentences ? "优先断句" : "固定字数") + "。请核对阅读顺序。"}
         </Text>
@@ -49,10 +49,10 @@ export function PdfCards(p: { r: Reader }) {
         <View style={{ flex: 1, gap: 12 }}>
           <View style={{ ...row, gap: 14 }}>
             <Button id="pdf-back" label="返回卡片列表" press={r.closeReviewDetail} />
-            <Text style={hint}>{r.reviewDetail()?.new.trail}</Text>
+            <Text style={hint()}>{r.reviewDetail()?.new.trail}</Text>
           </View>
           <Scroll testID="pdf-body" style={{ flex: 1 }}>
-            <Text style={{ userSelect: "text", color: ink, fontSize: 15, lineHeight: 25 }}>
+            <Text style={{ userSelect: "text", color: palette().ink, fontSize: 15, lineHeight: 25 }}>
               {r.reviewDetail()?.new.body}
             </Text>
           </Scroll>
@@ -63,14 +63,14 @@ export function PdfCards(p: { r: Reader }) {
             <View testID={"pdf-card-" + item().index} role="button"
               accessibilityLabel={"预览 " + item().trail}
               onPress={() => r.openReviewDetail(item().index)}
-              hoverStyle={{ backgroundColor: "#f4f7f5" }}
+              hoverStyle={{ backgroundColor: palette().raised }}
               style={{ ...row, gap: 12, height: 62, paddingHorizontal: 6, cursor: "pointer",
-                borderBottomWidth: 1, borderColor: line }}>
+                borderBottomWidth: 1, borderColor: palette().line }}>
               <View style={{ flex: 1, gap: 3 }}>
-                <Text style={{ fontSize: 15, color: ink, numberOfLines: 1 }}>{item().title}</Text>
-                <Text style={hint}>{item().trail}</Text>
+                <Text style={{ fontSize: 15, color: palette().ink, numberOfLines: 1 }}>{item().title}</Text>
+                <Text style={hint()}>{item().trail}</Text>
               </View>
-              <Text style={{ ...hint, color: accent }}>预览 ›</Text>
+              <Text style={{ ...hint(), color: palette().accent }}>预览 ›</Text>
             </View>
           )}
         </List>

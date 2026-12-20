@@ -1,8 +1,9 @@
 import { computed, signal, Storage } from "nsh";
+import { palette } from "./theme";
 
 // These display choices belong to this installation, independently of the open library.
 const key = "feedlearn.appearance.v1";
-export const papers = ["#ffffff", "#fbf4e4", "#eaf4eb"];
+
 const leading = [1.45, 1.75, 2];
 export const defaults = { size: 17, spacing: 1, paper: 0 };
 export const minSize = 14, maxSize = 24;
@@ -15,7 +16,7 @@ function validated(value: Partial<Appearance> | null): Appearance {
   return {
     size: bounded(value?.size, minSize, maxSize, defaults.size),
     spacing: bounded(value?.spacing, 0, leading.length - 1, defaults.spacing),
-    paper: bounded(value?.paper, 0, papers.length - 1, defaults.paper),
+    paper: bounded(value?.paper, 0, 2, defaults.paper),
   };
 }
 
@@ -55,5 +56,5 @@ export function createAppearance() {
     const fontSize = Math.max(code ? 12 : 14, size - (compact ? 2 : 0) - (code ? 3 : 0));
     return { fontSize, lineHeight: Math.round(fontSize * leading[spacing]) };
   }
-  return { value, busy, error, change, type, background: computed(() => papers[value().paper]) };
+  return { value, busy, error, change, type, background: computed(() => palette().paper[value().paper]) };
 }

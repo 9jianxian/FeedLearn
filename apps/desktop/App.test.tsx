@@ -440,7 +440,11 @@ test("reader subscription controls stay local until explicitly refreshed", async
 test("transfer rejects damaged package without replacing the library", async () => {
   const app = await open("./App.tsx", { width: 890, height: 660 });
   app.onPick(() => [{ name: "broken.json", data: new TextEncoder().encode("{}") }]);
-  await app.press("id:backup");
+  await app.press("id:settings");
+  await app.wait(350);
+  await app.press("id:settings-data");
+  await app.waitFor("id:settings-backup");
+  await app.press("id:settings-backup");
   await app.waitFor("导出 JSON");
   await app.press("id:transfer-import");
   await app.waitFor("迁移包无效、已损坏或版本不兼容，请选择 FeedLearn 导出的 JSON");
@@ -488,7 +492,11 @@ test("manage imports, cancel a deletion and remove a filtered batch", async () =
 
 test("WebDAV requires confirmation and rejects insecure addresses before sending anything", async () => {
   const app = await open("./App.tsx", { width: 890, height: 660 });
-  await app.press("id:backup");
+  await app.press("id:settings");
+  await app.wait(350);
+  await app.press("id:settings-data");
+  await app.waitFor("id:settings-backup");
+  await app.press("id:settings-backup");
   await app.press("id:webdav");
   await app.press("id:dav-upload");
   await app.waitFor("请先填写目录、账号和应用密码，或载入已保存的连接");

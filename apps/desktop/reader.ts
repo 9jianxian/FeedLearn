@@ -117,7 +117,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const message = signal("");
   const sequential = signal(false);
   const appearance = createAppearance();
-  const settingsPage = signal<"reading" | "mix" | "refresh" | "data">("reading");
+  const settingsPage = signal<"general" | "reading" | "mix" | "refresh" | "data">("general");
   const quota = signal(3);
   const overlay = signal<
     "notes" | "transfer" | "feeds" | "folder" | "pdf" | "pdfOptions" | "settings" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
@@ -329,7 +329,7 @@ export function createReader(directory = process.dataDir ?? "") {
       choose("file", c.name, c.id, true);
     }
   }
-  function openSettings(page: ReturnType<typeof settingsPage> = "reading") {
+  function openSettings(page: ReturnType<typeof settingsPage> = "general") {
     if (overlay() && (overlay() !== "settings" || settingsPage() === page)) return;
     guard(() => {
       if (page === "mix") quota.set(read<number>(db.articleQuota()));

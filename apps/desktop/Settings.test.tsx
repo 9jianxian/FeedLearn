@@ -8,6 +8,8 @@ test("settings persist appearance on reopen and reset each field independently",
   await app.press("id:next");
   await app.press("id:favorite");
   await app.keyboard.press("mod+,");
+  await app.wait(350);
+  await app.press("id:settings-reading");
   await app.waitFor("17 px");
   await app.wait(350);
   await app.press("id:size-more");
@@ -40,6 +42,7 @@ test("settings persist appearance on reopen and reset each field independently",
   await reopened.wait(350);
   await reopened.press("id:settings");
   await reopened.wait(350);
+  await reopened.press("id:settings-reading");
   await reopened.press("id:size-reset");
   await reopened.waitFor("17 px");
   expect(JSON.parse(reopened.storage()[key])).toEqual({ size: 17, spacing: 2, paper: 1 });
@@ -54,6 +57,8 @@ test("settings reject out-of-range values and keep malformed preferences recover
   const app = await open("./App.tsx", { ...screen, storage: { [key]: '{"size":500,"spacing":-1,"paper":2}' } });
   expect(app.viewStyle("id:reading-card")?.backgroundColor).toBe("#eaf4ebff");
   await app.press("id:settings");
+  await app.wait(350);
+  await app.press("id:settings-reading");
   await app.waitFor("17 px");
   await app.wait(350);
   await app.press("id:size-less");
@@ -61,6 +66,8 @@ test("settings reject out-of-range values and keep malformed preferences recover
   expect(JSON.parse(app.storage()[key])).toEqual({ size: 16, spacing: 1, paper: 2 });
   const damaged = await open("./App.tsx", { ...screen, storage: { [key]: "{" } });
   await damaged.press("id:settings");
+  await damaged.wait(350);
+  await damaged.press("id:settings-reading");
   await damaged.waitFor("无法读取本机排版，已使用默认值。");
   await damaged.wait(350);
   await damaged.press("id:size-more");
@@ -101,3 +108,96 @@ test("settings reuse refresh and backup, and editing a future mix preserves the 
   await app.waitFor("导入 JSON");
   expect(app.shows("id:settings-reading")).toBe(false);
 }, 60000);
+
+const deviceKey = "feedlearn.desktop.v1";
+const windows = { ...screen, platform: "windows" } as const;
+
+test("settings close prompt cancels above an open dialog and remembers only explicit choices", async () => {
+  const app = await open("./App.tsx", windows);
+  const win = app.window("main");
+  await app.press("id:detail");
+  await app.wait(350);
+  await win.pressClose();
+  await app.waitFor("id:close-prompt");
+  await app.press("id:close-remember");
+  await app.press("id:close-cancel");
+  await app.wait(350);
+  expect(app.shows("id:detail-scroll")).toBe(true);
+  expect(app.storage()[deviceKey]).toBe(undefined);
+  await win.pressClose();
+  await app.wait(350);
+  await app.press("id:close-tray");
+  expect(app.quit()).toBe(false);
+  expect(win.state()?.visible).toBe(false);
+  await app.reopen();
+  await app.wait(350);
+  expect(win.state()?.visible).toBe(true);
+  expect(app.shows("id:detail-scroll")).toBe(true);
+  await win.pressClose();
+  await app.wait(350);
+  await app.press("id:close-remember");
+  await app.press("id:close-tray");
+  expect(win.state()?.visible).toBe(false);
+  expect(JSON.parse(app.storage()[deviceKey]).close).toBe("tray");
+
+  const next = await open("./App.tsx", { ...windows, storage: app.storage() });
+  await next.window("main").pressClose();
+  expect(next.window("main").state()?.visible).toBe(false);
+  expect(next.quit()).toBe(false);
+  await next.reopen();
+  await next.press("id:settings");
+  await next.wait(350);
+  await next.press("id:behavior-ask");
+  expect(JSON.parse(next.storage()[deviceKey]).close).toBe("ask");
+  await next.window("main").pressClose();
+  await next.wait(350);
+  await next.press("id:close-quit");
+  expect(next.quit()).toBe(true);
+}, 60000);
+
+test("settings dark palette and exit policy persist independently of paper and reset on request", async () => {
+  const app = await open("./App.tsx", { ...windows, storage: { [key]: '{"size":19,"spacing":1,"paper":1}' } });
+  await app.press("id:settings");
+  await app.wait(350);
+  await app.press("id:theme-dark");
+  await app.waitUntil(() => app.viewStyle("id:dialog-panel")?.backgroundColor === "#1b2124ff");
+  await app.press("id:behavior-quit");
+  expect(JSON.parse(app.storage()[deviceKey])).toEqual({ scheme: "dark", close: "quit" });
+  await app.press("id:close");
+  await app.wait(350);
+  expect(app.viewStyle("id:reading-card")?.backgroundColor).toBe("#302b24ff");
+  const next = await open("./App.tsx", { ...windows, storage: app.storage() });
+  expect(next.viewStyle("id:reading-card")?.backgroundColor).toBe("#302b24ff");
+  await next.press("id:detail");
+  await next.wait(350);
+  expect(next.viewStyle("id:dialog-panel")?.backgroundColor).toBe("#302b24ff");
+  await next.window("main").pressClose();
+  expect(next.quit()).toBe(true);
+  await app.press("id:settings");
+  await app.wait(350);
+  await app.press("id:theme-system");
+  expect(JSON.parse(app.storage()[deviceKey])).toEqual({ scheme: "system", close: "quit" });
+  await app.press("id:theme-light");
+  await app.press("id:close");
+  await app.wait(350);
+  expect(app.viewStyle("id:reading-card")?.backgroundColor).toBe("#fbf4e4ff");
+  expect(JSON.parse(app.storage()[key])).toEqual({ size: 19, spacing: 1, paper: 1 });
+}, 60000);
+
+test("settings invalid saved close action defaults to ask and can remember exit", async () => {
+  const app = await open("./App.tsx", { ...windows, storage: { [deviceKey]: '{"close":"unexpected"}' } });
+  await app.window("main").pressClose();
+  await app.wait(350);
+  await app.keyboard.press("down");
+  await app.keyboard.press("f");
+  await app.press("id:close-cancel");
+  await app.wait(350);
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+  expect(app.texts()).toContain("收藏");
+  await app.window("main").pressClose();
+  await app.wait(350);
+  await app.press("id:close-remember");
+  await app.press("id:close-quit");
+  expect(app.quit()).toBe(true);
+  expect(JSON.parse(app.storage()[deviceKey])).toEqual({ scheme: "light", close: "quit" });
+});

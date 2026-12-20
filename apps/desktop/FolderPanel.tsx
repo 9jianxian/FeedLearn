@@ -2,11 +2,11 @@ import { List, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
-import { accent, hint, ink, muted, row } from "./Ui";
+import { hint, row, palette } from "./Ui";
 
 type Folder = ReturnType<typeof createReader>["folder"];
-const button = { borderRadius: 7, paddingHorizontal: 13, height: 36, cursor: "pointer",
-  alignItems: "center", justifyContent: "center", backgroundColor: "#eef3f0" } as const;
+const button = () => ({ borderRadius: 7, paddingHorizontal: 13, height: 36, cursor: "pointer",
+  alignItems: "center", justifyContent: "center", backgroundColor: palette().control } as const);
 const labels = {
   added: "新增", changed: "更新", moved: "移动", skipped: "跳过", missing: "缺失", unchanged: "未变",
 };
@@ -16,40 +16,40 @@ export function FolderPanel(p: { folder: Folder }) {
     <View style={{ flex: 1, gap: 12 }}>
       {f.scanning() ? (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 16 }}>
-          <Text style={{ color: ink, fontSize: 17 }}>
+          <Text style={{ color: palette().ink, fontSize: 17 }}>
             {f.progress() ? "正在检查文件 " + f.progress()!.completed + " / " + f.progress()!.total : "正在准备文件夹预览…"}
           </Text>
-          <Text style={hint}>只读扫描，确认前不会改动知识库。</Text>
-          <View testID="folder-stop" role="button" onPress={f.reset} style={button}>
-            <Text style={{ color: accent }}>取消扫描</Text>
+          <Text style={hint()}>只读扫描，确认前不会改动知识库。</Text>
+          <View testID="folder-stop" role="button" onPress={f.reset} style={button()}>
+            <Text style={{ color: palette().accent }}>取消扫描</Text>
           </View>
         </View>
       ) : !f.scan() ? (
         <View style={{ flex: 1, gap: 12 }}>
-          <Text style={hint}>包含子目录中的 Markdown 和 TXT 文件。不会修改原文件，也不会自动删除失联笔记。</Text>
+          <Text style={hint()}>包含子目录中的 Markdown 和 TXT 文件。不会修改原文件，也不会自动删除失联笔记。</Text>
           <View testID="folder-browse" role="button" onPress={() => f.start("")}
-            style={{ ...button, height: 44, backgroundColor: accent }}>
-            <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "600" }}>选择本地文件夹</Text>
+            style={{ ...button(), height: 44, backgroundColor: palette().fill }}>
+            <Text style={{ color: "#fff", fontSize: 15, fontWeight: "600" }}>选择本地文件夹</Text>
           </View>
           <View style={row}>
             <Input testID="folder-path" value={f.path()} onChange={(e) => f.path.set(e.value)}
               placeholder="或粘贴文件夹完整路径"
-              style={{ flex: 1, height: 38, paddingHorizontal: 12, borderWidth: 1, borderColor: "#dbe2de", borderRadius: 7, color: ink }} />
+              style={{ flex: 1, height: 38, paddingHorizontal: 12, borderWidth: 1, borderColor: palette().border, borderRadius: 7, color: palette().ink }} />
             <View testID="folder-start" role="button" onPress={() => {
               const path = f.path().trim().replace(/^"|"$/g, "");
               if (path) f.start(path);
-            }} style={button}>
-              <Text style={{ color: f.path().trim() ? accent : muted }}>扫描</Text>
+            }} style={button()}>
+              <Text style={{ color: f.path().trim() ? palette().accent : palette().muted }}>扫描</Text>
             </View>
           </View>
-          <Text style={{ color: ink, fontWeight: "600", marginTop: 6 }}>已添加的文件夹</Text>
-          {!f.roots().length ? <Text style={hint}>首次确认导入后，可在这里手动重新扫描。</Text> : (
+          <Text style={{ color: palette().ink, fontWeight: "600", marginTop: 6 }}>已添加的文件夹</Text>
+          {!f.roots().length ? <Text style={hint()}>首次确认导入后，可在这里手动重新扫描。</Text> : (
             <List each={f.roots()} style={{ flex: 1 }} estimatedItemSize={54}>
               {(root, i) => (
                 <View testID={"rescan-" + i()} role="button" onPress={() => f.start(root())}
-                  style={{ ...row, height: 54, cursor: "pointer", borderBottomWidth: 1, borderColor: "#dbe2de" }}>
-                  <Text style={{ ...hint, color: ink, flex: 1, numberOfLines: 2 }}>{root()}</Text>
-                  <Text style={{ fontSize: 13, color: accent }}>重新扫描 ›</Text>
+                  style={{ ...row, height: 54, cursor: "pointer", borderBottomWidth: 1, borderColor: palette().border }}>
+                  <Text style={{ ...hint(), color: palette().ink, flex: 1, numberOfLines: 2 }}>{root()}</Text>
+                  <Text style={{ fontSize: 13, color: palette().accent }}>重新扫描 ›</Text>
                 </View>
               )}
             </List>
@@ -58,54 +58,54 @@ export function FolderPanel(p: { folder: Folder }) {
       ) : (
         <View style={{ flex: 1, gap: 9 }}>
           <View style={row}>
-            <Text style={{ ...hint, flex: 1, numberOfLines: 2 }}>{f.scan()?.root}</Text>
-            <View role="button" testID="folder-back" onPress={f.reset} style={button}>
-              <Text style={{ fontSize: 13, color: accent }}>返回</Text>
+            <Text style={{ ...hint(), flex: 1, numberOfLines: 2 }}>{f.scan()?.root}</Text>
+            <View role="button" testID="folder-back" onPress={f.reset} style={button()}>
+              <Text style={{ fontSize: 13, color: palette().accent }}>返回</Text>
             </View>
           </View>
           <View style={{ ...row, justifyContent: "space-between" }}>
-            <Text style={{ color: ink, fontWeight: "600", fontSize: 14 }}>
+            <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 14 }}>
               {(f.scan()?.items.length ?? 0) + " 项 · " + f.changeTotal() + " 项变更"}
             </Text>
             {f.available().length ? (
               <View role="button" testID="folder-all" onPress={f.selectAll} style={{ paddingVertical: 5, cursor: "pointer" }}>
-                <Text style={{ fontSize: 13, color: accent }}>{f.selected().size === f.available().length ? "取消全选" : "全选可导入项"}</Text>
+                <Text style={{ fontSize: 13, color: palette().accent }}>{f.selected().size === f.available().length ? "取消全选" : "全选可导入项"}</Text>
               </View>
             ) : null}
           </View>
-          <Text style={hint}>缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。</Text>
-          {!f.scan()?.items.length ? <Text style={hint}>文件夹为空</Text> : (
+          <Text style={hint()}>缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。</Text>
+          {!f.scan()?.items.length ? <Text style={hint()}>文件夹为空</Text> : (
             <List each={f.scan()?.items ?? []} estimatedItemSize={68} style={{ flex: 1 }}>
               {(entry, i) => {
                 const counts = () => f.reviewed().get(i())?.counts ?? entry().counts;
                 const locked = () => !["added","changed","moved"].includes(entry().change) || !!counts().conflicts;
                 return (
-                  <View style={{ ...row, height: 68, borderBottomWidth: 1, borderColor: "#dbe2de" }}>
+                  <View style={{ ...row, height: 68, borderBottomWidth: 1, borderColor: palette().border }}>
                     <View testID={"folder-file-" + i()} role="button"
                       onPress={() => { if (!locked()) f.toggle(i()); }}
                       style={{ ...row, flex: 1, height: 64, cursor: locked() ? "default" : "pointer" }}>
                       <View style={{ width: 18, height: 18, borderRadius: 5, alignItems: "center", justifyContent: "center",
-                        borderWidth: 1, borderColor: f.selected().has(i()) ? accent : "#dbe2de",
-                        backgroundColor: locked() ? "#dbe2de" : f.selected().has(i()) ? accent : "#ffffff" }}>
-                        <Text style={{ fontSize: 13, color: "#ffffff" }}>{f.selected().has(i()) ? "✓" : ""}</Text>
+                        borderWidth: 1, borderColor: f.selected().has(i()) ? palette().accent : palette().border,
+                        backgroundColor: locked() ? palette().border : f.selected().has(i()) ? palette().fill : palette().surface }}>
+                        <Text style={{ fontSize: 13, color: "#fff" }}>{f.selected().has(i()) ? "✓" : ""}</Text>
                       </View>
                       <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={{ fontSize: 14, color: ink, numberOfLines: 1 }}>{entry().relative}</Text>
-                        <Text style={{ fontSize: 12, numberOfLines: 1, color: counts().conflicts ? "#a12820" : muted }}>
+                        <Text style={{ fontSize: 14, color: palette().ink, numberOfLines: 1 }}>{entry().relative}</Text>
+                        <Text style={{ fontSize: 12, numberOfLines: 1, color: counts().conflicts ? palette().danger : palette().muted }}>
                           {counts().conflicts ? "待确认 " + counts().conflicts : f.links().has(i()) ? "关联原笔记，保留学习状态"
                             : entry().change === "changed" ? "新增 " + counts().added + " · 修改 " + counts().modified + " · 归档 " + counts().toArchive + " · 恢复 " + counts().restored
                             : entry().reason || counts().added + " 张卡片"}
                         </Text>
                       </View>
                     </View>
-                    <Text style={{ fontSize: 12, color: locked() ? muted : accent }}>{f.links().has(i()) ? "关联" : labels[entry().change]}</Text>
+                    <Text style={{ fontSize: 12, color: locked() ? palette().muted : palette().accent }}>{f.links().has(i()) ? "关联" : labels[entry().change]}</Text>
                     {entry().change === "changed" ? (
-                      <View role="button" testID={"folder-review-" + i()} onPress={() => f.review(i())} style={button}>
-                        <Text style={{ color: accent, fontSize: 13 }}>查看差异</Text>
+                      <View role="button" testID={"folder-review-" + i()} onPress={() => f.review(i())} style={button()}>
+                        <Text style={{ color: palette().accent, fontSize: 13 }}>查看差异</Text>
                       </View>
                     ) : entry().legacy ? (
-                      <View role="button" testID={"folder-link-" + i()} onPress={() => f.toggle(i(), true)} style={button}>
-                        <Text style={{ color: accent, fontSize: 13 }}>{f.links().has(i()) ? "独立导入" : "关联旧笔记"}</Text>
+                      <View role="button" testID={"folder-link-" + i()} onPress={() => f.toggle(i(), true)} style={button()}>
+                        <Text style={{ color: palette().accent, fontSize: 13 }}>{f.links().has(i()) ? "独立导入" : "关联旧笔记"}</Text>
                       </View>
                     ) : null}
                   </View>
@@ -114,10 +114,10 @@ export function FolderPanel(p: { folder: Folder }) {
             </List>
           )}
           <View style={{ ...row, justifyContent: "flex-end" }}>
-            <Text style={{ ...hint, flex: 1 }}>{"已选 " + f.selected().size + " 个文件"}</Text>
+            <Text style={{ ...hint(), flex: 1 }}>{"已选 " + f.selected().size + " 个文件"}</Text>
             <View testID="folder-apply" role="button" onPress={f.apply}
-              style={{ ...button, backgroundColor: f.selected().size ? accent : "#dbe2de", height: 40 }}>
-              <Text style={{ color: "#ffffff", fontWeight: "600" }}>确认同步</Text>
+              style={{ ...button(), backgroundColor: f.selected().size ? palette().fill : palette().border, height: 40 }}>
+              <Text style={{ color: "#fff", fontWeight: "600" }}>确认同步</Text>
             </View>
           </View>
         </View>

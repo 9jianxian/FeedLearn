@@ -1,14 +1,14 @@
 import { Text, View, List } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "../../Art";
-import { StateTags, inlineRow as row, small, box, accent, ink, muted, line } from "../../Ui";
+import { StateTags, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: () => boolean; dismiss: () => void }) {
   const { r, compact, dismiss } = p;
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
-      <Text style={{ fontSize: compact() ? 12 : 13, lineHeight: 20, color: "#64716c" }}>
+      <Text style={{ fontSize: compact() ? 12 : 13, lineHeight: 20, color: palette().muted }}>
         归档保存更新后未匹配的旧卡和旧版本，不是“已隐藏”。归档正文与学习状态均保留，可搜索、查看和恢复。
       </Text>
       <Input
@@ -21,10 +21,10 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
           paddingHorizontal: compact() ? 10 : 12,
           height: compact() ? 38 : 42,
           borderWidth: 1,
-          borderColor: line,
+          borderColor: palette().line,
           borderRadius: 7,
-          backgroundColor: "#f5f7f5",
-          color: ink,
+          backgroundColor: palette().side,
+          color: palette().ink,
         }}
       />
       <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
@@ -38,12 +38,12 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
             paddingVertical: 5,
             borderRadius: 7,
             borderWidth: 1,
-            borderColor: r.archiveSource() === "" ? accent : line,
-            backgroundColor: r.archiveSource() === "" ? "#e6f1eb" : "#ffffff",
+            borderColor: r.archiveSource() === "" ? palette().accent : palette().line,
+            backgroundColor: r.archiveSource() === "" ? palette().successBg : palette().surface,
             cursor: "pointer",
           }}
         >
-          <Text style={{ fontSize: compact() ? 12 : 13, color: r.archiveSource() === "" ? accent : "#36433f" }}>
+          <Text style={{ fontSize: compact() ? 12 : 13, color: r.archiveSource() === "" ? palette().accent : palette().body }}>
             {"全部 " + r.archives().length}
           </Text>
         </View>
@@ -59,15 +59,15 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
               paddingVertical: 5,
               borderRadius: 7,
               borderWidth: 1,
-              borderColor: r.archiveSource() === source.name ? accent : line,
-              backgroundColor: r.archiveSource() === source.name ? "#e6f1eb" : "#ffffff",
+              borderColor: r.archiveSource() === source.name ? palette().accent : palette().line,
+              backgroundColor: r.archiveSource() === source.name ? palette().successBg : palette().surface,
               cursor: "pointer",
             }}
           >
             <Text
               style={{
                 fontSize: compact() ? 12 : 13,
-                color: r.archiveSource() === source.name ? accent : "#36433f",
+                color: r.archiveSource() === source.name ? palette().accent : palette().body,
                 numberOfLines: 1,
               }}
             >
@@ -76,23 +76,23 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         ))}
       </View>
-      <Text style={small}>{r.archiveResults().length + " 张归档卡片"}</Text>
+      <Text style={small()}>{r.archiveResults().length + " 张归档卡片"}</Text>
       {r.archives().length === 0 ? (
         <View testID="archive-empty" style={{ flex: 1, ...box, gap: 12, cursor: "default" }}>
-          <Icon name="archive" size={34} color={muted} />
-          <Text style={{ fontSize: compact() ? 16 : 18, fontWeight: "600", color: ink }}>
+          <Icon name="archive" size={34} color={palette().muted} />
+          <Text style={{ fontSize: compact() ? 16 : 18, fontWeight: "600", color: palette().ink }}>
             还没有归档卡片
           </Text>
-          <Text style={{ ...small, textAlign: "center", lineHeight: 21 }}>
+          <Text style={{ ...small(), textAlign: "center", lineHeight: 21 }}>
             更新后未匹配的旧卡会保存在这里，可查看原文或恢复。
           </Text>
         </View>
       ) : r.archiveResults().length === 0 ? (
         <View testID="archive-no-results" style={{ flex: 1, ...box, gap: 10, cursor: "default" }}>
-          <Text style={{ fontSize: compact() ? 15 : 17, fontWeight: "600", color: ink }}>
+          <Text style={{ fontSize: compact() ? 15 : 17, fontWeight: "600", color: palette().ink }}>
             没有匹配的归档卡片
           </Text>
-          <Text style={small}>可以换一个关键词或来源。</Text>
+          <Text style={small()}>可以换一个关键词或来源。</Text>
           <View
             testID="archive-clear"
             role="button"
@@ -101,9 +101,9 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
               r.archiveQuery.set("");
               r.archiveSource.set("");
             }}
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: "#e6f1eb", cursor: "pointer" }}
+            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: palette().successBg, cursor: "pointer" }}
           >
-            <Text style={{ color: accent, fontSize: compact() ? 13 : 14 }}>清除筛选</Text>
+            <Text style={{ color: palette().accent, fontSize: compact() ? 13 : 14 }}>清除筛选</Text>
           </View>
         </View>
       ) : (
@@ -114,7 +114,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
               role="button"
               accessibilityLabel={"查看归档：" + item().title}
               onPress={() => r.openArchived(item().id)}
-              hoverStyle={{ backgroundColor: "#eef3f0" }}
+              hoverStyle={{ backgroundColor: palette().control }}
               style={{
                 height: compact() ? 64 : 76,
                 gap: 4,
@@ -126,12 +126,12 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
               }}
             >
               <View style={{ ...row, gap: 8 }}>
-                <Text style={{ flex: 1, fontSize: compact() ? 13 : 14, fontWeight: "600", color: ink, numberOfLines: 1 }}>
+                <Text style={{ flex: 1, fontSize: compact() ? 13 : 14, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>
                   {item().title}
                 </Text>
-                <Text style={small}>查看 ›</Text>
+                <Text style={small()}>查看 ›</Text>
               </View>
-              <Text style={{ ...small, fontSize: compact() ? 11 : 12, numberOfLines: 1 }}>
+              <Text style={{ ...small(), fontSize: compact() ? 11 : 12, numberOfLines: 1 }}>
                 {item().name + (item().trail ? "  /  " + item().trail : "")}
               </Text>
               <StateTags card={item()} />
@@ -145,9 +145,9 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
           role="button"
           accessibilityLabel="关闭归档管理"
           onPress={dismiss}
-          style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: 16, borderRadius: 7, backgroundColor: "#eef3f0", cursor: "pointer" }}
+          style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: 16, borderRadius: 7, backgroundColor: palette().control, cursor: "pointer" }}
         >
-          <Text style={{ fontSize: compact() ? 13 : 14, color: "#36433f" }}>关闭</Text>
+          <Text style={{ fontSize: compact() ? 13 : 14, color: palette().body }}>关闭</Text>
         </View>
       </View>
     </View>

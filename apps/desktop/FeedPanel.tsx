@@ -2,16 +2,16 @@ import { List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
-import { Button, accent, hint, ink, line, muted, row } from "./Ui";
+import { Button, hint, row, palette } from "./Ui";
 type Feeds = ReturnType<typeof createReader>["feeds"];
 
 function RuleInput(p: { id: string; label: string; hint: string; value: Feeds["titleField"] }) {
   return (
     <View style={row}>
-      <Text style={{ width: 68, fontSize: 14, color: ink }}>{p.label}</Text>
+      <Text style={{ width: 68, fontSize: 14, color: palette().ink }}>{p.label}</Text>
       <Input testID={p.id} value={p.value()} onChange={e => p.value.set(e.value)}
-        placeholder={p.hint} style={{ flex: 1, height: 37, borderRadius: 8, borderWidth: 1, borderColor: "#dbe2de",
-          paddingHorizontal: 11, fontSize: 14, color: ink }} />
+        placeholder={p.hint} style={{ flex: 1, height: 37, borderRadius: 8, borderWidth: 1, borderColor: palette().border,
+          paddingHorizontal: 11, fontSize: 14, color: palette().ink }} />
     </View>
   );
 }
@@ -24,33 +24,33 @@ function FeedRulesPanel(p: { feeds: Feeds }) {
   };
   return (
     <View style={{ flex: 1, gap: 12 }}>
-      <Text style={{ color: ink, fontSize: 15, fontWeight: "600", numberOfLines: 1 }}>
+      <Text style={{ color: palette().ink, fontSize: 15, fontWeight: "600", numberOfLines: 1 }}>
         {f.editing()?.name}
       </Text>
       <View style={row}>
         <Button id="parse-auto" label="自动解析" primary={!f.manual()} press={() => select(false)} />
         <Button id="parse-manual" label="手动设置" primary={f.manual()} press={() => select(true)} />
-        <Text style={{ ...hint, flex: 1, textAlign: "right" }}>仅此订阅</Text>
+        <Text style={{ ...hint(), flex: 1, textAlign: "right" }}>仅此订阅</Text>
       </View>
       <Scroll style={{ flex: 1 }}>
         {f.manual() ? (
           <View style={{ gap: 11, paddingVertical: 3 }}>
-            <Text style={hint}>填写每篇文章的 XML 子标签名，区分大小写。留空或没有内容时自动识别。</Text>
+            <Text style={hint()}>填写每篇文章的 XML 子标签名，区分大小写。留空或没有内容时自动识别。</Text>
             <RuleInput id="parse-title" label="标题" hint="title" value={f.titleField} />
             <RuleInput id="parse-summary" label="摘要" hint="summary 或 description" value={f.summaryField} />
             <RuleInput id="parse-content" label="正文" hint="content 或 content:encoded" value={f.contentField} />
             <RuleInput id="parse-length" label="截取长度" hint="1 到 800 字符" value={f.excerptLength} />
-            <Text style={hint}>缺少摘要时才从正文截取。选择自动解析并保存，即可恢复默认设置。</Text>
+            <Text style={hint()}>缺少摘要时才从正文截取。选择自动解析并保存，即可恢复默认设置。</Text>
           </View>
         ) : (
-          <View style={{ gap: 10, backgroundColor: "#f5f7f5", borderRadius: 10, padding: 16 }}>
-            <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>优先使用订阅源提供的摘要</Text>
-            <Text style={hint}>自动读取 summary 或 description。没有摘要时，从正文开头截取最多 320 个字符。</Text>
-            <Text style={hint}>详情展示 content 或 content:encoded 中的文字。来源只提供摘要时，详情保留摘要与出处。</Text>
+          <View style={{ gap: 10, backgroundColor: palette().side, borderRadius: 10, padding: 16 }}>
+            <Text style={{ color: palette().ink, fontSize: 15, fontWeight: "600" }}>优先使用订阅源提供的摘要</Text>
+            <Text style={hint()}>自动读取 summary 或 description。没有摘要时，从正文开头截取最多 320 个字符。</Text>
+            <Text style={hint()}>详情展示 content 或 content:encoded 中的文字。来源只提供摘要时，详情保留摘要与出处。</Text>
           </View>
         )}
       </Scroll>
-      {f.settingsError() ? <Text style={{ ...hint, color: "#a83228" }}>{f.settingsError()}</Text> : null}
+      {f.settingsError() ? <Text style={{ ...hint(), color: palette().danger }}>{f.settingsError()}</Text> : null}
       <View style={row}>
         <Button id="parse-cancel" label="取消" press={() => f.editing.set(null)} />
         <View style={{ flex: 1 }} />
@@ -70,18 +70,18 @@ export function SchedulePanel(p: { feeds: Feeds; settings?: boolean }) {
     <View style={{ flex: 1, gap: 12 }}>
       <Scroll style={{ flex: 1 }}>
         <View style={{ gap: 13 }}>
-          <Text style={{ color: ink, fontSize: 16, fontWeight: "600" }}>多久获取一次新文章？</Text>
-          <Text style={hint}>选择后立即保存。应用运行时自动检查到期的订阅，启动时补拉错过的更新。暂停的来源会跳过。</Text>
+          <Text style={{ color: palette().ink, fontSize: 16, fontWeight: "600" }}>多久获取一次新文章？</Text>
+          <Text style={hint()}>选择后立即保存。应用运行时自动检查到期的订阅，启动时补拉错过的更新。暂停的来源会跳过。</Text>
           {option(0, "关闭，仅手动刷新")}
           {option(15, "每 15 分钟")}
           {option(30, "每 30 分钟")}
           {option(60, "每 1 小时")}
           {option(180, "每 3 小时")}
-          <Text style={hint}>仅访问订阅文件，不加载文章网页和图片。退出应用后停止检查。</Text>
+          <Text style={hint()}>仅访问订阅文件，不加载文章网页和图片。退出应用后停止检查。</Text>
         </View>
       </Scroll>
       {p.settings ? (
-        <Text style={hint}>{f.status() || (f.interval() ? "自动刷新 · " + f.interval() + " 分钟" : "自动刷新 · 关")}</Text>
+        <Text style={hint()}>{f.status() || (f.interval() ? "自动刷新 · " + f.interval() + " 分钟" : "自动刷新 · 关")}</Text>
       ) : <Button id="auto-back" label="返回订阅" press={() => f.scheduleOpen.set(false)} />}
     </View>
   );
@@ -93,10 +93,10 @@ function RemovePanel(p: { feeds: Feeds }) {
     <View style={{ flex: 1, gap: 16 }}>
       <Scroll style={{ flex: 1 }}>
         <View style={{ gap: 14 }}>
-          <Text style={{ color: ink, fontSize: 17, fontWeight: "600" }}>{f.removing()?.name}</Text>
-          <Text style={hint}>{f.removing()?.host}</Text>
-          <Text style={{ ...hint, color: "#a83228" }}>{"将从当前知识库删除此订阅和 " + f.removing()?.count + " 篇文章，包括收藏、稍后、阅读记录和解析设置。此操作无法撤销。"}</Text>
-          <Text style={hint}>其他订阅、本地笔记和已有备份不受影响。想保留文章，请返回选择暂停。</Text>
+          <Text style={{ color: palette().ink, fontSize: 17, fontWeight: "600" }}>{f.removing()?.name}</Text>
+          <Text style={hint()}>{f.removing()?.host}</Text>
+          <Text style={{ ...hint(), color: palette().danger }}>{"将从当前知识库删除此订阅和 " + f.removing()?.count + " 篇文章，包括收藏、稍后、阅读记录和解析设置。此操作无法撤销。"}</Text>
+          <Text style={hint()}>其他订阅、本地笔记和已有备份不受影响。想保留文章，请返回选择暂停。</Text>
         </View>
       </Scroll>
       <View style={row}>
@@ -121,18 +121,18 @@ function FeedList(p: { feeds: Feeds }) {
   return (
     <View style={{ flex: 1, gap: 13 }}>
       <View style={row}>
-        <Text style={{ ...hint, flex: 1 }}>{f.subscriptions().length + " 个订阅源"}</Text>
+        <Text style={{ ...hint(), flex: 1 }}>{f.subscriptions().length + " 个订阅源"}</Text>
         <Button id="feed-auto" label={f.interval() ? "自动刷新 · " + f.interval() + " 分钟" : "自动刷新 · 关"} disabled={f.refreshing()} press={() => f.scheduleOpen.set(true)} />
       </View>
       <View style={row}>
         <Input testID="feed-url" value={f.address()} onChange={e => f.address.set(e.value)}
           placeholder="粘贴 HTTPS 订阅地址（RSS / Atom）"
-          style={{ flex: 1, height: 38, paddingHorizontal: 11, borderWidth: 1, borderColor: "#dbe2de",
-            borderRadius: 7, fontSize: 14, color: ink }} />
+          style={{ flex: 1, height: 38, paddingHorizontal: 11, borderWidth: 1, borderColor: palette().border,
+            borderRadius: 7, fontSize: 14, color: palette().ink }} />
         <Button id="feed-add" label="添加" primary disabled={!f.address().trim() || f.refreshing()} press={f.add} />
       </View>
       <View style={row}>
-        <Text style={{ ...hint, color: f.status() ? ink : muted, flex: 1, numberOfLines: 2 }}>
+        <Text style={{ ...hint(), color: f.status() ? palette().ink : palette().muted, flex: 1, numberOfLines: 2 }}>
           {f.status() || (f.interval() ? "应用运行时自动更新。暂停可保留文章。" : "仅手动刷新。暂停保留文章，退订会删除。")}
         </Text>
         {f.refreshing() ? (
@@ -143,19 +143,19 @@ function FeedList(p: { feeds: Feeds }) {
       </View>
       {!f.subscriptions().length ? (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontWeight: "600", fontSize: 16, color: ink }}>还没有订阅</Text>
-          <Text style={hint}>添加后点击刷新，即可离线阅读摘要和源内正文。</Text>
+          <Text style={{ fontWeight: "600", fontSize: 16, color: palette().ink }}>还没有订阅</Text>
+          <Text style={hint()}>添加后点击刷新，即可离线阅读摘要和源内正文。</Text>
         </View>
       ) : (
         <List each={f.subscriptions()} estimatedItemSize={104} style={{ flex: 1 }}>
           {(s, i) => (
-            <View style={{ height: 104, justifyContent: "center", borderTopWidth: 1, borderColor: "#dbe2de", gap: 5 }}>
+            <View style={{ height: 104, justifyContent: "center", borderTopWidth: 1, borderColor: palette().border, gap: 5 }}>
               <View style={row}>
-                <Text style={{ color: ink, fontSize: 15, fontWeight: "600", flex: 1, numberOfLines: 1 }}>{s().title}</Text>
-                {s().rules ? <Text style={{ ...hint, color: accent }}>手动解析</Text> : null}
-                <Text style={hint}>{s().count + " 篇"}</Text>
+                <Text style={{ color: palette().ink, fontSize: 15, fontWeight: "600", flex: 1, numberOfLines: 1 }}>{s().title}</Text>
+                {s().rules ? <Text style={{ ...hint(), color: palette().accent }}>手动解析</Text> : null}
+                <Text style={hint()}>{s().count + " 篇"}</Text>
               </View>
-              <Text style={{ ...hint, color: s().error ? "#ab3729" : muted, numberOfLines: 1 }}>
+              <Text style={{ ...hint(), color: s().error ? palette().danger : palette().muted, numberOfLines: 1 }}>
                 {s().error || s().host + " · " + (s().checked ? new Date(s().checked! * 1000).toLocaleString() : "尚未刷新")}
               </Text>
               <View style={row}>

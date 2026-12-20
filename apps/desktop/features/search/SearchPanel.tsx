@@ -1,7 +1,7 @@
 import { Text, View, List } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "../../Art";
-import { inlineRow as row, small, box, accent, ink, muted, line } from "../../Ui";
+import { inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
@@ -19,34 +19,34 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           paddingHorizontal: compact() ? 10 : 12,
           height: compact() ? 38 : 44,
           borderWidth: 1,
-          borderColor: line,
+          borderColor: palette().line,
           borderRadius: 7,
-          backgroundColor: "#f5f7f5",
-          color: ink,
+          backgroundColor: palette().side,
+          color: palette().ink,
         }}
       />
       <View style={{ ...row, gap: 12, height: 32 }}>
-        <Text style={{ ...small, flex: 1 }}>
+        <Text style={{ ...small(), flex: 1 }}>
           {r.searching() ? "正在搜索…" : (r.page()?.total ?? 0) + " 张匹配的卡片"}
         </Text>
         {(r.page()?.pages ?? 0) > 1 ? (
           <View style={{ ...row, gap: 12 }}>
             <View role="button" testID="search-prev" onPress={() => r.turnPage(-1)}
-              style={{ ...box, backgroundColor: "#ffffff", paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
-              <Text style={{ ...small, color: r.page()?.page ? accent : muted }}>上一页</Text>
+              style={{ ...box, backgroundColor: palette().surface, paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
+              <Text style={{ ...small(), color: r.page()?.page ? palette().accent : palette().muted }}>上一页</Text>
             </View>
-            <Text style={small}>{((r.page()?.page ?? 0) + 1) + " / " + r.page()?.pages}</Text>
+            <Text style={small()}>{((r.page()?.page ?? 0) + 1) + " / " + r.page()?.pages}</Text>
             <View role="button" testID="search-next" onPress={() => r.turnPage(1)}
-              style={{ ...box, backgroundColor: "#ffffff", paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
-              <Text style={{ ...small, color: (r.page()?.page ?? 0) + 1 < (r.page()?.pages ?? 0) ? accent : muted }}>下一页</Text>
+              style={{ ...box, backgroundColor: palette().surface, paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
+              <Text style={{ ...small(), color: (r.page()?.page ?? 0) + 1 < (r.page()?.pages ?? 0) ? palette().accent : palette().muted }}>下一页</Text>
             </View>
           </View>
         ) : null}
       </View>
       {r.searching() ? <View style={{ flex: 1 }} /> : !r.results().length ? (
         <View style={{ ...box, flex: 1, gap: 8, cursor: "default" }}>
-          <Icon name="search" color={muted} size={26} />
-          <Text style={small}>试试更短的关键词，或到归档中查找</Text>
+          <Icon name="search" color={palette().muted} size={26} />
+          <Text style={small()}>试试更短的关键词，或到归档中查找</Text>
         </View>
       ) : (
         <List style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 70 : 83}>
@@ -54,12 +54,12 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             <View role="button" testID={"hit-" + item().id}
               style={{ height: compact() ? 70 : 83, gap: compact() ? 3 : 5, cursor: "pointer",
                 paddingHorizontal: 10, justifyContent: "center", borderRadius: 7 }}
-              hoverStyle={{ backgroundColor: "#eef3f0" }}
+              hoverStyle={{ backgroundColor: palette().control }}
               onPress={() => r.choose("file", item().name, item().id)}
             >
-              <Text style={{ fontSize: compact() ? 13 : 15, fontWeight: "600", color: ink, numberOfLines: 1 }}>{item().title}</Text>
-              <Text style={{ ...small, numberOfLines: 1 }}>{item().summary.replace(/\s+/g, " ")}</Text>
-              <Text style={{ fontSize: 12, color: accent, numberOfLines: 1 }}>{item().name}</Text>
+              <Text style={{ fontSize: compact() ? 13 : 15, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>{item().title}</Text>
+              <Text style={{ ...small(), numberOfLines: 1 }}>{item().summary.replace(/\s+/g, " ")}</Text>
+              <Text style={{ fontSize: 12, color: palette().accent, numberOfLines: 1 }}>{item().name}</Text>
             </View>
           )}
         </List>

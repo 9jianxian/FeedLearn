@@ -1,13 +1,13 @@
 import { Image, Text, View, Scroll } from "nsh";
 import { TextView } from "nsh/base";
-import { Button, inlineRow as row, small, safe, box, accent, ink } from "../../Ui";
+import { Button, inlineRow as row, small, safe, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
   const { r, compact } = p;
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
-      <Text style={{ ...small, numberOfLines: 1 }}>
+      <Text style={{ ...small(), numberOfLines: 1 }}>
         {r.current()?.name + "   /   " + (r.current()?.rss ? "订阅内容" : r.current()?.trail || "正文")}
       </Text>
       {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
@@ -20,17 +20,17 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
                 press={() => void r.original.open()} disabled={r.original.busy()} />
             )}
             <Button id="pdf-locate" label="重新选择原件" press={() => void r.original.open(true)} disabled={r.original.busy()} />
-            <Text style={{ ...small, flex: 1 }}>原件仅在本次会话中使用</Text>
+            <Text style={{ ...small(), flex: 1 }}>原件仅在本次会话中使用</Text>
           </View>
-          {r.original.error() ? <Text style={{ ...small, color: "#994621" }}>{r.original.error()}</Text> : null}
+          {r.original.error() ? <Text style={{ ...small(), color: palette().warning }}>{r.original.error()}</Text> : null}
         </View>
       ) : null}
       {r.feeds.article() ? (
         <View style={{ ...row, gap: 12 }}>
-          <Text style={{ ...small, flex: 1, userSelect: "text", numberOfLines: 2 }}>{r.feeds.article() ?? ""}</Text>
+          <Text style={{ ...small(), flex: 1, userSelect: "text", numberOfLines: 2 }}>{r.feeds.article() ?? ""}</Text>
           <View testID="open-article" role="button" onPress={() => void r.feeds.openArticle()}
-            style={{ ...box, paddingHorizontal: 12, height: 36, borderRadius: 8, backgroundColor: "#eef3f0" }}>
-            <Text style={{ color: accent, fontSize: 14 }}>浏览器打开原文 ↗</Text>
+            style={{ ...box, paddingHorizontal: 12, height: 36, borderRadius: 8, backgroundColor: palette().control }}>
+            <Text style={{ color: palette().accent, fontSize: 14 }}>浏览器打开原文 ↗</Text>
           </View>
         </View>
       ) : null}
@@ -45,7 +45,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           <Text
             style={{
               userSelect: "text",
-              ...r.appearance.type(compact()), color: ink,
+              ...r.appearance.type(compact()), color: palette().ink,
             }}
           >
             {r.body()}
@@ -56,7 +56,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             markdown={r.body()}
             options={safe}
             styles={{
-              root: { ...r.appearance.type(compact()), color: ink },
+              root: { ...r.appearance.type(compact()), color: palette().ink },
               codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
               codeBlockCode: {
                 color: "#eef0fb",
