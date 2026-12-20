@@ -4,7 +4,7 @@
 
 FeedLearn 是一款本地优先的 Windows 桌面阅读器。选择本地文件夹或一份 Markdown、纯文本笔记，先检查切分结果，再逐张浏览。需要时打开全文，读到有用的内容就收藏。没有账号、打卡或必须完成的复习队列。
 
-当前为 **0.5.1 开发预览**。这是源码仓库，尚未发布正式安装包。验证情况见 [进度记录](PROGRESS.md)。
+当前为 **0.5.2 开发预览**。这是源码仓库，尚未发布正式安装包。验证情况见 [进度记录](PROGRESS.md)。
 
 ![FeedLearn Windows 预览版，左侧是阅读导航与管理入口，顶部切换阅读范围，中央为笔记卡片](docs/images/reader.png)
 
@@ -90,7 +90,8 @@ FeedLearn 是一款本地优先的 Windows 桌面阅读器。选择本地文件�
 - 支持 UTF-8 编码的 `.md`、`.markdown`、`.txt`，单文件最多 5 MiB、5,000 张卡。按标题切分 Markdown，按空行切分 TXT。
 - **单文件导入**仍以文件名识别来源。文件夹导入按根目录 ID 和相对路径区分同名文件。内置示例保留名称为 `学习手记.md`。
 - 启动只加载卡片索引和当前卡摘要。翻到新卡时按需读取正文前 800 个字符。搜索在后台独立执行。
-- 正式打包运行时使用 NSH 提供的应用数据目录，主库名为 `feedlearn.db`。Windows 默认位置为 `%APPDATA%\io.github.9jianxian.feedlearn\`。以实际备份提示路径为准。
+- Windows 便携版请用当前账户普通启动。0.5.2 起，知识库存放在 `%LOCALAPPDATA%\io.github.9jianxian.feedlearn\library\feedlearn.db`。在“备份与迁移”可查看实际目录。
+- 升级前退出所有旧版窗口。首次启动将旧版 `%APPDATA%\io.github.9jianxian.feedlearn\` 中的知识库迁入本机目录，校验成功才启用，保留原库。旧版无法看到迁移后的更新，请勿交替使用。若出现“无法打开知识库”，请保留两个目录及日志文件，参阅[恢复说明](docs/03-数据库设计.md)。
 - 快照包含私人笔记正文、目录路径和阅读状态，未加密。请单独保管。恢复流程见 [数据库设计与恢复](docs/03-数据库设计.md)。
 - 搜索按连续文本匹配，最多 512 个字符。目录监控、PDF、WebDAV、移动端还未交付。
 
@@ -118,7 +119,7 @@ Windows x64 开发环境需要 Git、Rust stable、可用的原生编译工具�
 .\scripts\verify.ps1 release                       # 完整回归、双包构建、隔离启动
 ```
 
-关闭正在运行的 FeedLearn 后再执行 `release`。标准版 `FeedLearn-0.5.1-windows.zip` 和实验性精简版 `FeedLearn-0.5.1-windows-compact.zip` 保存在 `release/`。任选一个包解压到空目录，保留 `nsh` 资源目录，再运行 `FeedLearn.exe`。两个版本默认使用同一份本地知识库。构建及排错详见 [构建与发布](docs/10-构建与发布.md)。
+关闭正在运行的 FeedLearn 后再执行 `release`。标准版 `FeedLearn-0.5.2-windows.zip` 和实验性精简版 `FeedLearn-0.5.2-windows-compact.zip` 保存在 `release/`。任选一个包解压到空目录，保留 `nsh` 资源目录，再运行 `FeedLearn.exe`。同一版本的两个包共用本机知识库。预览包未签名，Windows SmartScreen 可能提示无法识别发布者。构建及排错详见 [构建与发布](docs/10-构建与发布.md)。
 
 ## 参与开发
 

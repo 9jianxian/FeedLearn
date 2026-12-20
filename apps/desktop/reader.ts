@@ -155,10 +155,10 @@ export function createReader(directory = process.dataDir ?? "") {
   const mode = signal<Mode>("feed");
   const source = signal("");
   const selected = signal<number | null>(initial.current);
-  const message = signal(failure);
+  const message = signal("");
   const overlay = signal<
     "notes" | "transfer" | "feeds" | "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
-  >(failure ? "message" : "");
+  >("");
   const imports = signal<NoteInfo[]>([]);
   const noteFilter = signal<"all" | "file" | "folder">("all");
   const noteQuery = signal("");
@@ -1038,6 +1038,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   const transfer = {
+    directory: db.storagePath(),
     open: () => { if (!overlay()) overlay.set("transfer"); },
     info: importInfo, pick: pickJson, restore: restoreJson, busy: refreshing,
     cancel: () => { db.discardJson(); importInfo.set(null); },
@@ -1059,6 +1060,7 @@ export function createReader(directory = process.dataDir ?? "") {
     move(1);
   }
   return {
+    failure,
     notes,
     feeds,
     folder,

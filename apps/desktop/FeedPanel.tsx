@@ -86,7 +86,8 @@ export function TransferPanel(p: { transfer: ReturnType<typeof createReader>["tr
         <Scroll style={{ flex: 1 }}>
           <View style={{ gap: 15 }}>
             <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>本机备份</Text>
-            <Text style={hint}>将完整数据库快照保存到应用数据目录，用于回退或留存。</Text>
+            <Text style={hint}>将完整数据库快照保存到当前知识库目录，用于回退或留存。</Text>
+              {t.directory ? <Text style={{ ...hint, userSelect: "text" }}>{t.directory}</Text> : null}
             <View style={row}><Button id="snapshot" label="备份知识库" press={t.backup} /></View>
             <View style={{ height: 1, backgroundColor: "#dbe2de" }} />
             <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>迁移到另一台电脑</Text>

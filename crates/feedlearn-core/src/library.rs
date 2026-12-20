@@ -3,6 +3,7 @@ pub mod feeds;
 pub mod folder;
 mod matching;
 mod notes;
+mod profile;
 pub use notes::NoteInfo;
 pub mod transfer;
 use crate::{
@@ -188,12 +189,22 @@ pub struct Decision {
 
 impl Library {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref();
-        let mut db = Connection::open(path)?;
+        Self::initialize(path.as_ref(), Connection::open(path.as_ref())?, true)
+    }
+
+    fn open_existing(path: &Path) -> Result<Self> {
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        Self::initialize(path, db, false)
+    }
+
+    fn initialize(path: &Path, mut db: Connection, allow_new: bool) -> Result<Self> {
         db.busy_timeout(Duration::from_secs(3))?;
         db.pragma_update(None, "foreign_keys", true)?;
         let _: String = db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?;
+        if version == 0 && !allow_new {
+            return Err(Error::Incomplete);
+        }
         if matches!(version, 1..=5) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();

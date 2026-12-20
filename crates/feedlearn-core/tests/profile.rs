@@ -1,0 +1,96 @@
+use feedlearn_core::{Action, Library};
+use std::fs;
+use tempfile::tempdir;
+
+#[test]
+fn fresh_profile_reopens_and_never_reverts_to_roaming() {
+    let dir = tempdir().unwrap();
+    let local = dir.path().join("本机");
+    let old = dir.path().join("roaming");
+    let mut db = Library::open_profile(&local, &old).unwrap();
+    assert_eq!(db.index().unwrap().cards.len(), 6);
+    db.import("a.txt", "first", 0).unwrap();
+    drop(db);
+    assert!(!old.exists());
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("feedlearn.db"), b"broken").unwrap();
+    let db = Library::open_profile(&local, &old).unwrap();
+    assert_eq!(db.notes().unwrap().len(), 1);
+}
+
+#[test]
+fn closed_read_only_legacy_is_preserved_and_local_copy_is_writable() {
+    let dir = tempdir().unwrap();
+    let local = dir.path().join("local");
+    let file = dir.path().join("feedlearn.db");
+    let mut old = Library::open(&file).unwrap();
+    let id = old.import("笔记.md", "# 标题\n正文", 0).unwrap();
+    old.mark(id, Action::Favorite, true).unwrap();
+    old.subscribe("https://example.org/rss").unwrap();
+    old.set_refresh_interval(60).unwrap();
+    drop(old);
+    let original = fs::read(&file).unwrap();
+    let permissions = file.metadata().unwrap().permissions();
+    let mut readonly = permissions.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&file, readonly).unwrap();
+    let mut db = Library::open_profile(&local, dir.path()).unwrap();
+    assert_eq!(db.notes().unwrap()[0].favorites, 1);
+    assert_eq!(db.subscriptions().unwrap().len(), 1);
+    assert_eq!(db.refresh_interval().unwrap(), 60);
+    db.set_refresh_interval(30).unwrap();
+    drop(db);
+    fs::set_permissions(&file, permissions).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), original);
+    let db = Library::open_profile(&local, dir.path()).unwrap();
+    assert_eq!(db.refresh_interval().unwrap(), 30);
+}
+
+#[test]
+fn live_wal_is_included_in_verified_profile() {
+    let dir = tempdir().unwrap();
+    let mut old = Library::open(dir.path().join("feedlearn.db")).unwrap();
+    old.import("wal.txt", "committed in WAL", 0).unwrap();
+    assert!(
+        dir.path()
+            .join("feedlearn.db-wal")
+            .metadata()
+            .unwrap()
+            .len()
+            > 0
+    );
+    let db = Library::open_profile(&dir.path().join("local"), dir.path()).unwrap();
+    assert_eq!(db.notes().unwrap()[0].name, "wal.txt");
+    assert_eq!(old.notes().unwrap().len(), 1);
+}
+
+#[test]
+fn damaged_empty_or_incomplete_sources_do_not_publish_an_empty_profile() {
+    let dir = tempdir().unwrap();
+    let local = dir.path().join("local");
+    let old = dir.path().join("feedlearn.db");
+    for bytes in [b"not sqlite".as_slice(), b""] {
+        fs::write(&old, bytes).unwrap();
+        assert!(Library::open_profile(&local, dir.path()).is_err());
+        assert_eq!(fs::read(&old).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&local).unwrap().count(), 0);
+    }
+    fs::remove_file(&old).unwrap();
+    fs::write(dir.path().join("feedlearn.db-wal"), b"pending").unwrap();
+    assert!(Library::open_profile(&local, dir.path()).is_err());
+    assert!(!local.join("library").exists());
+}
+
+#[test]
+fn missing_or_invalid_current_file_never_resurrects_legacy() {
+    let dir = tempdir().unwrap();
+    let local = dir.path().join("local");
+    let current = local.join("library/feedlearn.db");
+    drop(Library::open(dir.path().join("feedlearn.db")).unwrap());
+    fs::create_dir_all(current.parent().unwrap()).unwrap();
+    assert!(Library::open_profile(&local, dir.path()).is_err());
+    assert!(!current.exists());
+    fs::write(&current, b"invalid").unwrap();
+    assert!(Library::open_profile(&local, dir.path()).is_err());
+    assert_eq!(fs::read(current).unwrap(), b"invalid");
+}

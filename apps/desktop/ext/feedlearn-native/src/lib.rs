@@ -60,22 +60,51 @@ impl Notebook {
     }
 }
 
+fn open_directory(legacy: PathBuf) -> (PathBuf, Result<Library, String>) {
+    if legacy.as_os_str().is_empty() && cfg!(debug_assertions) {
+        return (legacy, Library::open(":memory:").map_err(|e| e.to_string()));
+    }
+    if !legacy.is_absolute() {
+        return (legacy, Err("无法确定当前用户的应用数据目录".into()));
+    }
+    // Only the packaged Windows app uses the profile layout. Explicit fixture
+    // directories and the NSH development host must stay isolated.
+    #[cfg(windows)]
+    if let Some(id) = legacy.file_name().and_then(|id| id.to_str())
+        && (id == "io.github.9jianxian.feedlearn"
+            || id.starts_with("io.github.9jianxian.feedlearn.test"))
+    {
+        let Some(base) = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        else {
+            return (
+                legacy,
+                Err("未找到当前用户的 LOCALAPPDATA，无法确定知识库位置。".into()),
+            );
+        };
+        let root = base.join(id);
+        let directory = root.join("library");
+        let db = Library::open_profile(&root, &legacy).map_err(|e| {
+            format!(
+                "{e}\n本机目录　{}\n旧版目录　{}",
+                directory.display(),
+                legacy.display()
+            )
+        });
+        return (directory, db);
+    }
+    let db = std::fs::create_dir_all(&legacy)
+        .map_err(|e| e.to_string())
+        .and_then(|_| Library::open(legacy.join("feedlearn.db")).map_err(|e| e.to_string()));
+    (legacy, db)
+}
+
 #[class]
 impl Notebook {
     /// Open the host's private data directory. Headless debug tests have no directory.
     pub fn new(dir: String) -> Self {
-        let directory = PathBuf::from(&dir);
-        let db = if dir.is_empty() && cfg!(debug_assertions) {
-            Library::open(":memory:").map_err(|e| e.to_string())
-        } else if dir.is_empty() {
-            Err("当前环境未提供本地数据目录".to_owned())
-        } else {
-            std::fs::create_dir_all(&directory)
-                .map_err(|e| e.to_string())
-                .and_then(|_| {
-                    Library::open(directory.join("feedlearn.db")).map_err(|e| e.to_string())
-                })
-        };
+        let (directory, db) = open_directory(PathBuf::from(dir));
         Self {
             db,
             directory,
@@ -84,6 +113,11 @@ impl Notebook {
             refresh: None,
             import_plan: None,
         }
+    }
+
+    /// Actual destination of backups and exports.
+    pub fn storage_path(&self) -> String {
+        self.directory.to_string_lossy().into_owned()
     }
 
     /// List imported notes, their origins and the counts shown before removal.

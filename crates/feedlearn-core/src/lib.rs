@@ -49,6 +49,8 @@ pub enum Error {
     Folder,
     #[error("扫描已取消")]
     Cancelled,
+    #[error("知识库不完整或无法通过校验，请保留目录和日志文件并检查备份")]
+    Incomplete,
     #[error("数据库来自更新版本，请升级 FeedLearn")]
     Version,
     #[error("备份已存在，未覆盖原文件")]

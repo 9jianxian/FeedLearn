@@ -99,6 +99,21 @@ const changeColors: Record<string, { color: string; background: string }> = {
 
 function Reader() {
   const r = createReader();
+  if (r.failure) {
+    return (
+      <View testID="storage-error" style={{ flex: 1, backgroundColor: "#fafbf9", ...box, cursor: "default", padding: 32 }}>
+        <View style={{ width: 640, maxHeight: windowSize().height - 90, gap: 18 }}>
+          <Text style={{ fontSize: 23, fontWeight: "600", color: ink }}>无法打开知识库</Text>
+          <Scroll style={{ height: Math.min(190, windowSize().height * 0.34) }}>
+            <Text style={{ userSelect: "text", color: ink, fontSize: 14, lineHeight: 24 }}>{r.failure}</Text>
+          </Scroll>
+          <Text style={{ color: muted, fontSize: 14, lineHeight: 23 }}>
+            请关闭其他 FeedLearn 窗口，检查本机目录的写入权限、磁盘空间和旧库的读取权限后重新启动。请保留数据库和同目录的日志文件。
+          </Text>
+        </View>
+      </View>
+    );
+  }
   cleanup(r.feeds.startSchedule());
   const dismiss = () => {
     if (r.notes.deleting().length) r.notes.deleting.set([]);
