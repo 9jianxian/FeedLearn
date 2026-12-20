@@ -1,0 +1,23 @@
+[package]
+name = "feedlearn-pdf-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "probe"
+path = "probe.rs"
+
+[features]
+rust = ["dep:lopdf"]
+pdfium = ["dep:libloading"]
+
+[dependencies]
+lopdf = { version = "0.38", default-features = false, optional = true }
+libloading = { version = "0.8", optional = true }
+
+[profile.release]
+opt-level = "z"
+strip = true

@@ -1,3 +1,10 @@
+import { createTask } from "./features/task";
+import { createNotes } from "./features/notes/notes";
+import { createSearch } from "./features/search/search";
+import { createTransfer } from "./features/backup/transfer";
+import { createStorage } from "./features/backup/storage";
+import { readShelf, type Shelf } from "./features/reader/shelf";
+import { read, reason } from "./features/native";
 import { batch, computed, signal, Picker, openUrl } from "nsh";
 import process from "process";
 import { Notebook } from "feedlearn-native";
@@ -15,15 +22,6 @@ export type Card = {
   later: boolean;
   dismissed: boolean;
   lastRead: number | null;
-};
-type Shelf = { cards: Card[]; current: number | null };
-// Compact bridge payload: documents [id,name,sample], cards
-// [id,documentId,title,trail,flags,lastRead]. Flags: favorite=1, mastered=2, dismissed=4, later=8.
-type IndexShelf = {
-  documents: [number, string, boolean][];
-  subscriptions: number[];
-  cards: [number, number, string, string, number, number | null][];
-  current: number | null;
 };
 type ReviewCounts = {
   added: number;
@@ -76,138 +74,19 @@ type FolderEntry = {
 };
 type FolderScan = { root: string; items: FolderEntry[] };
 type Draft = { name: string; text: string; revision: number; titles: string[] };
-type SearchRow = Pick<Card, "id" | "title" | "name" | "summary">;
-type SearchPage = { page: number; total: number; pages: number; rows: SearchRow[] };
 type FeedRules = { title: string; summary: string; content: string; length: number };
 type Subscription = {
   rules: FeedRules | null;
   id: number; name: string; title: string; host: string; checked: number | null;
   enabled: boolean; error: string | null; count: number;
 };
-type NoteInfo = {
-  id: number; revision: number; name: string; root: string | null; relative: string | null;
-  active: number; archived: number; favorites: number;
-};
-type ImportInfo = { documents: number; cards: number; subscriptions: number; archived: number; favorites: number; current_cards: number };
 type Refresh = { total: number; completed: number; added: number; failed: number };
 export type Mode = "mixed" | "articles" | "notes" | "smart" | "later" | "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
 type Flag = "later" | "favorite" | "mastered" | "dismissed";
 
-const read = <T>(json: string): T => {
-  const result = JSON.parse(json);
-  if (result.error) throw new Error(result.error);
-  return result.value;
-};
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-type DavResult = { ids?: string[]; uploaded?: string; preview?: ImportInfo };
-type DavAccount = "save" | "load" | "forget";
-type DavTask = "list" | "download" | "upload";
-
-function createDav(db: Notebook, preview: (info: ImportInfo) => void, report: (text: string) => void) {
-  const visible = signal(false), busy = signal(false), saved = signal(false);
-  const address = signal(""), user = signal(""), password = signal("");
-  const status = signal(""), error = signal("");
-  const confirm = signal<"upload" | "save" | "forget" | "">("");
-  const ids = signal<string[]>([]);
-  let generation = 0;
-
-  function clear() {
-    generation++;
-    address.set(""); user.set(""); password.set(""); saved.set(false);
-    ids.set([]); confirm.set(""); error.set(""); status.set("");
-    visible.set(false);
-  }
-  function edit(field: "address" | "user" | "password", value: string) {
-    if (busy()) return;
-    if (field !== "password") password.set("");
-    ({ address, user, password })[field].set(value);
-    saved.set(false); ids.set([]); status.set(""); error.set(""); confirm.set("");
-  }
-  const connection = () => JSON.stringify({
-    address: address().trim(), user: user().trim(), password: password(), saved: saved(),
-  });
-  function account(action: DavAccount) {
-    if (busy()) return;
-    error.set(""); status.set(""); confirm.set("");
-    try {
-      const result = read<{ address: string; user: string } | null>(
-        db.davAccount(action, action === "save" ? connection() : ""),
-      );
-      password.set(""); saved.set(action !== "forget");
-      if (result) { address.set(result.address); user.set(result.user); ids.set([]); }
-      if (action === "forget") { address.set(""); user.set(""); ids.set([]); }
-      status.set(action === "forget" ? "已删除本机保存的连接" : action === "save" ? "已保存到 Windows 凭据管理器" : "已载入保存的连接");
-    } catch (e) { error.set(reason(e)); }
-  }
-  function start(action: DavTask, id = "") {
-    if (busy()) return;
-    const token = generation;
-    busy.set(true); error.set(""); confirm.set("");
-    status.set(action === "list" ? "正在读取版本列表…" : action === "upload" ? "正在上传并回读校验…" : "正在下载并校验…");
-    function failed(e: unknown) {
-      busy.set(false); status.set("");
-      if (token === generation) error.set(reason(e));
-      else report(reason(e));
-    }
-    function poll() {
-      try {
-        const result = read<DavResult | null>(db.pollDav());
-        if (!result) { setTimeout(poll, 200); return; }
-        busy.set(false); status.set("");
-        if (token !== generation) {
-          if (result.preview) db.discardJson();
-          if (result.uploaded) report("WebDAV 备份已上传并校验");
-          return;
-        }
-        if (result.ids) {
-          ids.set(result.ids);
-          status.set(result.ids.length ? "共 " + result.ids.length + " 份备份" : "连接成功，目录中没有备份");
-        } else if (result.uploaded) {
-          ids.set([result.uploaded, ...ids()]);
-          status.set("上传和回读校验成功");
-        } else if (result.preview) preview(result.preview);
-      } catch (e) { failed(e); }
-    }
-    try {
-      read(db.startDav(action, connection(), id));
-      setTimeout(poll, 120);
-    } catch (e) { failed(e); }
-  }
-  return { visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, start };
-}
-
 export function createReader(directory = process.dataDir ?? "") {
   const db = new Notebook(directory);
-  function readIndex(): Shelf {
-    // Startup needs identities and states for every card, but only the card on
-    // screen needs its Markdown summary. Keep the rest out of the first frame.
-    const index = read<IndexShelf>(db.index());
-    const feeds = new Set(index.subscriptions);
-    const documents = new Map(index.documents.map((document) => [document[0], document] as const));
-    const shelf: Shelf = {
-      current: index.current,
-      cards: index.cards.map(([id, documentId, title, trail, flags, lastRead]) => {
-        const document = documents.get(documentId);
-        if (!document) throw new Error("笔记索引不完整");
-        return {
-          id,
-          name: document[1],
-          sample: document[2],
-          rss: feeds.has(documentId),
-          title,
-          summary: "",
-          trail,
-          favorite: (flags & 1) !== 0,
-          mastered: (flags & 2) !== 0,
-          later: (flags & 8) !== 0,
-          dismissed: (flags & 4) !== 0,
-          lastRead,
-        };
-      }),
-    };
-    return shelf;
-  }
+  const readIndex = () => readShelf(db);
   let initial: Shelf;
   let initialArchiveCount = 0;
   let initialInterval = 0;
@@ -236,18 +115,10 @@ export function createReader(directory = process.dataDir ?? "") {
   const overlay = signal<
     "notes" | "transfer" | "feeds" | "folder" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >("");
-  const imports = signal<NoteInfo[]>([]);
-  const noteFilter = signal<"all" | "file" | "folder">("all");
-  const noteQuery = signal("");
-  const checkedNotes = signal(new Set<number>());
-  const deleting = signal<NoteInfo[]>([]);
-  const filteredNotes = computed(() => {
-    const type = noteFilter();
-    const text = noteQuery().trim().toLowerCase();
-    return imports().filter(n => (type === "all" || (type === "folder") === !!n.root) &&
-      (!text || (n.name + " " + (n.root ?? "") + " " + (n.relative ?? "")).toLowerCase().includes(text)));
+  const notes = createNotes(db, {
+    overlay, guard, afterRemoval, choose, close, openArchives, openFolders, pick,
+    show: () => { notice.set(""); overlay.set("notes"); },
   });
-  const importInfo = signal<ImportInfo | null>(null);
   const removing = signal<Subscription | null>(null);
   const scheduleOpen = signal(false);
   const interval = signal(initialInterval);
@@ -264,23 +135,17 @@ export function createReader(directory = process.dataDir ?? "") {
   const address = signal("");
   const refreshStatus = signal("");
   const refreshing = signal(false);
-  const dav = createDav(db, info => importInfo.set(info), text => flash(text));
   const article = signal<string | null>(null);
   let refreshTimer: number | undefined;
   const folderPath = signal("");
   const roots = signal<string[]>([]);
-  const scanning = signal(false);
+  const progress = signal<{ completed: number; total: number } | null>(null);
   const scan = signal<FolderScan | null>(null);
   const selectedFiles = signal(new Set<number>());
   const links = signal(new Set<number>());
   const folderItem = signal<number | null>(null);
   const reviewed = signal(new Map<number, { choices: Map<number, number | null>; counts: ReviewCounts }>());
-  let scanTimer: number | undefined;
-  const query = signal("");
-  const page = signal<SearchPage | null>(null);
-  const searching = signal(false);
-  const results = computed(() => page()?.rows ?? []);
-  let searchTimer: number | undefined;
+  const lookup = createSearch(db, () => overlay() === "search", guard);
   const session = signal(new Map<number, { rank: number; reason: string }>());
   const draft = signal<Draft | null>(null);
   const body = signal("");
@@ -371,31 +236,17 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function close() {
     if (overlay() === "feeds" && refreshing() && !background) stopRefresh();
-    if (overlay() === "notes") {
-      deleting.set([]);
-      imports.set([]);
-      checkedNotes.set(new Set());
-      noteQuery.set("");
-      noteFilter.set("all");
-    }
-    if (dav.visible()) dav.clear();
-    if (importInfo()) db.discardJson();
-    importInfo.set(null);
+    if (overlay() === "notes") notes.clear();
+    transfer.clear();
     removing.set(null);
     scheduleOpen.set(false);
     editing.set(null);
     article.set(null);
-    if (overlay() === "search") {
-      clearTimeout(searchTimer);
-      db.cancelSearch();
-      searching.set(false);
-      page.set(null);
-    }
+    if (overlay() === "search") lookup.clear();
     if (scan() || scanning()) resetFolder();
     if (draft()) db.discardPreview();
     resetInspection();
     overlay.set("");
-    query.set("");
     draft.set(null);
     body.set("");
     review.set(null);
@@ -442,45 +293,10 @@ export function createReader(directory = process.dataDir ?? "") {
     byId.set(card.id, read<string>(db.summary(card.id)));
     summaries.set({ byId });
   }
-  function pollSearch() {
-    if (overlay() !== "search") return;
-    guard(() => {
-      const data = read<SearchPage | null>(db.pollSearch());
-      if (!data) {
-        searchTimer = setTimeout(pollSearch, 16);
-        return;
-      }
-      batch(() => {
-        page.set(data);
-        searching.set(false);
-      });
-    });
-  }
-  function setQuery(text: string) {
-    if (overlay() !== "search") return;
-    clearTimeout(searchTimer);
-    db.cancelSearch();
-    query.set(text);
-    page.set(null);
-    searching.set(true);
-    searchTimer = setTimeout(() => guard(() => {
-      read(db.beginSearch(text));
-      pollSearch();
-    }), text ? 120 : 0);
-  }
-  function turnPage(delta: number) {
-    const data = page();
-    if (!data || searching() || data.page + delta < 0 || data.page + delta >= data.pages) return;
-    guard(() => {
-      searching.set(true);
-      read(db.searchPage(data.page + delta));
-      pollSearch();
-    });
-  }
   function search() {
     if (overlay()) return;
     overlay.set("search");
-    setQuery("");
+    lookup.view.setQuery("");
   }
   function choose(which: Mode, name = "", id: number | null = null) {
     let ranked = new Map<number, { rank: number; reason: string }>();
@@ -516,6 +332,15 @@ export function createReader(directory = process.dataDir ?? "") {
         ensureSummary(c);
         read(db.mark(c.id, "resume", true));
       });
+    }
+  }
+  // The visible card is recreated on navigation. Keep throttling in the session.
+  let lastWheel = 0;
+  function wheel(delta: number) {
+    const now = Date.now();
+    if (Math.abs(delta) > 0.3 && now - lastWheel > 340) {
+      lastWheel = now;
+      move(delta > 0 ? 1 : -1);
     }
   }
   function move(step: number) {
@@ -679,9 +504,8 @@ export function createReader(directory = process.dataDir ?? "") {
     }
   }
   function resetFolder() {
-    clearTimeout(scanTimer);
-    db.cancelFolder();
-    scanning.set(false);
+    scanTask.cancel();
+    progress.set(null);
     scan.set(null);
     folderItem.set(null);
     reviewed.set(new Map());
@@ -701,28 +525,30 @@ export function createReader(directory = process.dataDir ?? "") {
     (item.change === "changed" && (!item.counts.conflicts || reviewed().has(index))) ? [index] : []));
   const changeTotal = computed(() => (scan()?.items ?? []).filter((item) =>
     ["added", "changed", "moved"].includes(item.change)).length);
-  function pollFolder() {
-    if (!scanning()) return;
-    guard(() => {
-      const result = read<FolderScan | null | false>(db.pollFolder());
-      if (result === null) {
-        scanTimer = setTimeout(pollFolder, 80);
-        return;
+  const scanTask = createTask<FolderScan | false>({
+    interval: 80, guard,
+    cancel: () => db.cancelFolder(),
+    poll() {
+      const data = read<FolderScan | false | null | { completed: number; total: number }>(db.pollFolder());
+      if (data && "completed" in data) {
+        progress.set(data);
+        return null;
       }
-      scanning.set(false);
+      return data;
+    },
+    done(result) {
+      progress.set(null);
       if (!result) return;
       folderPath.set(result.root);
       scan.set(result);
       selectedFiles.set(new Set(available()));
-    });
-  }
+    },
+  });
+  const scanning = scanTask.busy;
   function scanFolder(path: string) {
-    guard(() => {
-      resetFolder();
-      read(db.scanFolder(path));
-      scanning.set(true);
-      pollFolder();
-    });
+    if (overlay() !== "folder") return;
+    resetFolder();
+    scanTask.run(() => read(db.scanFolder(path)));
   }
   function toggleFile(index: number, link = false) {
     const target = link ? links : selectedFiles;
@@ -785,7 +611,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   const folder = {
-    open: openFolders, path: folderPath, roots, scanning, scan, start: scanFolder,
+    open: openFolders, path: folderPath, roots, scanning, progress, scan, start: scanFolder,
     reset: resetFolder, available, changeTotal, selected: selectedFiles, links, reviewed,
     toggle: toggleFile, review: reviewFile, apply: applyFolder,
     selectAll: () => selectedFiles.set(new Set(selectedFiles().size === available().length ? [] : available())),
@@ -881,51 +707,6 @@ export function createReader(directory = process.dataDir ?? "") {
     if (c) ensureSummary(c);
     notice.set("");
   }
-  function openNotes() {
-    if (overlay()) return;
-    guard(() => {
-      imports.set(read<NoteInfo[]>(db.notes()));
-      notice.set("");
-      overlay.set("notes");
-    });
-  }
-  function selectNote(id: number) {
-    const next = new Set(checkedNotes());
-    if (next.has(id)) next.delete(id); else next.add(id);
-    checkedNotes.set(next);
-  }
-  function deleteNotes() {
-    const list = deleting();
-    if (!list.length || overlay() !== "notes") return;
-    guard(() => {
-      read(db.removeNotes(JSON.stringify(list)));
-      afterRemoval(new Set(list.map(n => n.name)));
-      batch(() => {
-        imports.set(read<NoteInfo[]>(db.notes()));
-        checkedNotes.set(new Set());
-        deleting.set([]);
-        noteQuery.set("");
-        noteFilter.set("all");
-      });
-    });
-  }
-  const allChecked = computed(() => filteredNotes().length > 0 && filteredNotes().every(n => checkedNotes().has(n.id)));
-  const notes = {
-    open: openNotes, imports, query: noteQuery, filter: noteFilter, filtered: filteredNotes,
-    checked: checkedNotes, select: selectNote, deleting, remove: deleteNotes, allChecked,
-    toggleAll: () => {
-      const next = new Set(checkedNotes());
-      for (const n of filteredNotes()) {
-        if (allChecked()) next.delete(n.id); else next.add(n.id);
-      }
-      checkedNotes.set(next);
-    },
-    confirm: () => deleting.set(imports().filter(n => checkedNotes().has(n.id))),
-    read: (note: NoteInfo) => choose("file", note.name),
-    archive: (name = "") => { close(); openArchives(name); },
-    folders: () => { close(); openFolders(); },
-    pick: () => { close(); void pick(); },
-  };
   function removeFeed() {
     const item = removing();
     if (!item || refreshing()) return;
@@ -1076,96 +857,34 @@ export function createReader(directory = process.dataDir ?? "") {
       flash(`已恢复“${card.title}”到“${card.name}”`);
     });
   }
-  async function pickJson() {
-    if (overlay() !== "transfer" || refreshing() || dav.busy()) return;
-    try {
-      const [file] = await Picker.pickFiles({
-        multiple: false, maxSize: 64 * 1024 * 1024,
-        filters: [{ name: "FeedLearn 迁移包", extensions: ["json"] }],
-      });
-      if (!file || overlay() !== "transfer") return;
-      if (!file.file) throw new Error("请选择 64 MiB 以内的 JSON 迁移包");
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.file.arrayBuffer());
-      if (overlay() === "transfer") importInfo.set(read<ImportInfo>(db.previewJson(text)));
-    } catch (e) { notify(reason(e)); }
-  }
-  function restoreJson() {
-    if (!importInfo() || refreshing()) return;
-    guard(() => {
-      const path = read<string>(db.restoreJson());
-      interval.set(0);
-      schedule();
-      const shelf = readIndex();
-      batch(() => {
-        resetCards(shelf.cards);
-        mode.set("feed");
-        source.set("");
-        session.set(new Map());
-        shuffled.set(null);
-        selected.set(shelf.current);
-        archiveCount.set(read<number>(db.archiveCount()));
-        roots.set([]);
-        folderPath.set("");
-        subscriptions.set([]);
-        refreshStatus.set("");
-        address.set("");
-        notice.set("");
-      });
-      const c = current();
-      if (c) ensureSummary(c);
-      notify("恢复完成，自动刷新已关闭。原知识库快照已保存至\n\n" + path);
+  function restored(path: string) {
+    interval.set(0);
+    schedule();
+    const shelf = readIndex();
+    batch(() => {
+      resetCards(shelf.cards);
+      mode.set("feed");
+      source.set("");
+      session.set(new Map());
+      shuffled.set(null);
+      selected.set(shelf.current);
+      archiveCount.set(read<number>(db.archiveCount()));
+      roots.set([]);
+      folderPath.set("");
+      subscriptions.set([]);
+      refreshStatus.set("");
+      address.set("");
+      notice.set("");
     });
+    const c = current();
+    if (c) ensureSummary(c);
+    notify("恢复完成，自动刷新已关闭。原知识库快照已保存至\n\n" + path);
   }
-  const storage = {
-    choice: signal<{path: string; existing: boolean} | null>(null),
-    busy: signal(false),
-    error: signal(""),
-    choose() {
-      if (storage.busy()) return;
-      storage.error.set("");
-      storage.choice.set(null);
-      storage.busy.set(true);
-      function failed(e: unknown) {
-        storage.error.set(reason(e));
-        storage.busy.set(false);
-      }
-      function poll() {
-        try {
-          const result = read<{path: string; existing: boolean} | false | null>(db.storageChoice());
-          if (result === null) { setTimeout(poll, 120); return; }
-          storage.choice.set(result || null);
-          storage.busy.set(false);
-        } catch (e) { failed(e); }
-      }
-      try { read(db.chooseStorage()); poll(); } catch (e) { failed(e); }
-    },
-    confirm() {
-      if (!storage.choice() || storage.busy()) return false;
-      storage.busy.set(true);
-      try {
-        read(db.confirmStorage());
-        return true;
-      } catch (e) {
-        storage.choice.set(null);
-        storage.error.set(reason(e));
-        storage.busy.set(false);
-        return false;
-      }
-    },
-  };
-  const transfer = {
-    directory: db.storagePath(),
+  const storage = createStorage(db);
+  const transfer = createTransfer(db, {
     open: () => { if (!overlay()) overlay.set("transfer"); },
-    info: importInfo, pick: pickJson, restore: restoreJson, dav,
-    busy: () => refreshing() || dav.busy(),
-    copy: () => guard(() => notify("已另存为独立知识库，当前库保持不变\n\n" + read<string>(db.saveImportCopy()))),
-    cancel: () => { db.discardJson(); importInfo.set(null); },
-    exportFile: () => guard(() => notify("已导出 JSON 迁移包，请妥善保管\n\n" + read<string>(db.exportJson()))),
-    backup,
-  };
-  function backup() {
-    guard(() => notify("已创建本地数据库快照\n\n" + read<string>(db.backup())));
-  }
+    active: () => overlay() === "transfer", refreshing, notify, flash, guard, restored,
+  });
   function shuffle() {
     if (mode() === "smart" || mode() === "mixed" || mode() === "articles") return choose(mode());
     if (shuffled()) {
@@ -1193,13 +912,8 @@ export function createReader(directory = process.dataDir ?? "") {
     current,
     index,
     sources,
-    results,
+    ...lookup.view,
     recommendation,
-    page,
-    searching,
-    setQuery,
-    turnPage,
-    query,
     message,
     draft,
     body,
@@ -1224,6 +938,7 @@ export function createReader(directory = process.dataDir ?? "") {
     archiveBody,
     choose,
     move,
+    wheel,
     toggle,
     openDetail,
     close,

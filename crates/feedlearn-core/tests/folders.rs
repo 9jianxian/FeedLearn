@@ -190,3 +190,40 @@ fn revision_change_after_folder_preview_blocks_entire_batch() {
     assert_eq!(db.detail(id).unwrap(), "one");
     assert_eq!(db.archive_count().unwrap(), 0);
 }
+
+#[test]
+fn progress_cancellation_and_retry_never_commit_an_unconfirmed_scan() {
+    use std::sync::atomic::Ordering;
+    let dir = tempdir().unwrap();
+    let mut db = memory();
+    let before = db.export_json().unwrap();
+    fs::write(dir.path().join("a.markdown"), "# A\nbody").unwrap();
+    fs::write(dir.path().join("b.TXT"), "B").unwrap();
+    fs::write(dir.path().join("ignored.pdf"), "not a PDF").unwrap();
+    for stop in [1, 3] {
+        let cancel = AtomicBool::new(false);
+        let result = db.scan_folder_with_progress(dir.path(), &cancel, |n, total| {
+            assert_eq!(total, 3);
+            if n == stop {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        });
+        assert!(matches!(result, Err(Error::Cancelled)));
+        assert!(db.folders().unwrap().is_empty());
+        assert_eq!(db.export_json().unwrap(), before);
+    }
+    let mut events = vec![];
+    let preview = db
+        .scan_folder_with_progress(dir.path(), &RUN, |n, total| events.push((n, total)))
+        .unwrap();
+    assert_eq!(events, [(0, 3), (1, 3), (2, 3), (3, 3)]);
+    assert_eq!(
+        preview
+            .items
+            .iter()
+            .filter(|item| item.change == Added)
+            .count(),
+        2
+    );
+    assert_eq!(db.export_json().unwrap(), before);
+}

@@ -9,7 +9,7 @@ pub use library::{
     ReviewDetail, ReviewItem, SectionView, Shelf,
 };
 pub use library::{feeds, transfer};
-pub use parse::parse;
+pub use parse::{DocumentFormat, MAX_TEXT_BYTES, ParsedDocument, Section, parse, parse_document};
 
 pub type Result<T> = std::result::Result<T, Error>;
 

@@ -15,7 +15,7 @@ use std::{
 };
 
 type Hash = [u8; 32];
-const MAX: u64 = 5 * 1024 * 1024;
+const MAX: u64 = crate::MAX_TEXT_BYTES as u64;
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -133,8 +133,8 @@ fn file_text(path: &Path) -> Result<(String, Hash)> {
 fn filename(relative: &str) -> &str {
     relative.rsplit('/').next().unwrap_or(relative)
 }
-fn is_txt(relative: &str) -> bool {
-    relative.to_ascii_lowercase().ends_with(".txt")
+fn format(relative: &str) -> Option<crate::DocumentFormat> {
+    crate::DocumentFormat::from_extension(relative.rsplit_once('.')?.1)
 }
 
 impl FolderItem {
@@ -221,10 +221,11 @@ fn enumerate(root: &Path, cancel: &AtomicBool) -> Result<Vec<FolderItem>> {
                 }
                 Ok(m) if !m.is_file() => "非常规文件".into(),
                 Ok(_)
-                    if !["md", "markdown", "txt"].iter().any(|ext| {
-                        path.extension()
-                            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
-                    }) =>
+                    if path
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .and_then(crate::DocumentFormat::from_extension)
+                        .is_none() =>
                 {
                     "仅支持 Markdown 和 TXT".into()
                 }
@@ -270,6 +271,16 @@ impl Library {
     }
 
     pub fn scan_folder(&self, root: &Path, cancel: &AtomicBool) -> Result<FolderScan> {
+        self.scan_folder_with_progress(root, cancel, |_, _| {})
+    }
+
+    /// Report the number of inspected entries after discovery, including skips.
+    pub fn scan_folder_with_progress(
+        &self,
+        root: &Path,
+        cancel: &AtomicBool,
+        mut report: impl FnMut(usize, usize),
+    ) -> Result<FolderScan> {
         cancelled(cancel)?;
         check_path(root)?;
         let mut canonical = fs::canonicalize(root)?;
@@ -305,7 +316,9 @@ impl Library {
         }
         let mut seen = HashSet::new();
         let mut frequencies = HashMap::<Hash, usize>::new();
-        for item in &mut items {
+        let total = items.len();
+        for (completed, item) in items.iter_mut().enumerate() {
+            report(completed, total);
             cancelled(cancel)?;
             let key = item.relative.to_ascii_lowercase();
             seen.insert(key.clone());
@@ -324,6 +337,8 @@ impl Library {
                 }
             }
         }
+        report(total, total);
+        cancelled(cancel)?;
         let mut moved = HashSet::new();
         for item in &mut items {
             cancelled(cancel)?;
@@ -334,7 +349,7 @@ impl Library {
             if frequencies[&hash] == 1
                 && let Some([prior]) = by_hash.get(hash.as_slice()).map(Vec::as_slice)
                 && !seen.contains(&prior.relative.to_ascii_lowercase())
-                && is_txt(&prior.relative) == is_txt(&item.relative)
+                && format(&prior.relative) == format(&item.relative)
                 && missing(&canonical.join(&prior.relative))
             {
                 item.change = FileChange::Moved;

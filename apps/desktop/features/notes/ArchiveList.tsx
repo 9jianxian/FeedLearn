@@ -1,0 +1,155 @@
+import { Text, View, List } from "nsh";
+import { Input } from "nsh/base";
+import { Icon } from "../../Art";
+import { StateTags, inlineRow as row, small, box, accent, ink, muted, line } from "../../Ui";
+import type { createReader } from "../../reader";
+
+export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: () => boolean; dismiss: () => void }) {
+  const { r, compact, dismiss } = p;
+  return (
+    <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
+      <Text style={{ fontSize: compact() ? 12 : 13, lineHeight: 20, color: "#64716c" }}>
+        归档保存更新后未匹配的旧卡和旧版本，不是“已隐藏”。归档正文与学习状态均保留，可搜索、查看和恢复。
+      </Text>
+      <Input
+        testID="archive-query"
+        placeholder="搜索归档标题、来源和摘要"
+        value={r.archiveQuery()}
+        onChange={(e) => r.archiveQuery.set(e.value)}
+        style={{
+          fontSize: compact() ? 14 : 16,
+          paddingHorizontal: compact() ? 10 : 12,
+          height: compact() ? 38 : 42,
+          borderWidth: 1,
+          borderColor: line,
+          borderRadius: 7,
+          backgroundColor: "#f5f7f5",
+          color: ink,
+        }}
+      />
+      <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
+        <View
+          testID="archive-source-all"
+          role="button"
+          accessibilityLabel="全部来源"
+          onPress={() => r.archiveSource.set("")}
+          style={{
+            paddingHorizontal: 9,
+            paddingVertical: 5,
+            borderRadius: 7,
+            borderWidth: 1,
+            borderColor: r.archiveSource() === "" ? accent : line,
+            backgroundColor: r.archiveSource() === "" ? "#e6f1eb" : "#ffffff",
+            cursor: "pointer",
+          }}
+        >
+          <Text style={{ fontSize: compact() ? 12 : 13, color: r.archiveSource() === "" ? accent : "#36433f" }}>
+            {"全部 " + r.archives().length}
+          </Text>
+        </View>
+        {r.archiveSources().map((source, i) => (
+          <View
+            testID={"archive-source-" + i}
+            role="button"
+            accessibilityLabel={"筛选来源：" + source.name}
+            onPress={() => r.archiveSource.set(source.name)}
+            style={{
+              maxWidth: compact() ? 190 : 270,
+              paddingHorizontal: 9,
+              paddingVertical: 5,
+              borderRadius: 7,
+              borderWidth: 1,
+              borderColor: r.archiveSource() === source.name ? accent : line,
+              backgroundColor: r.archiveSource() === source.name ? "#e6f1eb" : "#ffffff",
+              cursor: "pointer",
+            }}
+          >
+            <Text
+              style={{
+                fontSize: compact() ? 12 : 13,
+                color: r.archiveSource() === source.name ? accent : "#36433f",
+                numberOfLines: 1,
+              }}
+            >
+              {source.name + " " + source.count}
+            </Text>
+          </View>
+        ))}
+      </View>
+      <Text style={small}>{r.archiveResults().length + " 张归档卡片"}</Text>
+      {r.archives().length === 0 ? (
+        <View testID="archive-empty" style={{ flex: 1, ...box, gap: 12, cursor: "default" }}>
+          <Icon name="archive" size={34} color={muted} />
+          <Text style={{ fontSize: compact() ? 16 : 18, fontWeight: "600", color: ink }}>
+            还没有归档卡片
+          </Text>
+          <Text style={{ ...small, textAlign: "center", lineHeight: 21 }}>
+            更新后未匹配的旧卡会保存在这里，可查看原文或恢复。
+          </Text>
+        </View>
+      ) : r.archiveResults().length === 0 ? (
+        <View testID="archive-no-results" style={{ flex: 1, ...box, gap: 10, cursor: "default" }}>
+          <Text style={{ fontSize: compact() ? 15 : 17, fontWeight: "600", color: ink }}>
+            没有匹配的归档卡片
+          </Text>
+          <Text style={small}>可以换一个关键词或来源。</Text>
+          <View
+            testID="archive-clear"
+            role="button"
+            accessibilityLabel="清除归档筛选"
+            onPress={() => {
+              r.archiveQuery.set("");
+              r.archiveSource.set("");
+            }}
+            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: "#e6f1eb", cursor: "pointer" }}
+          >
+            <Text style={{ color: accent, fontSize: compact() ? 13 : 14 }}>清除筛选</Text>
+          </View>
+        </View>
+      ) : (
+        <List each={r.archiveResults()} style={{ flex: 1 }} estimatedItemSize={compact() ? 64 : 76}>
+          {(item) => (
+            <View
+              testID={"archive-item-" + item().id}
+              role="button"
+              accessibilityLabel={"查看归档：" + item().title}
+              onPress={() => r.openArchived(item().id)}
+              hoverStyle={{ backgroundColor: "#eef3f0" }}
+              style={{
+                height: compact() ? 64 : 76,
+                gap: 4,
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                justifyContent: "center",
+                borderRadius: 8,
+                cursor: "pointer",
+              }}
+            >
+              <View style={{ ...row, gap: 8 }}>
+                <Text style={{ flex: 1, fontSize: compact() ? 13 : 14, fontWeight: "600", color: ink, numberOfLines: 1 }}>
+                  {item().title}
+                </Text>
+                <Text style={small}>查看 ›</Text>
+              </View>
+              <Text style={{ ...small, fontSize: compact() ? 11 : 12, numberOfLines: 1 }}>
+                {item().name + (item().trail ? "  /  " + item().trail : "")}
+              </Text>
+              <StateTags card={item()} />
+            </View>
+          )}
+        </List>
+      )}
+      <View style={{ ...row, justifyContent: "flex-end" }}>
+        <View
+          testID="archive-close"
+          role="button"
+          accessibilityLabel="关闭归档管理"
+          onPress={dismiss}
+          style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: 16, borderRadius: 7, backgroundColor: "#eef3f0", cursor: "pointer" }}
+        >
+          <Text style={{ fontSize: compact() ? 13 : 14, color: "#36433f" }}>关闭</Text>
+        </View>
+      </View>
+    </View>
+  );
+}

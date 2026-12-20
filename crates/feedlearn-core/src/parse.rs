@@ -10,72 +10,110 @@ pub struct Section {
     pub body: String,
 }
 
-pub fn parse(name: &str, text: &str) -> Result<Vec<Section>> {
+pub const MAX_TEXT_BYTES: usize = 5 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DocumentFormat {
+    Markdown,
+    PlainText,
+}
+
+impl DocumentFormat {
+    pub fn from_extension(ext: &str) -> Option<Self> {
+        if ext.eq_ignore_ascii_case("txt") {
+            Some(Self::PlainText)
+        } else if ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown") {
+            Some(Self::Markdown)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ParsedDocument {
+    pub format: DocumentFormat,
+    pub sections: Vec<Section>,
+}
+
+/// Text formats share validation and normalization. Binary extractors can
+/// produce the same section model without decoding the source file as UTF-8.
+pub fn parse_document(name: &str, text: &str) -> Result<ParsedDocument> {
     if name.trim().is_empty() || name.chars().count() > 240 || name.contains(['/', '\\', '\0']) {
         return Err(Error::Name);
     }
-    if text.len() > 5 * 1024 * 1024 || text.contains('\0') {
+    if text.len() > MAX_TEXT_BYTES || text.contains('\0') {
         return Err(Error::InvalidFile);
     }
     let (stem, ext) = name.rsplit_once('.').ok_or(Error::Name)?;
+    let format = DocumentFormat::from_extension(ext).ok_or(Error::Name)?;
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
-    let mut cards = Vec::new();
-    match ext.to_ascii_lowercase().as_str() {
-        "md" | "markdown" => {
-            let mut path: Vec<(u8, String)> = Vec::new();
-            let mut start = 0;
-            let mut events =
-                Parser::new_ext(&text, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS)
-                    .into_offset_iter();
-            let mut depth = 0;
-            while let Some((event, range)) = events.next() {
-                match event {
-                    Event::Start(Tag::Heading { level, .. }) if depth == 0 => {
-                        add(&mut cards, stem, &path, &text[start..range.start])?;
-                        let mut heading = String::new();
-                        start = range.end;
-                        for (part, span) in events.by_ref() {
-                            match part {
-                                Event::End(TagEnd::Heading(_)) => {
-                                    start = span.end;
-                                    break;
-                                }
-                                Event::Text(s) | Event::Code(s) => heading.push_str(&s),
-                                _ => {}
-                            }
-                        }
-                        path.retain(|(old, _)| *old < level as u8);
-                        let heading = heading.trim();
-                        path.push((
-                            level as u8,
-                            if heading.is_empty() { stem } else { heading }.to_owned(),
-                        ));
-                    }
-                    Event::Start(_) => depth += 1,
-                    Event::End(_) => depth -= 1,
-                    _ => {}
-                }
-            }
-            add(&mut cards, stem, &path, &text[start..])?;
-        }
-        "txt" => {
-            let mut paragraph = Vec::new();
-            for line in text.lines().chain(std::iter::once("")) {
-                if !line.trim().is_empty() {
-                    paragraph.push(line);
-                } else if let Some(first) = paragraph.first() {
-                    let title = first.trim().chars().take(36).collect::<String>();
-                    add(&mut cards, &title, &[], &paragraph.join("\n"))?;
-                    paragraph.clear();
-                }
-            }
-        }
-        _ => return Err(Error::Name),
+    let mut sections = Vec::new();
+    match format {
+        DocumentFormat::Markdown => markdown(stem, &text, &mut sections)?,
+        DocumentFormat::PlainText => plain_text(&text, &mut sections)?,
     }
-    if cards.is_empty() {
+    if sections.is_empty() {
         return Err(Error::Empty);
     }
-    Ok(cards)
+    Ok(ParsedDocument { format, sections })
+}
+
+/// Compatibility entry point for callers that only need the sections.
+pub fn parse(name: &str, text: &str) -> Result<Vec<Section>> {
+    Ok(parse_document(name, text)?.sections)
+}
+
+fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>) -> Result<()> {
+    let mut path: Vec<(u8, String)> = Vec::new();
+    let mut start = 0;
+    let mut events = Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS)
+        .into_offset_iter();
+    let mut depth = 0;
+    while let Some((event, range)) = events.next() {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) if depth == 0 => {
+                add(cards, stem, &path, &text[start..range.start])?;
+                let mut heading = String::new();
+                start = range.end;
+                for (part, span) in events.by_ref() {
+                    match part {
+                        Event::End(TagEnd::Heading(_)) => {
+                            start = span.end;
+                            break;
+                        }
+                        Event::Text(s) | Event::Code(s) => heading.push_str(&s),
+                        _ => {}
+                    }
+                }
+                path.retain(|(old, _)| *old < level as u8);
+                let heading = heading.trim();
+                path.push((
+                    level as u8,
+                    if heading.is_empty() { stem } else { heading }.to_owned(),
+                ));
+            }
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth -= 1,
+            _ => {}
+        }
+    }
+    add(cards, stem, &path, &text[start..])?;
+    Ok(())
+}
+
+fn plain_text(text: &str, cards: &mut Vec<Section>) -> Result<()> {
+    let mut paragraph = Vec::new();
+    for line in text.lines().chain(std::iter::once("")) {
+        if !line.trim().is_empty() {
+            paragraph.push(line);
+        } else if let Some(first) = paragraph.first() {
+            let title = first.trim().chars().take(36).collect::<String>();
+            add(cards, &title, &[], &paragraph.join("\n"))?;
+            paragraph.clear();
+        }
+    }
+    Ok(())
 }
 
 fn add(cards: &mut Vec<Section>, fallback: &str, path: &[(u8, String)], body: &str) -> Result<()> {

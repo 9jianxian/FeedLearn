@@ -318,7 +318,7 @@ impl Notebook {
         )
     }
 
-    /// Return null while scanning, false on cancel or the completed preview.
+    /// Return null while discovering, counts while inspecting, false on cancel or the preview.
     pub fn poll_folder(&mut self) -> String {
         self.folder.poll()
     }

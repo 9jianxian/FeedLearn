@@ -419,3 +419,19 @@ test("WebDAV requires confirmation and rejects insecure addresses before sending
   await app.press("id:close");
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
 });
+
+test("search close and reopen discards the previous session", async () => {
+  const app = await open("./App.tsx", { width: 890, height: 660 });
+  await app.press("id:search");
+  await app.waitFor("id:query");
+  await app.type("id:query", "不会命中的旧查询");
+  await app.press("id:close");
+  await app.wait(350);
+  await app.press("id:search");
+  await app.waitFor("id:query");
+  expect(app.value("id:query")).toBe("");
+  await app.type("id:query", "费曼学习法");
+  await app.waitFor("1 张匹配的卡片");
+  await app.wait(200);
+  expect(app.texts()).toContain("1 张匹配的卡片");
+});

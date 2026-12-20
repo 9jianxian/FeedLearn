@@ -8,6 +8,7 @@
 2. 检查 `git status --short --branch`、`git remote -v`、`git log -3 --oneline`。保留他人的未提交改动。项目远端为 `https://github.com/9jianxian/FeedLearn.git`，默认分支为 `main`。
 3. 按可独立验收的任务组织工作。相关小改动集中完成、一起验证、一次提交。多个任务可共享覆盖它们的测试结果。
 4. [原始 2.0 提案](FeedLearn.md) 保留作历史资料和解析测试输入。3.0 规格集中在 [docs](docs/README.md)，版本号与应用版本分别维护。
+5. 拆分模块、新增解析器或调整跨层接口时，对照[当前技术架构](docs/02-技术架构设计.md)和[目标架构与演进规划](docs/11-目标架构与演进规划.md)的相关章节。长期设想不扩大本轮任务范围。
 
 ## 开发分工
 
@@ -17,7 +18,7 @@
 ## 改动边界
 
 - Rust 内核位于 `crates/feedlearn-core`。禁止引入 UI、网络和操作系统窗口依赖。解析规则、数据一致性、迁移及备份测试在这里完成。
-- 桥接位于 `apps/desktop/ext/feedlearn-native`，只负责类型转换、目录初始化和调用内核。TSX 通过 `reader.ts` 访问接口。检查真实的 NSH 类型声明，避免套用浏览器 DOM 或 React 的写法。
+- 桥接位于 `apps/desktop/ext/feedlearn-native`，只负责类型转换、目录初始化和调用内核。TSX 通过 `reader.ts` 装配的功能模块访问接口，视图不直接调用原生类。检查真实的 NSH 类型声明，避免套用浏览器 DOM 或 React 的写法。
 - 保留 `Cargo.lock` 和 `nsh.lock`。不同框架或存储方案的变更应在 [决策记录](docs/decisions/README.md) 中写明证据、影响和回退方式。
 - 数据库变更添加新迁移。已发布迁移保持不变。用旧库副本验证升级、失败回退和重新打开。不要直接复制在线 WAL 主文件充当备份。
 - 禁止回写用户原笔记、自动上报内容或把私人样本放进测试。外部图片、链接、HTML 的处理遵守 [导入规范](docs/07-文档解析规范.md)。

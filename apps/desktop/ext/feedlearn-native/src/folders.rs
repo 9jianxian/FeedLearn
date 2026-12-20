@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, TryRecvError},
     },
 };
@@ -11,7 +11,14 @@ use std::{
 type ScanResult = Result<Option<FolderScan>, String>;
 
 #[derive(Default)]
+struct Progress {
+    completed: AtomicUsize,
+    total: AtomicUsize,
+}
+
+#[derive(Default)]
 pub(super) struct Worker {
+    progress: Arc<Progress>,
     running: Option<(Arc<AtomicBool>, Receiver<ScanResult>)>,
     pub ready: Option<FolderScan>,
 }
@@ -28,6 +35,9 @@ impl Worker {
         self.clear();
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
+        // Detached cancelled workers can only update their own counters.
+        self.progress = Arc::default();
+        let progress = self.progress.clone();
         let (send, receive) = mpsc::channel();
         std::thread::Builder::new()
             .name("folder-scan".into())
@@ -38,8 +48,15 @@ impl Worker {
                     } else {
                         Some(PathBuf::from(path))
                     };
-                    root.map(|root| reader.scan_folder(&root, &flag).map_err(|e| e.to_string()))
-                        .transpose()
+                    root.map(|root| {
+                        reader
+                            .scan_folder_with_progress(&root, &flag, |completed, total| {
+                                progress.total.store(total, Ordering::Relaxed);
+                                progress.completed.store(completed, Ordering::Release);
+                            })
+                            .map_err(|e| e.to_string())
+                    })
+                    .transpose()
                 })();
                 let _ = send.send(result);
             })
@@ -53,7 +70,14 @@ impl Worker {
             return super::reply::<bool>(Ok(false));
         };
         let result = match receiver.try_recv() {
-            Err(TryRecvError::Empty) => return super::reply::<Option<bool>>(Ok(None)),
+            Err(TryRecvError::Empty) => {
+                let completed = self.progress.completed.load(Ordering::Acquire);
+                let total = self.progress.total.load(Ordering::Relaxed);
+                if total == 0 {
+                    return super::reply::<Option<bool>>(Ok(None));
+                }
+                return super::reply(Ok(serde_json::json!({"completed":completed,"total":total})));
+            }
             Err(TryRecvError::Disconnected) => Err("目录扫描意外停止".into()),
             Ok(result) => result,
         };

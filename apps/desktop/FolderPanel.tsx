@@ -16,7 +16,9 @@ export function FolderPanel(p: { folder: Folder }) {
     <View style={{ flex: 1, gap: 12 }}>
       {f.scanning() ? (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 16 }}>
-          <Text style={{ color: ink, fontSize: 17 }}>正在准备文件夹预览…</Text>
+          <Text style={{ color: ink, fontSize: 17 }}>
+            {f.progress() ? "正在检查文件 " + f.progress()!.completed + " / " + f.progress()!.total : "正在准备文件夹预览…"}
+          </Text>
           <Text style={hint}>只读扫描，确认前不会改动知识库。</Text>
           <View testID="folder-stop" role="button" onPress={f.reset} style={button}>
             <Text style={{ color: accent }}>取消扫描</Text>

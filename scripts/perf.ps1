@@ -35,6 +35,7 @@ if (Test-Path "$source/.nsh/rust/Cargo.lock") {
     $null = New-Item -ItemType Directory -Path "$dir/.nsh/rust"
     Copy-Item "$source/.nsh/rust/Cargo.lock" "$dir/.nsh/rust/"
 }
+Copy-Item "$source/features" "$dir/features" -Recurse
 Copy-Item "$source/reader.ts" "$dir/implementation.ts"
 Copy-Item "$PSScriptRoot/bench/$scenario.test.tsx" "$dir/bench/"
 if ($scenario -eq 'Walk') { Copy-Item "$PSScriptRoot/bench/Walk.tsx" "$dir/bench/" }
@@ -53,7 +54,7 @@ $picker = if ($scenario -eq 'Visual') {
 } else { '' }
 @"
 import { createReader as create } from './implementation';
-export type { Mode } from './implementation';
+export type { Mode, ReviewItem, Card } from './implementation';
 export const createReader = () => {
   const reader = create($location);
   $picker
