@@ -4,7 +4,7 @@
 
 FeedLearn 是一款本地优先的 Windows 桌面阅读器。选择本地文件夹或一份 Markdown、纯文本笔记，先检查切分结果，再逐张浏览。需要时打开全文，读到有用的内容就收藏。没有账号、打卡或必须完成的复习队列。
 
-当前为 **0.5.2 开发预览**。这是源码仓库，尚未发布正式安装包。验证情况见 [进度记录](PROGRESS.md)。
+当前为 **0.5.3 开发预览**。这是源码仓库，尚未发布正式安装包。验证情况见 [进度记录](PROGRESS.md)。
 
 ![FeedLearn Windows 预览版，左侧是阅读导航与管理入口，顶部切换阅读范围，中央为笔记卡片](docs/images/reader.png)
 
@@ -95,6 +95,13 @@ FeedLearn 是一款本地优先的 Windows 桌面阅读器。选择本地文件�
 - 快照包含私人笔记正文、目录路径和阅读状态，未加密。请单独保管。恢复流程见 [数据库设计与恢复](docs/03-数据库设计.md)。
 - 搜索按连续文本匹配，最多 512 个字符。目录监控、PDF、WebDAV、移动端还未交付。
 
+## Windows 首次使用
+
+- 窗口最小化后会隐藏到通知区域，已启用的自动刷新继续运行。单击托盘图标或再次启动应用恢复窗口。右键托盘可打开或退出，关闭窗口会退出。不会自行添加开机启动。
+- 如果提示“无法打开知识库”，先关闭其他版本，再点 **选择数据目录**。建议选择当前用户可写、非共享且空间充足的本地专用文件夹，如 `V:\FeedLearnData`。确认路径后点 **迁移并重启**。程序会优先迁移已有的 0.5.2 本机库，找不到该目录时再检查旧库。
+- 选定目录下已有 `library\feedlearn.db` 时，界面会改为 **打开并重启**，直接使用已有库，两个库不会合并。也可以直接选择含主库的 `library` 子目录。
+- **升级请保留 EXE 旁的 `FeedLearn-*.local` 文件**。它只保存所选目录，按 Windows 用户配置区分。切换标准版、精简版或升级到不同目录时，将此文件随程序一起带过去。不要公开分享该文件，也不要使用陌生来源的位置配置。原库及备份不会随 EXE 移动。
+
 ## 从源码运行
 
 Windows x64 开发环境需要 Git、Rust stable、可用的原生编译工具和 [Native Shell 0.10.1](https://nsh.dev/docs/installation/)。普通安装使用 Rust MSVC、Visual Studio C++ 生成工具和 Windows SDK。本机可选的便携工具链由 [local.ps1](scripts/local.ps1) 识别。工具链和缓存不随仓库分发。
@@ -119,7 +126,7 @@ Windows x64 开发环境需要 Git、Rust stable、可用的原生编译工具�
 .\scripts\verify.ps1 release                       # 完整回归、双包构建、隔离启动
 ```
 
-关闭正在运行的 FeedLearn 后再执行 `release`。标准版 `FeedLearn-0.5.2-windows.zip` 和实验性精简版 `FeedLearn-0.5.2-windows-compact.zip` 保存在 `release/`。任选一个包解压到空目录，保留 `nsh` 资源目录，再运行 `FeedLearn.exe`。同一版本的两个包共用本机知识库。预览包未签名，Windows SmartScreen 可能提示无法识别发布者。构建及排错详见 [构建与发布](docs/10-构建与发布.md)。
+关闭正在运行的 FeedLearn 后再执行 `release`。标准版 `FeedLearn-0.5.3-windows.zip` 和实验性精简版 `FeedLearn-0.5.3-windows-compact.zip` 保存在 `release/`。任选一个包解压到空目录，保留 `nsh` 资源目录，再运行 `FeedLearn.exe`。两个包默认共用本机知识库，自选路径按上文保留配置。预览包未签名，Windows SmartScreen 可能提示无法识别发布者。构建及排错详见 [构建与发布](docs/10-构建与发布.md)。
 
 ## 参与开发
 

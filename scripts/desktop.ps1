@@ -28,7 +28,20 @@ switch ($Action) {
             $env:CARGO_PROFILE_RUNNER_LTO="fat"
             $env:CARGO_PROFILE_RUNNER_CODEGEN_UNITS="1"
             $env:CARGO_PROFILE_RUNNER_OPT_LEVEL="z"
-            cargo build --manifest-path $manifest --target-dir $target --locked --profile runner --no-default-features --features js,svg,highlight
+            # The compact launcher skips NSH's packaging step. Link the same
+            # multi-resolution icon as Windows resource 1 into this binary too.
+            $icon = (Get-Item '.nsh/out/FeedLearn/nsh/icon.ico').FullName.Replace('\','/')
+            $rc = "$target/FeedLearn.rc"
+            $null = New-Item -ItemType Directory -Force $target
+            "1 ICON `"$icon`"" | Set-Content -LiteralPath $rc -Encoding utf8NoBOM
+            $resource = Join-Path (Get-Item $target).FullName 'FeedLearn.res'
+            if ((rustc -vV) -match '^host: .*windows-gnu') {
+                windres.exe -i $rc -O coff -o $resource
+            } else {
+                rc.exe /nologo "/fo$resource" $rc
+            }
+            if ($LASTEXITCODE) { throw 'Failed to compile Windows icon' }
+            cargo rustc --manifest-path $manifest --target-dir $target --locked --profile runner --no-default-features --features js,svg,highlight -- -C "link-arg=$resource"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         } finally {
             $env:CARGO_PROFILE_RUNNER_LTO = $oldLto
@@ -36,27 +49,7 @@ switch ($Action) {
             $env:CARGO_PROFILE_RUNNER_OPT_LEVEL = $oldOpt
         }
 
-        $version = (Get-Content "$dir/nsh.json" -Raw | ConvertFrom-Json).version
-        $output = New-Item -ItemType Directory -Force release
-        $zip = Join-Path $output.FullName "FeedLearn-$version-windows-compact.zip"
-        $files = @{
-            "FeedLearn.exe" = "$target/runner/nsh-app-feedlearn-native-windows-app.exe"
-            "nsh/app.json" = ".nsh/out/FeedLearn/nsh/app.json"
-            "nsh/bundle.nshc" = ".nsh/out/FeedLearn/nsh/bundle.nshc"
-        }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $temp = Join-Path $output.FullName "$([guid]::NewGuid()).zip"
-        $archive = [IO.Compression.ZipFile]::Open($temp, 'Create')
-        try {
-            foreach ($entry in $files.GetEnumerator()) {
-                $source = (Get-Item -LiteralPath $entry.Value).FullName
-                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $source, $entry.Key) | Out-Null
-            }
-        } finally {
-            $archive.Dispose()
-        }
-        Move-Item -LiteralPath $temp -Destination $zip -Force
-        Get-FileHash $zip -Algorithm SHA256
+        & "$PSScriptRoot/archive-compact.ps1"
     }
 }
 exit $LASTEXITCODE

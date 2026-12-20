@@ -45,9 +45,4 @@ export function Icon(props: { name: Glyph; color: string; size?: number }) {
     />
   );
 }
-export const logo = uri(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
-<rect width="40" height="40" rx="9" fill="#166457"/>
-<path d="M10 14L25 8l6 3-15 6z" fill="#fff"/>
-<path d="M10 15l6 3v14l-6-3z" fill="#9ad6bd"/>
-<path d="M17 18l14-6v6l-14 6zM17 26l9-4v6l-9 4z" fill="white"/>
-</svg>`);
+export { default as logo } from "./icon.svg";

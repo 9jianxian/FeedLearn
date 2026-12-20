@@ -36,13 +36,34 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     } elseif (Get-Process -Name FeedLearn -ErrorAction SilentlyContinue) {
         throw 'Close FeedLearn before running the single-instance smoke test.'
     }
+    $icon = Get-Item (Join-Path $exe.DirectoryName 'nsh/icon.ico')
+    if (!$icon.Length) { throw 'Missing application icon' }
+    $svg = Join-Path $exe.DirectoryName 'nsh/assets/icon.svg'
+    if (!(Test-Path -LiteralPath $svg) -or (Get-FileHash $svg).Hash -ne (Get-FileHash 'apps/desktop/icon.svg').Hash) {
+        throw "Missing or mismatched app artwork in $zip"
+    }
     $signature = Get-AuthenticodeSignature -LiteralPath $exe.FullName
     Write-Host "Authenticode $($signature.Status)"
     if ($signature.Status -notin 'Valid','NotSigned') { throw "Invalid EXE signature in $zip" }
-    foreach ($scenario in 'fresh','migrated') {
+    if (Get-ChildItem -LiteralPath $exe.DirectoryName -Filter 'FeedLearn-*.local') {
+        throw 'A package must never contain a personal library location'
+    }
+    foreach ($scenario in 'fresh','migrated','selected') {
         $roaming = New-Item -ItemType Directory -Path "$dir/$scenario/roaming"
         $local = New-Item -ItemType Directory -Path "$dir/$scenario/local"
         $db = Join-Path $local.FullName "$launchId/library/feedlearn.db"
+        $defaultDb = $db
+        if ($scenario -eq 'selected') {
+            # Simulate a restart with a user-confirmed location from the picker.
+            $chosen = (New-Item -ItemType Directory -Path "$dir/用户选择").FullName
+            $null = New-Item -ItemType Directory -Path "$chosen/library"
+            $db = Join-Path $chosen 'library/feedlearn.db'
+            cargo run --quiet --locked -p feedlearn-core --example check_smoke -- $db --seed-legacy
+            if ($LASTEXITCODE -or (Test-Path "$db-wal")) { throw 'Failed to seed chosen profile' }
+            $bytes = [Text.Encoding]::UTF8.GetBytes($launchId + $env:USERPROFILE)
+            $tag = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,16).ToLowerInvariant()
+            $chosen | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $exe.DirectoryName "FeedLearn-$tag.local") -Encoding utf8NoBOM
+        }
         $legacy = Join-Path $roaming.FullName $launchId
         $old = Join-Path $legacy 'feedlearn.db'
         $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -73,6 +94,9 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
                     Start-Sleep -Milliseconds 150
                 }
                 if ($proc.WaitForExit(1500) -or !(Test-Path -LiteralPath $db)) { throw "Startup failed for $zip" }
+                if ($scenario -eq 'selected' -and (!(Test-Path "$db-wal") -or (Test-Path $defaultDb))) {
+                    throw "Saved library was not opened in $zip"
+                }
                 $proc.Refresh()
                 $shutdown = 'normal'
                 if ($proc.MainWindowHandle -eq [IntPtr]::Zero) {
@@ -96,7 +120,8 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
         if ($scenario -eq 'migrated' -and $before -ne (Get-FileHash -LiteralPath $old).Hash) {
             throw 'Legacy database changed during startup'
         }
-        cargo run --quiet --locked -p feedlearn-core --example check_smoke -- $db "--$scenario"
+        $expected = if ($scenario -eq 'fresh') { '--fresh' } else { '--migrated' }
+        cargo run --quiet --locked -p feedlearn-core --example check_smoke -- $db $expected
         if ($LASTEXITCODE) { throw "Database check failed for $zip ($scenario)" }
         Write-Host "Startup verified in $dir ($scenario, $shutdown)"
     }

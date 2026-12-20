@@ -29,7 +29,7 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $data)) {
 
 # Stage the unmodified UI, reader and native extension at the same depth as
 # apps/desktop. Only the test entry point supplies an isolated database path.
-Copy-Item "$source/nsh.json","$source/nsh.lock","$source/App.tsx","$source/FolderPanel.tsx","$source/FeedPanel.tsx","$source/NotesPanel.tsx","$source/Ui.tsx","$source/Art.tsx","$source/tsconfig.json" $dir
+Copy-Item "$source/icon.svg","$source/nsh.json","$source/nsh.lock","$source/App.tsx","$source/FolderPanel.tsx","$source/FeedPanel.tsx","$source/NotesPanel.tsx","$source/Ui.tsx","$source/Art.tsx","$source/tsconfig.json" $dir
 Copy-Item "$source/$ext/Cargo.toml","$source/$ext/Cargo.lock","$source/$ext/src" "$dir/$ext" -Recurse
 if (Test-Path "$source/.nsh/rust/Cargo.lock") {
     $null = New-Item -ItemType Directory -Path "$dir/.nsh/rust"

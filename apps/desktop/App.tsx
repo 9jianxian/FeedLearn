@@ -2,9 +2,10 @@ import { FeedPanel, TransferPanel } from "./FeedPanel";
 import { FolderPanel } from "./FolderPanel";
 import { cleanup, computed, fontScale, Image, keymap, List, mount, Scroll, Text, View, windowSize } from "nsh";
 import { Dialog, Input, TextView } from "nsh/base";
-import { Window } from "nsh/desktop";
+import { Application, Tray, Window } from "nsh/desktop";
+import process from "process";
 import { NotesPanel } from "./NotesPanel";
-import { accent, ink, muted, line } from "./Ui";
+import { accent, ink, muted, line, Button, hint } from "./Ui";
 import { Icon, logo, type Glyph } from "./Art";
 import { createReader, type Mode, type ReviewItem } from "./reader";
 
@@ -100,16 +101,40 @@ const changeColors: Record<string, { color: string; background: string }> = {
 function Reader() {
   const r = createReader();
   if (r.failure) {
+    const storage = r.storage;
     return (
-      <View testID="storage-error" style={{ flex: 1, backgroundColor: "#fafbf9", ...box, cursor: "default", padding: 32 }}>
-        <View style={{ width: 640, maxHeight: windowSize().height - 90, gap: 18 }}>
-          <Text style={{ fontSize: 23, fontWeight: "600", color: ink }}>无法打开知识库</Text>
-          <Scroll style={{ height: Math.min(190, windowSize().height * 0.34) }}>
-            <Text style={{ userSelect: "text", color: ink, fontSize: 14, lineHeight: 24 }}>{r.failure}</Text>
+      <View testID="storage-error" style={{ flex: 1, backgroundColor: "#fafbf9", alignItems: "center", justifyContent: "center", padding: 32 }}>
+        <View style={{ width: 660, height: Math.min(450, windowSize().height - 80), gap: 18 }}>
+          <View style={{ ...row, gap: 12 }}>
+            <Image src={logo} style={{ width: 32, height: 32 }} />
+            <Text style={{ fontSize: 23, fontWeight: "600", color: ink }}>无法打开知识库</Text>
+          </View>
+          <Scroll style={{ flex: 1 }}>
+            <View style={{ gap: 15 }}>
+              <Text style={{ ...hint, userSelect: "text", lineHeight: 22 }}>{r.failure}</Text>
+              <View style={{ height: 1, backgroundColor: line }} />
+              <Text style={{ fontSize: 16, fontWeight: "600", color: ink }}>
+                {storage.choice() ? "确认知识库位置" : "选择一个可读写的本地文件夹"}
+              </Text>
+              <Text style={{ fontSize: 14, lineHeight: 23, color: ink }}>
+                {storage.choice()?.existing
+                  ? "此位置已有知识库。确认后直接打开它，不合并或覆盖原库。"
+                  : "请选择专用文件夹。应用会在其中创建 library 子目录，校验迁移副本后才切换。原库保持不变，无法读取时会停止。"}
+              </Text>
+              <Text style={hint}>位置会保存到程序旁的 FeedLearn-*.local 文件。升级时请保留它。</Text>
+              {storage.choice() ? <Text style={{ ...hint, color: accent, userSelect: "text" }}>{storage.choice()?.path}</Text> : null}
+              {storage.error() ? <Text style={{ ...hint, color: "#a83228", userSelect: "text" }}>{storage.error()}</Text> : null}
+            </View>
           </Scroll>
-          <Text style={{ color: muted, fontSize: 14, lineHeight: 23 }}>
-            请关闭其他 FeedLearn 窗口，检查本机目录的写入权限、磁盘空间和旧库的读取权限后重新启动。请保留数据库和同目录的日志文件。
-          </Text>
+          <View style={{ ...row, gap: 10 }}>
+            <Button id="choose-storage" label={storage.busy() ? "正在处理…" : storage.choice() ? "重新选择" : "选择数据目录"}
+              primary={!storage.choice()} disabled={storage.busy()} press={storage.choose} />
+            {storage.choice() ? <Button id="confirm-storage" primary disabled={storage.busy()}
+              label={storage.choice()?.existing ? "打开并重启" : "迁移并重启"}
+              press={() => { if (storage.confirm()) Application.restart(); }} /> : null}
+            <View style={{ flex: 1 }} />
+            <Button id="retry-storage" label="重新启动" disabled={storage.busy()} press={() => Application.restart()} />
+          </View>
         </View>
       </View>
     );
@@ -1370,13 +1395,39 @@ function Reader() {
   );
 }
 
-mount(() => (
-  <Window
-    id="main"
-    title="FeedLearn"
-    defaultSize={{ width: 1120, height: 800 }}
-    minSize={{ width: 890, height: 660 }}
-  >
-    {Reader}
-  </Window>
-));
+function showReader() {
+  const reader = Window.get("main");
+  reader?.show();
+  reader?.focus();
+}
+
+mount(() => {
+  const windows = process.platform === "windows";
+  if (windows) {
+    Application.setQuitMode("lastWindowClosed");
+    Tray.set({
+      tooltip: "FeedLearn · 点击打开阅读器",
+      onClick: showReader,
+      menu: [
+        { label: "打开 FeedLearn", onSelect: showReader },
+        { type: "separator" },
+        { label: "退出 FeedLearn", onSelect: () => Application.quit() },
+      ],
+    });
+    cleanup(Application.on("reopen", showReader));
+    cleanup(() => Tray.set(null));
+  }
+  return (
+    <Window
+      id="main"
+      title="FeedLearn"
+      defaultSize={{ width: 1120, height: 800 }}
+      minSize={{ width: 890, height: 660 }}
+      onModeChange={({ minimized }) => {
+        if (windows && minimized) Window.get("main")?.hide();
+      }}
+    >
+      {Reader}
+    </Window>
+  );
+});

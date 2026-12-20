@@ -85,7 +85,7 @@ fn link(meta: &fs::Metadata) -> bool {
     meta.is_symlink()
 }
 
-fn check_path(path: &Path) -> Result<()> {
+pub(super) fn check_path(path: &Path) -> Result<()> {
     if !path.is_absolute()
         || path
             .components()

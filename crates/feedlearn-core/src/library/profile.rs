@@ -5,6 +5,40 @@ use std::fs;
 const DATABASE: &str = "feedlearn.db";
 
 impl Library {
+    /// A user-selected profile must remain available. Never initialize a replacement
+    /// when a removable drive is missing or a configured directory is incomplete.
+    pub fn open_selected(root: &Path) -> Result<Self> {
+        let path = root.join("library").join(DATABASE);
+        super::folder::check_path(&path)?;
+        if !path.is_file() || path.metadata()?.len() == 0 {
+            return Err(Error::Incomplete);
+        }
+        let db = Self::open_existing(&path)?;
+        db.index()?;
+        Ok(db)
+    }
+
+    /// Copy into a new profile after the user confirmed the destination. A
+    /// previously configured source must never fall back to an older version.
+    pub fn relocate(root: &Path, current: &Path, legacy: Option<&Path>) -> Result<Self> {
+        super::folder::check_path(root)?;
+        if !root.is_dir()
+            || root.join("library").try_exists()?
+            || root.join(DATABASE).try_exists()?
+        {
+            return Err(Error::Exists);
+        }
+        let source = if current.try_exists()? {
+            current
+        } else {
+            legacy.ok_or(Error::Incomplete)?
+        };
+        if source == current && !source.join(DATABASE).try_exists()? {
+            return Err(Error::Incomplete);
+        }
+        Self::open_profile(root, source)
+    }
+
     /// Publish the complete directory in one rename. An existing profile always wins,
     /// even if damaged: never replace it with an older snapshot or a blank library.
     pub fn open_profile(local: &Path, legacy: &Path) -> Result<Self> {

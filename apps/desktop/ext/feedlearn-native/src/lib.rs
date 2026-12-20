@@ -1,6 +1,7 @@
 mod folders;
 mod refresh;
 mod search;
+mod storage;
 use feedlearn_core::{Action, Decision, Library};
 use nsh_core::prelude::*;
 use serde::Serialize;
@@ -17,6 +18,7 @@ fn native(registry: &mut Registry) {
 pub struct Notebook {
     db: Result<Library, String>,
     directory: PathBuf,
+    recovery: storage::Recovery,
     folder: folders::Worker,
     search: Option<search::Search>,
     refresh: Option<refresh::Refresh>,
@@ -67,32 +69,8 @@ fn open_directory(legacy: PathBuf) -> (PathBuf, Result<Library, String>) {
     if !legacy.is_absolute() {
         return (legacy, Err("无法确定当前用户的应用数据目录".into()));
     }
-    // Only the packaged Windows app uses the profile layout. Explicit fixture
-    // directories and the NSH development host must stay isolated.
-    #[cfg(windows)]
-    if let Some(id) = legacy.file_name().and_then(|id| id.to_str())
-        && (id == "io.github.9jianxian.feedlearn"
-            || id.starts_with("io.github.9jianxian.feedlearn.test"))
-    {
-        let Some(base) = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-        else {
-            return (
-                legacy,
-                Err("未找到当前用户的 LOCALAPPDATA，无法确定知识库位置。".into()),
-            );
-        };
-        let root = base.join(id);
-        let directory = root.join("library");
-        let db = Library::open_profile(&root, &legacy).map_err(|e| {
-            format!(
-                "{e}\n本机目录　{}\n旧版目录　{}",
-                directory.display(),
-                legacy.display()
-            )
-        });
-        return (directory, db);
+    if let Some(profile) = storage::Profile::from_host(&legacy) {
+        return profile.open();
     }
     let db = std::fs::create_dir_all(&legacy)
         .map_err(|e| e.to_string())
@@ -104,15 +82,33 @@ fn open_directory(legacy: PathBuf) -> (PathBuf, Result<Library, String>) {
 impl Notebook {
     /// Open the host's private data directory. Headless debug tests have no directory.
     pub fn new(dir: String) -> Self {
-        let (directory, db) = open_directory(PathBuf::from(dir));
+        let legacy = PathBuf::from(dir);
+        let (directory, db) = open_directory(legacy.clone());
+        let recovery = storage::Recovery::new(&legacy, db.is_err());
         Self {
             db,
             directory,
+            recovery,
             folder: Default::default(),
             search: None,
             refresh: None,
             import_plan: None,
         }
+    }
+
+    /// Start a native directory picker only when the packaged library failed.
+    pub fn choose_storage(&mut self) -> String {
+        reply(self.recovery.choose())
+    }
+
+    /// null while choosing, false when cancelled, or the destination to confirm.
+    pub fn storage_choice(&mut self) -> String {
+        reply(self.recovery.poll())
+    }
+
+    /// Accept only the last folder supplied by the Windows picker.
+    pub fn confirm_storage(&mut self) -> String {
+        reply(self.recovery.confirm())
     }
 
     /// Actual destination of backups and exports.

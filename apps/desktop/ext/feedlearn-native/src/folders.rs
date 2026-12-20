@@ -76,7 +76,7 @@ impl Drop for Worker {
 }
 
 #[cfg(windows)]
-fn pick_folder() -> Result<Option<PathBuf>, String> {
+pub(super) fn pick_folder() -> Result<Option<PathBuf>, String> {
     use windows::Win32::{System::Com::*, UI::Shell::*};
     // A fresh STA owns the dialog. Release all COM objects and the shell string
     // on that thread, including the cancellation path.
@@ -106,6 +106,6 @@ fn pick_folder() -> Result<Option<PathBuf>, String> {
 }
 
 #[cfg(not(windows))]
-fn pick_folder() -> Result<Option<PathBuf>, String> {
+pub(super) fn pick_folder() -> Result<Option<PathBuf>, String> {
     Err("请直接输入完整路径".into())
 }

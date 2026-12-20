@@ -94,3 +94,57 @@ fn missing_or_invalid_current_file_never_resurrects_legacy() {
     assert!(Library::open_profile(&local, dir.path()).is_err());
     assert_eq!(fs::read(current).unwrap(), b"invalid");
 }
+
+#[test]
+fn user_choice_prefers_current_profile_and_preserves_existing_destination() {
+    let dir = tempdir().unwrap();
+    let local = dir.path().join("local");
+    let selected = dir.path().join("自选位置");
+    fs::create_dir(&selected).unwrap();
+    let old = dir.path().join("old");
+    let mut db = Library::open_profile(&local, &old).unwrap();
+    db.import("recent.txt", "newer than legacy", 0).unwrap();
+    drop(db);
+    fs::create_dir(&old).unwrap();
+    drop(Library::open(old.join("feedlearn.db")).unwrap());
+    let current = local.join("library");
+    let mut db = Library::relocate(&selected, &current, Some(&old)).unwrap();
+    assert_eq!(db.notes().unwrap()[0].name, "recent.txt");
+    db.import("more.txt", "user choice", 0).unwrap();
+    drop(db);
+    assert!(Library::relocate(&selected, &current, Some(&old)).is_err());
+    assert_eq!(
+        Library::open_selected(&selected)
+            .unwrap()
+            .notes()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        Library::open_selected(&local)
+            .unwrap()
+            .notes()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn missing_chosen_source_cannot_silently_initialize_or_restore_stale_data() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let missing = root.join("offline");
+    assert!(Library::open_selected(&missing).is_err());
+    assert!(Library::relocate(root, &missing, None).is_err());
+    assert!(!missing.exists());
+    assert!(!root.join("library").exists());
+    let mut legacy = Library::open(root.join("feedlearn.db")).unwrap();
+    legacy.import("previous.txt", "legacy", 0).unwrap();
+    drop(legacy);
+    let chosen = root.join("chosen");
+    fs::create_dir(&chosen).unwrap();
+    let db = Library::relocate(&chosen, &missing, Some(root)).unwrap();
+    assert_eq!(db.notes().unwrap()[0].name, "previous.txt");
+}
