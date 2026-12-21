@@ -25,7 +25,10 @@ export function PdfOptions(p: { r: ReturnType<typeof createReader> }) {
         <Text style={{ color: palette().ink, width: 68 }}>{tr("导入页码")}</Text>
         <Input testID="pdf-range" value={f.pages()} placeholder={tr("留空导入全部，例 1-5,8,12-20")}
           onChange={e => { f.pages.set(e.value); f.warning.set(""); }} style={{ ...field(), flex: 1 }} />
-        <Button id="pdf-all" label={tr("全部页")} press={() => f.pages.set("")} />
+        {info.empty.length || info.failed.length ? (
+          <Button id="pdf-exclude-skipped" label={tr("排除跳过页")} disabled={!f.selected()} press={f.excludeSkipped} />
+        ) : null}
+        <Button id="pdf-all" label={tr("全部页")} press={() => { f.pages.set(""); f.warning.set(""); }} />
       </View>
       <View style={row}>
         <Text style={{ color: palette().ink, width: 68 }}>{info.chapters.length && f.sentences() ? tr("备用上限") : tr("每卡上限")}</Text>

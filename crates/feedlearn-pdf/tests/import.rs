@@ -511,3 +511,40 @@ fn blank_rows_separate_pdf_paragraphs_and_code_without_breaking_old_originals() 
     assert!(src.contains_span(1, 2, &joined.replace("\n\n", "\n")));
     assert!(!src.contains_span(1, 2, &joined.replace("Beta", "other")));
 }
+
+#[test]
+fn spacing_update_with_new_outline_and_blank_pages_keeps_the_live_card() {
+    let mut db = Library::open(":memory:").unwrap();
+    let parts = |parent: &str, body: &str| {
+        vec![feedlearn_core::Section {
+            title: "Example".into(),
+            trail: format!("PDF · 第 1 页 · 章节{parent}"),
+            body: body.into(),
+        }]
+    };
+    db.preview_pdf(NAME, parts("", "First\nSecond"), false)
+        .unwrap();
+    let id = db.import(NAME, "", 0).unwrap();
+    db.mark(id, Action::Favorite, true).unwrap();
+    let preview = db
+        .preview_pdf(NAME, parts(" / Unit", "First\n\nSecond"), true)
+        .unwrap();
+    assert_eq!(preview.counts.conflicts, 0);
+    assert_eq!(preview.counts.modified, 1);
+    assert_eq!(preview.counts.to_archive, 0);
+    assert_eq!(db.import(NAME, "", 1).unwrap(), id);
+    assert_eq!(db.detail(id).unwrap(), "First\n\nSecond");
+    assert!(
+        db.shelf()
+            .unwrap()
+            .cards
+            .iter()
+            .any(|c| c.id == id && c.favorite)
+    );
+    for changed in ["First\nSecond", "First\n\n Second", "First\n\nOther"] {
+        assert!(matches!(
+            db.preview_pdf(NAME, parts(" / Unit", changed), true),
+            Err(Error::PartialPdf)
+        ));
+    }
+}

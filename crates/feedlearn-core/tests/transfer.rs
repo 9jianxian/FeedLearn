@@ -108,6 +108,7 @@ fn folder_ids_and_digests_survive_a_move_to_another_database_directory() {
     let choices = [0, 1].map(|index| FolderChoice {
         index,
         link: false,
+        retained: vec![],
         decisions: vec![],
     });
     let current = original.apply_folder(&scan, &choices).unwrap();

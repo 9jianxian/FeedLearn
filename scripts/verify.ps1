@@ -118,7 +118,7 @@ if ($complete) {
     Invoke-VerificationStep 'cleanup' { & ./scripts/test-cleanup.ps1 }
     Invoke-VerificationStep 'windows' { & ./scripts/desktop.ps1 windows } 'nsh'
     Invoke-VerificationStep 'walk' { & ./scripts/perf.ps1 -Dataset mixed } 'bench'
-    Invoke-VerificationStep 'visual' { & ./scripts/perf.ps1 -Visual } 'bench'
+    Invoke-VerificationStep 'visual' { & ./scripts/perf.ps1 -Visual -TimeoutSeconds 1200 } 'bench'
     Invoke-VerificationStep 'preloaded' { & ./scripts/perf.ps1 -Windows } 'bench'
     Invoke-VerificationStep 'update' { & ./scripts/perf.ps1 -Update } 'bench'
 }

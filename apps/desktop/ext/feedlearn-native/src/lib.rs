@@ -569,14 +569,42 @@ impl Notebook {
 
     /// Commit the reviewed content with its explicit conflict choices.
     pub fn save(&mut self, name: String, text: String, revision: i32, choices: String) -> String {
-        let choices = match decisions(&choices) {
-            Ok(choices) => choices,
-            Err(error) => return reply::<i64>(Err(error)),
-        };
-        reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
-            db.import_with(&name, &text, revision.into(), &choices)
+        self.save_selected(name, text, revision, choices, "[]".into())
+    }
+
+    /// Commit decisions and keep the specified unmatched cards active.
+    pub fn save_selected(
+        &mut self,
+        name: String,
+        text: String,
+        revision: i32,
+        choices: String,
+        retained: String,
+    ) -> String {
+        reply(decisions(&choices).and_then(|choices| {
+            let retained = serde_json::from_str::<Vec<i64>>(&retained)
+                .map_err(|_| "更新选择数据无效，请重新预览".to_owned())?;
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())?
+                .import_selected(&name, &text, revision.into(), &choices, &retained)
                 .map_err(|e| e.to_string())
         }))
+    }
+
+    /// Restore the selected archive ids together, or roll back the entire batch.
+    pub fn restore_many(&mut self, ids: String) -> String {
+        reply(
+            serde_json::from_str::<Vec<i64>>(&ids)
+                .map_err(|_| "更新选择数据无效，请重新预览".to_owned())
+                .and_then(|ids| {
+                    self.db
+                        .as_mut()
+                        .map_err(|e| e.clone())?
+                        .restore_many(&ids)
+                        .map_err(|e| e.to_string())
+                }),
+        )
     }
 
     /// List archived cards and counts without loading full bodies.

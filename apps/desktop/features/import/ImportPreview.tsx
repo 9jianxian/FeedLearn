@@ -2,7 +2,7 @@ import { tr, nativeMessage } from "../i18n";
 import { PdfCards, PdfSummary } from "./PdfPreview";
 import { computed, Text, View, List, Scroll } from "nsh";
 import { Input } from "nsh/base";
-import { Button, Tag, StateTags, inlineRow as row, small, box, palette } from "../../Ui";
+import { Button, SelectBox, Tag, StateTags, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader, ReviewItem } from "../../reader";
 
 const changeLabels = (): Record<string, string> => ({
@@ -22,6 +22,7 @@ const changeColors = (): Record<string, { color: string; background: string }> =
 
 export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: () => boolean; dismiss: () => void }) {
   const { r, compact, dismiss } = p;
+  const list = computed(() => r.conflictsOnly() ? r.unresolved() : r.review()?.items ?? []);
   const changeLabel = (item: ReviewItem) => {
     const base = changeLabels()[item.change];
     if (item.group !== null && item.resolved) {
@@ -70,6 +71,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
         ) : null}
       </View>
       {r.draft()?.pdf && !r.reviewDetail() ? <PdfSummary info={r.draft()!.pdf!} /> : null}
+      {r.reviewError() ? <Text style={{ ...small(), color: palette().danger }}>{r.reviewError()}</Text> : null}
       {r.draft()?.revision && r.review() ? (
         r.pendingOpen() ? (
           <View testID="pending-list" style={{ flex: 1, gap: 10 }}>
@@ -81,8 +83,14 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                   {r.inspected() ? tr("← 返回待归档列表") : tr("← 返回差异列表")}
                 </Text>
               </View>
-              <Text style={small()}>{tr("待归档 ") + r.review()!.pendingArchives.length + tr(" 张")}</Text>
+              <Text style={small()}>{tr("待归档 ") + r.archiveTotal() + tr(" 张")}</Text>
+              {!r.inspected() && r.review()!.pendingArchives.length ? (
+                <Button id="pending-all" label={r.archiveTotal() ? tr("取消全选") : tr("全选归档")} press={() => r.togglePending()} />
+              ) : null}
             </View>
+            {!r.inspected() && r.review()!.pendingArchives.length ? (
+              <Text style={small()}>{tr("勾选的旧卡将归档，未选的保留在笔记末尾。确认更新后生效。")}</Text>
+            ) : null}
             {r.inspected() ? (
               <Scroll testID="pending-body" style={{ flex: 1 }}>
                 <View style={{ gap: 9 }}>
@@ -97,15 +105,19 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
             ) : r.review()!.pendingArchives.length ? (
               <List each={r.review()!.pendingArchives} estimatedItemSize={68} style={{ flex: 1 }}>
                 {(card) => (
+                  <View style={{ ...row, height: 68 }}>
+                  <SelectBox id={"pending-check-" + card().id} title={card().title}
+                    checked={!r.retained().has(card().id)} press={() => r.togglePending(card().id)} />
                   <View testID={"pending-" + card().id} role="button" onPress={() => r.inspect(card())}
                     hoverStyle={{ backgroundColor: palette().control }}
-                    style={{ ...row, gap: 10, height: 68, cursor: "pointer", paddingHorizontal: 6 }}>
-                    <Tag label={card().tentative ? tr("暂定归档") : tr("将归档")} color={palette().archive} background={palette().archiveBg} />
+                    style={{ ...row, flex: 1, gap: 10, height: 68, cursor: "pointer", paddingHorizontal: 6 }}>
+                    <Tag label={r.retained().has(card().id) ? tr("保留旧卡") : card().tentative ? tr("暂定归档") : tr("将归档")} color={palette().archive} background={palette().archiveBg} />
                     <View style={{ flex: 1, gap: 4 }}>
                       <Text style={{ color: palette().ink, fontSize: 14, numberOfLines: 1 }}>{card().title}</Text>
                       <Text style={{ ...small(), numberOfLines: 1 }}>{card().trail || tr("正文")}</Text>
                     </View>
                     <Text style={small()}>{tr("查看 ›")}</Text>
+                  </View>
                   </View>
                 )}
               </List>
@@ -336,7 +348,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
               <Tag label={tr("保持不变 ") + r.review()!.counts.unchanged} color={changeColors().unchanged.color} background={changeColors().unchanged.background} />
               <View testID="pending-open" role="button" accessibilityLabel={tr("查看即将归档的章节")}
                 onPress={() => r.pendingOpen.set(true)} style={{ ...row, gap: 3, cursor: "pointer" }}>
-                <Tag label={tr("即将归档 ") + r.review()!.counts.toArchive} color={palette().archive} background={palette().archiveBg} />
+                <Tag label={tr("即将归档 ") + r.archiveTotal()} color={palette().archive} background={palette().archiveBg} />
                 <Text style={{ ...small(), color: palette().archive }}>{tr("查看 ›")}</Text>
               </View>
               {r.review()!.counts.restored ? (
@@ -346,11 +358,25 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                 <Tag label={tr("待确认 ") + r.review()!.counts.conflicts} color={changeColors().conflict.color} background={changeColors().conflict.background} />
               ) : null}
             </View>
-            <Text style={{ fontSize: compact() ? 12 : 13, color: palette().muted }}>
-              {r.folderItem() !== null ? tr("保存选择后返回文件夹，确认同步时才写入") : tr("原文件不变。确认后将更新匹配的卡片，点开章节可对比原文")}{r.review()!.counts.conflicts ? tr("，先处理需要确认的匹配。") : "。"}
-            </Text>
-            <List each={r.review()?.items ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 48 : 58}>
+            {r.review()!.counts.conflicts ? (
+              <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
+                <Button id="conflicts-only" label={r.conflictsOnly() ? tr("显示全部") : tr("只看待确认")}
+                  press={() => r.conflictsOnly.set(!r.conflictsOnly())} />
+                <Button id="conflicts-all" label={r.conflicts.all() ? tr("取消全选") : tr("全选待确认")} press={r.conflicts.toggleAll} />
+                <Button id="conflicts-new" label={tr("作为新卡 ({0})", r.conflicts.checked().size)}
+                  disabled={!r.conflicts.checked().size} primary press={r.batchNew} />
+              </View>
+            ) : null}
+            {r.conflicts.checked().size ? (
+              <Text style={{ ...small(), color: palette().warning }}>{tr("新卡不继承学习记录。未匹配旧卡默认归档，可在归档预览中调整。")}</Text>
+            ) : !r.review()!.counts.conflicts ? (
+              <Text style={small()}>{r.folderItem() !== null ? tr("保存选择后返回文件夹，确认同步时才写入") : tr("原文件不变。确认后将更新匹配的卡片，点开章节可对比原文")}</Text>
+            ) : null}
+            <List each={list()} style={{ flex: 1 }} estimatedItemSize={compact() ? 48 : 58}>
               {(item) => (
+                <View style={{ ...row, height: compact() ? 48 : 58, gap: 3 }}>
+                {!item().resolved ? <SelectBox id={"conflict-check-" + item().index} title={item().title}
+                  checked={r.conflicts.checked().has(item().index)} press={() => r.conflicts.toggle(item().index)} /> : null}
                 <View
                   testID={"review-item-" + item().index}
                   role="button"
@@ -358,7 +384,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                   onPress={() => r.openReviewDetail(item().index)}
                   hoverStyle={{ backgroundColor: palette().control }}
                   style={{
-                    ...row,
+                    ...row, flex: 1,
                     height: compact() ? 48 : 58,
                     gap: compact() ? 6 : 9,
                     paddingHorizontal: 6,
@@ -386,6 +412,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                   </View>
                   <Text style={small()}>{tr("查看 ›")}</Text>
                 </View>
+                </View>
               )}
             </List>
           </View>
@@ -402,32 +429,12 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
         </List>
       )}
       <View style={{ ...row, gap: 10, justifyContent: "flex-end" }}>
-        <View onPress={dismiss} style={{ ...box, width: compact() ? 66 : 76, height: compact() ? 36 : 40 }}>
-          <Text style={{ color: palette().muted, fontSize: compact() ? 13 : 15 }}>{tr("取消")}</Text>
-        </View>
-        <View
-          onPress={() => {
-            if (!(r.review()?.counts.conflicts ?? 0)) r.save();
-          }}
-          testID="save"
-          role="button"
-          accessibilityLabel={(r.review()?.counts.conflicts ?? 0) > 0 ? tr("请先处理冲突") : r.folderItem() !== null ? tr("保存选择") : r.draft()?.revision ? tr("确认更新") : tr("确认导入")}
-          style={{
-            ...box,
-            width: compact() ? 94 : 105,
-            height: compact() ? 36 : 40,
-            backgroundColor: (r.review()?.counts.conflicts ?? 0) > 0 ? palette().border : palette().fill,
-            borderRadius: 10,
-          }}
-        >
-          <Text style={{ color: "#fff", fontSize: compact() ? 13 : 15, fontWeight: "600" }}>
-            {(r.review()?.counts.conflicts ?? 0) > 0
-              ? tr("请先处理冲突")
-              : r.folderItem() !== null ? tr("保存选择") : r.draft()?.revision
-                ? tr("确认更新")
-                : tr("确认导入")}
-          </Text>
-        </View>
+        {r.undoChoices() ? <Button id="undo-batch" label={tr("撤销批量选择")} press={r.undoBatch} /> : null}
+        <View style={{ flex: 1 }} />
+        <Button id="review-cancel" label={tr("取消")} press={dismiss} />
+        <Button id="save" primary disabled={!!r.review()?.counts.conflicts}
+          label={r.review()?.counts.conflicts ? tr("请先处理冲突") : r.folderItem() !== null ? tr("保存选择") : r.draft()?.revision ? tr("确认更新") : tr("确认导入")}
+          press={r.save} />
       </View>
     </View>
   );

@@ -94,6 +94,7 @@ fn removing_folder_notes_never_touches_files_and_only_drops_empty_roots() {
     let choices = [0, 1].map(|index| FolderChoice {
         index,
         link: false,
+        retained: vec![],
         decisions: vec![],
     });
     db.apply_folder(&scan, &choices).unwrap();

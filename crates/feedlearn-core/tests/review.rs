@@ -377,3 +377,35 @@ fn large_ambiguous_group_is_shared_and_rejects_unresolved_commit() {
     ));
     assert_eq!(db.archive_count().unwrap(), 0);
 }
+
+#[test]
+fn selected_archives_and_restore_batches_have_one_commit_boundary() {
+    let mut db = Library::open(":memory:").unwrap();
+    let name = "batch.md";
+    db.import(name, "# A\na\n# B\nb\n# C\nc\n# D\nd", 0)
+        .unwrap();
+    let old = ids(&db, name);
+    let [a, b, c, d] = [old[0].0, old[1].0, old[2].0, old[3].0];
+    db.mark(b, Action::Favorite, true).unwrap();
+    db.mark(c, Action::Mastered, true).unwrap();
+    let saved = db.export_json().unwrap();
+    for bad in [vec![a], vec![b, b], vec![b, -1]] {
+        assert!(matches!(
+            db.import_selected(name, "# A\na", 1, &[], &bad),
+            Err(Error::InvalidDecision)
+        ));
+        assert_eq!(db.export_json().unwrap(), saved);
+    }
+    db.import_selected(name, "# A\na", 1, &[], &[b]).unwrap();
+    assert_eq!(db.archive_count().unwrap(), 2);
+    let before = db.export_json().unwrap();
+    for bad in [vec![c, b], vec![c, c], vec![d, -1]] {
+        assert!(db.restore_many(&bad).is_err());
+        assert_eq!(db.export_json().unwrap(), before);
+    }
+    assert_eq!(db.restore_many(&[c, d]).unwrap(), 2);
+    assert_eq!(db.archive_count().unwrap(), 0);
+    let cards = db.shelf().unwrap().cards;
+    assert!(cards.iter().any(|x| x.id == b && x.favorite));
+    assert!(cards.iter().any(|x| x.id == c && x.mastered));
+}

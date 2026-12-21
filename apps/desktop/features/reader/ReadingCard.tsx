@@ -82,7 +82,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           <View
             style={{ ...row, cursor: "pointer", gap: compact() ? 4 : 6, paddingVertical: compact() ? 3 : 5 }}
             onPress={r.shuffle}
-            testID="shuffle"
+            testID="shuffle" role="button"
           >
             <Icon name="shuffle" color={r.shuffled() ? palette().accent : palette().muted} size={compact() ? 14 : 16} />
             <Text style={{ ...small(), color: r.shuffled() ? palette().accent : palette().muted }}>
@@ -182,7 +182,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                 alignSelf: "flex-start",
               }}
               onPress={r.openDetail}
-              testID="detail"
+              testID="detail" role="button"
             >
               <Text style={{ color: palette().accent, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>{r.current()?.rss ? tr("查看详情与出处") : tr("阅读全文")}</Text>
               <Icon name="arrow" color={palette().accent} size={compact() ? 14 : 16} />
@@ -235,7 +235,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             {tr("滚轮或 ↑ ↓ 翻页 · F 收藏 · M 掌握")}</Text>
           <View
             onPress={() => r.move(-1)}
-            testID="prev"
+            testID="prev" role="button"
             accessibilityLabel={tr("上一张")}
             hoverStyle={{ backgroundColor: palette().control }}
             style={{
@@ -252,7 +252,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
           <View
             onPress={() => r.move(1)}
-            testID="next"
+            testID="next" role="button"
             accessibilityLabel={tr("下一张")}
             hoverStyle={{ backgroundColor: palette().fillHover }}
             style={{

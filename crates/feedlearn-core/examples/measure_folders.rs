@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|(index, _)| FolderChoice {
                 index,
                 link: false,
+                retained: vec![],
                 decisions: vec![],
             })
             .collect();

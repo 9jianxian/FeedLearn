@@ -65,6 +65,8 @@ pub struct FolderChoice {
     pub link: bool,
     #[serde(default)]
     pub decisions: Vec<Decision>,
+    #[serde(default)]
+    pub retained: Vec<i64>,
 }
 
 #[derive(Serialize)]
@@ -401,7 +403,7 @@ impl Library {
         let parts = parse(name, &text)?;
         if let Some(source) = prior {
             let old = old_cards(&self.0, source.id)?;
-            item.counts = plan_import(&old, &parts, &[])?.counts;
+            item.counts = plan_import(&old, &parts, &[], false)?.counts;
             item.change = FileChange::Changed;
             item.previous = Some(source.clone());
         } else {
@@ -493,7 +495,8 @@ impl Library {
             let item = scan.items.get(choice.index).ok_or(Error::InvalidDecision)?;
             if !seen.insert(choice.index)
                 || (choice.link && !item.legacy)
-                || (!choice.decisions.is_empty() && item.change != FileChange::Changed)
+                || ((!choice.decisions.is_empty() || !choice.retained.is_empty())
+                    && item.change != FileChange::Changed)
             {
                 return Err(Error::InvalidDecision);
             }
@@ -522,7 +525,15 @@ impl Library {
                         return Err(Error::Stale);
                     }
                     let first = if item.change == FileChange::Changed {
-                        write_sections(&tx, prev.id, true, &parts()?, &choice.decisions, false)?
+                        write_sections(
+                            &tx,
+                            prev.id,
+                            true,
+                            &parts()?,
+                            &choice.decisions,
+                            None,
+                            &choice.retained,
+                        )?
                     } else {
                         tx.execute(
                             "UPDATE document SET revision=revision+1 WHERE id=?1",

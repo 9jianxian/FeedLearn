@@ -2,7 +2,7 @@ import { tr } from "../i18n";
 import { Text, View, List } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "../../Art";
-import { inlineRow as row, small, box, palette } from "../../Ui";
+import { Button, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
@@ -48,6 +48,15 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         <View style={{ ...box, flex: 1, gap: 8, cursor: "default" }}>
           <Icon name="search" color={palette().muted} size={26} />
           <Text style={small()}>{tr("试试更短的关键词，或到归档中查找")}</Text>
+          <View style={row}>
+            {r.query() ? <Button id="search-clear" label={tr("清除筛选")} press={() => r.setQuery("")} /> : null}
+            {r.archiveCount() ? <Button id="search-archives" label={tr("查看归档")} press={() => {
+              const q = r.query();
+              r.close();
+              r.openArchives();
+              r.archiveQuery.set(q);
+            }} /> : null}
+          </View>
         </View>
       ) : (
         <List style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 70 : 83}>

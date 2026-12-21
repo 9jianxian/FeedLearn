@@ -140,10 +140,64 @@ fn reason(group: &Bucket, old: &[OldCard], sections: &[Section]) -> String {
     )
 }
 
+// The old extractor omitted blank rows and parent bookmarks. Only a unique
+// live counterpart can inherit identity. The original text still changes.
+fn match_spacing(
+    old: &[OldCard],
+    sections: &[Section],
+    taken: &mut [bool],
+    items: &mut [PlannedItem],
+) {
+    let mut keys = HashMap::<_, Bucket>::new();
+    let compact = |body: &str| {
+        body.split('\n')
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for (j, c) in old.iter().enumerate() {
+        if !c.archived && !taken[j] {
+            keys.entry((&c.title, compact(&c.body)))
+                .or_default()
+                .old
+                .push(j);
+        }
+    }
+    for (i, s) in sections.iter().enumerate() {
+        if items[i].old.is_none()
+            && let Some(bucket) = keys.get_mut(&(&s.title, compact(&s.body)))
+        {
+            bucket.new.push(i);
+        }
+    }
+    for bucket in keys.values() {
+        if let ([i], [j]) = (bucket.new.as_slice(), bucket.old.as_slice())
+            && old[*j].body != sections[*i].body
+            && added_spacing(&old[*j].body, &sections[*i].body)
+        {
+            taken[*j] = true;
+            items[*i] = matched(old, *j, *i);
+        }
+    }
+}
+
+pub(super) fn added_spacing(before: &str, after: &str) -> bool {
+    let mut lines = before.split('\n').peekable();
+    for line in after.split('\n') {
+        if lines.peek() == Some(&line) {
+            lines.next();
+        } else if !line.is_empty() {
+            return false;
+        }
+    }
+    lines.next().is_none()
+}
+
 pub(super) fn plan_import(
     old: &[OldCard],
     sections: &[Section],
     decisions: &[Decision],
+    pdf: bool,
 ) -> Result<PlannedImport> {
     let mut items = vec![
         PlannedItem {
@@ -175,6 +229,9 @@ pub(super) fn plan_import(
     }
 
     let mut groups = Vec::new();
+    if pdf && !live.is_empty() {
+        match_spacing(old, sections, &mut taken, &mut items);
+    }
     let mut candidates = HashMap::new();
     for group in components(old, sections, &taken, &items) {
         if let ([i], [j]) = (group.new.as_slice(), group.old.as_slice()) {

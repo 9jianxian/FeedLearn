@@ -2,11 +2,21 @@ import { displayTrail, tr } from "../i18n";
 import { Text, View, List } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "../../Art";
-import { StateTags, inlineRow as row, small, box, palette } from "../../Ui";
+import { Button, SelectBox, StateTags, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: () => boolean; dismiss: () => void }) {
   const { r, compact, dismiss } = p;
+  const checks = r.archiveChecks;
+  function clearSelection() {
+    checks.clear();
+    r.restorePrompt.set(false);
+    r.restoreError.set("");
+  }
+  function changeFilter(run: () => void) {
+    clearSelection();
+    run();
+  }
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
       <Text style={{ fontSize: compact() ? 12 : 13, lineHeight: 20, color: palette().muted }}>
@@ -15,7 +25,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
         testID="archive-query"
         placeholder={tr("搜索归档标题、来源和摘要")}
         value={r.archiveQuery()}
-        onChange={(e) => r.archiveQuery.set(e.value)}
+        onChange={(e) => changeFilter(() => r.archiveQuery.set(e.value))}
         style={{
           fontSize: compact() ? 14 : 16,
           paddingHorizontal: compact() ? 10 : 12,
@@ -32,7 +42,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
           testID="archive-source-all"
           role="button"
           accessibilityLabel={tr("全部来源")}
-          onPress={() => r.archiveSource.set("")}
+          onPress={() => changeFilter(() => r.archiveSource.set(""))}
           style={{
             paddingHorizontal: 9,
             paddingVertical: 5,
@@ -52,7 +62,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
             testID={"archive-source-" + i}
             role="button"
             accessibilityLabel={tr("筛选来源：") + source.name}
-            onPress={() => r.archiveSource.set(source.name)}
+            onPress={() => changeFilter(() => r.archiveSource.set(source.name))}
             style={{
               maxWidth: compact() ? 190 : 270,
               paddingHorizontal: 9,
@@ -76,6 +86,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         ))}
       </View>
+      {r.restoreError() ? <Text style={small()}>{r.restoreError()}</Text> : null}
       <Text style={small()}>{r.archiveResults().length + tr(" 张归档卡片")}</Text>
       {r.archives().length === 0 ? (
         <View testID="archive-empty" style={{ flex: 1, ...box, gap: 12, cursor: "default" }}>
@@ -95,6 +106,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
             role="button"
             accessibilityLabel={tr("清除归档筛选")}
             onPress={() => {
+              clearSelection();
               r.archiveQuery.set("");
               r.archiveSource.set("");
             }}
@@ -106,6 +118,9 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
       ) : (
         <List each={r.archiveResults()} style={{ flex: 1 }} estimatedItemSize={compact() ? 64 : 76}>
           {(item) => (
+            <View style={{ ...row, height: compact() ? 64 : 76 }}>
+            <SelectBox id={"archive-check-" + item().id} title={item().title} checked={checks.checked().has(item().id)}
+              press={() => { r.restoreError.set(""); r.restorePrompt.set(false); checks.toggle(item().id); }} />
             <View
               testID={"archive-item-" + item().id}
               role="button"
@@ -113,7 +128,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
               onPress={() => r.openArchived(item().id)}
               hoverStyle={{ backgroundColor: palette().control }}
               style={{
-                height: compact() ? 64 : 76,
+                flex: 1, height: compact() ? 64 : 76,
                 gap: 4,
                 paddingHorizontal: 8,
                 paddingVertical: 6,
@@ -133,10 +148,19 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
               </Text>
               <StateTags card={item()} />
             </View>
+            </View>
           )}
         </List>
       )}
-      <View style={{ ...row, justifyContent: "flex-end" }}>
+      {r.restorePrompt() ? <Text style={small()}>{tr("恢复到各笔记末尾。同一笔记有同名卡时，整批不会写入。")}</Text> : null}
+      <View style={{ ...row, justifyContent: "flex-end", flexWrap: "wrap" }}>
+        {r.archiveResults().length ? (
+          <Button id="archive-all" label={checks.all() ? tr("取消全选") : tr("全选结果")}
+            press={() => { r.restorePrompt.set(false); r.restoreError.set(""); checks.toggleAll(); }} />
+        ) : null}
+        <View style={{ flex: 1 }} />
+        {checks.checked().size ? <Button id="archive-restore-many" primary press={r.restoreBatch}
+          label={r.restorePrompt() ? tr("确认恢复 {0} 张", checks.checked().size) : tr("恢复所选 ({0})", checks.checked().size)} /> : null}
         <View
           testID="archive-close"
           role="button"

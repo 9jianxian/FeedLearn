@@ -32,6 +32,12 @@ test("visual stress screenshots", async () => {
   await app.waitFor("归档卡片");
   expect(app.texts()).toContain("2 张归档卡片");
   await app.screenshot(shots + "windows-minimum-archive-list.png");
+  await app.press("id:archive-all");
+  await app.waitFor("恢复所选 (2)");
+  await app.press("id:archive-restore-many");
+  await app.waitFor("确认恢复 2 张");
+  await app.screenshot(shots + "windows-batch-restore.png");
+  await app.press("id:archive-all");
   await app.press("id:archive-item-7");
   await app.waitFor("恢复到当前笔记");
   expect(app.texts()).toContain("待恢复的收藏");
@@ -47,6 +53,11 @@ test("visual stress screenshots", async () => {
   await app.waitFor("即将归档 1");
   await app.screenshot(shots + "windows-update-preview.png");
   await app.press("id:pending-open");
+  await app.waitFor("待归档 1 张");
+  await app.press("id:pending-all");
+  await app.waitFor("待归档 0 张");
+  await app.screenshot(shots + "windows-batch-archive.png");
+  await app.press("id:pending-check-7");
   await app.waitFor("待归档 1 张");
   await app.press("id:pending-7");
   await app.waitFor("id:pending-body");
@@ -122,6 +133,9 @@ test("visual stress screenshots", async () => {
   expect(app.texts()).toContain("已选 0 个文件");
   await app.press("id:folder-review-0");
   await app.waitFor("id:review-item-0");
+  await app.press("id:conflicts-all");
+  await app.waitFor("作为新卡 (1)");
+  await app.screenshot(shots + "windows-batch-review.png");
   await app.press("id:review-item-0");
   await app.waitFor("id:choose-new");
   await app.press("id:choose-new");
@@ -391,5 +405,5 @@ test("visual stress screenshots", async () => {
   await app.waitFor("Write a useful caption.");
   await app.wait(400);
   await app.screenshot(shots + "windows-markdown-outline.png");
-  console.log("BENCH_OK visual 55");
+  console.log("BENCH_OK visual 58");
 }, 120000);

@@ -366,7 +366,12 @@ impl Library {
             Some(id) => old_cards(&self.0, id)?,
             None => Vec::new(),
         };
-        let plan = plan_import(&old, &sections, decisions)?;
+        let plan = plan_import(
+            &old,
+            &sections,
+            decisions,
+            name.to_ascii_lowercase().ends_with(".pdf"),
+        )?;
         if plan.counts.conflicts == 0
             && self
                 .1
@@ -392,7 +397,12 @@ impl Library {
             Some(id) => old_cards(&self.0, id)?,
             None => Vec::new(),
         };
-        let plan = plan_import(&old, &sections, decisions)?;
+        let plan = plan_import(
+            &old,
+            &sections,
+            decisions,
+            name.to_ascii_lowercase().ends_with(".pdf"),
+        )?;
         let section = sections.get(index).ok_or(Error::InvalidDecision)?;
         let item = &plan.items[index];
         let matched = item
@@ -422,6 +432,18 @@ impl Library {
         revision: i64,
         decisions: &[Decision],
     ) -> Result<i64> {
+        self.import_selected(name, content, revision, decisions, &[])
+    }
+
+    /// Retained cards must belong to the pending archive set of this revision.
+    pub fn import_selected(
+        &mut self,
+        name: &str,
+        content: &str,
+        revision: i64,
+        decisions: &[Decision],
+        retained: &[i64],
+    ) -> Result<i64> {
         let draft = self.1.get_mut().take();
         let (parts, partial_pdf, rules): (std::sync::Arc<[Section]>, bool, _) =
             if name.to_ascii_lowercase().ends_with(".pdf") {
@@ -441,7 +463,15 @@ impl Library {
             }
             _ => return Err(Error::Stale),
         };
-        let first = write_sections(&tx, doc_id, existing, &parts, decisions, partial_pdf)?;
+        let first = write_sections(
+            &tx,
+            doc_id,
+            existing,
+            &parts,
+            decisions,
+            rules.as_ref().map(|_| partial_pdf),
+            retained,
+        )?;
         if let Some(rules) = rules {
             rules.write(&tx, doc_id)?;
         }
@@ -684,6 +714,25 @@ impl Library {
     /// never merged or overwritten by this operation.
     pub fn restore(&mut self, id: i64) -> Result<i64> {
         let tx = self.0.transaction()?;
+        Self::restore_in(&tx, id)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Validate each title in the same transaction, including earlier selections.
+    pub fn restore_many(&mut self, ids: &[i64]) -> Result<usize> {
+        if ids.is_empty() {
+            return Err(Error::InvalidDecision);
+        }
+        let tx = self.0.transaction()?;
+        for &id in ids {
+            Self::restore_in(&tx, id)?;
+        }
+        tx.commit()?;
+        Ok(ids.len())
+    }
+
+    fn restore_in(tx: &Connection, id: i64) -> Result<()> {
         let found: Option<(i64, String)> = tx
             .query_row(
                 "SELECT document_id,title FROM card WHERE id=?1 AND archived=1",
@@ -725,8 +774,7 @@ impl Library {
         {
             return Err(Error::Stale);
         }
-        tx.commit()?;
-        Ok(id)
+        Ok(())
     }
 }
 
@@ -735,8 +783,9 @@ fn protect_pdf(old: &[OldCard], parts: &[Section], plan: &PlannedImport) -> Resu
     // incomplete PDFs only accept updates preserving every active body.
     if plan.counts.to_archive > 0
         || plan.items.iter().zip(parts).any(|(item, new)| {
-            item.old
-                .is_some_and(|i| !old[i].archived && old[i].body != new.body)
+            item.old.is_some_and(|i| {
+                !old[i].archived && !matching::added_spacing(&old[i].body, &new.body)
+            })
         })
     {
         return Err(Error::PartialPdf);
@@ -750,15 +799,16 @@ fn write_sections(
     existing: bool,
     parts: &[Section],
     decisions: &[Decision],
-    partial_pdf: bool,
+    pdf: Option<bool>,
+    retained: &[i64],
 ) -> Result<i64> {
     let old = if existing {
         old_cards(tx, doc_id)?
     } else {
         Vec::new()
     };
-    let plan = plan_import(&old, parts, decisions)?;
-    if partial_pdf {
+    let plan = plan_import(&old, parts, decisions, pdf.is_some())?;
+    if pdf == Some(true) {
         protect_pdf(&old, parts, &plan)?;
     }
     if plan.counts.conflicts > 0 {
@@ -821,6 +871,27 @@ fn write_sections(
             }
         };
         first.get_or_insert(id);
+    }
+    if !retained.is_empty() {
+        if parts.len() + retained.len() > pdf::MAX_CARDS {
+            return Err(Error::InvalidDecision);
+        }
+        let mut keep: std::collections::HashSet<_> = retained.iter().copied().collect();
+        if keep.len() != retained.len() {
+            return Err(Error::InvalidDecision);
+        }
+        let mut position = parts.len() as i64;
+        for (j, _) in &plan.pending {
+            let id = old[*j].id;
+            if keep.remove(&id) {
+                if tx.execute("UPDATE card SET archived=0,position=?1 WHERE document_id=?2 AND id=?3 AND archived=1",
+                    params![position, doc_id, id])? != 1 {return Err(Error::Stale);}
+                position += 1;
+            }
+        }
+        if !keep.is_empty() {
+            return Err(Error::InvalidDecision);
+        }
     }
     let first = first.ok_or(Error::Empty)?;
     Ok(first)

@@ -93,7 +93,7 @@ function Reader(p: { device: DeviceSettings }) {
       : r.overlay() === "search"
         ? Math.min(dialogMax(), compact() ? 340 : 470)
         : r.overlay() === "preview"
-          ? Math.min(dialogMax(), compact() ? 380 : 620)
+          ? Math.min(dialogMax(), compact() ? 470 : 670)
           : undefined,
   );
   const heading = computed(() =>
@@ -321,9 +321,9 @@ function Reader(p: { device: DeviceSettings }) {
           <View style={{ flex: 1, ...box, gap: 17, cursor: "default" }}>
             <Icon name="book" size={34} color={palette().muted} />
             <Text style={{ color: palette().ink, fontSize: 19, fontWeight: "600" }}>{tr("这里还没有卡片")}</Text>
-            <View style={{ ...box, padding: 12 }} onPress={() => r.choose("feed")}>
-              <Text style={{ color: palette().accent, fontSize: 15 }}>{tr("返回全部卡片")}</Text>
-            </View>
+            {r.mode() === "articles" ? <Button id="empty-feeds" label={tr("订阅管理")} press={r.feeds.open} primary />
+              : r.mode() === "feed" || r.mode() === "notes" ? <Button id="empty-import" label={tr("导入文件")} press={() => void r.pick()} primary />
+              : <Button id="empty-return" label={tr("返回全部卡片")} press={() => r.choose("feed")} />}
           </View>
         )}
       </View>)}
@@ -367,7 +367,7 @@ function Reader(p: { device: DeviceSettings }) {
             </Text>
             <View
               onPress={dismiss}
-              testID="close"
+              testID="close" role="button"
               accessibilityLabel={tr("关闭")}
               style={{
                 ...box,

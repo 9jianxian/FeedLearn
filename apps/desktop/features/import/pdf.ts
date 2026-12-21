@@ -39,6 +39,18 @@ export function createPdf(db: Notebook, guard: (action: () => void) => void,
     let remove = true;
     for (let n = first; n <= last; n++) if (!items.has(n)) remove = false;
     for (let n = first; n <= last; n++) remove ? items.delete(n) : items.add(n);
+    setRange(items);
+  }
+  function excludeSkipped() {
+    const report = info();
+    const current = selected();
+    if (!report || !current) return;
+    const items = current.size ? new Set(current) : new Set(Array.from({ length: report.pages }, (_, i) => i + 1));
+    for (const page of [...report.empty, ...report.failed]) items.delete(page);
+    if (!items.size) return warning.set(tr("所选范围没有可读取的页面。"));
+    setRange(items);
+  }
+  function setRange(items: Set<number>) {
     const ranges: string[] = [];
     for (let n = 1; n <= (info()?.pages ?? 0); n++) {
       if (!items.has(n)) continue;
@@ -91,5 +103,5 @@ export function createPdf(db: Notebook, guard: (action: () => void) => void,
     info.set(null);
   }
   return { start, clear, filename, progress, info, pages, length, sentences, selected,
-    warning, toggle, reset, apply };
+    warning, toggle, excludeSkipped, reset, apply };
 }

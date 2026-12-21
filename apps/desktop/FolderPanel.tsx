@@ -3,7 +3,7 @@ import { List, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
-import { hint, row, palette } from "./Ui";
+import { Button, hint, row, palette } from "./Ui";
 
 type Folder = ReturnType<typeof createReader>["folder"];
 const button = () => ({ borderRadius: 7, paddingHorizontal: 13, height: 36, cursor: "pointer",
@@ -83,8 +83,8 @@ export function FolderPanel(p: { folder: Folder }) {
                 return (
                   <View style={{ ...row, height: 68, borderBottomWidth: 1, borderColor: palette().border }}>
                     <View testID={"folder-file-" + i()} role="button"
-                      onPress={() => { if (!locked()) f.toggle(i()); }}
-                      style={{ ...row, flex: 1, height: 64, cursor: locked() ? "default" : "pointer" }}>
+                      onPress={() => { if (counts().conflicts && entry().change === "changed") f.review(i()); else if (!locked()) f.toggle(i()); }}
+                      style={{ ...row, flex: 1, height: 64, cursor: locked() && !counts().conflicts ? "default" : "pointer" }}>
                       <View style={{ width: 18, height: 18, borderRadius: 5, alignItems: "center", justifyContent: "center",
                         borderWidth: 1, borderColor: f.selected().has(i()) ? palette().accent : palette().border,
                         backgroundColor: locked() ? palette().border : f.selected().has(i()) ? palette().fill : palette().surface }}>
@@ -116,10 +116,7 @@ export function FolderPanel(p: { folder: Folder }) {
           )}
           <View style={{ ...row, justifyContent: "flex-end" }}>
             <Text style={{ ...hint(), flex: 1 }}>{tr("已选 ") + f.selected().size + tr(" 个文件")}</Text>
-            <View testID="folder-apply" role="button" onPress={f.apply}
-              style={{ ...button(), backgroundColor: f.selected().size ? palette().fill : palette().border, height: 40 }}>
-              <Text style={{ color: "#fff", fontWeight: "600" }}>{tr("确认同步")}</Text>
-            </View>
+            <Button id="folder-apply" primary disabled={!f.selected().size} press={f.apply} label={tr("确认同步")} />
           </View>
         </View>
       )}

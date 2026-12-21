@@ -144,6 +144,7 @@ fn run() -> Result<()> {
             &[feedlearn_core::FolderChoice {
                 index: 0,
                 link: false,
+                retained: vec![],
                 decisions: Vec::new(),
             }],
         )?;

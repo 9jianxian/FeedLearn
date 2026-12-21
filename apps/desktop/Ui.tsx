@@ -1,10 +1,25 @@
 import { tr } from "./features/i18n";
+import { Icon } from "./Art";
 import { Text, View } from "nsh";
 
 import { palette } from "./features/settings/theme";
 export { palette };
 export const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
 export const hint = () => ({ color: palette().muted, fontSize: 13, lineHeight: 19 } as const);
+
+export function SelectBox(p: { id: string; title: string; checked: boolean; press: () => void }) {
+  return (
+    <View testID={p.id} role="button" accessibilityLabel={(p.checked ? tr("取消选择 ") : tr("选择 ")) + p.title}
+      onPress={p.press} style={{ ...box, width: 30, height: 34, borderRadius: 5, cursor: "pointer" }}
+      hoverStyle={{ backgroundColor: palette().hover }}>
+      <View style={{ ...box, width: 17, height: 17, borderWidth: 1, borderRadius: 4,
+        borderColor: p.checked ? palette().accent : palette().faint,
+        backgroundColor: p.checked ? palette().fill : palette().surface }}>
+        {p.checked ? <Icon name="tick" color="#fff" size={14} /> : null}
+      </View>
+    </View>
+  );
+}
 
 export function Button(p: {
   id: string; label: string; press: () => void; primary?: boolean; danger?: boolean; disabled?: boolean;

@@ -117,6 +117,12 @@ test("PDF preview, cancel and import keep physical page numbers", async () => {
   await app.wait(350);
   expect(app.texts().some(t => t.includes("无文字，已跳过第 2 页"))).toBe(true);
   expect(app.texts()).toContain("PDF · 第 3 页");
+  await app.press("id:pdf-options");
+  await app.waitFor("id:pdf-exclude-skipped");
+  await app.press("id:pdf-exclude-skipped");
+  await app.waitFor("将解析 2 页");
+  await app.press("id:pdf-return");
+  await app.waitFor("id:pdf-card-0");
   await app.press("id:pdf-card-0");
   await app.waitFor("id:pdf-back");
   expect(app.texts()).toContain("First page\n# Literal");

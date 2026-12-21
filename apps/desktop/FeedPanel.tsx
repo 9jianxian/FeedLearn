@@ -138,9 +138,9 @@ function FeedList(p: { feeds: Feeds }) {
         </Text>
         {f.refreshing() ? (
           <Button id="feed-stop" label={tr("停止刷新")} press={f.stop} />
-        ) : (
+        ) : f.subscriptions().length ? (
           <Button id="feed-refresh" label={tr("全部刷新")} disabled={!f.subscriptions().some(s => s.enabled)} press={() => f.refresh()} />
-        )}
+        ) : null}
       </View>
       {!f.subscriptions().length ? (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 8 }}>
@@ -153,6 +153,7 @@ function FeedList(p: { feeds: Feeds }) {
             <View style={{ height: 104, justifyContent: "center", borderTopWidth: 1, borderColor: palette().border, gap: 5 }}>
               <View style={row}>
                 <Text style={{ color: palette().ink, fontSize: 15, fontWeight: "600", flex: 1, numberOfLines: 1 }}>{s().title}</Text>
+                {!s().enabled ? <Text style={{ ...hint(), color: palette().warning }}>{tr("已暂停")}</Text> : null}
                 {s().rules ? <Text style={{ ...hint(), color: palette().accent }}>{tr("手动解析")}</Text> : null}
                 <Text style={hint()}>{s().count + tr(" 篇")}</Text>
               </View>
@@ -160,7 +161,7 @@ function FeedList(p: { feeds: Feeds }) {
                 {nativeMessage(s().error ?? "") || s().host + " · " + (s().checked ? new Date(s().checked! * 1000).toLocaleString() : tr("尚未刷新"))}
               </Text>
               <View style={row}>
-                <Button id={"feed-read-" + i()} label={tr("阅读")} disabled={!s().count || f.refreshing()} press={() => f.source(s().name)} />
+                {s().count ? <Button id={"feed-read-" + i()} label={tr("阅读")} disabled={f.refreshing()} press={() => f.source(s().name)} /> : null}
                 {s().enabled ? <Button id={"feed-fetch-" + i()} label={tr("刷新")} disabled={f.refreshing()} press={() => f.refresh(s().id)} /> : null}
                 <Button id={"feed-rules-" + i()} label={tr("解析设置")} disabled={f.refreshing()} press={() => f.editRules(s())} />
                 <View style={{ flex: 1 }} />

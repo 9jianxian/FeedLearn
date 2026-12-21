@@ -1,3 +1,4 @@
+import { createSelection } from "./features/selection";
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
 import { createPictures } from "./features/reader/pictures";
@@ -154,7 +155,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const selectedFiles = signal(new Set<number>());
   const links = signal(new Set<number>());
   const folderItem = signal<number | null>(null);
-  const reviewed = signal(new Map<number, { choices: Map<number, number | null>; counts: ReviewCounts }>());
+  const reviewed = signal(new Map<number, { choices: Map<number, number | null>; retained: Set<number>; counts: ReviewCounts }>());
   const lookup = createSearch(db, () => overlay() === "search", guard);
   const session = signal(new Map<number, { rank: number; reason: string }>());
   const draft = signal<Draft | null>(null);
@@ -162,6 +163,30 @@ export function createReader(directory = process.dataDir ?? "") {
   const shuffled = signal<Map<number, number> | null>(null);
   const review = signal<Review | null>(null);
   const decisions = signal<Map<number, number | null>>(new Map());
+  const unresolved = computed(() => review()?.items.filter(item => !item.resolved) ?? []);
+  const conflictIds = computed(() => unresolved().map(item => item.index));
+  const conflicts = createSelection(conflictIds);
+  const conflictsOnly = signal(false);
+  const retained = signal(new Set<number>());
+  const archiveTotal = computed(() => (review()?.pendingArchives.length ?? 0) - retained().size);
+  const undoChoices = signal<Map<number, number | null> | null>(null);
+  const reviewError = signal("");
+  function clearReviewSelection() {
+    conflicts.clear();
+    conflictsOnly.set(false);
+    retained.set(new Set());
+    undoChoices.set(null);
+    reviewError.set("");
+  }
+  function togglePending(id?: number) {
+    if (id === undefined) {
+      retained.set(archiveTotal() ? new Set(review()?.pendingArchives.map(c => c.id)) : new Set());
+      return;
+    }
+    const next = new Set(retained());
+    if (next.has(id)) next.delete(id); else next.add(id);
+    retained.set(next);
+  }
   const expandedReview = signal<number | null>(null);
   const reviewDetail = signal<ReviewDetail | null>(null);
   const pendingOpen = signal(false);
@@ -294,6 +319,7 @@ export function createReader(directory = process.dataDir ?? "") {
     showContinuation.set(true);
     review.set(null);
     decisions.set(new Map());
+    clearReviewSelection();
     expandedReview.set(null);
     reviewDetail.set(null);
     archives.set([]);
@@ -538,27 +564,47 @@ export function createReader(directory = process.dataDir ?? "") {
       draft.set({ name, text, pdf, titles: preview.titles, revision: preview.revision });
       review.set(preview);
       decisions.set(new Map());
+      clearReviewSelection();
       expandedReview.set(null);
       reviewDetail.set(null);
       overlay.set("preview");
     });
   }
-  function decide(index: number, oldId: number | null) {
+  function updateChoices(next: Map<number, number | null>, undo: Map<number, number | null> | null) {
     const data = draft();
     if (!data) return;
-    guard(() => {
-      const next = new Map(decisions());
-      next.set(index, oldId);
+    try {
       const updated = read<Review>(db.review(data.name, data.text, choiceJson(next)));
       if (updated.revision !== data.revision) throw new Error(tr("笔记已发生变化，请重新预览。"));
       batch(() => {
         resetInspection();
         decisions.set(next);
         review.set(updated);
+        const pending = new Set(updated.pendingArchives.map(c => c.id));
+        retained.set(new Set([...retained()].filter(id => pending.has(id))));
+        conflicts.checked.set(new Set([...conflicts.checked()].filter(i => !updated.items[i]?.resolved)));
+        if (!updated.counts.conflicts) conflictsOnly.set(false);
+        undoChoices.set(undo);
+        reviewError.set("");
         expandedReview.set(null);
         reviewDetail.set(null);
       });
-    });
+    } catch (error) { reviewError.set(reason(error)); }
+  }
+  function decide(index: number, oldId: number | null) {
+    updateChoices(new Map(decisions()).set(index, oldId), null);
+  }
+  function batchNew() {
+    if (!conflicts.checked().size) return;
+    const next = new Map(decisions());
+    for (const index of conflicts.checked()) {
+      if (!review()?.items[index]?.resolved) next.set(index, null);
+    }
+    updateChoices(next, decisions());
+  }
+  function undoBatch() {
+    const previous = undoChoices();
+    if (previous) updateChoices(previous, null);
   }
   function openReviewDetail(index: number) {
     const data = draft();
@@ -586,20 +632,20 @@ export function createReader(directory = process.dataDir ?? "") {
     const data = draft();
     if (!data) return;
     const before = review();
-    const counts = before?.counts;
+    const counts = before ? { ...before.counts, toArchive: archiveTotal() } : null;
     try {
       if (!counts || counts.conflicts > 0) throw new Error(tr("请先处理所有待确认章节"));
       const file = folderItem();
       if (file !== null) {
         const next = new Map(reviewed());
-        next.set(file, { choices: decisions(), counts });
+        next.set(file, { choices: decisions(), retained: retained(), counts });
         reviewed.set(next);
         selectedFiles.set(new Set(selectedFiles()).add(file));
         leaveFile();
         return;
       }
       const id = read<number>(
-        db.save(data.name, data.text, data.revision, choiceJson(decisions())),
+        db.saveSelected(data.name, data.text, data.revision, choiceJson(decisions()), JSON.stringify([...retained()])),
       );
       if (data.pdf && pickedPdf) original.imported(data.name, pickedPdf);
       // A matched section can keep its id even when its body changes.
@@ -697,6 +743,8 @@ export function createReader(directory = process.dataDir ?? "") {
         folderItem.set(index);
         draft.set({ name: file.name, text: file.text, titles: preview.titles, revision: preview.revision });
         review.set(preview);
+        clearReviewSelection();
+        retained.set(reviewed().get(index)?.retained ?? new Set());
         decisions.set(choices);
         overlay.set("preview");
       });
@@ -709,6 +757,7 @@ export function createReader(directory = process.dataDir ?? "") {
       draft.set(null);
       review.set(null);
       decisions.set(new Map());
+      clearReviewSelection();
       expandedReview.set(null);
       reviewDetail.set(null);
       folderItem.set(null);
@@ -719,7 +768,7 @@ export function createReader(directory = process.dataDir ?? "") {
     if (!selectedFiles().size || !scan()) return;
     guard(() => {
       const selected = Array.from(selectedFiles(), (index) => ({
-        index, link: links().has(index),
+        index, link: links().has(index), retained: [...(reviewed().get(index)?.retained ?? [])],
         decisions: Array.from(reviewed().get(index)?.choices ?? [], ([index, oldId]) => ({ index, oldId })),
       }));
       const id = read<number>(db.applyFolder(JSON.stringify(selected)));
@@ -934,11 +983,40 @@ export function createReader(directory = process.dataDir ?? "") {
     editing, editRules, saveRules, manual, titleField, summaryField, contentField, excerptLength, settingsError,
     source: (name: string) => choose("file", name),
   };
+  const archiveIds = computed(() => archiveResults().map(c => c.id));
+  const archiveChecks = createSelection(archiveIds);
+  const restorePrompt = signal(false);
+  const restoreError = signal("");
+  function restoreBatch() {
+    const ids = archiveIds().filter(id => archiveChecks.checked().has(id));
+    if (!ids.length || overlay() !== "archive") return;
+    if (!restorePrompt()) { restorePrompt.set(true); return; }
+    try {
+      const count = read<number>(db.restoreMany(JSON.stringify(ids)));
+      resetCards(readIndex().cards);
+      const remaining = archives().filter(c => !archiveChecks.checked().has(c.id));
+      archives.set(remaining);
+      archiveCount.set(remaining.length);
+      archiveChecks.clear();
+      restorePrompt.set(false);
+      restoreError.set(tr("已恢复 {0} 张卡片", count));
+      if (!archiveResults().length) {
+        archiveQuery.set("");
+        archiveSource.set("");
+      }
+    } catch (error) {
+      restorePrompt.set(false);
+      restoreError.set(reason(error));
+    }
+  }
   function openArchives(filter = "") {
     if (overlay()) return;
     guard(() => {
       const list = read<Card[]>(db.archives());
       batch(() => {
+        archiveChecks.clear();
+        restorePrompt.set(false);
+        restoreError.set("");
         archives.set(list);
         archiveCount.set(list.length);
         archiveQuery.set("");
@@ -1057,7 +1135,7 @@ export function createReader(directory = process.dataDir ?? "") {
     archiveCount,
     archives,
     archiveSources,
-    archiveResults,
+    archiveResults, archiveChecks, restorePrompt, restoreError, restoreBatch,
     archiveQuery,
     archiveSource,
     archiveSelected,
@@ -1075,7 +1153,8 @@ export function createReader(directory = process.dataDir ?? "") {
     transfer,
     shuffle,
     search,
-    decide,
+    decide, conflicts, conflictsOnly, unresolved, batchNew, undoChoices, undoBatch, reviewError,
+    retained, archiveTotal, togglePending,
     openReviewDetail,
     closeReviewDetail,
     openArchives,

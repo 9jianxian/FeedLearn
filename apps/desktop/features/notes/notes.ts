@@ -1,3 +1,4 @@
+import { createSelection } from "../selection";
 import { batch, computed, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import { read } from "../native";
@@ -17,7 +18,6 @@ export function createNotes(db: Notebook, host: {
   const imports = signal<NoteInfo[]>([]);
   const noteFilter = signal<"all" | "file" | "folder">("all");
   const noteQuery = signal("");
-  const checkedNotes = signal(new Set<number>());
   const deleting = signal<NoteInfo[]>([]);
   const filteredNotes = computed(() => {
     const type = noteFilter();
@@ -25,6 +25,9 @@ export function createNotes(db: Notebook, host: {
     return imports().filter(n => (type === "all" || (type === "folder") === !!n.root) &&
       (!text || (n.name + " " + (n.root ?? "") + " " + (n.relative ?? "")).toLowerCase().includes(text)));
   });
+  const ids = computed(() => filteredNotes().map(n => n.id));
+  const selection = createSelection(ids);
+  const checkedNotes = selection.checked;
   function clear() {
     deleting.set([]);
     imports.set([]);
@@ -38,11 +41,6 @@ export function createNotes(db: Notebook, host: {
       imports.set(read<NoteInfo[]>(db.notes()));
       host.show();
     });
-  }
-  function selectNote(id: number) {
-    const next = new Set(checkedNotes());
-    if (next.has(id)) next.delete(id); else next.add(id);
-    checkedNotes.set(next);
   }
   function deleteNotes() {
     const list = deleting();
@@ -59,18 +57,11 @@ export function createNotes(db: Notebook, host: {
       });
     });
   }
-  const allChecked = computed(() => filteredNotes().length > 0 && filteredNotes().every(n => checkedNotes().has(n.id)));
   return {
     clear,
     open: openNotes, imports, query: noteQuery, filter: noteFilter, filtered: filteredNotes,
-    checked: checkedNotes, select: selectNote, deleting, remove: deleteNotes, allChecked,
-    toggleAll: () => {
-      const next = new Set(checkedNotes());
-      for (const n of filteredNotes()) {
-        if (allChecked()) next.delete(n.id); else next.add(n.id);
-      }
-      checkedNotes.set(next);
-    },
+    checked: checkedNotes, select: selection.toggle, deleting, remove: deleteNotes,
+    allChecked: selection.all, toggleAll: selection.toggleAll,
     confirm: () => deleting.set(imports().filter(n => checkedNotes().has(n.id))),
     read: (note: NoteInfo) => choose("file", note.name),
     archive: (name = "") => { close(); openArchives(name); },

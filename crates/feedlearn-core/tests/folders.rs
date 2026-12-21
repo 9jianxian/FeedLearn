@@ -6,6 +6,7 @@ fn pick(index: usize) -> FolderChoice {
     FolderChoice {
         index,
         link: false,
+        retained: vec![],
         decisions: vec![],
     }
 }
