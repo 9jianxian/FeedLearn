@@ -2,6 +2,10 @@
 
 **当前版本**　0.8.9 Windows 开发预览，构建号 29。**文档版本**　3.0。**数据库版本**　7。
 
+## 下一阶段（仅规划）
+
+[M9 便携知识库与图文阅读](docs/tasks/M9/README.md) 已列入路线图，尚未开发。先处理 EXE 同级建库和旧库迁移，再接入 PDF、Markdown 共用的图片副本与完整备份，随后增加网页图片缓存及版式优化。现有默认目录和数据库版本不变。
+
 ## v0.8.9 交接
 
 - [M8-10](docs/tasks/M8/README.md) 待确认多选与批量新建、待归档勾选、按筛选结果批量恢复。未勾选的待归档旧卡在原笔记末尾保留。单文件与文件夹写入时均重新校验。
@@ -89,7 +93,7 @@
 1. `git status --short --branch`、`git log -5 --oneline`，先读本文件、[开发约定](AGENTS.md)、[任务清单](docs/tasks/README.md)。
 2. 文档/脚本用 `.\scripts\verify.ps1 quick`；Rust 用 `.\scripts\verify.ps1 core`；桌面用 `.\scripts\verify.ps1 ui`（可加 `-Filter`）；交付用 `.\scripts\verify.ps1 release`（包含 full）。成功只回传计数与结论，完整日志在 `.tools/verify/<时间>/`。
 3. 合成数据、原始日志和截图在 `.tools/runs` / `.tools/verify`，不得提交；不要使用真实用户库做故障注入。`scripts/perf.ps1 -Update` 可重跑万张更新测量；`-Visual` 需要合成 visual 档位并人工查看 `shots/`。
-4. [任务清单](docs/tasks/README.md)中 M8-01 至 M8-10 已实现，后续版本范围待定。
+4. [任务清单](docs/tasks/README.md)中 M8-01 至 M8-10 已实现。下一项为 M9-01，先用隔离库覆盖新装、旧库、换盘符和目录不可写场景。
 
 ## 已保留的历史成果
 
