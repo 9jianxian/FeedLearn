@@ -16,7 +16,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
   const aspectRatio = signal(1);
   const offset = signal(0);
   const span = () => {
-    const match = /^PDF · 第 (\d+)–(\d+) 页 · 章节$/.exec(current()?.trail ?? "");
+    const match = /^PDF · 第 (\d+)–(\d+) 页 · 章节(?: \/ |$)/.exec(current()?.trail ?? "");
     return match ? { first: Number(match[1]), last: Number(match[2]) } : null;
   };
   let cached: { name: string; file: File } | null = null;

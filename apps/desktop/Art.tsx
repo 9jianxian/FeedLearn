@@ -19,6 +19,7 @@ const shapes = {
   file: "M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4",
   import: "M12 15V3M7 8l5-5 5 5M4 14v5q0 1 1 1h14q1 0 1-1v-5",
   up: "M5 15l7-7 7 7",
+  right: "M9 5l7 7-7 7",
   down: "M5 9l7 7 7-7",
   arrow: "M4 12H20M14 6l6 6-6 6",
   close: "M6 6l12 12M6 18L18 6",

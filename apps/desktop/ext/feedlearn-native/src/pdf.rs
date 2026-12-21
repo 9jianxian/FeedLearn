@@ -122,7 +122,8 @@ impl Session {
         let preview = match output.result {
             Ok(Some(data)) => {
                 let partial = data.incomplete();
-                info["grouped"] = json!(data.sections.iter().any(|s| s.trail.ends_with(" · 章节")));
+                info["grouped"] =
+                    json!(data.sections.iter().any(|s| s.trail.contains(" 页 · 章节")));
                 info["empty"] = json!(data.empty);
                 info["failed"] = json!(data.failed);
                 info["columns"] = json!(data.columns);

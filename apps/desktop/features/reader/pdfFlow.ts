@@ -151,8 +151,13 @@ export function pdfRuns(text: string, title: string, chapter = false) {
       if (match && label === title || chapter && label.replace(/\s/g, "") === title.replace(/\s/g, "")) continue;
     }
     const last = runs[runs.length - 1];
-    const wrapped = !match && last?.kind === "code" && line.length < 20
-      && !isHeading(line) && lines[i + 1]?.startsWith("    ") && !fence(lines[i - 1]);
+    // A proportional CJK fallback can lose indentation anywhere in a code
+    // paragraph, including on its last line. Keep the original line breaks.
+    const previous = lines[i - 1] ?? "";
+    const wrapped = !match && last?.kind === "code" && !isHeading(line) && !fence(previous)
+      && ((line.length < 20 && lines[i + 1]?.startsWith("    "))
+        || (/^[一-龥，。、；：！？]/.test(line) && /[一-龥，、]$/.test(previous.trimEnd())
+          && previous.trim().length >= 12));
     const kind = inside || wrapped || line.startsWith("    ") ? "code"
       : match ? match[1] === "#" ? "title" : "heading" : "body";
     const content = match ? match[2] : kind === "code" ? line.replace(/^    /, "") : line;

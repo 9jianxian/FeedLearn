@@ -692,3 +692,64 @@ test("PDF chapter cards really span pages, verify originals and stop at the next
   expect(app.texts()).toContain("Separate text");
   expect(app.texts().some(t => t.includes("Page two continues."))).toBe(false);
 });
+
+test("outline jumps to Markdown siblings, collapses parents and switches chapters in full text", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 850 });
+  const data = new TextEncoder().encode("# 旅行\n## 地图\n第一段\n### 路线\n第二段\n## 日记\n第三段");
+  app.onPick(() => [{ name: "Travel.md", data }]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.wait(350);
+  await app.press("id:source-0");
+  await app.waitFor("id:toc-4");
+  expect(app.texts()).toContain("旅行");
+  await app.press("id:toc-toggle-2");
+  await app.waitUntil(() => !app.shows("id:toc-4"));
+  expect(app.texts()).not.toContain("路线");
+  await app.press("id:toc-toggle-2");
+  await app.waitFor("id:toc-4");
+  await app.press("id:toc-3");
+  await app.waitFor("第二段");
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  await app.press("id:toc-4");
+  await app.waitFor("第三段");
+  expect(app.shows("id:detail-scroll")).toBe(true);
+  await app.press("id:close");
+  await app.press("id:source-0");
+  await app.waitUntil(() => !app.shows("id:toc-1"));
+  expect(app.texts()).toContain("第三段");
+});
+
+test("outline opens nested PDF bookmarks and targets the right card by id", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 850 });
+  const data = samplePdf([
+    "BT /F 22 Tf 50 730 Td (First) Tj 26 TL /F 12 Tf T* (Alpha) Tj ET",
+    "BT /F 12 Tf 50 730 Td 26 TL (Continuation) Tj T* /F 20 Tf (Second) Tj T* /F 12 Tf (Beta) Tj ET",
+  ], ["First", "Second"], "Part A");
+  app.onPick(() => [{ name: "Outline.pdf", data }]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.wait(350);
+  await app.press("id:source-0");
+  await app.waitFor("id:toc-3");
+  expect(app.texts()).toContain("Part A");
+  await app.press("id:toc-3");
+  await app.waitFor("Beta");
+  await app.press("id:toc-2");
+  expect(app.texts().some(t => t.includes("Alpha") && t.includes("Continuation"))).toBe(true);
+  await app.press("id:detail");
+  await app.waitFor("id:pdf-original");
+  await app.press("id:pdf-original");
+  await app.waitFor("id:pdf-image");
+  await app.press("id:pdf-next-page");
+  await app.waitFor("id:pdf-image");
+  expect(app.texts().some(t => t.includes("PDF · 第 2 页"))).toBe(true);
+  await app.press("id:toc-3");
+  await app.waitFor("Beta");
+  expect(app.shows("id:pdf-image")).toBe(false);
+  await app.press("id:toc-collapse");
+  await app.waitUntil(() => !app.shows("id:toc-1"));
+});

@@ -112,6 +112,9 @@ impl Source {
 
     pub fn chapters(&self) -> Vec<(usize, usize, String)> {
         chapters::outline(&self.doc, &self.ids)
+            .into_iter()
+            .map(|entry| (entry.page, entry.end, entry.title))
+            .collect()
     }
 
     pub fn contains(&self, page: usize, body: &str) -> bool {
@@ -188,7 +191,7 @@ impl Source {
             columns: vec![],
         };
         report(0, total);
-        let outline = self.chapters();
+        let outline = chapters::outline(&self.doc, &self.ids);
         let mut remaining = TEXT_LIMIT;
         let mut chapter = grouping::Group::default();
         for (i, number) in selected.into_iter().enumerate() {
@@ -260,7 +263,11 @@ fn split(
             .anchors
             .partition_point(|(start, _)| *start <= offset);
         let title = chapters::marked_heading(first_line)
-            .or_else(|| titles.anchors[..active].last().map(|(_, name)| *name))
+            .or_else(|| {
+                titles.anchors[..active]
+                    .last()
+                    .map(|(_, entry)| entry.title.as_str())
+            })
             .or(titles.fallback)
             .unwrap_or(first_line)
             .trim_start()

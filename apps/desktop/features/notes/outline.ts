@@ -1,0 +1,45 @@
+import type { Card } from "../../reader";
+
+type Entry = Pick<Card, "id" | "name" | "title" | "trail" | "dismissed" | "rss">;
+export type Node = { key: string; title: string; id?: number; children: Node[] };
+
+export function supportsOutline(name: string) {
+  return /\.(pdf|md|markdown)$/i.test(name);
+}
+
+// Reuse only the immediately preceding branch. Identical headings in different
+// places must remain independently navigable, even when they share a name.
+export function noteTree(cards: Entry[], name: string): Node[] {
+  const roots: Node[] = [];
+  const pdf = /\.pdf$/i.test(name);
+  const numbered = new Map<string, Node>();
+  for (const card of cards) {
+    if (card.name !== name || card.rss || card.dismissed) continue;
+    const trail = pdf ? /^PDF · 第 \d+(?:–\d+)? 页 · 章节 \/ (.+)$/.exec(card.trail)?.[1] : card.trail;
+    const path = trail ? trail.split(" / ", pdf ? 24 : 6) : [];
+    let level = roots;
+    for (let depth = 0; depth < path.length; depth++) {
+      const title = path[depth];
+      let parent = level[level.length - 1];
+      if (!parent || parent.title !== title) {
+        parent = { key: "group-" + card.id + "-" + depth, title, children: [] };
+        level.push(parent);
+      }
+      level = parent.children;
+    }
+    const item: Node = { key: "card-" + card.id, title: card.title, id: card.id, children: [] };
+    // Old PDF imports only kept the printed section number. Use an existing
+    // numbered parent when available, never invent a title or a jump target.
+    if (pdf && !path.length) {
+      const code = /^(\d+(?:\.\d+)*)(?=[.、,，\s一-龥]|$)/.exec(card.title)?.[1];
+      if (code) {
+        const dot = code.lastIndexOf(".");
+        if (dot >= 0) level = numbered.get(code.slice(0, dot))?.children ?? roots;
+        else numbered.clear();
+        numbered.set(code, item);
+      }
+    }
+    level.push(item);
+  }
+  return roots;
+}

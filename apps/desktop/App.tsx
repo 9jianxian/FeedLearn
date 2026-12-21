@@ -9,11 +9,12 @@ import { ImportPreview } from "./features/import/ImportPreview";
 import { ArchiveList } from "./features/notes/ArchiveList";
 import { ArchiveDetail } from "./features/notes/ArchiveDetail";
 import { DetailPanel } from "./features/reader/DetailPanel";
+import { createOutline, SourceTree } from "./features/notes/SourceTree";
 import { ReadingCard } from "./features/reader/ReadingCard";
 import { TransferPanel } from "./features/backup/TransferPanel";
 import { FeedPanel } from "./FeedPanel";
 import { FolderPanel } from "./FolderPanel";
-import { cleanup, computed, effect, fontScale, Image, keymap, List, mount, Scroll, Text, View, windowSize } from "nsh";
+import { cleanup, computed, effect, fontScale, Image, keymap, mount, Scroll, Text, View, windowSize } from "nsh";
 import { Dialog } from "nsh/base";
 import { Application, Tray, Window } from "nsh/desktop";
 import process from "process";
@@ -109,6 +110,7 @@ function Reader(p: { device: DeviceSettings }) {
       </Text>
     </View>
   );
+  const outline = createOutline(r);
   const fullText = () => r.overlay() === "detail";
   const toggleSidebar = () => void p.device.save({ collapsed: !p.device.value().collapsed });
   const sidebarToggle = () => (
@@ -158,7 +160,7 @@ function Reader(p: { device: DeviceSettings }) {
   );
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: palette().surface }}>
-      {!p.device.value().collapsed ? <View testID="sidebar" style={{ width: compact() ? 164 : 214, backgroundColor: palette().side, borderRightWidth: 1,
+      {!p.device.value().collapsed ? <View testID="sidebar" style={{ width: compact() ? 164 : outline.name() && windowSize().width >= 1000 ? 264 : 214, backgroundColor: palette().side, borderRightWidth: 1,
         borderColor: palette().line, paddingHorizontal: compact() ? 9 : 13 }}>
         <View style={{ ...row, gap: 10, height: compact() ? 49 : 65, paddingLeft: 9 }}>
           <Image src={logo} style={{ width: compact() ? 24 : 28, height: compact() ? 24 : 28 }} />
@@ -215,6 +217,12 @@ function Reader(p: { device: DeviceSettings }) {
           }}
         >
           <Text style={small()}>{tr("我的笔记")}</Text>
+          {outline.name() ? (
+            <View testID="toc-collapse" role="button" accessibilityLabel={tr("收起目录")} onPress={outline.collapse}
+              style={{ padding: 4, cursor: "pointer", borderRadius: 4 }} hoverStyle={{ backgroundColor: palette().control }}>
+              <Icon name="up" size={14} color={palette().muted} />
+            </View>
+          ) : null}
           <View
             testID="archives"
             role="button"
@@ -229,29 +237,7 @@ function Reader(p: { device: DeviceSettings }) {
             </Text>
           </View>
         </View>
-        <List testID="source-list" style={{ flex: 1 }} each={r.sources()} estimatedItemSize={compact() ? 34 : 42}>
-          {(item) => (
-            <View
-              style={{
-                ...row,
-                gap: compact() ? 6 : 9,
-                height: compact() ? 34 : 42,
-                cursor: "pointer",
-                borderRadius: 6,
-                paddingHorizontal: compact() ? 8 : 12,
-                backgroundColor: r.mode() === "file" && r.source() === item().name ? palette().tint : palette().side,
-              }}
-              hoverStyle={{ backgroundColor: palette().control }}
-              onPress={() => r.choose("file", item().name)}
-            >
-              <Icon name="file" color={palette().muted} size={compact() ? 15 : 17} />
-              <Text style={{ flex: 1, numberOfLines: 1, color: palette().body, fontSize: compact() ? 13 : 14 }}>
-                {item().name}
-              </Text>
-              <Text style={small()}>{String(item().count)}</Text>
-            </View>
-          )}
-        </List>
+        <SourceTree r={r} outline={outline} compact={compact} />
         <View style={{ ...row, gap: 1, borderTopWidth: 1, borderColor: palette().line, paddingVertical: compact() ? 4 : 8 }}>
           {manage("notes", tr("笔记管理"), "library", r.notes.open)}
           {manage("feeds", tr("订阅管理"), "rss", r.feeds.open)}

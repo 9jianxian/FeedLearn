@@ -1,5 +1,5 @@
 // ASCII fixture with byte-accurate xref offsets. No external files or user data.
-export function samplePdf(pages: string[], titles = ["Introduction", "Practice"]) {
+export function samplePdf(pages: string[], titles = ["Introduction", "Practice"], parent = "") {
   const kids = pages.map((_, i) => (4 + i * 2) + " 0 R").join(" ");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -14,9 +14,14 @@ export function samplePdf(pages: string[], titles = ["Introduction", "Practice"]
   if (pages.length > 1) {
     const root = objects.length + 1;
     objects[0] = "<< /Type /Catalog /Pages 2 0 R /Outlines " + root + " 0 R >>";
-    objects.push("<< /Type /Outlines /First " + (root + 1) + " 0 R /Last " + (root + 2) + " 0 R /Count 2 >>");
-    objects.push("<< /Title (" + titles[0] + ") /Parent " + root + " 0 R /Next " + (root + 2) + " 0 R /Dest [4 0 R /Fit] >>");
-    objects.push("<< /Title (" + titles[1] + ") /Parent " + root + " 0 R /Prev " + (root + 1) +
+    if (parent) {
+      objects.push("<< /Type /Outlines /First " + (root + 1) + " 0 R /Last " + (root + 1) + " 0 R /Count 3 >>");
+    }
+    const group = root + (parent ? 1 : 0);
+    const head = parent ? "/Parent " + root + " 0 R /Title (" + parent + ")" : "/Type /Outlines";
+    objects.push("<< " + head + " /First " + (group + 1) + " 0 R /Last " + (group + 2) + " 0 R /Count 2 >>");
+    objects.push("<< /Title (" + titles[0] + ") /Parent " + group + " 0 R /Next " + (group + 2) + " 0 R /Dest [4 0 R /Fit] >>");
+    objects.push("<< /Title (" + titles[1] + ") /Parent " + group + " 0 R /Prev " + (group + 1) +
       " 0 R /A << /S /GoTo /D [" + (4 + (pages.length - 1) * 2) + " 0 R /Fit] >> >>");
   }
   let pdf = "%PDF-1.4\n";

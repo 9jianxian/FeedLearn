@@ -46,6 +46,9 @@ const english = {
   "迁移并重启": "Copy & restart",
   "重新启动": "Restart",
   "阅读": "Reading",
+  "收起目录": "Collapse outline",
+  "收起章节": "Collapse section",
+  "展开章节": "Expand section",
   "我的笔记": "My notes",
   "归档管理": "Manage archive",
   "归档 ": "Archive ",
@@ -601,7 +604,7 @@ export function nativeMessage(text: string): string {
 
 // Page trails also identify the original page in storage. Only localize the rendered label.
 export function pdfTrail(trail = ""): string {
-  const chapter = /^PDF · 第 (\d+)(?:–(\d+))? 页 · 章节$/.exec(trail);
+  const chapter = /^PDF · 第 (\d+)(?:–(\d+))? 页 · 章节(?: \/ |$)/.exec(trail);
   if (chapter) return chapter[2] ? tr("PDF · 第 {0}–{1} 页", chapter[1], chapter[2]) : tr("PDF · 第 {0} 页", chapter[1]);
   return trail.replace(/^PDF · 第 (\d+) 页(?= · \d+\/\d+$|$)/, (_, page) => tr("PDF · 第 {0} 页", page));
 }

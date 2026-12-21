@@ -7,6 +7,7 @@ pub(super) struct Group {
     first: usize,
     last: usize,
     title: String,
+    parents: String,
     text: String,
 }
 
@@ -38,7 +39,7 @@ impl Group {
                 self.last = page;
             }
         }
-        for (i, &(start, title)) in titles.anchors.iter().enumerate() {
+        for (i, &(start, bookmark)) in titles.anchors.iter().enumerate() {
             self.finish(out)?;
             let end = titles
                 .anchors
@@ -46,7 +47,8 @@ impl Group {
                 .map_or(body.len(), |entry| entry.0);
             self.first = page;
             self.last = page;
-            self.title = title.to_owned();
+            self.title.clone_from(&bookmark.title);
+            self.parents.clone_from(&bookmark.parents);
             self.text = body[start..end].trim_end().to_owned();
         }
         Ok(())
@@ -71,9 +73,14 @@ impl Group {
         } else {
             format!("{}–{}", section.first, section.last)
         };
+        let mut trail = format!("PDF · 第 {pages} 页 · 章节");
+        if !section.parents.is_empty() {
+            trail.push_str(" / ");
+            trail.push_str(&section.parents);
+        }
         out.push(Section {
             title: section.title,
-            trail: format!("PDF · 第 {pages} 页 · 章节"),
+            trail,
             body: section.text,
         });
         Ok(())

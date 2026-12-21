@@ -1,8 +1,15 @@
 use lopdf::{Document, Object, ObjectId, decode_text_string};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+
+pub(super) struct Bookmark {
+    pub page: usize,
+    pub end: usize,
+    pub title: String,
+    pub parents: String,
+}
 
 /// Follow local page references only. Bound traversal even for cyclic outlines.
-pub(super) fn outline(doc: &Document, ids: &[ObjectId]) -> Vec<(usize, usize, String)> {
+pub(super) fn outline(doc: &Document, ids: &[ObjectId]) -> Vec<Bookmark> {
     let Ok(root) = doc
         .catalog()
         .and_then(|c| doc.get_dict_in_dict(c, b"Outlines"))
@@ -12,8 +19,8 @@ pub(super) fn outline(doc: &Document, ids: &[ObjectId]) -> Vec<(usize, usize, St
     let page_map: HashMap<_, _> = ids.iter().enumerate().map(|(i, id)| (*id, i + 1)).collect();
     let mut seen = HashSet::new();
     let mut entries = vec![];
-    let mut todo = vec![(root, 0usize)];
-    while let Some((parent, depth)) = todo.pop() {
+    let mut todo = vec![(root, 0usize, String::new())];
+    while let Some((parent, depth, parents)) = todo.pop() {
         if seen.len() >= 12000 {
             break;
         }
@@ -29,12 +36,26 @@ pub(super) fn outline(doc: &Document, ids: &[ObjectId]) -> Vec<(usize, usize, St
                 break;
             };
             current = node.get(b"Next").and_then(Object::as_reference).ok();
+            let title: String = node
+                .get(b"Title")
+                .and_then(decode_text_string)
+                .unwrap_or_default()
+                .trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(100)
+                .collect();
+            // A grouping bookmark need not have a page destination of its own.
             if depth < 24 && node.has(b"First") {
-                todo.push((node, depth + 1))
+                let mut path = parents.clone();
+                if !title.is_empty() && path.len() + title.len() + 3 <= 1900 {
+                    if !path.is_empty() {
+                        path.push_str(" / ");
+                    }
+                    path.push_str(&title);
+                }
+                todo.push((node, depth + 1, path));
             }
-            let Ok(title) = node.get(b"Title").and_then(decode_text_string) else {
-                continue;
-            };
             let dest = node.get(b"Dest").or_else(|_| {
                 let action = doc.get_dict_in_dict(node, b"A")?;
                 if action.get(b"S")?.as_name()? != b"GoTo" {
@@ -52,32 +73,34 @@ pub(super) fn outline(doc: &Document, ids: &[ObjectId]) -> Vec<(usize, usize, St
             else {
                 continue;
             };
-            let title: String = title
-                .trim()
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(100)
-                .collect();
             if !title.is_empty() {
-                entries.push((*page, depth, title))
+                entries.push((
+                    depth,
+                    Bookmark {
+                        page: *page,
+                        end: *page,
+                        title,
+                        parents: parents.clone(),
+                    },
+                ))
             }
         }
     }
-    entries.sort_by_key(|e| (e.0, e.1));
+    entries.sort_by_key(|(level, entry)| (entry.page, *level));
     // The next bookmark of equal or shallower depth ends this chapter.
     let mut next = [ids.len() + 1; 25];
-    for (start, level, _) in entries.iter_mut().rev() {
+    for (level, entry) in entries.iter_mut().rev() {
         let depth = *level;
-        *level = next[..=depth]
+        entry.end = next[..=depth]
             .iter()
             .copied()
             .min()
             .unwrap()
             .saturating_sub(1)
-            .max(*start);
-        next[depth] = *start;
+            .max(entry.page);
+        next[depth] = entry.page;
     }
-    entries
+    entries.into_iter().map(|(_, entry)| entry).collect()
 }
 
 pub(super) fn marked_heading(line: &str) -> Option<&str> {
@@ -94,36 +117,36 @@ fn normalized(title: &str) -> String {
 // A title inferred for a page fragment is not evidence of a new chapter.
 #[derive(Default)]
 pub(super) struct Headings<'a> {
-    pub anchors: Vec<(usize, &'a str)>,
+    pub anchors: Vec<(usize, &'a Bookmark)>,
     pub fallback: Option<&'a str>,
     pub unresolved: bool,
 }
 
-pub(super) fn titles<'a>(
-    outline: &'a [(usize, usize, String)],
-    page: usize,
-    body: &'a str,
-) -> Headings<'a> {
+pub(super) fn titles<'a>(outline: &'a [Bookmark], page: usize, body: &'a str) -> Headings<'a> {
     if outline.is_empty() {
         return Headings::default();
     }
-    let start = outline.partition_point(|entry| entry.0 < page);
-    let end = outline.partition_point(|entry| entry.0 <= page);
+    let start = outline.partition_point(|entry| entry.page < page);
+    let end = outline.partition_point(|entry| entry.page <= page);
     let here = &outline[start..end];
-    let previous = outline[..start].last().map(|entry| entry.2.as_str());
+    let previous = outline[..start].last().map(|entry| entry.title.as_str());
     let mut matches = Vec::new();
-    let mut names: HashMap<_, _> = here
-        .iter()
-        .map(|(_, _, title)| (normalized(title), title.as_str()))
-        .collect();
+    // Two parents may have identically named children on one page.
+    let mut names: HashMap<String, VecDeque<&Bookmark>> = HashMap::new();
+    for entry in here {
+        names
+            .entry(normalized(&entry.title))
+            .or_default()
+            .push_back(entry);
+    }
     let mut offset = 0;
     for line in body.lines() {
-        if names.is_empty() {
+        if matches.len() == here.len() {
             break;
         }
         if line.len() <= 1024 {
             let key = normalized(marked_heading(line).unwrap_or(line));
-            if let Some(name) = names.remove(&key) {
+            if let Some(name) = names.get_mut(&key).and_then(VecDeque::pop_front) {
                 matches.push((offset, name));
             }
         }
@@ -132,7 +155,7 @@ pub(super) fn titles<'a>(
     let unresolved = !here.is_empty() && matches.is_empty();
     let fallback = body.lines().next().and_then(marked_heading).or_else(|| {
         if unresolved {
-            here.first().map(|entry| entry.2.as_str())
+            here.first().map(|entry| entry.title.as_str())
         } else {
             previous
         }
@@ -141,5 +164,28 @@ pub(super) fn titles<'a>(
         anchors: matches,
         fallback,
         unresolved,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_headings_keep_their_parent_and_page() {
+        let entries = ["第一章", "第二章"].map(|parent| Bookmark {
+            page: 1,
+            end: 1,
+            title: "练习".into(),
+            parents: parent.into(),
+        });
+        let headings = titles(&entries, 1, "## 练习 ##\n甲\n## 练习 ##\n乙");
+        assert_eq!(headings.anchors.len(), 2);
+        assert_eq!(headings.anchors[0].1.parents, "第一章");
+        assert_eq!(headings.anchors[1].1.parents, "第二章");
+        assert_eq!(
+            feedlearn_core::pdf::page_span("PDF · 第 1–2 页 · 章节 / 第一章 / 基础"),
+            Some((1, 2))
+        );
     }
 }

@@ -65,7 +65,7 @@ impl PdfRules {
 pub fn page_span(trail: &str) -> Option<(usize, usize)> {
     let (pages, suffix) = trail.strip_prefix("PDF · 第 ")?.split_once(" 页")?;
     let (first, last) = if let Some((first, last)) = pages.split_once('–') {
-        if suffix != " · 章节" {
+        if suffix != " · 章节" && !suffix.starts_with(" · 章节 / ") {
             return None;
         }
         (first.parse().ok()?, last.parse().ok()?)

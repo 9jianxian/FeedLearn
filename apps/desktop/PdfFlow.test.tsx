@@ -1,3 +1,4 @@
+import { noteTree } from "./features/notes/outline";
 import { test, expect } from "nsh/test";
 import { pdfReadingTitle, pdfRuns, pdfSection } from "./features/reader/pdfFlow";
 
@@ -48,4 +49,36 @@ test("PDF legacy continuation titles follow the last real heading without replac
   expect(pdfReadingTitle(cards, { ...second, title: "已有目录名" }, body)).toBe("已有目录名");
   expect(pdfReadingTitle([{ ...page(1), dismissed: true }, second], second, body)).toBe(second.title);
   expect(pdfReadingTitle(cards, { ...second, summary: "## 5.2 下一节 ##", title: "5.2 下一节" }, body)).toBe("5.2 下一节");
+});
+
+test("PDF code groups long Chinese wraps and a final fallback line without consuming prose", async () => {
+  const lines = [
+    "## 1、示例 ##",
+    "    # Images 这里是保存示例图片的位置，可以自行选",
+    "择合适的路径来存放图片。如果没有额外的配置，就会使用默认文件夹。",
+    "    # Documents 这里保存学习文档。",
+    "    # 作者 支持为每个作者指定各自的笔记目",
+    "录和偏好的排版格式。",
+  ];
+  const result = pdfRuns(lines.join("\n"), "1、示例", true);
+  expect(result.length).toBe(1);
+  expect(result[0].kind).toBe("code");
+  expect(result[0].text.includes("录和偏好")).toBe(true);
+  const other = pdfRuns("    # Run 执行示例。\n    echo test\n这是普通说明。\n## 2. 新章 ##\n    # Next 示例", "");
+  expect(other[0].kind).toBe("code");
+  expect(other[1].kind).toBe("body");
+  expect(other[2].kind).toBe("heading");
+  expect(other[3].kind).toBe("code");
+});
+
+test("outline keeps repeated headings distinct, excludes hidden cards and nests old PDF numbers", async () => {
+  const doc = "title.md";
+  const a = { ...page(1), name: doc, title: "练习", trail: "教程 / 示例" };
+  const md = noteTree([a, { ...a, id: 2 }, { ...a, id: 3, dismissed: true }, { ...a, id: 4, name: "other.md" }], doc);
+  const leaves = md[0].children[0].children;
+  expect(leaves.length).toBe(2);
+  expect(leaves[0].id).toBe(1);
+  expect(leaves[1].id).toBe(2);
+  const pdf = noteTree([{ ...page(1), title: "5、工具" }, { ...page(2), title: "5.1 索引" }], page(1).name);
+  expect(pdf[0].children[0].id).toBe(2);
 });
