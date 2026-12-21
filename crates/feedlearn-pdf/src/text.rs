@@ -5,6 +5,13 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Layout {
+    DrawingOrder,
+    Compact,
+    Spaced,
+}
+
 #[derive(Default)]
 struct Line {
     text: String,
@@ -12,6 +19,7 @@ struct Line {
     height: f32,
     mono: bool,
     bold: bool,
+    blank_before: usize,
 }
 
 fn show(encoding: &Encoding<'_>, obj: &Object, line: &mut String) -> Result<(), ()> {
@@ -36,8 +44,10 @@ pub(super) fn page(
     doc: &Document,
     id: ObjectId,
     cancel: &AtomicBool,
-    legacy: bool,
+    layout: Layout,
 ) -> Result<(String, bool), ()> {
+    let legacy = layout == Layout::DrawingOrder;
+    let mut advances = 0usize;
     let bytes = doc
         .get_page_content_with_limit(id, STREAM_LIMIT)
         .map_err(|_| ())?;
@@ -66,6 +76,11 @@ pub(super) fn page(
             ))
         };
         let operator = op.operator.as_str();
+        match operator {
+            "T*" | "'" | "\"" => advances += 1,
+            "BT" | "ET" | "Tm" | "Td" | "TD" => advances = 0,
+            _ => {}
+        }
         let new_line = match operator {
             "Tm" if !legacy => true,
             "Td" | "TD" => point(0).is_some_and(|(_, dy)| dy.abs() > 0.5),
@@ -174,6 +189,10 @@ pub(super) fn page(
                 };
                 let before = line.text.len();
                 show(enc, args.last().ok_or(())?, &mut line.text)?;
+                if !line.text[before..].trim().is_empty() {
+                    line.blank_before = line.blank_before.max(advances.saturating_sub(1).min(3));
+                    advances = 0;
+                }
                 size += line.text.len() - before;
                 if size > STREAM_LIMIT {
                     return Err(());
@@ -192,17 +211,25 @@ pub(super) fn page(
     if !legacy {
         style_rows(&mut lines);
     }
-    let text = lines
-        .iter()
-        .map(|l| {
-            if !legacy && l.mono {
-                l.text.trim_end()
+    let mut text = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            let blanks = if layout == Layout::Spaced {
+                line.blank_before
+                    .max(if columns { 0 } else { geometric_gap(&lines, i) })
             } else {
-                l.text.trim()
+                0
+            };
+            for _ in 0..=blanks {
+                text.push('\n');
             }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+        }
+        text.push_str(if !legacy && line.mono {
+            line.text.trim_end()
+        } else {
+            line.text.trim()
+        });
+    }
     let bad = text
         .chars()
         .filter(|c| {
@@ -241,6 +268,45 @@ fn order_columns(lines: &mut [Line]) -> bool {
     }
     lines.sort_by_key(|l| l.point.is_some_and(|(x, _)| x > left + 70.));
     true
+}
+
+// PDF exporters often leave only a gap between baselines. Compare with
+// nearby ordinary lines of comparable size, avoiding headings and column resets.
+fn baseline_step(a: &Line, b: &Line) -> Option<f32> {
+    let dy = a.point?.1 - b.point?.1;
+    if (a.point?.0 - b.point?.0).abs() > 6. * a.height.max(b.height) {
+        return None;
+    }
+    let height = a.height.max(b.height);
+    if dy <= 0. || height > 1.18 * a.height.min(b.height) {
+        return None;
+    }
+    Some(dy / height)
+}
+
+fn geometric_gap(lines: &[Line], i: usize) -> usize {
+    let Some(step) = baseline_step(&lines[i - 1], &lines[i]) else {
+        return 0;
+    };
+    if !(1.85..=7.).contains(&step) {
+        return 0;
+    }
+    let nearby = &lines[i.saturating_sub(5)..(i + 5).min(lines.len())];
+    let mut ordinary: Vec<_> = nearby
+        .windows(2)
+        .filter_map(|pair| baseline_step(&pair[0], &pair[1]))
+        .filter(|n| (0.9..=2.1).contains(n))
+        .collect();
+    ordinary.sort_by(f32::total_cmp);
+    let pitch = ordinary
+        .get(ordinary.len().saturating_sub(1) / 2)
+        .copied()
+        .unwrap_or(1.4);
+    let ratio = step / pitch;
+    if ratio < 1.75 {
+        return 0;
+    }
+    (ratio.round() as usize).saturating_sub(1).min(3)
 }
 
 fn advance(point: Option<(f32, f32)>, distance: f32) -> Option<(f32, f32)> {

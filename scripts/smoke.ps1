@@ -6,7 +6,8 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 . "$PSScriptRoot/local.ps1"
 $app = Get-Content 'apps/desktop/nsh.json' -Raw | ConvertFrom-Json
 $version = $app.version
-$stage = New-Item -ItemType Directory -Path ".tools/smoke-$([guid]::NewGuid().ToString('N'))"
+. "$PSScriptRoot/artifacts.ps1"
+$stage = New-TestRunDirectory smoke
 $null = New-Item -ItemType Directory -Force release
 $standard = "release/FeedLearn-$version-windows.zip"
 Copy-Item -LiteralPath '.nsh/out/FeedLearn.zip' -Destination $standard -Force
@@ -127,7 +128,6 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     $hashes += $hash
     Write-Host ('ZIP {0} {1:N2} MiB EXE {2:N2} MiB SHA256 {3}' -f $zip,($artifact.Length / 1MB),($exe.Length / 1MB),$hash)
 }
-. "$PSScriptRoot/artifacts.ps1"
 Complete-ArtifactRun $stage.FullName 'smoke'
 Save-VerifiedPackages $version $hashes
 & "$PSScriptRoot/cleanup.ps1" quick

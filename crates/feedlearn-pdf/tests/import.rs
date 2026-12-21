@@ -489,3 +489,25 @@ fn outline_titles_follow_the_section_at_each_card_start() {
     assert_eq!(card.title, "5.1 Basics");
     assert!(card.favorite);
 }
+
+#[test]
+fn blank_rows_separate_pdf_paragraphs_and_code_without_breaking_old_originals() {
+    let code = "BT /M 12 Tf 40 730 Td 18 TL (# First) Tj T* /C 12 Tf <4E2D6587> Tj T* T* /M 12 Tf (# Second) Tj T* (next) Tj ET";
+    let body = "BT /F 12 Tf 40 730 Td (Alpha) Tj ET BT /F 12 Tf 40 712 Td (Beta) Tj ET BT /F 12 Tf 40 676 Td (Gamma) Tj ET";
+    let explicit = "BT /F 12 Tf (one) Tj T* ( ) Tj T* T* (two) Tj ET";
+    let data = pdf(&[code, body, explicit]);
+    let src = Source::load(&data).unwrap();
+    let cards = src
+        .extract(&PdfRules::default(), &AtomicBool::new(false), |_, _| {})
+        .unwrap()
+        .sections;
+    assert_eq!(cards[0].body, "    # First\n中文\n\n    # Second\n    next");
+    assert_eq!(cards[1].body, "Alpha\nBeta\n\nGamma");
+    assert_eq!(cards[2].body, "one\n\n\ntwo");
+    let joined = format!("{}\n{}", cards[0].body, cards[1].body);
+    assert!(src.contains(1, &cards[0].body));
+    assert!(src.contains(1, &cards[0].body.replace("\n\n", "\n")));
+    assert!(src.contains_span(1, 2, &joined));
+    assert!(src.contains_span(1, 2, &joined.replace("\n\n", "\n")));
+    assert!(!src.contains_span(1, 2, &joined.replace("Beta", "other")));
+}

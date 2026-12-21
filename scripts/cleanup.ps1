@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [ValidateSet('status','quick','deep','full','auto')]
+    [ValidateSet('status','quick','deep','trim','full','auto')]
     [string]$Mode = 'status'
 )
 $ErrorActionPreference = 'Stop'
@@ -64,13 +64,14 @@ function Clear-EmptyFolders([IO.DirectoryInfo]$Directory) {
 }
 
 function Get-CompletedRuns {
-    foreach ($parent in $toolsDir,(Join-Path $toolsDir 'verify')) {
+    $verify = Join-Path $toolsDir 'verify'
+    foreach ($parent in $toolsDir,(Join-Path $toolsDir 'runs'),$verify) {
         if (![IO.Directory]::Exists($parent) -or !(Test-ArtifactPath $parent)) { continue }
         foreach ($dir in ([IO.DirectoryInfo]$parent).EnumerateDirectories()) {
             if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-            $pattern = if ($parent -ne $toolsDir -and $dir.Name -match '^\d{8}-\d{6}-\d{3}$') { '^verify-(quick|core|ui|full|release)$' }
-                elseif ($parent -eq $toolsDir -and $dir.Name -match '^bench-[0-9a-f]{12}$') { '^(Walk|Visual|Windows|Update)-(mixed|long|visual)$' }
-                elseif ($parent -eq $toolsDir -and $dir.Name -match '^smoke-[0-9a-f]{32}$') { '^smoke$' }
+            $pattern = if ($parent -eq $verify -and $dir.Name -match '^\d{8}-\d{6}-\d{3}$') { '^verify-(quick|core|ui|full|release)$' }
+                elseif ($parent -ne $verify -and $dir.Name -match '^bench-[0-9a-f]{12}$') { '^(Walk|Visual|Windows|Update)-(mixed|long|visual)$' }
+                elseif ($parent -ne $verify -and $dir.Name -match '^smoke-[0-9a-f]{32}$') { '^smoke$' }
                 else { continue }
             $receipt = Join-Path $dir.FullName $artifactMarker
             if (![IO.File]::Exists($receipt) -or !(Test-ArtifactPath $receipt)) { continue }
@@ -105,14 +106,28 @@ function Clear-CompletedRuns {
         $base = $run.Dir.FullName
         $files = @(Get-ArtifactFiles $run.Dir)
         $keep = $false
+        # Treat each isolated run's synthetic data as a unit, including SQLite sidecars.
+        $protect = $run.Group -eq 'smoke' -and $index -le 2
+        if (!$protect -and $run.Group -notlike 'verify-*') {
+            foreach ($file in $files) {
+                $name = [IO.Path]::GetRelativePath($base,$file.FullName).Replace('\','/')
+                $kind = Get-RunFileKind $run.Group $name
+                if (($kind -eq 'fixture' -and
+                    (!$run.Files[$name] -or !(Test-SavedArtifact $file $run.Files[$name]))) -or
+                    ($name -match '(^|/)feedlearn\.db-' -and !$kind)) {
+                    $protect = $true
+                    break
+                }
+            }
+        }
         foreach ($file in $files) {
             $name = [IO.Path]::GetRelativePath($base,$file.FullName).Replace('\','/')
             if ($name -eq $artifactMarker) { continue }
             $kind = Get-RunFileKind $run.Group $name
             if (!$kind -or !$run.Files[$name]) { continue }
+            if ($kind -eq 'fixture' -and $protect) { $keep = $true; continue }
             if ($kind -eq 'report' -and $index -le 5) { $keep = $true; continue }
             if (!(Test-SavedArtifact $file $run.Files[$name])) { $keep = $true; continue }
-            if ($name -eq 'data/feedlearn.db' -and ($files.Name -like 'feedlearn.db-*')) { $keep = $true; continue }
             Remove-ArtifactFile $file
         }
         if (!$keep) { Remove-ArtifactFile (Join-Path $base $artifactMarker) }
@@ -147,7 +162,7 @@ function Clear-VerifiedPackages {
     }
 }
 
-function Clear-CacheUnit([IO.DirectoryInfo]$Unit, [bool]$Incremental) {
+function Clear-CacheUnit([IO.DirectoryInfo]$Unit, [bool]$Incremental, [bool]$Recent = $false) {
     if (!(Test-ArtifactPath $Unit.FullName)) { return }
     if (!$Incremental) {
         $fingerprint = Join-Path $Unit.FullName 'fingerprint/invoked.timestamp'
@@ -157,7 +172,7 @@ function Clear-CacheUnit([IO.DirectoryInfo]$Unit, [bool]$Incremental) {
     if (!$files.Count) { return }
     foreach ($file in $files) {
         if ($file.IsReadOnly -or $file.Name -match '\.(db(-.*)?|sqlite.*|local|bak|env|pem|key)$') { return }
-        if ($Mode -ne 'full' -and $file.LastWriteTimeUtc -ge $cutoff) { return }
+        if (!$Recent -and $Mode -notin 'full','trim' -and $file.LastWriteTimeUtc -ge $cutoff) { return }
         if ($Incremental) {
             if ($file.Extension -notin '.bin','.lock','.o','.rmeta','.obj','.bc') { return }
         } else {
@@ -197,7 +212,12 @@ function Clear-Profile([IO.DirectoryInfo]$Profile) {
                 $_.Name -match '^[0-9a-f]{16}$' -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
             } | Sort-Object LastWriteTimeUtc -Descending)
             $start = if ($Mode -eq 'full') { 0 } else { 1 }
-            for ($i=$start; $i -lt $units.Count; $i++) { Clear-CacheUnit $units[$i] $false }
+            for ($i=$start; $i -lt $units.Count; $i++) {
+                # Frequent rebuilds of our own packages can exceed the budget in one day.
+                $excess = $level -eq 'pressure' -and $i -ge 2 -and
+                    $crate.Name -match '^(feedlearn-(core|pdf|http|native)|nsh-app-feedlearn-native-[\w-]+)$'
+                Clear-CacheUnit $units[$i] $false $excess
+            }
         }
     } finally { foreach ($lock in $locks) { $lock.Dispose() } }
 }
@@ -238,7 +258,7 @@ try {
     Clear-CompletedRuns
     if ($Mode -ne 'quick') {
         Clear-VerifiedPackages
-        if ($Mode -in 'deep','full') { $level = 'deep' }
+        if ($Mode -in 'deep','trim','full') { $level = 'deep' }
         if ($level -ne 'normal') { Clear-CargoCaches }
     }
     Write-Host ('Cleanup {0} | {1} files | {2:N2} MiB removed' -f $Mode,$count,($removed/1MB))

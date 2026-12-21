@@ -26,8 +26,10 @@ $fixture = @{}
 $logs = @{}
 $reports = @{}
 foreach ($n in 1..6) {
-    $bench = '.tools/bench-{0:x12}' -f $n
+    $bench = if ($n -eq 1) { '.tools/bench-{0:x12}' -f $n } else { '.tools/runs/bench-{0:x12}' -f $n }
     $fixture[$n] = Add-Sample "$bench/data/feedlearn.db"
+    if ($n -eq 2) { $protectedWal = Add-Sample "$bench/data/feedlearn.db-wal" }
+    if ($n -eq 3) { $staleWal = Add-Sample "$bench/data/feedlearn.db-wal" }
     $reports[$n] = Add-Sample "$bench/shots/test.png"
     $verify = ".tools/verify/20260101-000000-00$n"
     $logs[$n] = Add-Sample "$verify/rust.log"
@@ -39,13 +41,25 @@ foreach ($n in 1..6) {
 }
 $null = New-Item -ItemType Junction -Path "$sandbox/.tools/bench-000000000001/link" -Target "$sandbox/source"
 $private = Add-Sample '.tools/bench-000000000001/data/private.db'
-$modified = Add-Sample '.tools/bench-000000000002/data/feedlearn.db' 'edited'
+$modified = Add-Sample '.tools/runs/bench-000000000002/data/feedlearn.db' 'edited'
 $unmarked = Add-Sample '.tools/bench-000000000000/data/feedlearn.db'
 $failed = Add-Sample '.tools/verify/20250101-000000-000/rust.log'
 $smoke = '.tools/smoke-' + ('a' * 32)
 $exe = Add-Sample "$smoke/FeedLearn-1.0.0-windows/FeedLearn/FeedLearn.exe"
 $local = Add-Sample "$smoke/FeedLearn-1.0.0-windows/FeedLearn/FeedLearn-test.local"
+$dx = Add-Sample "$smoke/FeedLearn-1.0.0-windows/FeedLearn/dxcompiler.dll"
 Complete-ArtifactRun "$sandbox/$smoke" smoke
+$profiles = @{}
+foreach ($n in 1..4) {
+    $run = New-TestRunDirectory smoke
+    $folder = [IO.Path]::GetRelativePath($sandbox,$run.FullName)
+    $profiles[$n] = Add-Sample "$folder/FeedLearn-1.0.0-windows/用户选择/library/feedlearn.db"
+    $wal = Add-Sample "$folder/FeedLearn-1.0.0-windows/用户选择/library/feedlearn.db-wal"
+    Complete-ArtifactRun $run.FullName smoke
+    [IO.File]::SetLastWriteTimeUtc("$($run.FullName)/$artifactMarker",[datetime]::UtcNow.AddDays($n-10))
+    if ($n -eq 1) { Set-Content -LiteralPath $wal -Value 'changed' }
+}
+[IO.File]::SetLastWriteTimeUtc("$sandbox/$smoke/$artifactMarker",[datetime]::UtcNow.AddDays(-20))
 foreach ($v in '1.0.0','1.0.1','1.0.2','1.0.3','1.0.10') {
     $pair = foreach ($suffix in 'windows','windows-compact') {
         $file = Add-Sample "release/FeedLearn-$v-$suffix.zip" "$v-$suffix"
@@ -77,8 +91,8 @@ foreach ($n in 1..3) {
 & $cleanup full -WhatIf *> $null
 foreach ($file in $exe,$logs[1],$fixture[1],$old,$fresh,$inc) { Assert-File $file $true }
 & $cleanup quick
-foreach ($file in $exe,$logs[1],$fixture[1],$fixture[3],$reports[1]) { Assert-File $file $false }
-foreach ($file in $old,$modified,$reports[2],$fixture[4],$logs[2]) { Assert-File $file $true }
+foreach ($file in $exe,$dx,$staleWal,$profiles[2],$logs[1],$fixture[1],$fixture[3],$reports[1]) { Assert-File $file $false }
+foreach ($file in $old,$protectedWal,$profiles[1],$profiles[3],$profiles[4],$modified,$reports[2],$fixture[4],$logs[2]) { Assert-File $file $true }
 $busy = [IO.File]::Open("$sandbox/release/FeedLearn-1.0.1-windows-compact.zip",'Open','Read','None')
 try { & $cleanup auto; Assert-File $old $true } finally { $busy.Dispose() }
 & $cleanup auto
@@ -94,6 +108,24 @@ Assert-File $inc $true
     Assert-File $units[2] $false
     Assert-File $units[3] $true
     Assert-File $fresh $true
+    $duplicates = @{}
+    foreach ($n in 1..3) {
+        $unit = "$cache/build/nsh-app-feedlearn-native-test/000000000000000$n"
+        $null = Add-Sample "$unit/fingerprint/invoked.timestamp"
+        $duplicates[$n] = Add-Sample "$unit/out/runner.exe"
+        [IO.Directory]::SetLastWriteTimeUtc("$sandbox/$unit",[datetime]::UtcNow.AddMinutes($n-10))
+    }
+    # Simulate a full workspace without creating a 60 GiB fixture.
+    $pressure = Join-Path $sandbox 'scripts/pressure.ps1'
+    (Get-Content -Raw -LiteralPath $cleanup).Replace('$before = Measure-WorkspaceBytes $artifactRoot','$before = 60GB') |
+        Set-Content -LiteralPath $pressure
+    & $pressure auto
+    Assert-File $duplicates[1] $false
+    Assert-File $duplicates[2] $true
+    & $cleanup trim
+    Assert-File $duplicates[2] $false
+    Assert-File $duplicates[3] $true
+    Assert-File $units[3] $true
     & $cleanup full
     Assert-File $fresh $false
     Assert-File $units[3] $false

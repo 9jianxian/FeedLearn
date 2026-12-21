@@ -82,3 +82,12 @@ test("outline keeps repeated headings distinct, excludes hidden cards and nests 
   const pdf = noteTree([{ ...page(1), title: "5、工具" }, { ...page(2), title: "5.1 索引" }], page(1).name);
   expect(pdf[0].children[0].id).toBe(2);
 });
+
+test("PDF preserves paragraph spacing in the same selectable code block", async () => {
+  const text = "    # Alpha 中文示例内容保存在这里，可以自行配\n置。\n\n    # Beta 说明\n\n\n    # Gamma 说明";
+  const runs = pdfRuns(text, "");
+  expect(runs.length).toBe(1);
+  expect(runs[0].kind).toBe("code");
+  expect(runs[0].text).toBe(text.replace(/^    /gm, ""));
+  expect(pdfRuns("第一段。\n\n第二段。", "")[0].text).toBe("第一段。\n\n第二段。");
+});

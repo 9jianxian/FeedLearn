@@ -12,6 +12,17 @@ function Test-ArtifactPath([string]$Path) {
     return $true
 }
 
+function New-TestRunDirectory([ValidateSet('bench','smoke')] [string]$Kind) {
+    $root = Join-Path $artifactRoot '.tools/runs'
+    foreach ($parent in (Join-Path $artifactRoot '.tools'), $root) {
+        if (![IO.Directory]::Exists($parent)) { $null = New-Item -ItemType Directory -Path $parent }
+        if (!(Test-ArtifactPath $parent)) { throw 'Unsafe test workspace' }
+    }
+    $id = [guid]::NewGuid().ToString('N')
+    if ($Kind -eq 'bench') { $id = $id.Substring(0,12) }
+    return New-Item -ItemType Directory -Path (Join-Path $root "$Kind-$id")
+}
+
 function Get-ArtifactFiles([IO.DirectoryInfo]$Directory) {
     foreach ($item in $Directory.EnumerateFileSystemInfos()) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
@@ -25,11 +36,18 @@ function Get-RunFileKind([string]$Group, [string]$Name) {
     if ($Group -like 'verify-*') {
         if ($Name -match '^[a-z-]+\.log$') { return 'report' }
     } elseif ($Group -eq 'smoke') {
-        if ($Name -match '^FeedLearn-\d+\.\d+\.\d+-windows(-compact)?/(FeedLearn/)?(FeedLearn\.exe|nsh/(app\.json|capabilities\.json|bundle\.nshc|icon\.ico|assets/icon\.svg))$') { return 'copy' }
+        if ($Name -notmatch '^FeedLearn-\d+\.\d+\.\d+-windows(?:-compact)?/(.+)$') { return }
+        $inside = $Matches[1]
+        if ($inside -match '^(FeedLearn/)?(FeedLearn\.exe|dxcompiler\.(dll|LICENSE-(LLVM|MIT|MS)\.txt)|nsh/(app\.json|capabilities\.json|bundle\.nshc|icon\.ico|assets/icon\.svg))$') { return 'copy' }
+        # Strictly the synthetic profiles and location written by smoke.ps1.
+        if ($inside -match '^(FeedLearn/)?FeedLearn-[0-9a-f]{16}\.local$' -or
+            $inside -match '^((fresh|migrated)/local/io\.github\.9jianxian\.feedlearn(\.test[0-9a-f]{32})?/library|migrated/roaming/io\.github\.9jianxian\.feedlearn(\.test[0-9a-f]{32})?|用户选择/library)/feedlearn\.db(-wal|-shm)?$') { return 'fixture' }
     } else {
         if ($Name -match '^((seed|out|err)\.log|metrics\.json|shots/[^/]+\.png)$') { return 'report' }
-        # Only the seeded benchmark library in a new per-run directory. No sidecars or backups.
-        if ($Name -eq 'data/feedlearn.db' -or $Name -match '^data/(notes/([甲乙]/同名\.md|other\.pdf)|outside/不应导入\.md)$') { return 'fixture' }
+        if ($Name -in '.nsh/icon-windows.png','.nsh/windows/icon.ico') { return 'copy' }
+        if ($Name -in 'data/illustrated/gallery.md','data/illustrated/reader.png','data/feedlearn.scan/待核对.md') { return 'fixture' }
+        # The seeded library and its own SQLite sidecars form a single fixture.
+        if ($Name -match '^data/feedlearn\.db(-wal|-shm)?$' -or $Name -match '^data/(notes/([甲乙]/同名\.md|other\.pdf)|outside/不应导入\.md)$') { return 'fixture' }
         if ($Name -match '^((features|bench|ext/feedlearn-native|\.nsh)/.+\.(tsx?|rs|js|toml|lock|json)|[^/]+\.tsx?|icon\.svg|nsh\.lock|(nsh|tsconfig)\.json)$' -or
             $Name -eq '.nsh/rust/hack/.key') { return 'copy' }
     }

@@ -3,6 +3,7 @@ mod chapters;
 mod grouping;
 mod text;
 use feedlearn_core::pdf::{MAX_CARDS, MAX_PAGES, MAX_TEXT, PdfRules};
+use text::Layout;
 
 use feedlearn_core::Section;
 use lopdf::{Document, LoadOptions};
@@ -122,10 +123,12 @@ impl Source {
             && page > 0
             && self.ids.get(page - 1).is_some_and(|id| {
                 // Existing cards may still have the original drawing order.
-                [false, true].into_iter().any(|legacy| {
-                    text::page(&self.doc, *id, &AtomicBool::new(false), legacy)
-                        .is_ok_and(|(text, _)| text.contains(body))
-                })
+                [Layout::Spaced, Layout::Compact, Layout::DrawingOrder]
+                    .into_iter()
+                    .any(|layout| {
+                        text::page(&self.doc, *id, &AtomicBool::new(false), layout)
+                            .is_ok_and(|(text, _)| text.contains(body))
+                    })
             })
     }
 
@@ -137,12 +140,18 @@ impl Source {
         if first == 0 || last < first || last > self.pages() || body.trim().is_empty() {
             return false;
         }
+        [Layout::Spaced, Layout::Compact]
+            .into_iter()
+            .any(|layout| self.matches_span(first, last, body, layout))
+    }
+
+    fn matches_span(&self, first: usize, last: usize, body: &str, layout: Layout) -> bool {
         let mut joined = String::new();
         let mut first_end = 0;
         let mut last_start = 0;
         let cancel = AtomicBool::new(false);
         for id in &self.ids[first - 1..last] {
-            let Ok((part, _)) = text::page(&self.doc, *id, &cancel, false) else {
+            let Ok((part, _)) = text::page(&self.doc, *id, &cancel, layout) else {
                 return false;
             };
             if part.is_empty() || joined.len() + part.len() > TEXT_LIMIT + MAX_PAGES {
@@ -197,7 +206,7 @@ impl Source {
         for (i, number) in selected.into_iter().enumerate() {
             check()?;
             let id = self.ids[number - 1];
-            match text::page(&self.doc, id, cancel, false) {
+            match text::page(&self.doc, id, cancel, Layout::Spaced) {
                 Ok((body, _)) if body.is_empty() => result.empty.push(number),
                 Ok((body, columns)) => {
                     remaining = remaining.checked_sub(body.len()).ok_or(LARGE)?;

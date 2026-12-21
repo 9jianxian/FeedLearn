@@ -14,8 +14,10 @@ if ($Windows -and $Dataset -eq 'visual') { throw 'Use -Windows only for mixed or
 if ($Update -and $Dataset -ne 'mixed') { throw 'Use -Update only with the mixed dataset.' }
 if (@($Visual,$Windows,$Update | Where-Object { $_ }).Count -gt 1) { throw 'Choose one benchmark scenario.' }
 $scenario = if ($Dataset -eq 'visual') { 'Visual' } elseif ($Windows) { 'Windows' } elseif ($Update) { 'Update' } else { 'Walk' }
-$run = '.tools/bench-' + [guid]::NewGuid().ToString('N').Substring(0,12)
-$dir = Join-Path $PWD $run
+. "$PSScriptRoot/artifacts.ps1"
+$stage = New-TestRunDirectory bench
+$run = ".tools/runs/$($stage.Name)"
+$dir = $stage.FullName
 $source = 'apps/desktop'
 $ext = 'ext/feedlearn-native'
 $null = New-Item -ItemType Directory -Path "$dir/$ext","$dir/data","$dir/shots","$dir/bench"
@@ -27,10 +29,13 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $data)) {
     throw "Seed failed: $run/seed.log"
 }
 
-# Stage the unmodified UI, reader and native extension at the same depth as
-# apps/desktop. Only the test entry point supplies an isolated database path.
+# Only the test entry point supplies an isolated database path.
 Copy-Item "$source/icon.svg","$source/nsh.json","$source/nsh.lock","$source/App.tsx","$source/FolderPanel.tsx","$source/FeedPanel.tsx","$source/NotesPanel.tsx","$source/Ui.tsx","$source/Art.tsx","$source/tsconfig.json" $dir
 Copy-Item "$source/$ext/Cargo.toml","$source/$ext/Cargo.lock","$source/$ext/src" "$dir/$ext" -Recurse
+# The disposable workspace is one level deeper than apps/desktop.
+$manifest = Join-Path $dir "$ext/Cargo.toml"
+(Get-Content -LiteralPath $manifest -Raw).Replace('../../../../crates/','../../../../../crates/') |
+    Set-Content -LiteralPath $manifest -NoNewline -Encoding utf8NoBOM
 if (Test-Path "$source/.nsh/rust/Cargo.lock") {
     $null = New-Item -ItemType Directory -Path "$dir/.nsh/rust"
     Copy-Item "$source/.nsh/rust/Cargo.lock" "$dir/.nsh/rust/"
@@ -73,7 +78,7 @@ $picker = if ($scenario -eq 'Visual') {
       "0.15 0.18 0.20 rg BT /F 14 Tf 68 580 Td (List three points. Mark the gaps in your explanation.) Tj ET " +
       "BT /F 18 Tf 48 488 Td (2. Check your notes) Tj ET " +
       "BT /F 14 Tf 48 458 Td (Compare your answer with the original page.) Tj ET " +
-      "BT /F 20 Tf 48 402 Td (3. Practice) Tj ET BT /F 14 Tf 48 370 Td 24 TL (''') Tj T* (Begin on this page) Tj ET",
+      "BT /F 20 Tf 48 402 Td (3. Practice) Tj ET BT /F 14 Tf 48 370 Td 19 TL (''') Tj T* (Begin on this page) Tj T* T* (Leave space between examples) Tj ET",
       "BT /F 14 Tf 48 730 Td 24 TL (and continue on the next.) Tj T* (''') Tj T* /F 22 Tf (4. Next section) Tj T* /F 14 Tf (Spaced repetition) Tj ET",
     ], ["3. Practice", "4. Next section"], "Study methods");
     reader.original.remember("学习方法讲义.pdf", new File([data], "学习方法讲义.pdf"));
@@ -149,7 +154,6 @@ if ($scenario -eq 'Visual') {
 } elseif ($scenario -eq 'Update') {
     $log | Where-Object { $_ -match 'UPDATE \{' } | Select-Object -Last 1 | ForEach-Object { Write-Host $_.Trim() }
 }
-. "$PSScriptRoot/artifacts.ps1"
 if ($scenario -eq 'Visual') {
     # Unlink just the junction created above, never recurse into the target.
     $link = Get-Item -LiteralPath "$dir/data/notes/link"

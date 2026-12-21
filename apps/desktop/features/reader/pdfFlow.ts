@@ -153,6 +153,12 @@ export function pdfRuns(text: string, title: string, chapter = false) {
     const last = runs[runs.length - 1];
     // A proportional CJK fallback can lose indentation anywhere in a code
     // paragraph, including on its last line. Keep the original line breaks.
+    if (!line.trim() && last && !inside) {
+      // The separator already in the source belongs to the preceding run.
+      // Keep empty lines in a single selectable code block, even at EOF.
+      last.text += "\n";
+      continue;
+    }
     const previous = lines[i - 1] ?? "";
     const wrapped = !match && last?.kind === "code" && !isHeading(line) && !fence(previous)
       && ((line.length < 20 && lines[i + 1]?.startsWith("    "))

@@ -1,6 +1,11 @@
 # FeedLearn 开发进度
 
-**当前版本**　0.8.7 Windows 开发预览，构建号 27。**文档版本**　3.0。**数据库版本**　7。
+**当前版本**　0.8.8 Windows 开发预览，构建号 28。**文档版本**　3.0。**数据库版本**　7。
+
+## v0.8.8 交接
+
+- [M8-09](docs/tasks/M8/README.md) PDF 同一代码框和普通段落保留空行。显式换行和行距估算取较大值，每处最多 3 行。旧库不重写，重新导入同名原件可补回旧卡缺失的空行。
+- 测试副本统一放在 `.tools/runs`，按清单轮换。手动缩减重复编译副本用 `.\scripts\cleanup.ps1 trim -WhatIf` 预览。详见[空间管理](docs/09-测试规范.md#工作区空间管理)。
 
 ## v0.8.7 交接
 
@@ -62,14 +67,14 @@
 
 ## 本地便携包
 
-本轮交付日志在 `.tools/verify/20261221-160922-912/`。94 项 Rust、48 项桌面无头、4 项 Windows 交互、清理机制、6000 次翻页、500 次预加载按键、万卡更新及 55 张截图检查通过。检查了明暗主题下的 PDF、Markdown 目录树及全文跳转。中文续行最小测试在旧版显示为四段，修复后保持同一代码框。启动检查使用 `-IsolatedId` 的解压副本，不覆盖正式单实例行为。使用合成数据，未读取用户原件。
+本轮交付日志在 `.tools/verify/20261221-163247-456/`。95 项 Rust、49 项桌面无头、4 项 Windows 交互、清理机制、6000 次翻页、500 次预加载按键、万卡更新及 55 张截图检查通过。用合成 PDF 核对卡片和全文的代码框空行。清理测试修正压力模拟后单独重跑，截图检查中断后已续跑完成。启动检查使用 `-IsolatedId` 的解压副本，不覆盖正式单实例行为。未读取用户原件。
 
 两个包均单独解压，用合成资料核对全新启动、旧库迁移和自选路径重开，检查资源、版本、数据库完整性和原库哈希。测试窗口隐藏时由脚本停止对应进程，未验证手动退出。真实 WebDAV 服务、实体触控板、高 DPI 和干净机器仍需现场验证。
 
 | release/ 下的文件 | ZIP | 解压后 | EXE | SHA256 |
 | --- | ---: | ---: | ---: | --- |
-| FeedLearn-0.8.7-windows.zip | 38.02 MiB | 91.24 MiB | 69.50 MiB | `7FA95E3137C5A6526D91E2A5004B42BC36C2F8A9EDCA955059E6F97BDBB50305` |
-| FeedLearn-0.8.7-windows-compact.zip | 11.61 MiB | 23.07 MiB | 22.77 MiB | `EE18DF2337439B3013A066182AE4DF4F647D7A21D21FB68A1FB2348E916A09C6` |
+| FeedLearn-0.8.8-windows.zip | 38.03 MiB | 91.25 MiB | 69.51 MiB | `1E3F2D756C7DBFAAD9F4FBB0942B193FF947FF16F4526668290D97F974A14679` |
+| FeedLearn-0.8.8-windows-compact.zip | 11.61 MiB | 23.08 MiB | 22.77 MiB | `CC0BDB29AC90837A04EDD90F9F8A7B042C422DEE11F4F61A4D3FA8AB0F792F89` |
 
 精简包为实验性构建。两个包均未签名，未上传。本轮仅构建便携包。启动测试完成后自动轮换测试产物。
 
@@ -77,8 +82,8 @@
 
 1. `git status --short --branch`、`git log -5 --oneline`，先读本文件、[开发约定](AGENTS.md)、[任务清单](docs/tasks/README.md)。
 2. 文档/脚本用 `.\scripts\verify.ps1 quick`；Rust 用 `.\scripts\verify.ps1 core`；桌面用 `.\scripts\verify.ps1 ui`（可加 `-Filter`）；交付用 `.\scripts\verify.ps1 release`（包含 full）。成功只回传计数与结论，完整日志在 `.tools/verify/<时间>/`。
-3. 合成数据、原始日志和截图在 `.tools/bench*` / `.tools/verify`，不得提交；不要使用真实用户库做故障注入。`scripts/perf.ps1 -Update` 可重跑万张更新测量；`-Visual` 需要合成 visual 档位并人工查看 `shots/`。
-4. [任务清单](docs/tasks/README.md)中 M8-01 至 M8-08 已实现，后续版本范围待定。
+3. 合成数据、原始日志和截图在 `.tools/runs` / `.tools/verify`，不得提交；不要使用真实用户库做故障注入。`scripts/perf.ps1 -Update` 可重跑万张更新测量；`-Visual` 需要合成 visual 档位并人工查看 `shots/`。
+4. [任务清单](docs/tasks/README.md)中 M8-01 至 M8-09 已实现，后续版本范围待定。
 
 ## 已保留的历史成果
 

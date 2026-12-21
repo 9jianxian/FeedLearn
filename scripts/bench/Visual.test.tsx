@@ -250,6 +250,7 @@ test("visual stress screenshots", async () => {
   expect(app.shows("id:pdf-image")).toBe(false);
   expect(app.texts().some(s => s.includes("and continue on the next."))).toBe(true);
   expect(app.texts().some(s => s.includes("4. Next section"))).toBe(false);
+  expect(app.texts().some(s => s.includes("Begin on this page\n\nLeave space between examples"))).toBe(true);
   await app.screenshot(shots + "windows-pdf-continuation.png");
   await app.press("id:pdf-original");
   await app.waitFor("id:pdf-image");
