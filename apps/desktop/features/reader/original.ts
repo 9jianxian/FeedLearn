@@ -116,5 +116,5 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       poll();
     } catch (e) { failed(e); }
   }
-  return { span, offset, checkLink, linked, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
+  return { link: links.get, span, offset, checkLink, linked, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
 }

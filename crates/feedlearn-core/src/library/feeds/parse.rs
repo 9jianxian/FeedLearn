@@ -59,6 +59,7 @@ pub struct Feed {
 
 #[derive(Debug)]
 pub struct Item {
+    pub figures: Vec<crate::media::Figure>,
     pub identity: String,
     pub title: String,
     pub summary: String,
@@ -95,6 +96,7 @@ pub(crate) fn valid_link(link: String) -> Option<String> {
 // Only text is ever rendered. Keep paragraph and code boundaries in article detail.
 #[derive(Default)]
 struct TextOnly {
+    pictures: Vec<(usize, String, String)>,
     text: String,
     blocked: Option<String>,
     pre: bool,
@@ -144,6 +146,23 @@ impl TokenSink for TextOnly {
                     }
                 } else {
                     match tag {
+                        "img" if !self.pre && t.kind == StartTag && self.pictures.len() < 64 => {
+                            let attr = |name: &str| {
+                                t.attrs
+                                    .iter()
+                                    .find(|a| a.name.local.as_ref() == name)
+                                    .map(|a| a.value.trim())
+                                    .unwrap_or("")
+                            };
+                            let src = attr("src");
+                            if !src.is_empty() && src.len() <= 4096 {
+                                self.pictures.push((
+                                    self.text.len(),
+                                    src.to_owned(),
+                                    attr("alt").chars().take(256).collect(),
+                                ));
+                            }
+                        }
                         "pre" => {
                             self.pre = t.kind == StartTag;
                             self.breaks = 2;
@@ -163,12 +182,15 @@ impl TokenSink for TextOnly {
 }
 
 fn html_text(s: &str) -> String {
+    html_parts(s).text
+}
+fn html_parts(s: &str) -> TextOnly {
     let mut input = BufferQueue::default();
     input.push_back(s.into());
     let mut tokenizer = Tokenizer::new(TextOnly::default(), Default::default());
     let _ = tokenizer.feed(&mut input);
     tokenizer.end();
-    tokenizer.sink.text
+    tokenizer.sink
 }
 
 fn plain(s: &str, max: usize) -> String {
@@ -409,7 +431,85 @@ pub fn parse_with_rules(bytes: &[u8], base: &str, rules: &ParseRules) -> Result<
             .or_else(|_| DateTime::parse_from_rfc3339(&date))
             .ok()
             .map(|d| d.timestamp());
+        // Inspect only the chosen text fields, never scripts or external content.
+        let mut figures = vec![];
+        let origin = link
+            .as_deref()
+            .and_then(web_url)
+            .unwrap_or_else(|| base.clone());
+        let detail = content.as_ref().unwrap_or(&summary);
+        let mut seen_images = HashSet::new();
+        for node in [
+            field(n, &rules.content),
+            child(n, "content"),
+            n.children()
+                .find(|k| k.has_tag_name((CONTENT_NS, "encoded"))),
+            field(n, &rules.summary),
+            child(n, "description"),
+            child(n, "summary"),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if node.attribute("src").is_some()
+                || matches!(node.attribute("type"), Some("text" | "text/plain"))
+            {
+                continue;
+            }
+            let raw = if node.children().any(|v| v.is_element()) {
+                node.document().input_text()[node.range()].to_string()
+            } else {
+                node.children()
+                    .filter(|v| v.is_text())
+                    .filter_map(|v| v.text())
+                    .collect::<String>()
+            };
+            if atom && node.attribute("type").is_none() && !raw.trim_start().starts_with('<') {
+                continue;
+            }
+            let parts = html_parts(&raw);
+            let is_detail = parts.text.trim() == detail;
+            if !is_detail
+                && !parts.text.trim().is_empty()
+                && parts
+                    .text
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(1500)
+                    .collect::<String>()
+                    != summary
+            {
+                continue;
+            }
+            for (at, src, alt) in parts.pictures {
+                let Some(url) = origin
+                    .join(&src)
+                    .ok()
+                    .and_then(|u| feed_url(u.as_str()).ok())
+                else {
+                    continue;
+                };
+                if figures.len() >= 64 || !seen_images.insert(url.clone()) {
+                    continue;
+                }
+                let anchor = if is_detail {
+                    at.saturating_sub(parts.text.len() - parts.text.trim_start().len())
+                        .min(detail.len())
+                } else {
+                    0
+                };
+                figures.push(crate::media::Figure {
+                    src: url.into(),
+                    alt,
+                    anchor,
+                });
+            }
+        }
+        figures.sort_by_key(|f| f.anchor);
         items.push(Item {
+            figures,
             identity,
             title,
             summary,

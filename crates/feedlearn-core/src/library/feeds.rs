@@ -53,6 +53,16 @@ fn read_rules(r: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<Option<P
 }
 
 impl Library {
+    pub fn feed_token(&self, id: i64) -> Result<String> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT generation FROM rss_source WHERE document_id=?",
+                [id],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .map(|v| crate::media::digest(&v))?)
+    }
     pub fn set_feed_rules(&mut self, id: i64, rules: Option<&ParseRules>) -> Result<()> {
         if let Some(r) = rules {
             r.validate()?;
@@ -269,6 +279,7 @@ impl Library {
                         )
                         .optional()?;
                     if let Some(card) = old {
+                        super::media::replace_figures(&tx, card, &item.figures)?;
                         tx.execute("UPDATE card SET title=?2,body=?3 WHERE id=?1 AND (title<>?2 OR body<>?3)",params![card,item.title,item.summary])?;
                         tx.execute("UPDATE rss_item SET link=?2,published=coalesce(?3,published),content=?4 WHERE card_id=?1",params![card,item.link,item.published,item.content])?;
                     } else {
@@ -278,6 +289,7 @@ impl Library {
                         tx.execute("INSERT INTO card_state(card_id) VALUES(?1)", [card])?;
                         tx.execute("INSERT INTO rss_item(card_id,source_id,identity,link,published,content) VALUES(?1,?2,?3,?4,coalesce(?5,unixepoch()),?6)",
                            params![card,req.id,item.identity,item.link,item.published,item.content])?;
+                        super::media::replace_figures(&tx, card, &item.figures)?;
                         added += 1;
                     }
                 }

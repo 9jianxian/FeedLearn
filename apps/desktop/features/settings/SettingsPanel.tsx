@@ -82,6 +82,7 @@ function LibraryOptions(p: { r: Reader }) {
       <View style={{ gap: 16 }}>
         <View style={row}>
           <Text style={{ ...label(), flex: 1 }}>{tr("当前知识库目录")}</Text>
+          <Button id="portable-storage" label={tr("程序目录")} disabled={blocked()} press={() => storage.preset(true)} />
           <Button id="change-storage" label={storage.busy() ? tr("正在处理…") : tr("更改位置")} disabled={blocked()} press={storage.choose} />
         </View>
         <Text style={{ ...hint(), userSelect: "text" }}>{r.transfer.directory || tr("临时知识库")}</Text>
@@ -106,6 +107,12 @@ function LibraryOptions(p: { r: Reader }) {
         <Text style={label()}>{tr("备份与迁移")}</Text>
         <Text style={hint()}>{tr("创建本地快照、导出或恢复迁移包，管理 WebDAV 连接。恢复后自动刷新会关闭，本机排版保持不变。")}</Text>
         <Button id="settings-backup" label={tr("打开备份与迁移")} press={() => jump(r.transfer.open)} />
+        <Text style={label()}>{tr("图片存储")}</Text>
+        <Text style={hint()}>{tr("副本 {0} MiB · 缓存 {1} MiB · 缓存上限",(r.transfer.usage().saved/1048576).toFixed(1),(r.transfer.usage().cached/1048576).toFixed(1))}</Text>
+        <View style={{...row, flexWrap:"wrap",gap:8}}>
+          {[64,256,512,1024].map(v => <Button id={"cache-"+v} label={v+" MiB"} primary={r.transfer.usage().limit===v} press={() => r.transfer.inspect(v)} />)}
+          <Button id="clear-images" label={tr("清除图片缓存")} press={() => r.transfer.inspect(0)} />
+        </View>
         <Text style={label()}>{tr("按来源管理")}</Text>
         <Text style={hint()}>{tr("每个订阅可单独设置解析规则。重新导入 PDF 时可以调整该文件的页码与切分方式。")}</Text>
         <View style={row}>

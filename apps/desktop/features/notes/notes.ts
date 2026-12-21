@@ -12,7 +12,7 @@ export function createNotes(db: Notebook, host: {
   overlay: () => string; show: () => void; guard: (run: () => void) => void;
   afterRemoval: (names: Set<string>) => void; choose: (mode: "file", name: string) => void;
   close: () => void; openArchives: (name: string) => void; openFolders: () => void;
-  pick: () => Promise<void>;
+  pick: (expected?:string) => Promise<void>;
 }) {
   const { overlay, guard, afterRemoval, choose, close, openArchives, openFolders, pick } = host;
   const imports = signal<NoteInfo[]>([]);
@@ -66,6 +66,7 @@ export function createNotes(db: Notebook, host: {
     read: (note: NoteInfo) => choose("file", note.name),
     archive: (name = "") => { close(); openArchives(name); },
     folders: () => { close(); openFolders(); },
+    update: (name:string) => { close(); void pick(name); },
     pick: () => { close(); void pick(); },
   };
 }

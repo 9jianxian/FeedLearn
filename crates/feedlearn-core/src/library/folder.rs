@@ -51,6 +51,8 @@ pub struct FolderItem {
     pub change: FileChange,
     pub reason: String,
     pub legacy: bool,
+    pub images: bool,
+    pub saving: bool,
     pub counts: ReviewCounts,
     #[serde(skip)]
     previous: Option<Source>,
@@ -148,6 +150,8 @@ impl FolderItem {
             previous: None,
             digest: None,
             legacy: false,
+            images: false,
+            saving: false,
             counts: ReviewCounts::default(),
         }
     }
@@ -260,7 +264,7 @@ impl Library {
             }
         };
         db.pragma_update(None, "query_only", true)?;
-        Ok(Self(db, Default::default()))
+        Ok(Self(db, Default::default(), Default::default()))
     }
 
     pub fn folders(&self) -> Result<Vec<String>> {
@@ -383,6 +387,12 @@ impl Library {
         prior: Option<&Source>,
     ) -> Result<Hash> {
         let (text, hash) = file_text(&root.join(&item.relative))?;
+        let lower = item.relative.to_ascii_lowercase();
+        item.images =
+            (lower.ends_with(".md") || lower.ends_with(".markdown")) && text.contains("![");
+        if let Some(source) = prior {
+            item.saving = self.saves_images(&source.name)?;
+        }
         if let Some(source) = prior
             && source.digest == hash
         {
@@ -397,6 +407,22 @@ impl Library {
             } else {
                 "内容未变化".into()
             };
+            if item.saving && item.images && item.change == FileChange::Unchanged {
+                let parent = Path::new(&item.relative).parent().ok_or(Error::Folder)?;
+                let mut stmt=self.0.prepare("SELECT DISTINCT src,digest FROM picture_copy p JOIN card c ON p.card_id=c.id WHERE c.document_id=? AND c.archived=0")?;
+                let mut rows = stmt.query([source.id])?;
+                while let Some(row) = rows.next()? {
+                    let src: String = row.get(0)?;
+                    let digest: String = row.get(1)?;
+                    if let Ok(data) = super::pictures::local_bytes(root, parent, &src)
+                        && crate::media::digest(&data) != digest
+                    {
+                        item.reason = "插图更新".into();
+                        item.change = FileChange::Changed;
+                        break;
+                    }
+                }
+            }
             return Ok(hash);
         }
         let name = filename(&item.relative);
@@ -469,6 +495,17 @@ impl Library {
     }
 
     pub fn apply_folder(&mut self, scan: &FolderScan, choices: &[FolderChoice]) -> Result<i64> {
+        self.apply_folder_images(scan, choices, &HashSet::new(), |_| false)
+    }
+
+    pub fn apply_folder_images(
+        &mut self,
+        scan: &FolderScan,
+        choices: &[FolderChoice],
+        save: &HashSet<usize>,
+        valid: impl Fn(&[u8]) -> bool,
+    ) -> Result<i64> {
+        let store = self.store().ok();
         if choices.is_empty() {
             return Err(Error::InvalidDecision);
         }
@@ -513,6 +550,20 @@ impl Library {
                     let id = tx.last_insert_rowid();
                     (id, insert_sections(&tx, id, &parts()?)?)
                 }
+                FileChange::Unchanged
+                    if item.images && save.contains(&choice.index) != item.saving =>
+                {
+                    let prev = item.previous.as_ref().ok_or(Error::Stale)?;
+                    if tx.execute(
+                        "UPDATE document SET revision=revision+1 WHERE id=? AND revision=?",
+                        params![prev.id, prev.revision],
+                    )? != 1
+                    {
+                        return Err(Error::Stale);
+                    }
+                    let first=tx.query_row("SELECT id FROM card WHERE document_id=? AND archived=0 ORDER BY position LIMIT 1",[prev.id],|r|r.get(0))?;
+                    (prev.id, first)
+                }
                 FileChange::Moved | FileChange::Changed | FileChange::Added => {
                     let prev = item.previous.as_ref().ok_or(Error::Stale)?;
                     if super::document(&tx, &prev.name)? != Some((prev.id, prev.revision)) {
@@ -552,6 +603,32 @@ impl Library {
             tx.execute("INSERT INTO folder_source(document_id,root_id,relative,digest) VALUES(?1,?2,?3,?4)
                 ON CONFLICT(document_id) DO UPDATE SET relative=excluded.relative,digest=excluded.digest",
                 params![doc,root_id,rel,item.digest.ok_or(Error::Stale)?.as_slice()])?;
+            if item.images || item.saving {
+                let parts = parts()?;
+                let mut plan = crate::media::Plan {
+                    configured: true,
+                    save: save.contains(&choice.index),
+                    ..Default::default()
+                };
+                if plan.save {
+                    let store = store.as_ref().ok_or(Error::Folder)?;
+                    let parent = Path::new(rel).parent().ok_or(Error::Folder)?;
+                    for src in parts.iter().flat_map(|s| crate::media::sources(&s.body)) {
+                        if plan.copies.contains_key(&src) {
+                            continue;
+                        }
+                        let data = if super::feeds::feed_url(&src).is_ok() {
+                            store.cached(&src)
+                        } else {
+                            super::pictures::local_bytes(root, parent, &src).ok()
+                        };
+                        if let Some(data) = data.filter(|b| valid(b)) {
+                            plan.copies.insert(src, store.save(&data)?);
+                        }
+                    }
+                }
+                plan.apply(&tx, doc, &parts, None)?;
+            }
             first.get_or_insert(first_card);
         }
         let current=tx.query_row("SELECT c.id FROM resume r JOIN card c ON c.id=r.card_id WHERE r.slot=1 AND c.archived=0",[],|r|r.get::<_,i64>(0)).optional()?.or(first).ok_or(Error::Empty)?;

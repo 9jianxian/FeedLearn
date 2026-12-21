@@ -12,6 +12,11 @@ switch ($Action) {
     "check" { nsh check $dir }
     "run" { nsh run $dir --target windows }
     { $_ -in 'package','compact' } {
+        # Never rebuild over a library left beside a locally launched test binary.
+        if ((Test-Path -LiteralPath '.nsh/out/FeedLearn/library') -or
+            (Get-ChildItem -LiteralPath '.nsh/out/FeedLearn' -Filter 'FeedLearn-*.local' -ErrorAction SilentlyContinue)) {
+            throw 'The package staging directory contains library data or a personal location. Preserve it outside .nsh/out before packaging.'
+        }
         $oldLto = $env:CARGO_PROFILE_RUNNER_LTO
         $oldUnits = $env:CARGO_PROFILE_RUNNER_CODEGEN_UNITS
         $oldOpt = $env:CARGO_PROFILE_RUNNER_OPT_LEVEL

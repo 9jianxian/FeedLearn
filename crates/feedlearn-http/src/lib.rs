@@ -24,9 +24,55 @@ pub fn fetch(req: &Request) -> Result<Response, String> {
 /// A single, user-requested image. No redirects, credentials, cookies or referrer.
 pub fn picture(src: &str) -> Result<Vec<u8>, String> {
     let url = feed_url(src).map_err(|_| "仅支持无凭据的 HTTPS 图片")?;
-    picture_request(&agent(), url.as_str())
+    use ureq::unversioned::transport::DefaultConnector;
+    let config = ureq::Agent::config_builder()
+        .https_only(true)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(18)))
+        .timeout_connect(Some(Duration::from_secs(6)))
+        .proxy(None)
+        .build();
+    let client = ureq::Agent::with_parts(config, DefaultConnector::default(), PublicResolver);
+    picture_request(&client, url.as_str())
 }
 
+#[derive(Debug)]
+struct PublicResolver;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+impl Resolver for PublicResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let addresses = DefaultResolver::default().resolve(uri, config, timeout)?;
+        if addresses.iter().any(|a| !public(a.ip().to_canonical())) {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(addresses)
+    }
+}
+fn public(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr::*;
+    match ip {
+        V4(ip) => {
+            !ip.is_private()
+                && !ip.is_loopback()
+                && !ip.is_link_local()
+                && !ip.is_documentation()
+                && !matches!(
+                    ip.octets(),
+                    [0 | 224..=255, ..] | [100, 64..=127, ..] | [198, 18..=19, ..] | [192, 0, 0, _]
+                )
+        }
+        V6(ip) => {
+            matches!(ip.segments()[0], 0x2000..=0x3fff)
+                && !matches!(ip.segments(), [0x2001, 0 | 0xdb8, ..] | [0x2002, ..])
+        }
+    }
+}
 fn picture_request(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
     let mut response = agent
         .get(url)

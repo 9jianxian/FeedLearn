@@ -1,3 +1,4 @@
+import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
 import { pdfTrail, tr } from "../i18n";
 import { Text, View, windowSize } from "nsh";
@@ -146,7 +147,8 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             }}
           >
             <View testID="summary" style={{ flex: 1, overflow: "hidden" }}>
-              {r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
+              {r.pictures.active(r.current()?.id) ? <MarkdownBody r={r} compact={compact} preview /> :
+              r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
                 <Text style={{ ...r.appearance.type(compact()), color: palette().ink }}>{r.current()?.summary}</Text>
               ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
                 <PdfText r={r} compact={compact} text={() => r.pdfSummary()?.text ?? ""} />

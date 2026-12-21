@@ -120,9 +120,10 @@ export function TransferPanel(p: { transfer: ReturnType<typeof createReader>["tr
         <Scroll style={{ flex: 1 }}>
           <View style={{ gap: 15 }}>
             <Text style={{ color: palette().ink, fontSize: 15, fontWeight: "600" }}>{tr("知识库备份")}</Text>
-            <Text style={hint()}>{tr("将完整数据库快照保存到当前知识库目录，用于回退或留存。")}</Text>
+            <Text style={hint()}>{tr("已保存 {0} 张图片。单库快照、JSON 和 WebDAV 不包含图片文件。",t.usage().count)}</Text>
             {t.directory ? <Text style={{ ...hint(), userSelect: "text" }}>{t.directory}</Text> : null}
             <View style={row}>
+              <Button id="backup-images" label={tr("完整备份（含图片）")} primary disabled={t.busy()} press={t.complete} />
               <Button id="snapshot" label={tr("备份知识库")} press={t.backup} />
               <Button id="webdav" label={t.dav.busy() ? tr("WebDAV 处理中…") : tr("WebDAV 备份")}
                 disabled={t.busy()} press={() => t.dav.visible.set(true)} />

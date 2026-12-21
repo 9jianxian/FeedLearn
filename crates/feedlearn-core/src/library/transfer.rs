@@ -277,6 +277,9 @@ impl Library {
     }
 
     pub fn restore_json(&mut self, plan: ImportPlan, backup: &Path) -> Result<()> {
+        if !self.assets()?.is_empty() {
+            self.complete_backup(&backup.with_extension("complete"))?;
+        }
         self.backup(backup)?;
         // One atomic copy from the exact database inspected in the preview.
         // An incomplete step rolls back when the backup handle is dropped.

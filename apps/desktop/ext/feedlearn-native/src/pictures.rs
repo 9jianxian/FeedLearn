@@ -15,6 +15,8 @@ pub(super) struct Pictures {
     choice: Option<(String, Folder)>,
     worker: Option<JoinHandle<Result<Loaded, String>>>,
     name: String,
+    pub current: Option<(i64, String)>,
+    pub last: Vec<u8>,
     bytes: Vec<u8>,
 }
 
@@ -49,9 +51,12 @@ impl Pictures {
         id: i64,
         index: usize,
         choose: bool,
+        pdf: std::sync::Arc<Vec<u8>>,
+        link: Option<String>,
+        limit: u64,
+        offline: bool,
     ) -> Result<(), String> {
-        let body = db.detail(id).map_err(|e| e.to_string())?;
-        let blocks = pictures::blocks(&body);
+        let blocks = db.media_blocks(id).map_err(|e| e.to_string())?;
         let Some(Block::Picture {
             src, host, local, ..
         }) = blocks.get(index)
@@ -60,11 +65,20 @@ impl Pictures {
         };
         let src = src.clone();
         let remote = host.is_some();
-        if !remote && !local {
+        let is_pdf = super::media::crop(&src).is_some();
+        let store = db.store().ok();
+        let saved = db.copied(id, &src).map_err(|e| e.to_string())?;
+        self.current = Some((id, src.clone()));
+        self.last.clear();
+        if !is_pdf && !remote && !local {
             return Err(LOCAL.into());
         }
         let linked = db.picture_root(id).map_err(|_| LOCAL)?;
-        let name = db.picture_document(id).map_err(|_| LOCAL)?;
+        let name = if *local {
+            db.picture_document(id).map_err(|_| LOCAL)?
+        } else {
+            String::new()
+        };
         let previous = self
             .choice
             .as_ref()
@@ -76,8 +90,42 @@ impl Pictures {
             std::thread::Builder::new()
                 .name("note-image".into())
                 .spawn(move || {
+                    if !choose
+                        && let (Some(store), Some(hash)) = (&store, &saved)
+                        && let Ok(data) = store.read(hash)
+                    {
+                        return Ok((data, None));
+                    }
+                    if is_pdf {
+                        let bytes = if let Some(path) = link {
+                            std::sync::Arc::new(super::page::read_local(std::path::Path::new(
+                                &path,
+                            ))?)
+                        } else {
+                            pdf
+                        };
+                        if bytes.is_empty() {
+                            return Err("找不到原件，请关联 PDF".into());
+                        }
+                        return Ok((super::media::render(&src, &bytes)?, None));
+                    }
                     if remote {
-                        return Ok((feedlearn_http::picture(&src)?, None));
+                        if let Some(bytes) =
+                            store.as_ref().and_then(|s| super::media::cached(s, &src))
+                        {
+                            return Ok((bytes, None));
+                        }
+                        if offline {
+                            return Err("图片缓存不可用，请手动加载".into());
+                        }
+                        let data = super::media::download(&src)?;
+                        if let Some(s) = store {
+                            let _ = s.cache(&src, &data, limit);
+                        }
+                        return Ok((data, None));
+                    }
+                    if offline {
+                        return Err(LOCAL.into());
                     }
                     let root = if choose { None } else { previous.or(linked) };
                     let dir = match root {
@@ -115,6 +163,7 @@ impl Pictures {
         if let Some(folder) = folder {
             self.choice = Some((self.name.clone(), folder));
         }
+        self.last = bytes.clone();
         self.bytes = bytes;
         Ok(info)
     }
@@ -122,6 +171,8 @@ impl Pictures {
         std::mem::take(&mut self.bytes)
     }
     pub fn cancel(&mut self) {
+        self.current = None;
+        self.last.clear();
         self.worker = None;
         self.bytes.clear();
     }

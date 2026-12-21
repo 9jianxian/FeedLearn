@@ -6,11 +6,14 @@ export function samplePdf(pages: string[], titles = ["Introduction", "Practice"]
     "<< /Type /Pages /Count " + pages.length + " /Kids [" + kids + "] >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
+  const picture = pages.some(p => p.includes("/Fig Do"));
+  const resource = picture ? "/XObject << /Fig " + (4+2*pages.length) + " 0 R >> " : "";
   pages.forEach((body, i) => {
     objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] " +
-      "/Resources << /Font << /F 3 0 R >> >> /Contents " + (5 + 2 * i) + " 0 R >>");
+      "/Resources << " + resource + "/Font << /F 3 0 R >> >> /Contents " + (5 + 2 * i) + " 0 R >>");
     objects.push("<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream");
   });
+  if (picture) objects.push("<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\nstream\nRGB\nendstream");
   if (pages.length > 1) {
     const root = objects.length + 1;
     objects[0] = "<< /Type /Catalog /Pages 2 0 R /Outlines " + root + " 0 R >>";

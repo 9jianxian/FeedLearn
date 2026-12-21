@@ -47,11 +47,29 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     if (Get-ChildItem -LiteralPath $exe.DirectoryName -Filter 'FeedLearn-*.local') {
         throw 'A package must never contain a personal library location'
     }
-    foreach ($scenario in 'fresh','migrated','selected') {
+    if (Test-Path (Join-Path $exe.DirectoryName 'library')) { throw 'Package contains a library' }
+    foreach ($scenario in 'fresh','migrated','portable','selected') {
         $roaming = New-Item -ItemType Directory -Path "$dir/$scenario/roaming"
         $local = New-Item -ItemType Directory -Path "$dir/$scenario/local"
-        $db = Join-Path $local.FullName "$launchId/library/feedlearn.db"
+        $db = Join-Path $exe.DirectoryName 'library/feedlearn.db'
+        if ($scenario -in 'migrated','selected') {
+            $previous = (Resolve-Path -LiteralPath (Join-Path $exe.DirectoryName 'library')).Path
+            $dest = [IO.Path]::GetFullPath((Join-Path $dir "before-$scenario"))
+            foreach ($path in $previous,$dest) {
+                if (!$path.StartsWith($stage.FullName + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Outside test directory' }
+            }
+            Move-Item -LiteralPath $previous -Destination $dest
+        }
         $defaultDb = $db
+        if ($scenario -eq 'portable') {
+            # A second profile already has its own library. Reopen the migrated
+            # portable one, leaving the other profile's database untouched.
+            $other = New-Item -ItemType Directory -Path "$($local.FullName)/$launchId/library"
+            $otherDb = Join-Path $other.FullName 'feedlearn.db'
+            cargo run --quiet --locked -p feedlearn-core --example check_smoke -- $otherDb --seed-legacy
+            if ($LASTEXITCODE -or (Test-Path "$otherDb-wal")) { throw 'Failed to seed second profile' }
+            $originalHash = (Get-FileHash -LiteralPath $otherDb).Hash
+        }
         if ($scenario -eq 'selected') {
             # Simulate a restart with a user-confirmed location from the picker.
             $chosen = (New-Item -ItemType Directory -Path "$dir/用户选择").FullName
@@ -95,6 +113,10 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
                 if ($proc.WaitForExit(1500) -or !(Test-Path -LiteralPath $db)) { throw "Startup failed for $zip" }
                 if ($scenario -eq 'selected' -and (!(Test-Path "$db-wal") -or (Test-Path $defaultDb))) {
                     throw "Saved library was not opened in $zip"
+                }
+                if ($scenario -eq 'portable' -and (!(Test-Path "$db-wal") -or (Test-Path "$otherDb-wal") -or
+                    (Get-FileHash -LiteralPath $otherDb).Hash -ne $originalHash)) {
+                    throw "Did not keep the portable library separate from the local profile in $zip"
                 }
                 $proc.Refresh()
                 $shutdown = 'normal'

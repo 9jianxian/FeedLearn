@@ -13,6 +13,12 @@ export function createStorage(db: Notebook) {
     choice: signal<{path: string; existing: boolean} | null>(null),
     busy: signal(false),
     error: signal(""),
+    preset(portable: boolean) {
+      if (storage.busy()) return;
+      storage.reset();
+      try { storage.choice.set(read<{path:string;existing:boolean}>(db.storagePreset(portable))); }
+      catch (e) { storage.error.set(reason(e)); }
+    },
     choose() {
       if (storage.busy()) return;
       const token = ++generation;

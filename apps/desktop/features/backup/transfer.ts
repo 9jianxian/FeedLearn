@@ -41,11 +41,18 @@ export function createTransfer(db: Notebook, host: {
       host.restored(path);
     });
   }
+  const usage = signal({saved:0,cached:0,count:0,limit:256});
+  function inspect(limit = -1) {
+    if (db.storagePath()) guard(() => usage.set(read<ReturnType<typeof usage>>(db.imageUsage(limit))));
+  }
+  function complete() {
+    guard(() => notify(tr("已创建含插图的独立知识库，可通过更改位置打开。") + "\n\n" + read<string>(db.completeBackup())));
+  }
   function backup() {
     guard(() => notify(tr("已创建本地数据库快照\n\n") + read<string>(db.backup())));
   }
   return {
-    clear, open: host.open, directory: db.storagePath(),
+    clear, usage, inspect, complete, open: () => { host.open(); inspect(); }, directory: db.storagePath(),
     info: importInfo, pick: pickJson, restore: restoreJson, dav,
     busy: () => refreshing() || dav.busy(),
     copy: () => guard(() => notify(tr("已另存为独立知识库，当前库保持不变\n\n") + read<string>(db.saveImportCopy()))),

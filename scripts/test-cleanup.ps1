@@ -50,9 +50,11 @@ $local = Add-Sample "$smoke/FeedLearn-1.0.0-windows/FeedLearn/FeedLearn-test.loc
 $dx = Add-Sample "$smoke/FeedLearn-1.0.0-windows/FeedLearn/dxcompiler.dll"
 Complete-ArtifactRun "$sandbox/$smoke" smoke
 $profiles = @{}
+$portable = @{}
 foreach ($n in 1..4) {
     $run = New-TestRunDirectory smoke
     $folder = [IO.Path]::GetRelativePath($sandbox,$run.FullName)
+    $portable[$n] = Add-Sample "$folder/FeedLearn-1.0.0-windows/before-migrated/feedlearn.db"
     $profiles[$n] = Add-Sample "$folder/FeedLearn-1.0.0-windows/用户选择/library/feedlearn.db"
     $wal = Add-Sample "$folder/FeedLearn-1.0.0-windows/用户选择/library/feedlearn.db-wal"
     Complete-ArtifactRun $run.FullName smoke
@@ -91,8 +93,8 @@ foreach ($n in 1..3) {
 & $cleanup full -WhatIf *> $null
 foreach ($file in $exe,$logs[1],$fixture[1],$old,$fresh,$inc) { Assert-File $file $true }
 & $cleanup quick
-foreach ($file in $exe,$dx,$staleWal,$profiles[2],$logs[1],$fixture[1],$fixture[3],$reports[1]) { Assert-File $file $false }
-foreach ($file in $old,$protectedWal,$profiles[1],$profiles[3],$profiles[4],$modified,$reports[2],$fixture[4],$logs[2]) { Assert-File $file $true }
+foreach ($file in $exe,$dx,$staleWal,$portable[2],$profiles[2],$logs[1],$fixture[1],$fixture[3],$reports[1]) { Assert-File $file $false }
+foreach ($file in $old,$protectedWal,$portable[1],$portable[3],$profiles[1],$profiles[3],$profiles[4],$modified,$reports[2],$fixture[4],$logs[2]) { Assert-File $file $true }
 $busy = [IO.File]::Open("$sandbox/release/FeedLearn-1.0.1-windows-compact.zip",'Open','Read','None')
 try { & $cleanup auto; Assert-File $old $true } finally { $busy.Dispose() }
 & $cleanup auto

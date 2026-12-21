@@ -26,7 +26,12 @@ pub(super) struct Progress {
 }
 
 impl Refresh {
-    pub fn start(jobs: Vec<Request>) -> Result<Self, String> {
+    pub fn start(
+        jobs: Vec<Request>,
+        images: std::collections::HashSet<i64>,
+        store: Option<feedlearn_core::media::Store>,
+        limit: u64,
+    ) -> Result<Self, String> {
         let total = jobs.len();
         if total == 0 {
             return Err("请先添加或恢复订阅".into());
@@ -42,6 +47,32 @@ impl Refresh {
                         break;
                     }
                     let result = feedlearn_http::fetch(&job);
+                    if images.contains(&job.id)
+                        && let Some(store) = &store
+                        && let Ok(Response::Fresh { feed, .. }) = &result
+                    {
+                        let mut seen = std::collections::HashSet::new();
+                        for src in feed
+                            .items
+                            .iter()
+                            .flat_map(|i| &i.figures)
+                            .map(|f| &f.src)
+                            .take(64)
+                        {
+                            if flag.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            if !seen.insert(src) || store.has_cache(src) {
+                                continue;
+                            }
+                            if let Ok(data) = super::media::download(src) {
+                                if flag.load(Ordering::Relaxed) {
+                                    return;
+                                }
+                                let _ = store.cache(src, &data, limit);
+                            }
+                        }
+                    }
                     if send.send((job, result)).is_err() {
                         break;
                     }

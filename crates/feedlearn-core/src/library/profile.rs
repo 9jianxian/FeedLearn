@@ -27,12 +27,13 @@ impl Library {
             .ok_or(Error::Incomplete)?
             .canonicalize()?;
         let target = root.canonicalize()?;
-        if target.starts_with(&current) || target.join("library") == current {
+        if (!existing && target.starts_with(&current)) || target.join("library") == current {
             return Err(Error::Folder);
         }
         if existing {
             let db = Self::open_selected(root)?;
-            return db.verify_profile();
+            db.verify_profile()?;
+            return db.verify_assets();
         }
         if !root.is_dir()
             || root.join("library").try_exists()?
@@ -45,11 +46,9 @@ impl Library {
             .tempdir_in(root)?;
         let staged = staging.path().join(DATABASE);
         self.0.backup(rusqlite::MAIN_DB, &staged, None)?;
-        Self::publish_profile(
-            staging,
-            Self::open_existing(&staged)?,
-            &root.join("library"),
-        )?;
+        let db = Self::open_existing(&staged)?;
+        db.copy_assets(&current)?;
+        Self::publish_profile(staging, db, &root.join("library"))?;
         Ok(())
     }
 
@@ -98,7 +97,9 @@ impl Library {
         let staged = staging.path().join(DATABASE);
         let db = if migrate {
             snapshot(&old, &staged)?;
-            Self::open_existing(&staged)?
+            let db = Self::open_existing(&staged)?;
+            db.copy_assets(legacy)?;
+            db
         } else {
             Self::open(&staged)?
         };
@@ -116,7 +117,7 @@ impl Library {
         Self::open_existing(&directory.join(DATABASE))
     }
 
-    fn verify_profile(&self) -> Result<()> {
+    pub(super) fn verify_profile(&self) -> Result<()> {
         let check: String = self
             .0
             .query_row("PRAGMA quick_check", [], |row| row.get(0))?;

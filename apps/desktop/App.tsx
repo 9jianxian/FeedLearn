@@ -62,6 +62,8 @@ function Reader(p: { device: DeviceSettings }) {
             </View>
           </Scroll>
           <View style={{ ...row, gap: 10 }}>
+            {!storage.choice() ? <Button id="portable-open" label={tr("程序目录")} disabled={storage.busy()} press={() => storage.preset(true)} /> : null}
+            {!storage.choice() ? <Button id="previous-open" label={tr("上次位置")} disabled={storage.busy()} press={() => storage.preset(false)} /> : null}
             <Button id="choose-storage" label={storage.busy() ? tr("正在处理…") : storage.choice() ? tr("重新选择") : tr("选择数据目录")}
               primary={!storage.choice()} disabled={storage.busy()} press={storage.choose} />
             {storage.choice() ? <Button id="confirm-storage" primary disabled={storage.busy()}

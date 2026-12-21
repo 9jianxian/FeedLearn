@@ -1,6 +1,7 @@
 import { createSelection } from "./features/selection";
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
+import { imageImport } from "./features/import/images";
 import { createPictures } from "./features/reader/pictures";
 import { pdfReadingTitle, pdfSection } from "./features/reader/pdfFlow";
 import { createOriginal } from "./features/reader/original";
@@ -73,6 +74,7 @@ type ReviewDetail = {
   old: OldCardView | null;
 };
 type FolderEntry = {
+  images: boolean; saving: boolean;
   relative: string;
   change: "added" | "changed" | "moved" | "unchanged" | "skipped" | "missing";
   reason: string;
@@ -255,8 +257,17 @@ export function createReader(directory = process.dataDir ?? "") {
     if (!card?.summary || card.rss || !/\.pdf$/i.test(card.name)) return null;
     return pdfSection(cards(), card, card.summary, id => read<string>(db.summary(id)), 800);
   });
-  const pictures = createPictures(db);
   const original = createOriginal(db, current);
+  const pictures = createPictures(db, original.link);
+  const imports = imageImport(db);
+  const cacheFeed = signal(false);
+  function previewPictures(card: Card) {
+    const text = card.summary || summaries().byId.get(card.id) || "";
+    // Feed picture offsets belong to the full article, not its independent summary.
+    if (!card.rss && (/\.pdf$/i.test(card.name) || (text.includes("![") && /\.(md|markdown)$/i.test(card.name)))) {
+      pictures.prepare(card.id, card.name, text, true);
+    } else if (pictures.blocks().length) pictures.clear();
+  }
   let pickedPdf: File | null = null;
   const recommendation = computed(() => nativeMessage(session().get(current()?.id ?? -1)?.reason ?? ""));
   const archiveSources = computed(() => {
@@ -296,7 +307,8 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function close() {
     if (overlay() === "settings") storage.reset();
-    if (overlay() === "detail") { original.clear(); pictures.clear(); }
+    if (overlay() === "detail") { original.clear(); pictures.clear(); const c = current(); if (c) previewPictures(c); }
+    imports.reset();
     if (overlay() === "pdf" || overlay() === "pdfOptions" || draft()?.pdf) {
       pdf.clear();
       pickedPdf = null;
@@ -358,9 +370,10 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function ensureSummary(card: Card) {
     const { byId } = summaries();
-    if (card.summary || byId.has(card.id)) return;
+    if (card.summary || byId.has(card.id)) { previewPictures(card); return; }
     byId.set(card.id, read<string>(db.summary(card.id)));
     summaries.set({ byId });
+    previewPictures(card);
   }
   function search() {
     if (overlay()) return;
@@ -385,6 +398,7 @@ export function createReader(directory = process.dataDir ?? "") {
       if (page === "mix") quota.set(read<number>(db.articleQuota()));
       if (page === "refresh" && !refreshing()) refreshStatus.set("");
       notice.set("");
+      if (page === "data") transfer.inspect();
       settingsPage.set(page);
       overlay.set("settings");
     });
@@ -498,7 +512,7 @@ export function createReader(directory = process.dataDir ?? "") {
         cards().map((item) => (item.id === c.id ? { ...c, lastRead: Math.floor(Date.now() / 1000) } : item)),
       );
       selected.set(c.id);
-      if (!c.rss && /\.(md|markdown)$/i.test(c.name)) pictures.prepare(c.id, body());
+      if (c.rss || /\.(md|markdown|pdf)$/i.test(c.name)) pictures.prepare(c.id, c.name, body());
       overlay.set("detail");
       if (isPdf) void original.checkLink();
     });
@@ -522,7 +536,7 @@ export function createReader(directory = process.dataDir ?? "") {
     else close();
   }
   let picking = false;
-  async function pick() {
+  async function pick(expected?: string) {
     if (overlay() || picking) return;
     picking = true;
     try {
@@ -532,6 +546,7 @@ export function createReader(directory = process.dataDir ?? "") {
         filters: [{ name: tr("笔记与 PDF"), extensions: ["md", "markdown", "txt", "pdf"] }],
       });
       if (!picked || overlay()) return;
+      if (typeof expected === "string" && picked.name !== expected) throw new Error(tr("请重新选择同名原件 {0}",expected));
       if (picked.name.toLowerCase().endsWith(".pdf")) {
         if (!picked.file || picked.size > pdfLimit) throw new Error(tr("PDF 文件超过 128 MiB，请分卷导入"));
         const bytes = new Uint8Array(await picked.file.arrayBuffer());
@@ -561,6 +576,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function showPreview(name: string, text: string, preview: Review, pdf?: PdfReport) {
     batch(() => {
+      imports.preview(name);
       draft.set({ name, text, pdf, titles: preview.titles, revision: preview.revision });
       review.set(preview);
       decisions.set(new Map());
@@ -629,6 +645,10 @@ export function createReader(directory = process.dataDir ?? "") {
     reviewDetail.set(null);
   }
   function save() {
+    if (folderItem() !== null) commit();
+    else imports.prepare(commit);
+  }
+  function commit() {
     const data = draft();
     if (!data) return;
     const before = review();
@@ -686,8 +706,25 @@ export function createReader(directory = process.dataDir ?? "") {
       overlay.set("folder");
     });
   }
+  const folderCopies = signal(new Set<number>());
+  function folderCopy(index?:number) {
+    const next=new Set(folderCopies());
+    const selected=new Set(selectedFiles());
+    const items=scan()?.items ?? [];
+    const all=items.every((v,i)=>!v.images || next.has(i));
+    items.forEach((entry,i)=>{
+      if (!entry.images || (index!==undefined && i!==index)) return;
+      if (index===undefined ? all : next.has(i)) next.delete(i); else next.add(i);
+      if (entry.change==="unchanged") {
+        if(next.has(i)!==entry.saving) selected.add(i); else selected.delete(i);
+      }
+    });
+    folderCopies.set(next);
+    selectedFiles.set(selected);
+  }
   const available = computed(() => (scan()?.items ?? []).flatMap((item, index) =>
     item.change === "added" || item.change === "moved" ||
+    (item.change==="unchanged" && item.images && folderCopies().has(index)!==item.saving) ||
     (item.change === "changed" && (!item.counts.conflicts || reviewed().has(index))) ? [index] : []));
   const changeTotal = computed(() => (scan()?.items ?? []).filter((item) =>
     ["added", "changed", "moved"].includes(item.change)).length);
@@ -706,6 +743,7 @@ export function createReader(directory = process.dataDir ?? "") {
       progress.set(null);
       if (!result) return;
       folderPath.set(result.root);
+      folderCopies.set(new Set(result.items.flatMap((v,i)=>v.saving?[i]:[])));
       scan.set(result);
       selectedFiles.set(new Set(available()));
     },
@@ -768,7 +806,7 @@ export function createReader(directory = process.dataDir ?? "") {
     if (!selectedFiles().size || !scan()) return;
     guard(() => {
       const selected = Array.from(selectedFiles(), (index) => ({
-        index, link: links().has(index), retained: [...(reviewed().get(index)?.retained ?? [])],
+        index, save:folderCopies().has(index), link: links().has(index), retained: [...(reviewed().get(index)?.retained ?? [])],
         decisions: Array.from(reviewed().get(index)?.choices ?? [], ([index, oldId]) => ({ index, oldId })),
       }));
       const id = read<number>(db.applyFolder(JSON.stringify(selected)));
@@ -782,7 +820,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const folder = {
     open: openFolders, path: folderPath, roots, scanning, progress, scan, start: scanFolder,
     reset: resetFolder, available, changeTotal, selected: selectedFiles, links, reviewed,
-    toggle: toggleFile, review: reviewFile, apply: applyFolder,
+    folderCopy, folderCopies, toggle: toggleFile, review: reviewFile, apply: applyFolder,
     selectAll: () => selectedFiles.set(new Set(selectedFiles().size === available().length ? [] : available())),
   };
   function loadFeeds() {
@@ -826,6 +864,7 @@ export function createReader(directory = process.dataDir ?? "") {
       contentField.set(rules?.content ?? "");
       excerptLength.set(String(rules?.length ?? 320));
       settingsError.set("");
+      cacheFeed.set(read<boolean>(db.cachePolicy(item.id,-1)));
       editing.set(item);
     });
   }
@@ -842,6 +881,7 @@ export function createReader(directory = process.dataDir ?? "") {
     } : null;
     try {
       read(db.setFeedRules(source.id, JSON.stringify(rules)));
+      read(db.cachePolicy(source.id,cacheFeed() ? 1 : 0));
       loadFeeds();
       editing.set(null);
       refreshStatus.set(tr("解析设置已保存，下次刷新此订阅时生效"));
@@ -900,8 +940,14 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function startSchedule() {
     // Do not subscribe the Reader component to the timer's reactive settings.
+    // Do not read or mutate the reactive card list while mounting a reader.
+    const firstImage = setTimeout(() => {
+      const card = current();
+      if (card && !overlay()) previewPictures(card);
+    }, 0);
     if (initialInterval) schedule(1500, initialInterval);
     return () => {
+      clearTimeout(firstImage);
       clearTimeout(autoTimer);
       clearTimeout(refreshTimer);
       db.stopRefresh();
@@ -980,7 +1026,7 @@ export function createReader(directory = process.dataDir ?? "") {
     startSchedule, interval, scheduleOpen, changeInterval, removing, removeFeed,
     open: openFeeds, subscriptions, address, status: refreshStatus, refreshing, add: addFeed,
     enable: enableFeed, refresh, stop: stopRefresh, article, openArticle,
-    editing, editRules, saveRules, manual, titleField, summaryField, contentField, excerptLength, settingsError,
+    cacheFeed, editing, editRules, saveRules, manual, titleField, summaryField, contentField, excerptLength, settingsError,
     source: (name: string) => choose("file", name),
   };
   const archiveIds = computed(() => archiveResults().map(c => c.id));
@@ -1119,7 +1165,7 @@ export function createReader(directory = process.dataDir ?? "") {
     ...lookup.view,
     recommendation,
     message,
-    draft,
+    imports, draft,
     body,
     shuffled,
     review,

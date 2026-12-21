@@ -29,7 +29,7 @@
 | — | [v0.6.2 PDF 引擎对照](performance/v0.6.2-pdf.md) | 合成样本、资源开销与下一阶段接入条件 |
 | — | [v0.7.2 PDF 导入与阅读](tasks/M7/README.md) | 页码、预览、异常处理、更新与备份恢复 |
 | — | [v0.8.1 设置、主题与窗口](tasks/M8/README.md) | 本机排版、配额、刷新和数据管理 |
-| — | [M9 便携知识库与图文阅读（规划）](tasks/M9/README.md) | EXE 同级存档、U 盘换机、PDF 和 Markdown 插图、网页图片缓存与完整备份 |
+| — | [v0.9.2 便携知识库与图文阅读](tasks/M9/README.md) | EXE 同级存档、U 盘换机、PDF 和 Markdown 插图、网页图片缓存与完整备份 |
 | ADR | [架构决策](decisions/README.md) | 关键决定的理由与重新评估条件 |
 | Tasks | [任务清单](tasks/README.md) | 当前优先级、验收要求和交接 |
 

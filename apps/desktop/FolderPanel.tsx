@@ -68,6 +68,7 @@ export function FolderPanel(p: { folder: Folder }) {
             <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 14 }}>
               {(f.scan()?.items.length ?? 0) + tr(" 项 · ") + f.changeTotal() + tr(" 项变更")}
             </Text>
+            {f.scan()?.items.some(item=>item.images) ? <Button id="folder-copy" label={tr("切换全部图片副本")} press={()=>f.folderCopy()} /> : null}
             {f.available().length ? (
               <View role="button" testID="folder-all" onPress={f.selectAll} style={{ paddingVertical: 5, cursor: "pointer" }}>
                 <Text style={{ fontSize: 13, color: palette().accent }}>{f.selected().size === f.available().length ? tr("取消全选") : tr("全选可导入项")}</Text>
@@ -79,7 +80,7 @@ export function FolderPanel(p: { folder: Folder }) {
             <List each={f.scan()?.items ?? []} estimatedItemSize={68} style={{ flex: 1 }}>
               {(entry, i) => {
                 const counts = () => f.reviewed().get(i())?.counts ?? entry().counts;
-                const locked = () => !["added","changed","moved"].includes(entry().change) || !!counts().conflicts;
+                const locked = () => !f.available().includes(i()) || !!counts().conflicts;
                 return (
                   <View style={{ ...row, height: 68, borderBottomWidth: 1, borderColor: palette().border }}>
                     <View testID={"folder-file-" + i()} role="button"
@@ -94,12 +95,13 @@ export function FolderPanel(p: { folder: Folder }) {
                         <Text style={{ fontSize: 14, color: palette().ink, numberOfLines: 1 }}>{entry().relative}</Text>
                         <Text style={{ fontSize: 12, numberOfLines: 1, color: counts().conflicts ? palette().danger : palette().muted }}>
                           {counts().conflicts ? tr("待确认 ") + counts().conflicts : f.links().has(i()) ? tr("关联原笔记，保留学习状态")
-                            : entry().change === "changed" ? tr("新增 ") + counts().added + tr(" · 修改 ") + counts().modified + tr(" · 归档 ") + counts().toArchive + tr(" · 恢复 ") + counts().restored
+                            : entry().reason==="插图更新" ? tr("插图更新") : entry().change === "changed" ? tr("新增 ") + counts().added + tr(" · 修改 ") + counts().modified + tr(" · 归档 ") + counts().toArchive + tr(" · 恢复 ") + counts().restored
                             : nativeMessage(entry().reason ?? "") || counts().added + tr(" 张卡片")}
                         </Text>
                       </View>
                     </View>
                     <Text style={{ fontSize: 12, color: locked() ? palette().muted : palette().accent }}>{f.links().has(i()) ? tr("关联") : labels()[entry().change]}</Text>
+                    {entry().images ? <Button id={"folder-image-"+i()} label={f.folderCopies().has(i()) ? tr("保存副本") : tr("关联原件")} primary={f.folderCopies().has(i())} press={()=>f.folderCopy(i())} /> : null}
                     {entry().change === "changed" ? (
                       <View role="button" testID={"folder-review-" + i()} onPress={() => f.review(i())} style={button()}>
                         <Text style={{ color: palette().accent, fontSize: 13 }}>{tr("查看差异")}</Text>

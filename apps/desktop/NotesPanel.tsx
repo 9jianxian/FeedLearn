@@ -85,6 +85,7 @@ function LibraryList(p: { notes: Notes }) {
                     <Text style={{ ...hint(), numberOfLines: 1 }}>{path(item())}</Text>
                     <Text style={hint()}>{item().active + tr(" 张卡片  ·  ") + item().favorites + tr(" 张收藏")}</Text>
                   </View>
+                  {!item().root && /\.(pdf|md|markdown)$/i.test(item().name) ? <Button id={"note-reimport-"+i()} label={tr("更新与插图")} press={()=>n.update(item().name)} /> : null}
                   {item().archived ? <Button id={"note-archive-" + i()} label={tr("归档 ") + item().archived} press={() => n.archive(item().name)} /> : null}
                   <View role="button" testID={"note-delete-" + i()} accessibilityLabel={tr("删除 ") + item().name}
                     onPress={() => n.deleting.set([item()])} hoverStyle={{ backgroundColor: palette().dangerBg }}

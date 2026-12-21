@@ -46,6 +46,16 @@ pub(super) fn page(
     cancel: &AtomicBool,
     layout: Layout,
 ) -> Result<(String, bool), ()> {
+    inspect(doc, id, cancel, layout, None)
+}
+
+pub(super) fn inspect(
+    doc: &Document,
+    id: ObjectId,
+    cancel: &AtomicBool,
+    layout: Layout,
+    regions: Option<&mut Vec<(usize, [f32; 4])>>,
+) -> Result<(String, bool), ()> {
     let legacy = layout == Layout::DrawingOrder;
     let mut advances = 0usize;
     let bytes = doc
@@ -212,6 +222,7 @@ pub(super) fn page(
         style_rows(&mut lines);
     }
     let mut text = String::new();
+    let mut anchors = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         if i > 0 {
             let blanks = if layout == Layout::Spaced {
@@ -223,6 +234,11 @@ pub(super) fn page(
             for _ in 0..=blanks {
                 text.push('\n');
             }
+        }
+        if regions.is_some()
+            && let Some((x, y)) = line.point
+        {
+            anchors.push((text.len(), x, y));
         }
         text.push_str(if !legacy && line.mono {
             line.text.trim_end()
@@ -240,6 +256,9 @@ pub(super) fn page(
         .count();
     if text.contains('\0') || bad > 0 && bad * 20 >= text.chars().count() {
         return Err(());
+    }
+    if let Some(out) = regions {
+        *out = super::figures::regions(doc, id, &content, &anchors, text.len(), columns);
     }
     Ok((text, columns))
 }

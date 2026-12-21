@@ -71,6 +71,19 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
         ) : null}
       </View>
       {r.draft()?.pdf && !r.reviewDetail() ? <PdfSummary info={r.draft()!.pdf!} /> : null}
+      {r.imports.info().count && r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() ? (
+        <View style={{gap:6}}>
+          <View style={{...row, gap:8, flexWrap:"wrap"}}>
+            <Text style={small()}>{tr("插图 {0}",r.imports.info().count)}</Text>
+            <Button id="image-link" label={tr("关联原件")} primary={!r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(false)} />
+            <Button id="image-copy" label={tr("保存插图副本")} primary={r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(true)} />
+            {r.imports.copy() && r.imports.info().hosts?.length ? <Button id="image-remote" label={r.imports.network() ? tr("允许联网下载") : tr("仅本地和缓存")} primary={r.imports.network()} disabled={r.imports.busy()} press={() => r.imports.change(true,!r.imports.network())} /> : null}
+          </View>
+          <Text style={{...small(),numberOfLines:2}}>{r.imports.copy() ? (r.draft()?.pdf ? tr("图片随库保存，查看原页仍需 PDF。") : tr("保存时选择笔记所在目录。网络来源需单独授权。")) : tr("按需读取，移走原件后可能无法显示图片。")}{(r.imports.info().hosts ?? []).join(", ")}</Text>
+          {r.imports.error() ? <View style={row}><Text style={{...small(),flex:1,color:palette().warning}}>{r.imports.error()}</Text>
+            {r.imports.incomplete() ? <Button id="retry-images" label={tr("重试图片")} press={() => {r.imports.change(true,r.imports.network());r.save();}} /> : null}</View> : null}
+        </View>
+      ) : null}
       {r.reviewError() ? <Text style={{ ...small(), color: palette().danger }}>{r.reviewError()}</Text> : null}
       {r.draft()?.revision && r.review() ? (
         r.pendingOpen() ? (
@@ -432,8 +445,8 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
         {r.undoChoices() ? <Button id="undo-batch" label={tr("撤销批量选择")} press={r.undoBatch} /> : null}
         <View style={{ flex: 1 }} />
         <Button id="review-cancel" label={tr("取消")} press={dismiss} />
-        <Button id="save" primary disabled={!!r.review()?.counts.conflicts}
-          label={r.review()?.counts.conflicts ? tr("请先处理冲突") : r.folderItem() !== null ? tr("保存选择") : r.draft()?.revision ? tr("确认更新") : tr("确认导入")}
+        <Button id="save" primary disabled={r.imports.busy() || !!r.review()?.counts.conflicts}
+          label={r.imports.busy() ? tr("正在保存插图…") : r.imports.incomplete() ? tr("继续导入") : r.review()?.counts.conflicts ? tr("请先处理冲突") : r.folderItem() !== null ? tr("保存选择") : r.draft()?.revision ? tr("确认更新") : tr("确认导入")}
           press={r.save} />
       </View>
     </View>

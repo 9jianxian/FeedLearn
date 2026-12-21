@@ -27,9 +27,22 @@ impl Profile {
         }
     }
 
+    fn portable(&self) -> Result<PathBuf, String> {
+        let mut path = std::env::current_exe().map_err(|e| e.to_string())?;
+        path.pop();
+        Ok(path)
+    }
+
     fn location(&self) -> Result<(PathBuf, bool), String> {
         if let Some(root) = preference::read(&self.id)? {
-            return Ok((root, true));
+            return Ok((
+                if root == Path::new(".") {
+                    self.portable()?
+                } else {
+                    root
+                },
+                true,
+            ));
         }
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
@@ -38,9 +51,47 @@ impl Profile {
             .ok_or_else(|| "无法确定当前用户的 LOCALAPPDATA。".into())
     }
 
+    fn resolve(&self, root: PathBuf, chosen: bool) -> Result<(PathBuf, bool), String> {
+        if cfg!(debug_assertions) {
+            return Ok((root, chosen));
+        }
+        let portable = self.portable()?;
+        let beside = portable.join("library");
+        let exists = beside.try_exists().map_err(|e| e.to_string())?;
+        if chosen {
+            if exists && root != portable && !preference::confirmed(&self.id)? {
+                return Err(format!(
+                    "发现两个知识库，请选择要打开的位置。\n程序目录　{}\n上次选择　{}",
+                    beside.display(),
+                    root.display()
+                ));
+            }
+            return Ok((root, true));
+        }
+        if exists {
+            return Ok((portable, true));
+        }
+        if root
+            .join("library")
+            .try_exists()
+            .map_err(|e| e.to_string())?
+        {
+            return Err(format!(
+                "发现原有知识库。选择程序目录迁移副本，或打开上次位置继续使用。\n上次位置　{}\n程序目录　{}",
+                root.join("library").display(),
+                beside.display()
+            ));
+        }
+        // Retain automatic migration of pre-0.5.2 closed databases.
+        Ok((portable, false))
+    }
     pub fn open(&self) -> (PathBuf, Result<Library, String>) {
         let (root, chosen) = match self.location() {
             Ok(value) => value,
+            Err(e) => return (PathBuf::new(), Err(e)),
+        };
+        let (root, chosen) = match self.resolve(root, chosen) {
+            Ok(choice) => choice,
             Err(e) => return (PathBuf::new(), Err(e)),
         };
         let directory = root.join("library");
@@ -102,7 +153,7 @@ impl Recovery {
         if !handle.is_finished() {
             return Ok(Value::Null);
         }
-        let Some(mut root) = self
+        let Some(root) = self
             .picker
             .take()
             .unwrap()
@@ -111,6 +162,20 @@ impl Recovery {
         else {
             return Ok(json!(false));
         };
+        self.select(root)
+    }
+
+    pub fn preset(&mut self, portable: bool) -> Result<Value, String> {
+        let profile = self.profile.as_ref().ok_or("当前无法切换目录")?;
+        let path = if portable {
+            profile.portable()?
+        } else {
+            profile.location()?.0
+        };
+        self.select(path)
+    }
+
+    fn select(&mut self, mut root: PathBuf) -> Result<Value, String> {
         if root.file_name().is_some_and(|s| s == "library") && root.join("feedlearn.db").is_file() {
             root.pop();
         }
@@ -131,14 +196,22 @@ impl Recovery {
         let profile = self.profile.as_ref().ok_or("当前无法切换目录")?;
         let choice = self.choice.take().ok_or("请重新选择目录")?;
         let root = &choice.root;
+        let pref = if profile.portable()? == *root {
+            Path::new(".")
+        } else {
+            root.as_path()
+        };
         if let Some(active) = active {
             active
                 .prepare_switch(root, choice.existing)
                 .map_err(|e| format!("无法启用所选目录 · {e}"))?;
-            return preference::save(&profile.id, root);
+            return preference::save(&profile.id, pref);
         }
         let db = if choice.existing {
-            Library::open_selected(root)
+            Library::open_selected(root).and_then(|db| {
+                db.verify_assets()?;
+                Ok(db)
+            })
         } else {
             let (current, chosen) = profile.location()?;
             Library::relocate(
@@ -149,7 +222,7 @@ impl Recovery {
         }
         .map_err(|e| format!("无法启用所选目录 · {e}"))?;
         drop(db);
-        preference::save(&profile.id, root)
+        preference::save(&profile.id, pref)
     }
 }
 
@@ -176,6 +249,10 @@ mod preference {
         Ok(path)
     }
 
+    pub(super) fn confirmed(id: &str) -> Result<bool, String> {
+        let bytes = fs::read(file(id)?).map_err(|e| e.to_string())?;
+        Ok(serde_json::from_slice::<Value>(&bytes).is_ok_and(|v| v.is_object()))
+    }
     pub(super) fn read(id: &str) -> Result<Option<PathBuf>, String> {
         let file = file(id)?;
         let bytes = match fs::read(&file) {
@@ -183,9 +260,10 @@ mod preference {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(format!("无法读取 {} · {e}", file.display())),
         };
-        let root: PathBuf = serde_json::from_slice(&bytes)
+        let value: Value = serde_json::from_slice(&bytes).map_err(|_| "位置配置无效")?;
+        let root: PathBuf = serde_json::from_value(value.get("root").cloned().unwrap_or(value))
             .map_err(|_| format!("位置配置无效 · {}", file.display()))?;
-        if !root.is_absolute() {
+        if root != Path::new(".") && !root.is_absolute() {
             return Err(format!("请检查知识库位置配置 · {}", file.display()));
         }
         Ok(Some(root))
@@ -195,7 +273,7 @@ mod preference {
         let file = file(id)?;
         let write = || -> std::io::Result<()> {
             let mut temp = tempfile::NamedTempFile::new_in(file.parent().unwrap())?;
-            temp.write_all(&serde_json::to_vec(root)?)?;
+            temp.write_all(&serde_json::to_vec(&json!({"root":root}))?)?;
             temp.as_file().sync_all()?;
             temp.persist(&file)?;
             Ok(())

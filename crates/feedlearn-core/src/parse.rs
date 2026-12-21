@@ -99,6 +99,36 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>) -> Result<()> {
         }
     }
     add(cards, stem, &path, &text[start..])?;
+    // Preserve document-wide reference definitions when headings separate them.
+    if text.contains("![") && text.contains("]:") {
+        let parser = Parser::new(text);
+        let defs = parser.reference_definitions();
+        let mut remaining = MAX_TEXT_BYTES;
+        for card in cards.iter_mut().filter(|s| s.body.contains("![")) {
+            let mut extra = String::new();
+            let mut used = std::collections::HashSet::new();
+            let mut resolve = |link: pulldown_cmark::BrokenLink<'_>| {
+                if let Some(def) = defs.get(&link.reference)
+                    && card
+                        .body
+                        .get(link.span.start..)
+                        .is_some_and(|s| s.starts_with("!["))
+                    && used.insert(link.reference.to_string())
+                {
+                    let d = &text[def.span.clone()];
+                    if d.len() + 2 <= remaining {
+                        remaining -= d.len() + 2;
+                        extra.push_str("\n\n");
+                        extra.push_str(d);
+                    }
+                }
+                None
+            };
+            Parser::new_with_broken_link_callback(&card.body, Options::empty(), Some(&mut resolve))
+                .for_each(drop);
+            card.body.push_str(&extra);
+        }
+    }
     Ok(())
 }
 

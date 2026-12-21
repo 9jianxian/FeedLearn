@@ -1,4 +1,6 @@
 //! Local extraction only. No document actions, links, image decoding or file writes.
+mod figures;
+pub use figures::Region;
 mod chapters;
 mod grouping;
 mod text;
@@ -21,6 +23,7 @@ const LARGE: &str = "PDF 提取结果超过 32 MiB 或 20000 张卡片，请缩�
 const SCAN: &str = "没有提取到可用文字，可能是扫描件或图片。当前版本不支持 OCR 文字识别";
 
 pub struct Extraction {
+    pub regions: Vec<Region>,
     pub pages: usize,
     pub sections: Vec<Section>,
     pub empty: Vec<usize>,
@@ -192,7 +195,10 @@ impl Source {
             }
         };
         check()?;
+        let mut positions = vec![];
+        let mut combined = String::new();
         let mut result = Extraction {
+            regions: vec![],
             pages,
             sections: vec![],
             empty: vec![],
@@ -206,9 +212,45 @@ impl Source {
         for (i, number) in selected.into_iter().enumerate() {
             check()?;
             let id = self.ids[number - 1];
-            match text::page(&self.doc, id, cancel, Layout::Spaced) {
-                Ok((body, _)) if body.is_empty() => result.empty.push(number),
-                Ok((body, columns)) => {
+            let mut images = vec![];
+            match text::inspect(&self.doc, id, cancel, Layout::Spaced, Some(&mut images)) {
+                Ok((body, _)) if body.is_empty() && images.is_empty() => result.empty.push(number),
+                Ok((mut body, columns)) => {
+                    if body.is_empty() {
+                        body = format!("〔第 {number} 页 · 整页插图〕");
+                        images = vec![(0, [0., 0., 1., 1.])];
+                    }
+                    if !images.is_empty() && rules.sentences {
+                        // A heading with only an illustration still owns a section.
+                        let offsets: Vec<_> = chapters::titles(&outline, number, &body)
+                            .anchors
+                            .iter()
+                            .map(|t| t.0)
+                            .chain(std::iter::once(body.len()))
+                            .collect();
+                        for pair in offsets.windows(2).rev() {
+                            let (start, end) = (pair[0], pair[1]);
+                            if body[start..end].trim_end().lines().count() == 1
+                                && images.iter().any(|(at, _)| *at > start && *at <= end)
+                            {
+                                let note = "\n〔插图〕\n";
+                                body.insert_str(end, note);
+                                for (at, _) in &mut images {
+                                    if *at > end {
+                                        *at += note.len();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if positions.len() + images.len() > 20000 {
+                        return Err(LARGE);
+                    }
+                    for (at, rect) in images {
+                        positions.push((combined.len() + at, number, rect));
+                    }
+                    combined.push_str(&body);
+                    combined.push('\n');
                     remaining = remaining.checked_sub(body.len()).ok_or(LARGE)?;
                     if columns {
                         result.columns.push(number);
@@ -224,6 +266,59 @@ impl Source {
         chapter.finish(&mut result.sections)?;
         if result.sections.iter().map(|s| s.body.len()).sum::<usize>() > TEXT_LIMIT {
             return Err(LARGE);
+        }
+        if !positions.is_empty() {
+            let mut cursor = 0;
+            let mut spans = Vec::new();
+            for (i, part) in result.sections.iter().enumerate() {
+                if let Some(start) = combined[cursor..].find(&part.body) {
+                    let offset = cursor + start;
+                    cursor = offset + part.body.len();
+                    spans.push((offset, cursor, i));
+                }
+            }
+            // Suppress a small, repeated header/footer at exactly the same
+            // location. Page-sized scans and ordinary inline figures survive.
+            let decoration = |rect: [f32; 4]| {
+                let [x, y, w, h] = rect;
+                (w < 0.3 && h < 0.1 && (y + h < 0.12 || y > 0.88))
+                    .then_some([x, y, w, h].map(|v| (v * 1000.).round() as i32))
+            };
+            let mut repeated = std::collections::HashMap::new();
+            for &(_, page, rect) in &positions {
+                if let Some(k) = decoration(rect) {
+                    repeated
+                        .entry(k)
+                        .or_insert_with(std::collections::HashSet::new)
+                        .insert(page);
+                }
+            }
+            for (pos, page, rect) in positions {
+                if decoration(rect)
+                    .is_some_and(|k| repeated[&k].len() >= 3 && repeated[&k].len() * 2 >= total)
+                {
+                    continue;
+                }
+                let n = spans.partition_point(|s| s.0 < pos);
+                let Some(&(start, end, section)) = spans
+                    .get(n.saturating_sub(1))
+                    .filter(|s| {
+                        (pos <= s.1 || combined[s.1..pos].trim().is_empty())
+                            && feedlearn_core::pdf::page_span(&result.sections[s.2].trail)
+                                .is_some_and(|(a, b)| page >= a && page <= b)
+                    })
+                    .or_else(|| spans.get(n).filter(|s| s.0 == pos))
+                else {
+                    continue;
+                };
+                let anchor = pos.clamp(start, end) - start;
+                result.regions.push(Region {
+                    section,
+                    anchor,
+                    page,
+                    rect,
+                });
+            }
         }
         if result.sections.is_empty() {
             return Err(if result.failed.is_empty() {

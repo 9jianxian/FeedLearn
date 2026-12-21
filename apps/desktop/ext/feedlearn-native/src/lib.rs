@@ -1,8 +1,10 @@
 mod dav;
 mod folders;
+mod media;
 mod page;
 mod pdf;
 mod pictures;
+mod policy;
 mod refresh;
 mod search;
 mod storage;
@@ -21,6 +23,10 @@ fn native(registry: &mut Registry) {
 #[class]
 pub struct Notebook {
     db: Result<Library, String>,
+    _lock: Option<std::fs::File>,
+    policy: policy::Policy,
+    media: media::Import,
+    recent: std::sync::Arc<Vec<u8>>,
     directory: PathBuf,
     recovery: storage::Recovery,
     folder: folders::Worker,
@@ -92,10 +98,32 @@ impl Notebook {
     /// Open the host's private data directory. Headless debug tests have no directory.
     pub fn new(dir: String) -> Self {
         let legacy = PathBuf::from(dir);
-        let (directory, db) = open_directory(legacy.clone());
+        let (directory, mut db) = open_directory(legacy.clone());
+        let mut lock = None;
+        if db.is_ok()
+            && !directory.as_os_str().is_empty()
+            && storage::Profile::from_host(&legacy).is_some()
+        {
+            match std::fs::File::options()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(directory.join(".feedlearn.lock"))
+                .ok()
+                .filter(|f| f.try_lock().is_ok())
+            {
+                Some(file) => lock = Some(file),
+                None => db = Err("知识库正被使用或无法加锁，请先退出其他窗口".into()),
+            }
+        }
+        let policy = policy::Policy::load(&legacy, &directory);
         let recovery = storage::Recovery::new(&legacy);
         Self {
             db,
+            policy,
+            _lock: lock,
+            media: Default::default(),
+            recent: Default::default(),
             directory,
             recovery,
             folder: Default::default(),
@@ -113,6 +141,11 @@ impl Notebook {
     /// Choose a destination for an active library or startup recovery.
     pub fn choose_storage(&mut self) -> String {
         reply(self.recovery.choose())
+    }
+
+    /// Preview switching to the application or previous directory.
+    pub fn storage_preset(&mut self, portable: bool) -> String {
+        reply(self.recovery.preset(portable))
     }
 
     /// null while choosing, false when cancelled, or the destination to confirm.
@@ -148,6 +181,10 @@ impl Notebook {
                 .map_err(|e| e.clone())?
                 .remove_notes(&notes)
                 .map_err(|e| e.to_string())?;
+            if let Ok(db) = &self.db {
+                let _ = db.collect_assets();
+                let _ = db.collect_cache();
+            }
             self.folder.clear();
             self.search = None;
             Ok(())
@@ -193,11 +230,19 @@ impl Notebook {
 
     /// Return minutes between checks. Zero means manual refresh only.
     pub fn refresh_interval(&self) -> String {
-        self.read(Library::refresh_interval)
+        if self.policy.auto {
+            self.read(Library::refresh_interval)
+        } else {
+            reply(Ok(0))
+        }
     }
 
     /// Persist the chosen automatic check interval.
     pub fn set_refresh_interval(&mut self, minutes: u32) -> String {
+        self.policy.auto = minutes > 0;
+        if let Err(e) = self.policy.persist() {
+            return reply::<()>(Err(e));
+        }
         reply(
             self.db
                 .as_mut()
@@ -211,12 +256,16 @@ impl Notebook {
         if self.refresh.is_some() {
             return reply::<()>(Err("请先停止刷新".into()));
         }
-        reply(
-            self.db
-                .as_mut()
-                .map_err(|e| e.clone())
-                .and_then(|db| db.unsubscribe(id.into()).map_err(|e| e.to_string())),
-        )
+        reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
+            let key = db.feed_token(id.into()).map_err(|e| e.to_string())?;
+            db.unsubscribe(id.into()).map_err(|e| e.to_string())?;
+            if self.policy.hosts.remove(&key) {
+                let _ = self.policy.persist();
+            }
+            let _ = db.collect_cache();
+            let _ = db.collect_assets();
+            Ok(())
+        }))
     }
 
     /// Positive id for one source, zero for all, -1 for scheduled checks only.
@@ -235,7 +284,20 @@ impl Notebook {
             if jobs.is_empty() && id == -1 {
                 return Ok(false);
             }
-            self.refresh = Some(refresh::Refresh::start(jobs)?);
+            let images = jobs
+                .iter()
+                .filter(|r| {
+                    db.feed_token(r.id)
+                        .is_ok_and(|k| self.policy.hosts.contains(&k))
+                })
+                .map(|r| r.id)
+                .collect();
+            self.refresh = Some(refresh::Refresh::start(
+                jobs,
+                images,
+                db.store().ok(),
+                self.policy.bytes(),
+            )?);
             Ok(true)
         })())
     }
@@ -273,18 +335,146 @@ impl Notebook {
         })
     }
 
+    /// Avoid loading full text on ordinary cards.
+    pub fn has_figures(&self, id: i32) -> bool {
+        self.db
+            .as_ref()
+            .is_ok_and(|db| db.has_figures(id.into()).unwrap_or(false))
+    }
     /// Split Markdown on real image events, leaving HTML and fenced code inert.
     pub fn picture_blocks(&self, id: i32) -> String {
-        self.read(|db| Ok(feedlearn_core::pictures::blocks(&db.detail(id.into())?)))
+        self.read(|db| {
+            let store = db.store().ok();
+            let mut blocks = json!(db.media_blocks(id.into())?);
+            for b in blocks.as_array_mut().unwrap() {
+                if let Some(src) = b["src"].as_str().map(str::to_owned) {
+                    b["saved"] = json!(db.copied(id.into(), &src)?.is_some());
+                    b["cached"] = json!(
+                        b["host"].is_string() && store.as_ref().is_some_and(|s| s.has_cache(&src))
+                    );
+                    b["pdf"] = json!(media::crop(&src).is_some());
+                }
+            }
+            Ok(blocks)
+        })
     }
     /// Authorize one image by card and span, never an arbitrary URL or path.
     pub fn start_picture(&mut self, id: i32, index: u32, choose: bool) -> String {
+        self.load_picture(id, index, choose, String::new(), false)
+    }
+    /// Check actual cache residency after a download or eviction.
+    pub fn is_cached(&self, id: i32, index: u32) -> bool {
+        let Ok(db) = &self.db else { return false };
+        let Ok(blocks) = db.media_blocks(id.into()) else {
+            return false;
+        };
+        matches!(blocks.get(index as usize),Some(feedlearn_core::pictures::Block::Picture{src,..}) if db.store().is_ok_and(|s|s.has_cache(src)))
+    }
+    /// Resolve a card image locally unless the reader explicitly permits a download.
+    pub fn load_picture(
+        &mut self,
+        id: i32,
+        index: u32,
+        choose: bool,
+        link: String,
+        offline: bool,
+    ) -> String {
+        reply(self.db.as_ref().map_err(Clone::clone).and_then(|db| {
+            self.pictures.start(
+                db,
+                id.into(),
+                index as usize,
+                choose,
+                self.recent.clone(),
+                (!link.is_empty()).then_some(link),
+                self.policy.bytes(),
+                offline,
+            )
+        }))
+    }
+    /// Keep a validated cached image with its card.
+    pub fn pin_picture(&self, id: i32, index: u32) -> String {
+        self.read(|db| {
+            let Some(feedlearn_core::pictures::Block::Picture { src, .. }) =
+                db.media_blocks(id.into())?.into_iter().nth(index as usize)
+            else {
+                return Err(feedlearn_core::Error::Stale);
+            };
+            let data = if self.pictures.current.as_ref() == Some(&(i64::from(id), src.clone()))
+                && !self.pictures.last.is_empty()
+            {
+                self.pictures.last.clone()
+            } else {
+                media::cached(&db.store()?, &src).ok_or(feedlearn_core::Error::Stale)?
+            };
+            db.pin(id.into(), &src, &data)
+        })
+    }
+    /// List image sources for the current draft without network access.
+    pub fn media_preview(&mut self, name: String) -> String {
         reply(
             self.db
                 .as_ref()
                 .map_err(Clone::clone)
-                .and_then(|db| self.pictures.start(db, id.into(), index as usize, choose)),
+                .and_then(|db| self.media.preview(db, &name, &self.pdf)),
         )
+    }
+    /// Stage authorized image copies in the background.
+    pub fn prepare_images(&mut self, remote: bool) -> String {
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| self.media.start(db, &self.pdf, remote)),
+        )
+    }
+    /// Return missing image count when staging completes.
+    pub fn poll_images(&mut self) -> String {
+        reply(self.media.poll())
+    }
+    /// Keep references only on the next import.
+    pub fn link_images(&mut self) {
+        self.media.plan.save = false;
+        self.media.plan.copies.clear();
+    }
+    /// Read or change the per-device feed image preference.
+    pub fn cache_policy(&mut self, id: i32, change: i32) -> String {
+        reply((|| -> Result<bool, String> {
+            let key = self
+                .db
+                .as_ref()
+                .map_err(Clone::clone)?
+                .feed_token(id.into())
+                .map_err(|e| e.to_string())?;
+            if change >= 0 {
+                if change == 1 {
+                    self.policy.hosts.insert(key.clone());
+                } else {
+                    self.policy.hosts.remove(&key);
+                }
+                self.policy.persist()?;
+            }
+            Ok(self.policy.hosts.contains(&key))
+        })())
+    }
+    /// Read disk usage, trim cache or update its budget.
+    pub fn image_usage(&mut self, limit: i32) -> String {
+        reply((|| -> Result<_, String> {
+            let db = self.db.as_ref().map_err(Clone::clone)?;
+            let store = db.store().map_err(|e| e.to_string())?;
+            if limit == 0 {
+                store.trim(0).map_err(|e| e.to_string())?;
+            }
+            if matches!(limit, 64 | 256 | 512 | 1024) {
+                self.policy.limit = limit as u32;
+                self.policy.persist()?;
+                store.trim(self.policy.bytes()).map_err(|e| e.to_string())?;
+            }
+            let [saved, cached] = store.usage().map_err(|e| e.to_string())?;
+            Ok(
+                json!({"saved":saved,"cached":cached,"count":db.assets().map_err(|e|e.to_string())?.len(),"limit":self.policy.limit}),
+            )
+        })())
     }
     /// Retrieve validated image dimensions when the worker completes.
     pub fn poll_picture(&mut self) -> String {
@@ -310,7 +500,14 @@ impl Notebook {
         reply((|| -> Result<(), String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
             let (trail, body) = db.pdf_card(id.into()).map_err(|e| e.to_string())?;
-            self.page = Some(page::start(bytes, None, trail, body, offset)?);
+            self.page = Some(page::start(
+                bytes,
+                None,
+                trail,
+                body,
+                offset,
+                db.fingerprint(id.into()).map_err(|e| e.to_string())?,
+            )?);
             Ok(())
         })())
     }
@@ -320,7 +517,14 @@ impl Notebook {
         reply((|| -> Result<(), String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
             let (trail, body) = db.pdf_card(id.into()).map_err(|e| e.to_string())?;
-            self.page = Some(page::start(vec![], Some(path), trail, body, offset)?);
+            self.page = Some(page::start(
+                vec![],
+                Some(path),
+                trail,
+                body,
+                offset,
+                db.fingerprint(id.into()).map_err(|e| e.to_string())?,
+            )?);
             Ok(())
         })())
     }
@@ -453,13 +657,23 @@ impl Notebook {
             let selected: Vec<feedlearn_core::FolderChoice> =
                 serde_json::from_str(&choices).map_err(|_| "文件选择无效")?;
             let scan = self.folder.ready.as_ref().ok_or("请重新扫描")?;
+            let saves = serde_json::from_str::<Vec<serde_json::Value>>(&choices)
+                .map_err(|_| "文件选择无效")?
+                .iter()
+                .zip(&selected)
+                .filter(|(v, _)| v["save"] == true)
+                .map(|(_, v)| v.index)
+                .collect();
             let id = self
                 .db
                 .as_mut()
                 .map_err(|e| e.clone())?
-                .apply_folder(scan, &selected)
+                .apply_folder_images(scan, &selected, &saves, |b| pictures::metadata(b).is_ok())
                 .map_err(|e| e.to_string())?;
             self.folder.clear();
+            if let Ok(db) = &self.db {
+                let _ = db.collect_assets();
+            }
             Ok(id)
         })();
         reply(result)
@@ -561,6 +775,7 @@ impl Notebook {
 
     /// Drop the input cache on cancel or window dismissal.
     pub fn discard_preview(&mut self) {
+        self.media = Default::default();
         self.cancel_pdf();
         if let Ok(db) = &self.db {
             db.discard_preview();
@@ -584,11 +799,31 @@ impl Notebook {
         reply(decisions(&choices).and_then(|choices| {
             let retained = serde_json::from_str::<Vec<i64>>(&retained)
                 .map_err(|_| "更新选择数据无效，请重新预览".to_owned())?;
-            self.db
-                .as_mut()
-                .map_err(|e| e.clone())?
-                .import_selected(&name, &text, revision.into(), &choices, &retained)
-                .map_err(|e| e.to_string())
+            let db = self.db.as_mut().map_err(|e| e.clone())?;
+            self.media.publish(db).inspect_err(|_| {
+                let _ = db.collect_assets();
+            })?;
+            let current = db
+                .import_media(
+                    &name,
+                    &text,
+                    revision.into(),
+                    &choices,
+                    &retained,
+                    &self.media.plan,
+                )
+                .map_err(|e| {
+                    let _ = db.collect_assets();
+                    e.to_string()
+                })?;
+            if name.to_ascii_lowercase().ends_with(".pdf") {
+                self.recent = self.pdf.bytes.clone();
+            }
+            if self.media.plan.configured {
+                let _ = db.collect_assets();
+            }
+            self.media = Default::default();
+            Ok(current)
         }))
     }
 
@@ -754,6 +989,17 @@ impl Notebook {
         })())
     }
 
+    /// Publish an independent folder containing the verified database and assets.
+    pub fn complete_backup(&self) -> String {
+        let file = match self.output("complete") {
+            Ok(f) => f,
+            Err(e) => return reply::<String>(Err(e)),
+        };
+        self.read(|db| {
+            db.complete_backup(&file)?;
+            Ok(file.display().to_string())
+        })
+    }
     /// Create a timestamped SQLite snapshot next to the active database.
     pub fn backup(&self) -> String {
         let file = match self.output("db") {

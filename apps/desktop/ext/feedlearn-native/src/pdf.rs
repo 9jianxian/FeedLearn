@@ -19,6 +19,9 @@ struct Progress {
 
 #[derive(Default)]
 pub(super) struct Session {
+    pub bytes: Arc<Vec<u8>>,
+    pub regions: Vec<feedlearn_pdf::Region>,
+    pub fingerprint: String,
     job: Option<Job>,
     opened: Option<(String, Arc<Source>)>,
 }
@@ -49,7 +52,9 @@ impl Session {
             return Err("已有 PDF 正在解析".into());
         }
         self.opened = None;
-        self.run(name, rules, Some(bytes))
+        self.bytes = Arc::new(bytes);
+        self.fingerprint = feedlearn_core::media::digest(&self.bytes);
+        self.run(name, rules, Some(self.bytes.clone()))
     }
 
     pub fn configure(&mut self, rules: PdfRules) -> Result<(), String> {
@@ -58,7 +63,12 @@ impl Session {
         self.run(name.clone(), rules, None)
     }
 
-    fn run(&mut self, name: String, rules: PdfRules, bytes: Option<Vec<u8>>) -> Result<(), String> {
+    fn run(
+        &mut self,
+        name: String,
+        rules: PdfRules,
+        bytes: Option<Arc<Vec<u8>>>,
+    ) -> Result<(), String> {
         let initial = bytes.is_some();
         let opened = self.opened.take();
         let state = Arc::new(Progress::default());
@@ -119,9 +129,11 @@ impl Session {
         let chapters = output.chapters;
         self.opened = Some((job.name.clone(), output.source));
         let mut info = json!({"pages":pages,"rules":job.rules,"chapters":chapters,"empty":[],"failed":[],"columns":[],"retained":0,"warning":""});
+        self.regions.clear();
         let preview = match output.result {
             Ok(Some(data)) => {
                 let partial = data.incomplete();
+                self.regions = data.regions;
                 info["grouped"] =
                     json!(data.sections.iter().any(|s| s.trail.contains(" 页 · 章节")));
                 info["empty"] = json!(data.empty);

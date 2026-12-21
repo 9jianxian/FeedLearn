@@ -2,6 +2,7 @@ pub mod discovery;
 pub mod feeds;
 pub mod folder;
 mod matching;
+pub mod media;
 mod notes;
 pub mod pdf;
 pub mod pictures;
@@ -17,7 +18,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
-pub struct Library(Connection, std::cell::RefCell<Option<Draft>>);
+pub struct Library(
+    Connection,
+    std::cell::RefCell<Option<Draft>>,
+    std::cell::OnceCell<tempfile::TempDir>,
+);
 
 struct Draft {
     name: String,
@@ -209,14 +214,14 @@ impl Library {
         if version == 0 && !allow_new {
             return Err(Error::Incomplete);
         }
-        if matches!(version, 1..=6) {
+        if matches!(version, 1..=7) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v7-{stamp}.db"));
+            copy.push(format!(".pre-v8-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -233,7 +238,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=7 => {}
+            1..=8 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -254,8 +259,11 @@ impl Library {
         if current < 7 {
             tx.execute_batch(include_str!("../migrations/007.sql"))?;
         }
+        if current < 8 {
+            tx.execute_batch(include_str!("../migrations/008.sql"))?;
+        }
         tx.commit()?;
-        Ok(Self(db, Default::default()))
+        Ok(Self(db, Default::default(), Default::default()))
     }
 
     pub fn preview(&self, name: &str, content: &str) -> Result<Preview> {
@@ -444,6 +452,25 @@ impl Library {
         decisions: &[Decision],
         retained: &[i64],
     ) -> Result<i64> {
+        self.import_media(
+            name,
+            content,
+            revision,
+            decisions,
+            retained,
+            &media::Plan::default(),
+        )
+    }
+
+    pub fn import_media(
+        &mut self,
+        name: &str,
+        content: &str,
+        revision: i64,
+        decisions: &[Decision],
+        retained: &[i64],
+        media: &media::Plan,
+    ) -> Result<i64> {
         let draft = self.1.get_mut().take();
         let (parts, partial_pdf, rules): (std::sync::Arc<[Section]>, bool, _) =
             if name.to_ascii_lowercase().ends_with(".pdf") {
@@ -472,6 +499,7 @@ impl Library {
             rules.as_ref().map(|_| partial_pdf),
             retained,
         )?;
+        media.apply(&tx, doc_id, &parts, rules.as_ref())?;
         if let Some(rules) = rules {
             rules.write(&tx, doc_id)?;
         }

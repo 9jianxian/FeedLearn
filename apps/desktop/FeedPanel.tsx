@@ -33,6 +33,7 @@ function FeedRulesPanel(p: { feeds: Feeds }) {
         <Button id="parse-manual" label={tr("手动设置")} primary={f.manual()} press={() => select(true)} />
         <Text style={{ ...hint(), flex: 1, textAlign: "right" }}>{tr("仅此订阅")}</Text>
       </View>
+      <Button id="feed-cache" label={f.cacheFeed() ? tr("刷新时缓存图片 · 开") : tr("刷新时缓存图片 · 关")} primary={f.cacheFeed()} press={() => f.cacheFeed.set(!f.cacheFeed())} />
       <Scroll style={{ flex: 1 }}>
         {f.manual() ? (
           <View style={{ gap: 11, paddingVertical: 3 }}>

@@ -580,6 +580,9 @@ test("Markdown images are opt-in, local image selection and code are independent
   app.onPick(() => [{ name: "图文.md", data: new TextEncoder().encode(content) }]);
   await app.press("id:import");
   await app.waitFor("确认导入");
+  await app.press("id:image-copy");
+  expect(app.shows("id:image-remote")).toBe(true);
+  await app.press("id:image-link");
   await app.press("确认导入");
   await app.wait(350);
   await app.press("id:detail");
@@ -595,6 +598,36 @@ test("Markdown images are opt-in, local image selection and code are independent
   await app.press("id:close");
   await app.press("id:detail");
   expect(app.shows("id:picture-1")).toBe(false);
+});
+
+test("PDF crops appear between paragraphs and open in the image viewer",async()=>{
+  const app=await open("./App.tsx",{width:1120,height:800});
+  const data=samplePdf(["BT /F 12 Tf 40 700 Td (Before) Tj ET q 200 0 0 100 30 500 cm /Fig Do Q BT /F 12 Tf 40 450 Td (After) Tj ET"]);
+  app.onPick(()=>[{name:"Crops.pdf",data}]);
+  await app.press("id:import");
+  await app.waitFor("id:image-link");
+  await app.press("id:save");
+  await app.waitFor("id:picture-1");
+  await app.press("id:detail");
+  await app.waitFor("id:zoom-1");
+  await app.press("id:zoom-1");
+  await app.waitFor("id:zoom-close");
+  await app.press("id:zoom-close");
+  await app.waitFor("id:detail-scroll");
+});
+
+test("Saving an illustrated PDF works without an associated original", async () => {
+  const app = await open("./App.tsx", { width:1120,height:800 });
+  const data = samplePdf(["q 540 0 0 710 30 40 cm /Fig Do Q"]);
+  app.onPick(() => [{name:"Figures.pdf",data}]);
+  await app.press("id:import");
+  await app.waitFor("id:image-copy");
+  await app.press("id:image-copy");
+  await app.press("id:save");
+  await app.waitFor("id:picture-0");
+  await app.press("id:detail");
+  await app.waitFor("id:zoom-0");
+  expect(app.shows("id:pdf-locate")).toBe(true);
 });
 
 test("PDF link preferences are isolated and forget removed files", async () => {

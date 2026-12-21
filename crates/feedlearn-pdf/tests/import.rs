@@ -16,13 +16,14 @@ fn pdf(pages: &[&str]) -> Vec<u8> {
         "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "STSong-Light",
         "Encoding" => "UniGB-UCS2-H",
     });
+    let img=doc.add_object(Stream::new(dictionary!{"Type"=>"XObject","Subtype"=>"Image","Width"=>1,"Height"=>1,"ColorSpace"=>"DeviceRGB","BitsPerComponent"=>8},vec![23,45,67]));
     let mut ids = Vec::<Object>::new();
     for text in pages {
         let stream = doc.add_object(Stream::new(dictionary! {}, text.as_bytes().to_vec()));
         let id = doc.add_object(dictionary! {
             "Type" => "Page", "Parent" => tree, "Contents" => stream,
             "MediaBox" => vec![0.into(),0.into(),600.into(),800.into()],
-            "Resources" => dictionary! {"Font" => dictionary! {"F" => latin, "C" => chinese, "M" => mono}},
+            "Resources" => dictionary! {"XObject"=>dictionary!{"Pic"=>img},"Font" => dictionary! {"F" => latin, "C" => chinese, "M" => mono}},
         });
         ids.push(id.into());
     }
@@ -43,6 +44,21 @@ fn pdf(pages: &[&str]) -> Vec<u8> {
 
 fn parse(pages: &[&str]) -> Extraction {
     extract(&pdf(pages), &AtomicBool::new(false), |_, _| {}).unwrap()
+}
+
+#[test]
+fn painted_regions_follow_text_and_keep_image_only_pages() {
+    let result = parse(&[
+        "BT /F 12 Tf 40 700 Td (Before) Tj ET q 200 0 0 100 30 500 cm /Pic Do Q BT /F 12 Tf 40 450 Td (After) Tj ET",
+        "q 550 0 0 750 0 0 cm /Pic Do Q",
+    ]);
+    assert_eq!(result.regions.len(), 2);
+    let r = &result.regions[0];
+    assert_eq!((r.section, r.page), (0, 1));
+    assert_eq!(&result.sections[0].body[r.anchor..], "After");
+    assert_eq!(r.rect, [0.05, 0.25, 200. / 600., 0.125]);
+    assert_eq!(result.regions[1].rect, [0., 0., 1., 1.]);
+    assert_eq!(result.regions[1].section, 1);
 }
 
 const FIRST: &str = "BT /F 12 Tf [(Open) -250 (book)] TJ ET";
@@ -346,7 +362,7 @@ fn markdown_export_reassembles_mixed_fonts_and_styles_in_visual_order() {
 #[test]
 fn outline_titles_follow_the_section_at_each_card_start() {
     let second = format!(
-        "BT /F 12 Tf 40 730 Td 24 TL (continued from the first page.) Tj T* /F 20 Tf (5.2 Structure) Tj T* /F 12 Tf ({}) Tj T* /F 20 Tf (5.3 Example) Tj T* /F 12 Tf ({}) Tj ET",
+        "q 100 0 0 16 40 710 cm /Pic Do Q q 100 0 0 16 40 686 cm /Pic Do Q BT /F 12 Tf 40 730 Td 24 TL (continued from the first page.) Tj T* /F 20 Tf (5.2 Structure) Tj T* /F 12 Tf ({}) Tj T* /F 20 Tf (5.3 Example) Tj T* /F 12 Tf ({}) Tj ET",
         "a".repeat(310),
         "b".repeat(320)
     );
@@ -382,6 +398,15 @@ fn outline_titles_follow_the_section_at_each_card_start() {
     assert_eq!(grouped.sections.len(), 3);
     let first = &grouped.sections[0];
     assert_eq!(first.title, "5.1 Basics");
+    // The pictures painted on either side of the 5.2 heading share a physical page.
+    let ownership: Vec<_> = grouped
+        .regions
+        .iter()
+        .map(|image| (image.page, image.section))
+        .collect();
+    assert_eq!(ownership, [(2, 0), (2, 1)]);
+    assert_eq!(grouped.regions[0].anchor, first.body.len());
+    assert!(grouped.regions[1].anchor > 0);
     assert!(first.body.ends_with("continued from the first page."));
     assert!(!first.body.contains("5.2"));
     assert_eq!(first.trail, "PDF · 第 1–2 页 · 章节");

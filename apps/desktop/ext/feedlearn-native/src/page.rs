@@ -2,7 +2,7 @@
 use std::thread::JoinHandle;
 pub(super) type Render = JoinHandle<Result<(Vec<u8>, Option<String>), String>>;
 
-fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
+pub(super) fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
     use std::{fs, io::Read, path::Component};
     const ERROR: &str = "无法读取关联的 PDF，请重新关联原件";
     if !path.is_absolute()
@@ -47,6 +47,7 @@ pub(super) fn start(
     trail: String,
     body: String,
     offset: i32,
+    fingerprint: Option<String>,
 ) -> Result<Render, String> {
     let (first, last) = feedlearn_core::pdf::page_span(&trail).ok_or("缺少原始页码")?;
     let page = first + usize::try_from(offset).map_err(|_| "缺少原始页码")?;
@@ -77,11 +78,14 @@ pub(super) fn start(
                 (bytes, None)
             };
             let source = feedlearn_pdf::Source::load(&bytes).map_err(str::to_owned)?;
-            if !source.contains_span(first, last, &body) {
+            if !fingerprint.as_ref().map_or_else(
+                || source.contains_span(first, last, &body),
+                |v| *v == feedlearn_core::media::digest(&bytes),
+            ) {
                 return Err("所选文件的对应页与卡片内容不符，请重新选择原件".into());
             }
             drop(source);
-            render(&bytes, (page - 1) as u32)
+            render(&bytes, (page - 1) as u32, None)
                 .map(|png| (png, linked))
                 .map_err(|_| "无法显示原页，请检查 PDF 或重新选择文件".into())
         })
@@ -89,17 +93,31 @@ pub(super) fn start(
 }
 
 #[cfg(not(windows))]
-fn render(_: &[u8], _: u32) -> Result<Vec<u8>, ()> {
+pub(super) fn render(_: &[u8], _: u32, _: Option<[f32; 4]>) -> Result<Vec<u8>, ()> {
     Err(())
 }
 
 #[cfg(windows)]
-fn render(bytes: &[u8], index: u32) -> windows::core::Result<Vec<u8>> {
+pub(super) fn render(
+    bytes: &[u8],
+    index: u32,
+    rect: Option<[f32; 4]>,
+) -> windows::core::Result<Vec<u8>> {
+    let mut result = vec![];
+    render_many(bytes, |doc| {
+        result = render_page(doc, index, rect)?;
+        Ok(())
+    })?;
+    Ok(result)
+}
+#[cfg(windows)]
+pub(super) fn render_many(
+    bytes: &[u8],
+    run: impl FnOnce(&windows::Data::Pdf::PdfDocument) -> windows::core::Result<()>,
+) -> windows::core::Result<()> {
     use windows::{
-        Data::Pdf::{PdfDocument, PdfPageRenderOptions},
-        Storage::Streams::{
-            Buffer, DataReader, DataWriter, InMemoryRandomAccessStream, InputStreamOptions,
-        },
+        Data::Pdf::PdfDocument,
+        Storage::Streams::{DataWriter, InMemoryRandomAccessStream},
         Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
     };
     struct Apartment;
@@ -121,14 +139,39 @@ fn render(bytes: &[u8], index: u32) -> windows::core::Result<Vec<u8>> {
     }
     stream.Seek(0)?;
     let doc = PdfDocument::LoadFromStreamAsync(&stream)?.join()?;
+    run(&doc)
+}
+#[cfg(windows)]
+pub(super) fn render_page(
+    doc: &windows::Data::Pdf::PdfDocument,
+    index: u32,
+    rect: Option<[f32; 4]>,
+) -> windows::core::Result<Vec<u8>> {
+    use windows::{
+        Data::Pdf::PdfPageRenderOptions,
+        Storage::Streams::{Buffer, DataReader, InMemoryRandomAccessStream, InputStreamOptions},
+    };
     let page = doc.GetPage(index)?;
     let size = page.Size()?;
     let options = PdfPageRenderOptions::new()?;
-    let ratio = size.Height / size.Width;
+    let [x, y, w, h] = rect.unwrap_or([0., 0., 1., 1.]);
+    if rect.is_some() {
+        options.SetSourceRect(windows::Foundation::Rect {
+            X: x * size.Width,
+            Y: y * size.Height,
+            Width: w * size.Width,
+            Height: h * size.Height,
+        })?;
+    }
+    let ratio = h * size.Height / (w * size.Width);
     if !(0.1..=10.).contains(&ratio) {
         return Err(windows::core::Error::empty());
     }
-    let width = 1800f32.min(2800. / ratio);
+    let width = if rect.is_some() {
+        (size.Width * w * 2.).clamp(360., 1500.).min(2000. / ratio)
+    } else {
+        1800f32.min(2800. / ratio)
+    };
     options.SetDestinationWidth(width as u32)?;
     options.SetDestinationHeight((width * ratio) as u32)?;
     let target = InMemoryRandomAccessStream::new()?;
