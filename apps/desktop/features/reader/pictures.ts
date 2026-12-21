@@ -2,10 +2,13 @@ import { Picker, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 import { tr } from "../i18n";
+import { createViewer } from "./PictureViewer";
 
-type Block = { saved?: boolean; cached?: boolean; pdf?: boolean; text?: string; alt?: string; src?: string; host?: string; local?: boolean };
+type Block = { saved?: boolean; cached?: boolean; pdf?: boolean; text?: string; alt?: string; src?: string; host?: string; local?: boolean;
+  mermaid?: string; alert?: string };
 type Size = { width: number; height: number; mime: string };
 type Photo = Size & { url: string };
+type Diagram = Size & { svg: string };
 const limit = 8 * 1024 * 1024;
 
 export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>) {
@@ -13,7 +16,10 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   const images = signal(new Map<number, Photo>());
   const busy = signal(-1);
   const error = signal<{ index: number; text: string } | null>(null);
-  const zoom = signal(-1);
+  const viewer = createViewer();
+  const diagrams = signal(new Map<number, Photo>());
+  const diagramBusy = signal(-1);
+  const diagramFailed = signal(new Set<number>());
   const caching = signal(false);
   const status = signal("");
   let generation = 0, card = 0, name = "";
@@ -23,7 +29,8 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
 
   function clear() {
     generation++;
-    zoom.set(-1); caching.set(false); status.set(""); queue = []; card = 0;
+    caching.set(false); status.set(""); queue = []; card = 0;
+    diagrams.set(new Map()); diagramBusy.set(-1); diagramFailed.set(new Set()); viewer.close();
     clearTimeout(timer);
     db.cancelPicture();
     for (const photo of images().values()) URL.revokeObjectURL(photo.url);
@@ -34,17 +41,66 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   }
   function prepare(id: number, doc: string, text: string, summary = false) {
     clear();
-    if (!text.includes("![") && !db.hasFigures(id)) {
+    const rich = /\.(md|markdown)$/i.test(doc)
+      && (text.includes("![") || /(?:^|\n) {0,3}(?:```|~~~)\s*mermaid\b/i.test(text)
+        || /(?:^|\n) {0,3}> ?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
+    if (!rich && !text.includes("![") && !db.hasFigures(id)) {
       if (!summary) blocks.set([{text}]);
       return;
     }
     const items = read<Block[]>(db.pictureBlocks(id));
-    if (!items.some(b => b.src)) { if (!summary) blocks.set([{text}]); return; }
+    if (!items.some(b => b.src || b.mermaid || b.alert)) { if (!summary) blocks.set([{text}]); return; }
     card = id;
     name = doc;
     blocks.set(items);
     queue = items.map((b,i) => b.saved || b.cached || b.pdf ? i : -1).filter(i => i >= 0).slice(0, summary ? 1 : 8);
     if (queue.length) advance();
+    nextDiagram(generation, summary ? 3 : 32);
+  }
+  function nextDiagram(token: number, remaining: number) {
+    if (token !== generation || remaining <= 0 || diagramBusy() !== -1) return;
+    const index = blocks().findIndex((b, i) => b.mermaid !== undefined && !diagrams().has(i) && !diagramFailed().has(i));
+    if (index < 0) return;
+    if (!db.startDiagram(blocks()[index].mermaid!)) {
+      // A renderer for the previous card is still finishing. Drain its result
+      // once it is ready; never drop the new card's pending diagram.
+      timer = setTimeout(() => {
+        if (token !== generation) return;
+        try { read<Diagram | false | null>(db.pollDiagram()); } catch {}
+        nextDiagram(token, remaining);
+      }, 70);
+      return;
+    }
+    diagramBusy.set(index);
+    const poll = () => {
+      if (token !== generation) return;
+      try {
+        const value = read<Diagram | false | null>(db.pollDiagram());
+        if (value === null) { timer = setTimeout(poll, 70); return; }
+        if (value) {
+          const next = new Map(diagrams());
+          next.set(index, { width: value.width, height: value.height, mime: "image/svg+xml",
+            url: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(value.svg) });
+          diagrams.set(next);
+        } else {
+          const failed = new Set(diagramFailed()); failed.add(index); diagramFailed.set(failed);
+        }
+        diagramBusy.set(-1);
+        nextDiagram(token, remaining - 1);
+      } catch {
+        const failed = new Set(diagramFailed()); failed.add(index); diagramFailed.set(failed);
+        diagramBusy.set(-1); nextDiagram(token, remaining - 1);
+      }
+    };
+    poll();
+  }
+  function openPicture(index: number) {
+    const photo = images().get(index);
+    if (photo) viewer.open({ ...photo, title: blocks()[index]?.alt || tr("图片查看器") });
+  }
+  function openDiagram(index: number) {
+    const photo = diagrams().get(index);
+    if (photo) viewer.open({ ...photo, title: "Mermaid" });
   }
   function advance() {
     const next = queue.shift();
@@ -128,6 +184,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       }
     } catch (e) { if (token === generation) fail(e); }
   }
-  return { clear, prepare, blocks, images, load, busy, error, failed, pin, cache, caching, status, zoom,
+  return { clear, prepare, blocks, images, load, busy, error, failed, pin, cache, caching, status,
+    viewer, openPicture, openDiagram, diagrams, diagramBusy, diagramFailed,
     active: (id?: number) => blocks().length > 0 && id === card };
 }

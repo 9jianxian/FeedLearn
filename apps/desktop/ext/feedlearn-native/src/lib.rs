@@ -34,6 +34,7 @@ pub struct Notebook {
     page: Option<page::Render>,
     image: Vec<u8>,
     pictures: pictures::Pictures,
+    diagram: Option<std::thread::JoinHandle<Option<feedlearn_diagrams::Diagram>>>,
     search: Option<search::Search>,
     refresh: Option<refresh::Refresh>,
     import_plan: Option<feedlearn_core::transfer::ImportPlan>,
@@ -131,6 +132,7 @@ impl Notebook {
             page: None,
             image: vec![],
             pictures: Default::default(),
+            diagram: None,
             search: None,
             refresh: None,
             import_plan: None,
@@ -341,7 +343,32 @@ impl Notebook {
             .as_ref()
             .is_ok_and(|db| db.has_figures(id.into()).unwrap_or(false))
     }
-    /// Split Markdown on real image events, leaving HTML and fenced code inert.
+    /// Serialize layout jobs. A later card waits for the previous worker to drain.
+    pub fn start_diagram(&mut self, code: String) -> bool {
+        if self.diagram.as_ref().is_some_and(|job| !job.is_finished()) {
+            return false;
+        }
+        self.diagram = std::thread::Builder::new()
+            .name("diagram".into())
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || feedlearn_diagrams::render(&code))
+            .ok();
+        true
+    }
+
+    /// Return null while rendering, false for unsupported input or worker failure.
+    pub fn poll_diagram(&mut self) -> String {
+        if self.diagram.as_ref().is_some_and(|job| !job.is_finished()) {
+            return reply(Ok(serde_json::Value::Null));
+        }
+        let diagram = self
+            .diagram
+            .take()
+            .and_then(|job| job.join().ok().flatten());
+        reply(Ok(diagram.map_or(json!(false), |d| json!(d))))
+    }
+
+    /// Split Markdown into static text, alerts, diagrams and authorized image spans.
     pub fn picture_blocks(&self, id: i32) -> String {
         self.read(|db| {
             let store = db.store().ok();

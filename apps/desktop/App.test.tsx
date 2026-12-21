@@ -611,9 +611,59 @@ test("PDF crops appear between paragraphs and open in the image viewer",async()=
   await app.press("id:detail");
   await app.waitFor("id:zoom-1");
   await app.press("id:zoom-1");
-  await app.waitFor("id:zoom-close");
+  await app.waitFor("id:picture-viewer");
+  await app.waitUntil(() => app.layout("id:zoom-image") !== null);
+  const fitted = app.layout("id:zoom-image")!;
+  await app.press("id:zoom-in");
+  await app.wait(100);
+  const enlarged = app.layout("id:zoom-image")!;
+  expect(enlarged.width > fitted.width).toBe(true);
+  await app.drag("id:zoom-stage", { x: 35, y: 22 });
+  await app.wait(100);
+  const moved = app.layout("id:zoom-image")!;
+  expect(Math.abs(moved.x - enlarged.x) + Math.abs(moved.y - enlarged.y) > 2).toBe(true);
+  await app.press("id:zoom-out");
   await app.press("id:zoom-close");
+  await app.waitUntil(() => !app.shows("id:picture-viewer"));
   await app.waitFor("id:detail-scroll");
+});
+
+test("Markdown renders offline Mermaid diagrams and GitHub alerts with source fallback", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const content = [
+    "# 图文提示",
+    "> [!WARNING]",
+    "> **请先备份**",
+    "> ",
+    "> 修改知识库目录前先备份。",
+    "```mermaid",
+    "flowchart LR",
+    "  输入 --> 整理 --> 回顾",
+    "```",
+    "```mermaid",
+    "flowchart LR",
+    "  A-->B",
+    '  click A "https://example.org"',
+    "```",
+  ].join("\n");
+  app.onPick(() => [{ name: "提示.md", data: new TextEncoder().encode(content) }]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.waitFor("id:alert-0");
+  expect(app.texts()).toContain("警告");
+  expect(app.texts()).toContain("请先备份");
+  expect(app.texts()).toContain("修改知识库目录前先备份。");
+  await app.waitFor("id:mermaid-1");
+  await app.waitFor("无法渲染此图表，已显示源码");
+  await app.press("id:mermaid-1");
+  await app.waitFor("id:picture-viewer");
+  expect(app.shows("id:zoom-in")).toBe(true);
+  await app.press("id:zoom-close");
+  await app.waitUntil(() => !app.shows("id:picture-viewer"));
+  await app.press("id:detail");
+  await app.waitFor("id:mermaid-1");
+  expect(app.texts().some(t => t.includes("flowchart LR"))).toBe(true);
 });
 
 test("Saving an illustrated PDF works without an associated original", async () => {
@@ -759,6 +809,26 @@ test("outline jumps to Markdown siblings, collapses parents and switches chapter
   await app.press("id:source-0");
   await app.waitUntil(() => !app.shows("id:toc-1"));
   expect(app.texts()).toContain("第三段");
+});
+
+test("locate expands the current note branch and scrolls its card into view", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const content = "# 定位\n" + Array.from({ length: 40 }, (_, i) =>
+    `## 定位章节 ${i}\n内容 ${i}\n`).join("\n");
+  app.onPick(() => [{ name: "定位.md", data: new TextEncoder().encode(content) }]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.waitFor("定位章节 0");
+  expect(app.shows("id:toc-current-item")).toBe(false);
+  for (let i = 0; i < 35; i++) await app.press("id:next");
+  await app.waitFor("定位章节 35");
+  expect(app.shows("id:toc-current-item")).toBe(false);
+  await app.press("id:toc-locate");
+  await app.waitFor("id:toc-current-item");
+  const list = app.layout("id:source-list")!;
+  const target = app.layout("id:toc-current-item")!;
+  expect(target.y >= list.y && target.y < list.y + list.height).toBe(true);
 });
 
 test("outline opens nested PDF bookmarks and targets the right card by id", async () => {

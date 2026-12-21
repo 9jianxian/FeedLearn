@@ -1,12 +1,13 @@
 [package]
 name = "feedlearn-native"
-version = "0.9.2"
+version = "0.9.3"
 edition = "2024"
 publish = false
 
 [workspace]
 
 [dependencies]
+feedlearn-diagrams = { path = "../../../../crates/feedlearn-diagrams" }
 feedlearn-pdf = { path = "../../../../crates/feedlearn-pdf" }
 nsh-core = "=0.10.1"
 feedlearn-core = { path = "../../../../crates/feedlearn-core" }

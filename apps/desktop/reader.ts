@@ -264,7 +264,10 @@ export function createReader(directory = process.dataDir ?? "") {
   function previewPictures(card: Card) {
     const text = card.summary || summaries().byId.get(card.id) || "";
     // Feed picture offsets belong to the full article, not its independent summary.
-    if (!card.rss && (/\.pdf$/i.test(card.name) || (text.includes("![") && /\.(md|markdown)$/i.test(card.name)))) {
+    const richMarkdown = /\.(md|markdown)$/i.test(card.name)
+      && (text.includes("![") || /(?:^|\n) {0,3}(?:```|~~~)\s*mermaid\b/i.test(text)
+        || /(?:^|\n) {0,3}> ?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
+    if (!card.rss && (/\.pdf$/i.test(card.name) || richMarkdown)) {
       pictures.prepare(card.id, card.name, text, true);
     } else if (pictures.blocks().length) pictures.clear();
   }

@@ -23,6 +23,53 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
         const text = () => p.preview ? (block.text ?? "").slice(0,800) : block.text ?? "";
         const image = () => photos.images().get(index);
         const failed = () => photos.error()?.index === index;
+        if (block.mermaid !== undefined) {
+          const diagram = () => photos.diagrams().get(index);
+          if (diagram()) {
+            return (
+              <View testID={"mermaid-block-" + index} style={{ gap: 6 }}>
+                <View role="button" testID={"mermaid-" + index} accessibilityLabel={tr("Mermaid 图表")}
+                  onPress={() => photos.openDiagram(index)}
+                  style={{ alignSelf: "center", width: "100%", maxWidth: p.preview ? 260 : Math.max(320, diagram()!.width),
+                    overflow: "hidden", borderRadius: 8, backgroundColor: "#ffffff",
+                    borderWidth: 1, borderColor: palette().line, padding: p.preview ? 5 : 12 }}>
+                  <Image src={diagram()!.url} style={{ width: "100%", aspectRatio: diagram()!.width / diagram()!.height }} />
+                </View>
+              </View>
+            );
+          }
+          return (
+            <View testID={"mermaid-block-" + index} style={{ gap: 6 }}>
+              <Text style={small()}>{photos.diagramFailed().has(index) ? tr("无法渲染此图表，已显示源码") : tr("图表渲染中…")}</Text>
+              <Text style={{ fontSize: p.preview ? 12 : 13, lineHeight: 20, color: palette().body,
+                backgroundColor: palette().side, borderRadius: 8, padding: 10 }}>{block.mermaid}</Text>
+            </View>
+          );
+        }
+        if (block.alert) {
+          const style = () => {
+            switch (block.alert) {
+              case "Tip": return { color: palette().success, bg: palette().successBg, label: tr("提示") };
+              case "Important": return { color: palette().archive, bg: palette().archiveBg, label: tr("重要") };
+              case "Warning": return { color: palette().warning, bg: palette().warningBg, label: tr("警告") };
+              case "Caution": return { color: palette().danger, bg: palette().dangerBg, label: tr("注意") };
+              default: return { color: palette().accent, bg: palette().tint, label: tr("说明") };
+            }
+          };
+          return (
+            <View testID={"alert-" + index} style={{ gap: 7, paddingVertical: 10, paddingHorizontal: 12,
+              borderLeftWidth: 3, borderColor: style().color, borderRadius: 4, backgroundColor: style().bg }}>
+              <Text style={{ color: style().color, fontSize: 13, fontWeight: "600" }}>{style().label}</Text>
+              <TextView selectable markdown={p.preview ? (block.text ?? "").slice(0, 800) : block.text ?? ""} options={safe}
+                styles={{
+                  root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
+                  paragraph: { marginBottom: 5 },
+                  codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
+                  codeBlockCode: { color: "#eef0fb", ...p.r.appearance.type(p.compact(), true) },
+                }} />
+            </View>
+          );
+        }
         return block.text !== undefined ? (
           p.r.current()?.rss ? <Text style={{...p.r.appearance.type(p.compact()),userSelect:"text",color:palette().ink}}>{text()}</Text> :
           pdf() ? <PdfText r={p.r} compact={p.compact} text={text} /> :
@@ -36,7 +83,7 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
           <View testID={"picture-block-" + index} style={{ gap: 7, paddingVertical: 5 }}>
             {image() ? (
               <View style={{gap:5}}>
-              <View role="button" testID={"zoom-"+index} onPress={() => p.preview ? p.r.openDetail() : photos.zoom.set(index)}>
+              <View role="button" testID={"zoom-"+index} onPress={() => photos.openPicture(index)}>
               <Image testID={"picture-" + index} src={image()!.url}
                 style={{ alignSelf: "center", width: "100%", maxWidth: p.preview ? Math.min(image()!.width,200*image()!.width/image()!.height) : image()!.width,
                   aspectRatio: image()!.width / image()!.height }}

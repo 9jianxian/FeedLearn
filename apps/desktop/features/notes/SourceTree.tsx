@@ -12,10 +12,12 @@ type Row = {
 };
 
 export function createOutline(r: Reader) {
+  let list: ListRef | undefined;
+  const reveal = signal<number | undefined>(undefined);
   const expanded = signal("");
   const folded = signal(new Set<string>());
   const name = computed(() => r.sources().some(s => s.name === expanded()) ? expanded() : "");
-  const tree = computed(() => name() ? noteTree(r.cards(), name()) : []);
+  const tree = computed(() => name() ? noteTree(r.cards(), name(), reveal()) : []);
   const rows = computed(() => {
     const result: Row[] = [];
     const visit = (nodes: Node[], depth: number) => {
@@ -29,7 +31,7 @@ export function createOutline(r: Reader) {
     for (const source of r.sources()) {
       const open = name() === source.name;
       result.push({ key: "doc-" + source.name, title: source.name, depth: 0,
-        count: source.count, branch: supportsOutline(source.name), open });
+        count: source.count, branch: open || supportsOutline(source.name), open });
       if (open) visit(tree(), 1);
     }
     return result;
@@ -37,10 +39,15 @@ export function createOutline(r: Reader) {
 
   function toggle(item: Row) {
     if (!item.depth) {
+      reveal.set(undefined);
       const selected = r.mode() === "file" && r.source() === item.title;
       expanded.set(item.branch && (!item.open || !selected) ? item.title : "");
       folded.set(new Set());
       if (!selected) r.choose("file", item.title);
+      if (expanded()) {
+        const index = rows().findIndex(s => s.key === item.key);
+        if (index >= 0) list?.scrollToIndex({ index, animated: false });
+      }
       return;
     }
     const next = new Set(folded());
@@ -55,24 +62,44 @@ export function createOutline(r: Reader) {
     r.choose("file", name(), item.id, r.source() === name() && r.sequential());
     if (detail && r.current()?.id === item.id) r.openDetail();
   }
-  return { name, rows, jump, toggle, collapse: () => expanded.set("") };
+  function locate() {
+    const card = r.current();
+    if (!card || card.rss) return;
+    reveal.set(card.dismissed ? card.id : undefined);
+    expanded.set(card.name);
+    // Reopen just the path to this card. Keep unrelated branches folded.
+    const next = new Set(folded());
+    function unfold(nodes: Node[]): boolean {
+      for (const node of nodes) {
+        if (node.id === card!.id) return true;
+        if (unfold(node.children)) { next.delete(node.key); return true; }
+      }
+      return false;
+    }
+    unfold(tree());
+    folded.set(next);
+    // Wait for the virtual list to accept the expanded row count.
+    setTimeout(() => {
+      if (r.current()?.id !== card.id || name() !== card.name) return;
+      const index = rows().findIndex(row => row.id === card.id);
+      if (index >= 0) list?.scrollToIndex({index, animated: false, viewPosition: 0.5});
+    }, 0);
+  }
+  return { name, rows, jump, toggle, locate, bind: (node: ListRef | undefined) => { list = node; },
+    collapse: () => { expanded.set(""); reveal.set(undefined); } };
 }
 
 export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutline>; compact: () => boolean }) {
   const { r, outline, compact } = p;
-  let list: ListRef | undefined;
+  const current = (entry: Row) => entry.depth > 0 && entry.id !== undefined && r.current()?.id === entry.id;
   const active = (entry: Row) => entry.depth
-    ? r.current()?.id === entry.id && entry.id !== undefined
-    : r.mode() === "file" && r.source() === entry.title;
+    ? current(entry)
+    : r.mode() === "file" && r.source() === entry.title || entry.open && r.current()?.name === entry.title;
   function press(entry: Row) {
     outline.jump(entry);
-    if (entry.depth === 0 && entry.branch && !entry.open) {
-      const index = outline.rows().findIndex(s => s.key === entry.key);
-      if (index >= 0) list?.scrollToIndex({ index, animated: false });
-    }
   }
   return (
-    <List testID="source-list" ref={node => { list = node; }} style={{ flex: 1 }}
+    <List testID="source-list" ref={node => outline.bind(node)} style={{ flex: 1 }}
       each={outline.rows()} estimatedItemSize={compact() ? 32 : 36}>
       {(item, i) => (
         <View style={{ ...row, height: compact() ? 32 : item().depth ? 34 : 38, borderRadius: 6,
@@ -100,6 +127,8 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
               color: active(item()) ? palette().accent : palette().body }}>
               {item().title}
             </Text>
+            {current(item()) ? <View testID="toc-current-item" style={{ width: 6, height: 6, borderRadius: 3,
+              backgroundColor: palette().accent }} /> : null}
             {!item().depth ? <Text style={small()}>{String(item().count)}</Text> : null}
           </View>
         </View>

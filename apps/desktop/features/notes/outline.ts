@@ -9,12 +9,12 @@ export function supportsOutline(name: string) {
 
 // Reuse only the immediately preceding branch. Identical headings in different
 // places must remain independently navigable, even when they share a name.
-export function noteTree(cards: Entry[], name: string): Node[] {
+export function noteTree(cards: Entry[], name: string, reveal?: number): Node[] {
   const roots: Node[] = [];
   const pdf = /\.pdf$/i.test(name);
   const numbered = new Map<string, Node>();
   for (const card of cards) {
-    if (card.name !== name || card.rss || card.dismissed) continue;
+    if (card.name !== name || card.rss || (card.dismissed && card.id !== reveal)) continue;
     const trail = pdf ? /^PDF · 第 \d+(?:–\d+)? 页 · 章节 \/ (.+)$/.exec(card.trail)?.[1] : card.trail;
     const path = trail ? trail.split(" / ", pdf ? 24 : 6) : [];
     let level = roots;

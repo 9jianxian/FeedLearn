@@ -1,3 +1,4 @@
+import { PictureViewer } from "./features/reader/PictureViewer";
 import { language, tr, nativeMessage } from "./features/i18n";
 import { ClosePrompt } from "./features/settings/ClosePrompt";
 import { createDeviceSettings, type DeviceSettings } from "./features/settings/device";
@@ -141,7 +142,7 @@ function Reader(p: { device: DeviceSettings }) {
       if (mode === "file" || mode === "mixed" || mode === "articles" || mode === "notes") return false;
       return c[mode];
     }).length;
-  const shortcut = (run: () => void) => () => { if (!p.device.prompt()) run(); };
+  const shortcut = (run: () => void) => () => { if (!p.device.prompt() && !r.pictures.viewer.photo()) run(); };
   cleanup(
     keymap.bind(
       {
@@ -218,7 +219,14 @@ function Reader(p: { device: DeviceSettings }) {
             marginBottom: compact() ? 4 : 7,
           }}
         >
-          <Text style={small()}>{tr("我的笔记")}</Text>
+          <Text style={{...small(), flex: 1, numberOfLines: 1}}>{tr("我的笔记")}</Text>
+          {r.current() && !r.current()?.rss ? (
+            <View testID="toc-locate" role="button" accessibilityLabel={tr("定位当前卡片")} onPress={outline.locate}
+              tooltip={<Text>{tr("定位当前卡片")}</Text>}
+              style={{...box, width: 25, height: 25, borderRadius: 5}} hoverStyle={{backgroundColor: palette().control}}>
+              <Icon name="locate" size={16} color={palette().accent} />
+            </View>
+          ) : null}
           {outline.name() ? (
             <View testID="toc-collapse" role="button" accessibilityLabel={tr("收起目录")} onPress={outline.collapse}
               style={{ padding: 4, cursor: "pointer", borderRadius: 4 }} hoverStyle={{ backgroundColor: palette().control }}>
@@ -330,6 +338,7 @@ function Reader(p: { device: DeviceSettings }) {
         )}
       </View>)}
 
+      <PictureViewer viewer={r.pictures.viewer} />
       <Dialog
         open={!!r.overlay() && !fullText()}
         onOpenChange={(e) => {

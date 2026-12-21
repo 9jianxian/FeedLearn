@@ -14,7 +14,6 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
     if (span && r.original.url()) return tr("PDF · 第 {0} 页", span.first + r.original.offset());
     return r.pdfRange(showJoined()) || displayTrail(r.current()) || tr("正文");
   };
-  const zoomed = () => r.pictures.images().get(r.pictures.zoom());
   const pdfText = () => showJoined()?.text ?? r.body();
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
@@ -62,14 +61,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         </View>
       ) : null}
-      {zoomed() ? (
-        <View style={{flex:1,gap:6}}>
-          <Button id="zoom-close" label={tr("返回正文")} press={() => r.pictures.zoom.set(-1)} />
-          <Scroll style={{flex:1}}><Scroll horizontal style={{height:Math.max(1100,zoomed()!.width)*zoomed()!.height/zoomed()!.width}}>
-            <Image src={zoomed()!.url} style={{width:Math.max(1100,zoomed()!.width),aspectRatio:zoomed()!.width/zoomed()!.height}} />
-          </Scroll></Scroll>
-        </View>
-      ) : r.original.url() ? (
+      {r.original.url() ? (
         <Scroll testID="pdf-sheet" style={{ flex: 1 }}>
           <Image testID="pdf-image" src={r.original.url()} style={{ width: "100%", aspectRatio: r.original.aspectRatio() }}
             onError={() => { r.original.clear(); r.original.error.set(tr("无法显示原页，请重新选择原件")); }} />

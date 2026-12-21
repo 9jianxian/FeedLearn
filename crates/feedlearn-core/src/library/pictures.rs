@@ -1,6 +1,6 @@
 //! Resolve only Markdown image spans. Never follow paths from code or HTML.
 use super::{Error, Library, Result, folder::check_path};
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
 use std::{
     io::Read,
@@ -15,6 +15,13 @@ pub enum Block {
     Text {
         text: String,
     },
+    Diagram {
+        mermaid: String,
+    },
+    Alert {
+        alert: String,
+        text: String,
+    },
     Picture {
         alt: String,
         src: String,
@@ -26,13 +33,80 @@ pub enum Block {
 pub fn blocks(body: &str) -> Vec<Block> {
     let mut out = Vec::new();
     let mut offset = 0;
-    let mut events = Parser::new_ext(body, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS)
-        .into_offset_iter();
+    let mut alert = None;
+    let emit = |out: &mut Vec<Block>, text: &str, alert: &Option<String>| {
+        if let Some(kind) = alert {
+            let text = text
+                .lines()
+                .map(|line| {
+                    let Some(rest) = line.trim_start().strip_prefix('>') else {
+                        return line;
+                    };
+                    rest.strip_prefix(' ').unwrap_or(rest)
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !text.trim().is_empty() {
+                out.push(Block::Alert {
+                    alert: kind.clone(),
+                    text,
+                });
+            }
+        } else if !text.trim().is_empty() {
+            out.push(Block::Text {
+                text: text.to_owned(),
+            });
+        }
+    };
+    let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_GFM;
+    let mut events = Parser::new_ext(body, options).into_offset_iter();
     while let Some((event, span)) = events.next() {
+        if out.len() >= 256 {
+            break;
+        }
+        match &event {
+            Event::Start(Tag::BlockQuote(Some(kind))) if alert.is_none() => {
+                emit(&mut out, &body[offset..span.start], &alert);
+                alert = Some(format!("{kind:?}"));
+                offset = body[span.clone()]
+                    .find('\n')
+                    .map_or(span.end, |i| span.start + i + 1);
+                continue;
+            }
+            Event::End(TagEnd::BlockQuote(Some(_))) if alert.is_some() => {
+                if span.end >= offset {
+                    emit(&mut out, &body[offset..span.end], &alert);
+                    offset = span.end;
+                }
+                alert = None;
+                continue;
+            }
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))
+                if info
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|lang| lang.eq_ignore_ascii_case("mermaid"))
+                    && span.start >= offset =>
+            {
+                let mut code = String::new();
+                for (e, _) in events.by_ref() {
+                    match e {
+                        Event::End(TagEnd::CodeBlock) => break,
+                        Event::Text(t) => code.push_str(&t),
+                        _ => {}
+                    }
+                }
+                emit(&mut out, &body[offset..span.start], &alert);
+                out.push(Block::Diagram { mermaid: code });
+                offset = span.end;
+                continue;
+            }
+            _ => {}
+        }
         let Event::Start(Tag::Image { dest_url, .. }) = event else {
             continue;
         };
-        if span.start < offset || out.len() >= 256 {
+        if span.start < offset {
             break;
         }
         let mut alt = String::new();
@@ -43,12 +117,7 @@ pub fn blocks(body: &str) -> Vec<Block> {
                 _ => {}
             }
         }
-        let before = &body[offset..span.start];
-        if !before.trim().is_empty() {
-            out.push(Block::Text {
-                text: before.to_owned(),
-            });
-        }
+        emit(&mut out, &body[offset..span.start], &alert);
         let src = dest_url.into_string();
         let host = super::feeds::feed_url(&src)
             .ok()
@@ -157,6 +226,47 @@ mod tests {
         assert!(matches!(&parts[3],Block::Picture{host:Some(h),..} if h=="example.org"));
         assert_eq!(blocks("~~~\n![ignore](x)\n~~~\n<img src='x'>").len(), 1);
     }
+    #[test]
+    fn diagrams_and_github_alerts_preserve_real_image_spans() {
+        let md = "前\n\n> [!WARNING]\n> **风险**\n>\n> 第二段\n> ![图](a.png)\n\n~~~Mermaid\nflowchart LR\n A-->B\n~~~\n\n后";
+        let parts = blocks(md);
+        let json = serde_json::to_string(&parts).unwrap();
+        assert_eq!(parts.len(), 5, "{json}");
+        assert!(
+            matches!(&parts[1],Block::Alert{alert,text} if alert=="Warning" && text.trim()=="**风险**\n\n第二段"),
+            "{json}"
+        );
+        assert!(matches!(&parts[2],Block::Picture{src,..} if src=="a.png"));
+        assert!(
+            matches!(&parts[3],Block::Diagram{mermaid} if mermaid.trim()=="flowchart LR\n A-->B")
+        );
+        assert!(matches!(&parts[4],Block::Text{text} if text.trim()=="后"));
+        for kind in ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"] {
+            let parts = blocks(&format!("> [!{kind}]\n> 一条提示"));
+            assert!(
+                matches!(&parts[..], [Block::Alert{alert,text}] if alert.to_uppercase()==kind && text=="一条提示")
+            );
+        }
+        assert!(matches!(
+            &blocks("~~~md\n> [!TIP]\n> hi\n```mermaid\n~~~\n\n> 普通引用")[..],
+            [Block::Text { .. }]
+        ));
+        let parts = blocks(
+            "> [!WARNING]\n> **请先备份**\n> \n> 修改知识库目录前先备份。\n```mermaid\nflowchart LR\n  输入 --> 整理\n```",
+        );
+        let json = serde_json::to_string(&parts).unwrap();
+        assert!(
+            matches!(
+                &parts[..],
+                [Block::Alert { alert, text }, Block::Diagram { mermaid }]
+                    if alert == "Warning"
+                        && text == "**请先备份**\n\n修改知识库目录前先备份。"
+                        && mermaid.contains("输入 --> 整理")
+            ),
+            "{json}"
+        );
+    }
+
     #[test]
     fn only_relative_images_below_the_selected_root() {
         let tmp = tempfile::tempdir().unwrap();

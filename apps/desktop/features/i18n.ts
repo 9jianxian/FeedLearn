@@ -3,6 +3,21 @@ import { signal } from "nsh";
 export const language = signal<"zh" | "en">("zh");
 
 const english = {
+  "定位当前卡片": "Locate current card",
+  "图片查看器": "Image viewer",
+  "Mermaid 图表": "Mermaid diagram",
+  "放大": "Zoom in",
+  "缩小": "Zoom out",
+  "适应窗口": "Fit",
+  "原始大小": "Actual size",
+  "滚轮缩放 · 拖动平移": "Scroll to zoom · Drag to pan",
+  "说明": "Note",
+  "提示": "Tip",
+  "重要": "Important",
+  "警告": "Warning",
+  "注意": "Caution",
+  "图表渲染中…": "Rendering diagram…",
+  "无法渲染此图表，已显示源码": "Unable to render diagram. Showing source.",
   "排除跳过页": "Exclude skipped",
   "所选范围没有可读取的页面。": "No readable pages in the selected range.",
   "取消选择 ": "Deselect ",

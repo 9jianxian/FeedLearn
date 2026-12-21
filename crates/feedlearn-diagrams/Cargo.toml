@@ -1,0 +1,10 @@
+[package]
+name = "feedlearn-diagrams"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mermaid-rs-renderer = { version = "=0.3.1", default-features = false }
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }

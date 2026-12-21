@@ -1,6 +1,7 @@
 import { Image } from "nsh";
 
 const shapes = {
+  locate: "M12 2v4m0 12v4M2 12h4m12 0h4M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
   sidebar: "M3 4h18v16H3zM9 4v16M5 8h2M5 12h2",
   back: "M20 12H4M11 5l-7 7 7 7",
   settings: "M3 7h4M11 7h10M3 17h10M17 17h4M11 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0",
