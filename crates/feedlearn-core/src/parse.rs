@@ -39,6 +39,14 @@ pub struct ParsedDocument {
 /// Text formats share validation and normalization. Binary extractors can
 /// produce the same section model without decoding the source file as UTF-8.
 pub fn parse_document(name: &str, text: &str) -> Result<ParsedDocument> {
+    document_at(name, text, 1)
+}
+
+pub(crate) fn with_level(name: &str, text: &str, level: u8) -> Result<Vec<Section>> {
+    Ok(document_at(name, text, level)?.sections)
+}
+
+fn document_at(name: &str, text: &str, level: u8) -> Result<ParsedDocument> {
     if name.trim().is_empty() || name.chars().count() > 240 || name.contains(['/', '\\', '\0']) {
         return Err(Error::Name);
     }
@@ -50,7 +58,7 @@ pub fn parse_document(name: &str, text: &str) -> Result<ParsedDocument> {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     let mut sections = Vec::new();
     match format {
-        DocumentFormat::Markdown => markdown(stem, &text, &mut sections)?,
+        DocumentFormat::Markdown => markdown(stem, &text, &mut sections, level)?,
         DocumentFormat::PlainText => plain_text(&text, &mut sections)?,
     }
     if sections.is_empty() {
@@ -64,8 +72,10 @@ pub fn parse(name: &str, text: &str) -> Result<Vec<Section>> {
     Ok(parse_document(name, text)?.sections)
 }
 
-fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>) -> Result<()> {
+fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -> Result<()> {
     let mut path: Vec<(u8, String)> = Vec::new();
+    let mut levels = Vec::new();
+    let mut h1 = 0;
     let mut start = 0;
     let mut events = Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS)
         .into_offset_iter();
@@ -73,7 +83,13 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>) -> Result<()> {
     while let Some((event, range)) = events.next() {
         match event {
             Event::Start(Tag::Heading { level, .. }) if depth == 0 => {
+                if level as u8 == 1 {
+                    h1 += 1;
+                }
                 add(cards, stem, &path, &text[start..range.start])?;
+                if levels.len() < cards.len() {
+                    levels.push(path.last().map_or(0, |p| p.0));
+                }
                 let mut heading = String::new();
                 start = range.end;
                 for (part, span) in events.by_ref() {
@@ -99,6 +115,39 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>) -> Result<()> {
         }
     }
     add(cards, stem, &path, &text[start..])?;
+    if levels.len() < cards.len() {
+        levels.push(path.last().map_or(0, |p| p.0));
+    }
+    if minimum == 0 {
+        minimum = if h1 == 1 { 2 } else { 1 };
+    }
+    // Carry introductory prose to a descendant only. A branch without
+    // children keeps its own card so no text leaks into a sibling chapter.
+    if minimum > 1 {
+        let mut index = cards.len();
+        while index > 1 {
+            index -= 1;
+            let level = levels[index - 1];
+            if level == 0 || level >= minimum || levels[index] <= level {
+                continue;
+            }
+            let parent = &cards[index - 1];
+            let branch = if parent.trail.is_empty() {
+                parent.title.clone()
+            } else {
+                format!("{} / {}", parent.trail, parent.title)
+            };
+            if cards[index].trail == branch
+                || cards[index].trail.starts_with(&format!("{branch} / "))
+            {
+                let mut intro = cards.remove(index - 1).body;
+                levels.remove(index - 1);
+                intro.push_str("\n\n");
+                intro.push_str(&cards[index - 1].body);
+                cards[index - 1].body = intro;
+            }
+        }
+    }
     // Preserve document-wide reference definitions when headings separate them.
     if text.contains("![") && text.contains("]:") {
         let parser = Parser::new(text);

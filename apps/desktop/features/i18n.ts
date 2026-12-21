@@ -3,6 +3,16 @@ import { signal } from "nsh";
 export const language = signal<"zh" | "en">("zh");
 
 const english = {
+  "分卡起始标题": "Split from",
+  "自动识别": "Auto",
+  "插图管理": "Note images",
+  "返回笔记": "Back to notes",
+  "已保存 {0} / {1} 张": "{0} of {1} saved",
+  "当前没有可用插图": "No supported images in this note",
+  "仅使用原件": "Use originals",
+  "改用原件会移除本笔记的离线副本关联。": "Using originals removes offline copy references for this note.",
+  "确认改用原件": "Confirm originals",
+  "插图来源不完整，未更改原设置": "Missing images. Previous settings kept.",
   "定位当前卡片": "Locate current card",
   "图片查看器": "Image viewer",
   "Mermaid 图表": "Mermaid diagram",

@@ -1,6 +1,6 @@
 import { Image, PanResponder, signal, Text, View, windowSize } from "nsh";
 import { Dialog } from "nsh/base";
-import { Button, inlineRow, palette, small } from "../../Ui";
+import { IconButton, inlineRow, palette, small } from "../../Ui";
 import { tr } from "../i18n";
 
 type Photo = { url: string; width: number; height: number; title?: string };
@@ -76,12 +76,12 @@ export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>}) {
         overflow:"hidden",backgroundColor:palette().surface}}>
         <View style={{...inlineRow,gap:7,padding:12}}>
           <Text style={{color:palette().ink,fontWeight:"600",flex:1,numberOfLines:1}}>{v.photo()?.title || tr("图片查看器")}</Text>
-          <Button id="zoom-out" label={tr("缩小")} press={() => v.zoom(0.8)} />
+          <IconButton icon="zoomOut" id="zoom-out" label={tr("缩小")} press={() => v.zoom(0.8)} />
           <Text style={{color:palette().ink,width:60,textAlign:"center"}}>{Math.round(v.position().scale * 100) + "%"}</Text>
-          <Button id="zoom-in" label={tr("放大")} press={() => v.zoom(1.25)} />
-          <Button id="zoom-fit" label={tr("适应窗口")} press={v.fit} />
-          <Button id="zoom-actual" label={tr("原始大小")} press={v.actual} />
-          <Button id="zoom-close" label={tr("关闭")} press={v.close} />
+          <IconButton icon="zoomIn" id="zoom-in" label={tr("放大")} press={() => v.zoom(1.25)} />
+          <IconButton icon="fit" id="zoom-fit" label={tr("适应窗口")} press={v.fit} />
+          <IconButton icon="actual" id="zoom-actual" label={tr("原始大小")} press={v.actual} />
+          <IconButton icon="close" id="zoom-close" label={tr("关闭")} press={v.close} />
         </View>
         <View testID="zoom-stage" style={{flex:1,overflow:"hidden",backgroundColor:"#171b20",
           cursor:v.dragging() ? "grabbing" : "grab",alignItems:"center",justifyContent:"center"}}

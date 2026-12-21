@@ -11,6 +11,22 @@ export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => 
         <View testID={"pdf-code-" + index} style={{ padding: 14, borderRadius: 8, backgroundColor: palette().control }}>
           <Text style={{ ...type(true), userSelect: "text", color: palette().accent, fontFamily: "Consolas" }}>{run.text}</Text>
         </View>
+      ) : run.kind === "table" ? (
+        <View testID={"pdf-table-"+index} style={{borderWidth:1,borderColor:palette().line,borderRadius:6,overflow:"hidden"}}>
+          {run.text.trimEnd().split("\n").map((line,i)=>
+            <View style={{flexDirection:"row",backgroundColor:i===0?palette().control:palette().surface,
+              borderTopWidth:i?1:0,borderColor:palette().line}}>
+              {line.split("\t").map((cell,j)=>
+                <View style={{flex:1,padding:7,borderLeftWidth:j?1:0,borderColor:palette().line}}>
+                  <Text style={{...type(),fontWeight:i===0?"600":"400",userSelect:"text",color:palette().ink}}>{cell.trim()}</Text>
+                </View>)}
+            </View>)}
+        </View>
+      ) : run.kind === "item" ? (
+        <View testID={"pdf-item-"+index} style={{flexDirection:"row",gap:10,paddingLeft:8}}>
+          <Text style={{...type(),color:palette().accent,fontWeight:"600"}}>{run.bullet}</Text>
+          <Text style={{...type(),flex:1,userSelect:"text",color:palette().ink}}>{run.text}</Text>
+        </View>
       ) : run.kind === "body" ? (
         <Text style={{ ...type(), userSelect: "text", color: palette().ink }}>{run.text}</Text>
       ) : (

@@ -437,6 +437,34 @@ impl Notebook {
             db.pin(id.into(), &src, &data)
         })
     }
+    /// Snapshot active image references for one managed note.
+    pub fn note_images(&mut self, id: i32) -> String {
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| self.media.manage(db, id.into())),
+        )
+    }
+    /// Supply a user-selected PDF to check against the saved fingerprint.
+    pub fn image_original(&mut self, bytes: Vec<u8>) {
+        if self.media.managed.is_some() {
+            self.media.original = Some(std::sync::Arc::new(bytes));
+        }
+    }
+    /// Update image associations only if the active note is still unchanged.
+    pub fn commit_images(&mut self) -> String {
+        reply((|| -> Result<(), String> {
+            let db = self.db.as_mut().map_err(|e| e.clone())?;
+            let note = self.media.managed.as_ref().ok_or("请重新选择笔记")?;
+            self.media.publish(db)?;
+            db.switch_note_images(note, self.media.plan.save, &self.media.plan.copies)
+                .map_err(|e| e.to_string())?;
+            self.media = Default::default();
+            let _ = db.collect_assets();
+            Ok(())
+        })())
+    }
     /// List image sources for the current draft without network access.
     pub fn media_preview(&mut self, name: String) -> String {
         reply(
@@ -765,6 +793,17 @@ impl Notebook {
     /// Discard the worker without accepting a late preview.
     pub fn cancel_pdf(&mut self) {
         self.pdf = Default::default();
+    }
+
+    /// Zero selects automatic title detection, otherwise split from H1 through H6.
+    pub fn markdown_level(&mut self, level: u32) -> String {
+        let level = u8::try_from(level).unwrap_or(u8::MAX);
+        reply(
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())
+                .and_then(|db| db.set_markdown_level(level).map_err(|e| e.to_string())),
+        )
     }
 
     /// Validate a note and return its headings without writing to the library.

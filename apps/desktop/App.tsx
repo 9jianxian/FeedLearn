@@ -20,7 +20,7 @@ import { Dialog } from "nsh/base";
 import { Application, Tray, Window } from "nsh/desktop";
 import process from "process";
 import { NotesPanel } from "./NotesPanel";
-import { Button, hint, inlineRow as row, box, small, palette } from "./Ui";
+import { Button, Tip, hint, inlineRow as row, box, small, palette } from "./Ui";
 import { Icon, logo, type Glyph } from "./Art";
 import { createReader, type Mode } from "./reader";
 
@@ -222,13 +222,14 @@ function Reader(p: { device: DeviceSettings }) {
           <Text style={{...small(), flex: 1, numberOfLines: 1}}>{tr("我的笔记")}</Text>
           {r.current() && !r.current()?.rss ? (
             <View testID="toc-locate" role="button" accessibilityLabel={tr("定位当前卡片")} onPress={outline.locate}
-              tooltip={<Text>{tr("定位当前卡片")}</Text>}
+              tooltip={<Tip label={tr("定位当前卡片")}/>}
               style={{...box, width: 25, height: 25, borderRadius: 5}} hoverStyle={{backgroundColor: palette().control}}>
               <Icon name="locate" size={16} color={palette().accent} />
             </View>
           ) : null}
           {outline.hasOpen() ? (
             <View testID="toc-collapse" role="button" accessibilityLabel={tr("收起目录")} onPress={outline.collapse}
+              tooltip={<Tip label={tr("收起目录")}/>}
               style={{ padding: 4, cursor: "pointer", borderRadius: 4 }} hoverStyle={{ backgroundColor: palette().control }}>
               <Icon name="up" size={14} color={palette().muted} />
             </View>

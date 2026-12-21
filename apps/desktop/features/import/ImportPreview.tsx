@@ -1,5 +1,6 @@
 import { tr, nativeMessage } from "../i18n";
 import { PdfCards, PdfSummary } from "./PdfPreview";
+import { HeadingLevel } from "../../Ui";
 import { computed, Text, View, List, Scroll } from "nsh";
 import { Input } from "nsh/base";
 import { Button, SelectBox, Tag, StateTags, inlineRow as row, small, box, palette } from "../../Ui";
@@ -71,6 +72,8 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
         ) : null}
       </View>
       {r.draft()?.pdf && !r.reviewDetail() ? <PdfSummary info={r.draft()!.pdf!} /> : null}
+      {r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() && /\.(md|markdown)$/i.test(r.draft()?.name ?? "") ?
+        <HeadingLevel markdownLevel={r.folder.markdownLevel} selectLevel={r.folder.selectLevel}/> : null}
       {r.imports.info().count && r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() ? (
         <View style={{gap:6}}>
           <View style={{...row, gap:8, flexWrap:"wrap"}}>

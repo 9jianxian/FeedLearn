@@ -96,7 +96,9 @@ flowchart LR
       "BT /F 18 Tf 48 488 Td (2. Check your notes) Tj ET " +
       "BT /F 14 Tf 48 458 Td (Compare your answer with the original page.) Tj ET " +
       "BT /F 20 Tf 48 402 Td (3. Practice) Tj ET BT /F 14 Tf 48 370 Td 19 TL (''') Tj T* (Begin on this page) Tj T* T* (Leave space between examples) Tj ET",
-      "BT /F 14 Tf 48 730 Td 24 TL (and continue on the next.) Tj T* (''') Tj T* /F 22 Tf (4. Next section) Tj T* /F 14 Tf (Spaced repetition) Tj ET",
+      "BT /F 14 Tf 48 730 Td 24 TL (and continue on the next.) Tj T* (''') Tj T* /F 22 Tf (4. Next section) Tj T* /F 14 Tf (Spaced repetition) Tj ET " +
+      "BT /F 14 Tf 76 610 Td (Plan a short review.) Tj ET BT /F 14 Tf 48 576 Td (1. Read the summary) Tj 0 -22 Td (- Revisit key ideas) Tj ET " +
+      "BT /F 14 Tf 48 502 Td (Topic) Tj 120 0 Td (Review) Tj -120 -24 Td (Notes) Tj 120 0 Td (Tomorrow) Tj ET BT /F 8 Tf 290 30 Td (2) Tj ET",
     ], ["3. Practice", "4. Next section"], "Study methods");
     reader.original.remember("学习方法讲义.pdf", new File([data], "学习方法讲义.pdf"));
     reader.pdf.start("学习方法讲义.pdf", data);

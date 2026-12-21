@@ -3,6 +3,40 @@ use std::{fs, sync::atomic::AtomicBool};
 use tempfile::tempdir;
 
 #[test]
+fn batch_delete_with_unusable_temp_directory() {
+    const CHILD: &str = "FEEDLEARN_TEST_UNUSABLE_TEMP";
+    if std::env::var_os(CHILD).is_none() {
+        // Only the child process sees invalid temp paths. Other parallel
+        // tests must retain their own normal environment.
+        let dir = tempdir().unwrap();
+        let blocked = dir.path().join("regular-file");
+        fs::write(&blocked, "no temporary files here").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "batch_delete_with_unusable_temp_directory"])
+            .current_dir(dir.path())
+            .env(CHILD, "1")
+            .env("TMPDIR", &blocked)
+            .env("TMP", &blocked)
+            .env("TEMP", &blocked)
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{child:?}");
+        return;
+    }
+    let isolated = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+    let path = isolated.path().join("test.db");
+    let mut db = Library::open(&path).unwrap();
+    db.import("keep.md", "# A\nKeep", 0).unwrap();
+    db.import("first.md", "# B\nRemove", 0).unwrap();
+    db.import("second.md", "# C\nRemove", 0).unwrap();
+    db.remove_notes(&db.notes().unwrap()[..2]).unwrap();
+    drop(db);
+    let notes = Library::open(&path).unwrap().notes().unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].name, "keep.md");
+}
+
+#[test]
 fn removing_imports_cleans_archives_search_and_resume_but_preserves_other_sources() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("notes.db");

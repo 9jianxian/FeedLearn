@@ -1,6 +1,6 @@
 //! Read-only folder discovery. Only the preview held in Rust can authorize a batch.
 use super::{
-    Decision, Error, Library, Result, ReviewCounts, insert_sections, old_cards, parse, plan_import,
+    Decision, Error, Library, Result, ReviewCounts, insert_sections, old_cards, plan_import,
     set_resume, write_sections,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -30,6 +30,8 @@ pub enum FileChange {
 
 #[derive(Serialize, Debug)]
 pub struct FolderScan {
+    #[serde(skip)]
+    level: u8,
     pub root: String,
     pub items: Vec<FolderItem>,
     #[serde(skip)]
@@ -116,7 +118,7 @@ pub(super) fn check_path(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn file_text(path: &Path) -> Result<(String, Hash)> {
+fn file_text(path: &Path, level: u8) -> Result<(String, Hash)> {
     check_path(path)?;
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() || meta.len() > MAX {
@@ -130,7 +132,18 @@ fn file_text(path: &Path) -> Result<(String, Hash)> {
         return Err(Error::InvalidFile);
     }
     let text = String::from_utf8(bytes).map_err(|_| Error::InvalidFile)?;
-    let digest = Sha256::digest(text.as_bytes()).into();
+    let mut hasher = Sha256::new();
+    if level != 1
+        && path
+            .extension()
+            .and_then(|s| s.to_str())
+            .and_then(crate::DocumentFormat::from_extension)
+            == Some(crate::DocumentFormat::Markdown)
+    {
+        hasher.update([0, level]);
+    }
+    hasher.update(text.as_bytes());
+    let digest = hasher.finalize().into();
     Ok((text, digest))
 }
 
@@ -156,8 +169,8 @@ impl FolderItem {
         }
     }
 
-    fn checked_text(&self, root: &Path) -> Result<String> {
-        let (text, digest) = file_text(&root.join(&self.relative))?;
+    fn checked_text(&self, root: &Path, level: u8) -> Result<String> {
+        let (text, digest) = file_text(&root.join(&self.relative), level)?;
         if self.digest != Some(digest) {
             return Err(Error::Stale);
         }
@@ -264,7 +277,7 @@ impl Library {
             }
         };
         db.pragma_update(None, "query_only", true)?;
-        Ok(Self(db, Default::default(), Default::default()))
+        Ok(Self(db, Default::default(), Default::default(), self.3))
     }
 
     pub fn folders(&self) -> Result<Vec<String>> {
@@ -374,6 +387,7 @@ impl Library {
             }
         }
         Ok(FolderScan {
+            level: self.3,
             root,
             root_id,
             items,
@@ -386,7 +400,7 @@ impl Library {
         item: &mut FolderItem,
         prior: Option<&Source>,
     ) -> Result<Hash> {
-        let (text, hash) = file_text(&root.join(&item.relative))?;
+        let (text, hash) = file_text(&root.join(&item.relative), self.3)?;
         let lower = item.relative.to_ascii_lowercase();
         item.images =
             (lower.ends_with(".md") || lower.ends_with(".markdown")) && text.contains("![");
@@ -426,7 +440,7 @@ impl Library {
             return Ok(hash);
         }
         let name = filename(&item.relative);
-        let parts = parse(name, &text)?;
+        let parts = crate::parse::with_level(name, &text, self.3)?;
         if let Some(source) = prior {
             let old = old_cards(&self.0, source.id)?;
             item.counts = plan_import(&old, &parts, &[], false)?.counts;
@@ -473,9 +487,9 @@ impl Library {
             return Err(Error::InvalidDecision);
         }
         let source = item.previous.as_ref().ok_or(Error::Stale)?;
-        let text = item.checked_text(Path::new(&scan.root))?;
+        let text = item.checked_text(Path::new(&scan.root), scan.level)?;
         let name = source.name.clone();
-        let sections = parse(filename(&item.relative), &text)?;
+        let sections = crate::parse::with_level(filename(&item.relative), &text, scan.level)?;
         *self.1.borrow_mut() = Some(super::Draft {
             partial_pdf: false,
             pdf_rules: None,
@@ -537,10 +551,10 @@ impl Library {
             {
                 return Err(Error::InvalidDecision);
             }
-            let text = item.checked_text(root)?;
+            let text = item.checked_text(root, scan.level)?;
             let rel = &item.relative;
             let display = format!("{label} [{root_id}]/{rel}");
-            let parts = || parse(filename(rel), &text);
+            let parts = || crate::parse::with_level(filename(rel), &text, scan.level);
             let (doc, first_card) = match item.change {
                 FileChange::Added if !choice.link => {
                     if super::document(&tx, &display)?.is_some() {

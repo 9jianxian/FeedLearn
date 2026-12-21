@@ -2,7 +2,7 @@ import { tr } from "./features/i18n";
 import { List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./Art";
-import { Button, SelectBox, hint, row, palette } from "./Ui";
+import { Button, SelectBox, Tip, hint, row, palette } from "./Ui";
 import type { createReader } from "./reader";
 
 type Notes = ReturnType<typeof createReader>["notes"];
@@ -85,9 +85,11 @@ function LibraryList(p: { notes: Notes }) {
                     <Text style={{ ...hint(), numberOfLines: 1 }}>{path(item())}</Text>
                     <Text style={hint()}>{item().active + tr(" 张卡片  ·  ") + item().favorites + tr(" 张收藏")}</Text>
                   </View>
-                  {!item().root && /\.(pdf|md|markdown)$/i.test(item().name) ? <Button id={"note-reimport-"+i()} label={tr("更新与插图")} press={()=>n.update(item().name)} /> : null}
+                  {/\.(pdf|md|markdown)$/i.test(item().name) ? <Button id={"note-images-"+i()} label={tr("插图管理")} press={()=>n.manage(item())} /> : null}
+                  {!item().root && /\.(pdf|md|markdown)$/i.test(item().name) ? <Button id={"note-reimport-"+i()} label={tr("更新")} press={()=>n.update(item().name)} /> : null}
                   {item().archived ? <Button id={"note-archive-" + i()} label={tr("归档 ") + item().archived} press={() => n.archive(item().name)} /> : null}
                   <View role="button" testID={"note-delete-" + i()} accessibilityLabel={tr("删除 ") + item().name}
+                    tooltip={<Tip label={tr("删除 ")+title(item())}/>}
                     onPress={() => n.deleting.set([item()])} hoverStyle={{ backgroundColor: palette().dangerBg }}
                     style={{ height: 34, width: 34, borderRadius: 6, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
                     <Icon name="trash" size={17} color={palette().danger} />
@@ -114,8 +116,33 @@ function LibraryList(p: { notes: Notes }) {
   );
 }
 
+function NoteImages(p:{notes:Notes}) {
+  const n=p.notes, images=n.images, info=images.info;
+  const busy=()=>images.busy()||n.picking();
+  return <View style={{gap:16}}>
+    <View style={row}>
+      <Button id="images-back" label={tr("返回笔记")} press={n.back}/>
+      <Text style={{flex:1,color:palette().ink,fontWeight:"600"}}>{n.managed()?.name}</Text>
+    </View>
+    <Text style={hint()}>{info().count?tr("已保存 {0} / {1} 张",info().saved??0,info().count):tr("当前没有可用插图")}</Text>
+    {info().count ? <View style={{gap:12}}>
+      {info().hosts?.length ? <View style={row}>
+        <Button id="images-network" label={images.network()?tr("允许联网下载"):tr("仅本地和缓存")}
+          primary={images.network()} disabled={busy()} press={()=>images.change(true,!images.network())}/>
+        <Text style={{...hint(),flex:1}}>{info().hosts?.join(", ")}</Text></View>:null}
+      <View style={row}>
+        <Button id="images-copy" primary disabled={busy()} label={busy()?tr("加载中…"):tr("保存插图副本")} press={()=>void n.switchImages(true)}/>
+        <Button id="images-link" disabled={busy()||(!info().saved&&!info().save)} danger={n.linking()}
+          label={n.linking()?tr("确认改用原件"):tr("仅使用原件")} press={()=>void n.switchImages(false)}/>
+      </View>
+      <Text style={hint()}>{n.linking()?tr("改用原件会移除本笔记的离线副本关联。"): /\.pdf$/i.test(n.managed()?.name??"")?tr("图片随库保存，查看原页仍需 PDF。"):tr("保存时选择笔记所在目录。网络来源需单独授权。")}</Text>
+      {images.error()?<Text style={{...hint(),color:palette().warning}}>{images.incomplete()?tr("插图来源不完整，未更改原设置"):images.error()}</Text>:null}
+    </View>:null}
+  </View>;
+}
+
 export function NotesPanel(p: { notes: Notes }) {
   return <View style={{ flex: 1 }}>
-    {p.notes.deleting().length ? <ConfirmRemoval notes={p.notes} /> : <LibraryList notes={p.notes} />}
+    {p.notes.managed()?<NoteImages notes={p.notes}/>:p.notes.deleting().length ? <ConfirmRemoval notes={p.notes} /> : <LibraryList notes={p.notes} />}
   </View>;
 }

@@ -7,6 +7,48 @@ use feedlearn_core::{
 use std::{fs, sync::atomic::AtomicBool};
 use tempfile::tempdir;
 #[test]
+fn change_illustration_mode_without_reimporting_or_losing_marks() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("notes.db");
+    let mut db = Library::open(&path).unwrap();
+    db.set_markdown_level(0).unwrap();
+    let text = "# Book\nIntro\n## Part\n![diagram](pic.png)\n### Example\nHello";
+    assert_eq!(db.preview("note.md", text).unwrap().titles.len(), 2);
+    db.set_markdown_level(3).unwrap();
+    assert_eq!(db.preview("note.md", text).unwrap().titles.len(), 1);
+    let card = db.import("note.md", text, 0).unwrap();
+    assert_eq!(
+        db.detail(card).unwrap(),
+        "Intro\n\n![diagram](pic.png)\n\nHello"
+    );
+    db.mark(card, Action::Favorite, true).unwrap();
+    let doc = db.notes().unwrap()[0].id;
+    let state = db.note_images(doc).unwrap();
+    assert!(
+        db.switch_note_images(&state, true, &Default::default())
+            .is_err()
+    );
+    assert!(!db.saves_images("note.md").unwrap());
+    let hash = db.store().unwrap().save(b"example").unwrap();
+    db.switch_note_images(&state, true, &[("pic.png".to_owned(), hash)].into())
+        .unwrap();
+    assert!(
+        db.switch_note_images(&state, false, &Default::default())
+            .is_err()
+    );
+    drop(db);
+    let mut db = Library::open(&path).unwrap();
+    assert!(db.saves_images("note.md").unwrap());
+    assert!(db.copied(card, "pic.png").unwrap().is_some());
+    db.switch_note_images(&db.note_images(doc).unwrap(), false, &Default::default())
+        .unwrap();
+    assert!(db.copied(card, "pic.png").unwrap().is_none());
+    let list = db.notes().unwrap();
+    assert_eq!(list[0].favorites, 1);
+    db.remove_notes(&list).unwrap();
+    assert!(db.notes().unwrap().is_empty());
+}
+#[test]
 fn v7_snapshot_reopen_and_failed_upgrade() {
     use rusqlite::Connection;
     for fail in [false, true] {

@@ -7,6 +7,7 @@ use std::{
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Layout {
+    Reading,
     DrawingOrder,
     Compact,
     Spaced,
@@ -93,7 +94,9 @@ pub(super) fn inspect(
         }
         let new_line = match operator {
             "Tm" if !legacy => true,
-            "Td" | "TD" => point(0).is_some_and(|(_, dy)| dy.abs() > 0.5),
+            "Td" | "TD" => point(0).is_some_and(|(dx, dy)| {
+                dy.abs() > 0.5 || (layout == Layout::Reading && dx.abs() > 0.5)
+            }),
             "Tm" => match (line.point, point(4)) {
                 (Some((x, y)), Some((a, b))) => (y - b).abs() > 0.5 || (a - x).abs() > 140.,
                 _ => true,
@@ -215,17 +218,22 @@ pub(super) fn inspect(
         lines.push(line);
     }
     if !legacy {
-        lines = visual_rows(lines);
+        lines = visual_rows(lines, layout == Layout::Reading);
+        if layout == Layout::Reading {
+            lines = table_rows(lines);
+        }
     }
     let columns = order_columns(&mut lines);
     if !legacy {
-        style_rows(&mut lines);
+        style_rows(&mut lines, layout == Layout::Reading && !columns);
     }
     let mut text = String::new();
     let mut anchors = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         if i > 0 {
-            let blanks = if layout == Layout::Spaced {
+            let blanks = if line.text.contains('\t') && lines[i - 1].text.contains('\t') {
+                0
+            } else if matches!(layout, Layout::Spaced | Layout::Reading) {
                 line.blank_before
                     .max(if columns { 0 } else { geometric_gap(&lines, i) })
             } else {
@@ -240,7 +248,7 @@ pub(super) fn inspect(
         {
             anchors.push((text.len(), x, y));
         }
-        text.push_str(if !legacy && line.mono {
+        text.push_str(if !legacy && (line.mono || line.text.starts_with('　')) {
             line.text.trim_end()
         } else {
             line.text.trim()
@@ -338,7 +346,7 @@ fn advance(point: Option<(f32, f32)>, distance: f32) -> Option<(f32, f32)> {
 
 // Several fonts often draw on one baseline. Keep unpositioned or rotated
 // pages in drawing order rather than guessing a horizontal reading order.
-fn visual_rows(mut runs: Vec<Line>) -> Vec<Line> {
+fn visual_rows(mut runs: Vec<Line>, reading: bool) -> Vec<Line> {
     if runs.iter().any(|r| r.point.is_none()) {
         return runs;
     }
@@ -363,10 +371,10 @@ fn visual_rows(mut runs: Vec<Line>) -> Vec<Line> {
                 .map(|c| if c.is_ascii() { 0.55 } else { 1. })
                 .sum::<f32>()
                 * part.height;
-            if gap > part.height * 2.5 {
+            if gap > part.height * (if reading { 1.65 } else { 2.5 }) {
                 rows.push(std::mem::take(part));
             } else if let Some(row) = rows.last_mut() {
-                if gap > part.height * 0.22
+                if gap > part.height * (if reading { 0.14 } else { 0.22 })
                     && !row.text.ends_with(' ')
                     && !part.text.starts_with(' ')
                 {
@@ -384,17 +392,107 @@ fn visual_rows(mut runs: Vec<Line>) -> Vec<Line> {
     rows
 }
 
-// Only record heading and indented-code notation. Never execute markup in a PDF.
-fn style_rows(rows: &mut [Line]) {
-    let base = rows
+// Aligned text columns with repeated cell origins. Leave an ambiguous pair
+// of newspaper columns to order_columns. Tabs stay inert in storage.
+fn table_rows(lines: Vec<Line>) -> Vec<Line> {
+    if lines.iter().any(|l| l.point.is_none()) {
+        return lines;
+    }
+    let mut groups = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let y = lines[i].point.unwrap().1;
+        let start = i;
+        while i < lines.len() && (lines[i].point.unwrap().1 - y).abs() <= 1.5 {
+            i += 1;
+        }
+        groups.push(start..i);
+    }
+    let mut table = vec![false; groups.len()];
+    let mut start = 0;
+    while start < groups.len() {
+        let first = &lines[groups[start].clone()];
+        let mut end = start + 1;
+        if (2..=12).contains(&first.len()) && !first.iter().any(|l| l.mono) {
+            while end < groups.len() {
+                let row = &lines[groups[end].clone()];
+                if row.len() != first.len()
+                    || row.iter().zip(first).any(|(a, b)| {
+                        a.mono || (a.point.unwrap().0 - b.point.unwrap().0).abs() > 6.
+                    })
+                    || lines[groups[end - 1].start].point.unwrap().1 - row[0].point.unwrap().1
+                        > row[0].height * 4.
+                {
+                    break;
+                }
+                end += 1;
+            }
+            if end - start >= 2
+                && (first.len() >= 3
+                    || end - start >= 3
+                    || first[0].bold
+                    || first[1].point.unwrap().0 - first[0].point.unwrap().0 < 140.)
+            {
+                table[start..end].fill(true);
+            }
+        }
+        start = end;
+    }
+    let mut iter = lines.into_iter();
+    let mut out = Vec::new();
+    for (group, is_table) in groups.into_iter().zip(table) {
+        let mut parts = iter.by_ref().take(group.len());
+        if !is_table {
+            out.extend(parts);
+            continue;
+        }
+        let mut row = parts.next().unwrap();
+        for part in parts {
+            row.text.push('\t');
+            row.text.push_str(part.text.trim());
+        }
+        out.push(row);
+    }
+    out
+}
+
+fn style_rows(rows: &mut [Line], reading: bool) {
+    let mut base = rows
         .iter()
         .filter(|r| r.point.is_some() && !r.bold)
         .map(|r| r.height)
         .filter(|v| *v >= 5.)
         .reduce(f32::min)
         .unwrap_or(0.);
+    // Small page numbers and footnotes must not set the body font size.
+    if reading {
+        let mut sizes = rows
+            .iter()
+            .filter(|l| l.point.is_some() && !l.bold && !l.mono && l.height >= 5.)
+            .map(|l| (l.height, l.text.chars().count().min(100)))
+            .collect::<Vec<_>>();
+        sizes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut weight = sizes.iter().map(|s| s.1).sum::<usize>() / 2;
+        if sizes.len() >= 4 {
+            for (height, len) in sizes {
+                if weight < len {
+                    base = height;
+                    break;
+                }
+                weight -= len;
+            }
+        }
+    }
+    let margin = rows
+        .iter()
+        .filter(|l| !l.mono && (l.height - base).abs() < base * 0.15)
+        .filter_map(|l| l.point.map(|p| p.0))
+        .reduce(f32::min);
     for row in rows {
         if row.point.is_none() {
+            continue;
+        }
+        if reading && row.text.contains('\t') {
             continue;
         }
         if row.mono {
@@ -407,6 +505,16 @@ fn style_rows(rows: &mut [Line]) {
                 row.text.insert_str(0, "## ");
                 row.text.push_str(" ##");
             }
+        }
+        if reading
+            && !row.mono
+            && (row.height - base).abs() < base * 0.15
+            && let Some(left) = margin
+            && (1.25..=2.85).contains(&((row.point.unwrap().0 - left) / base))
+            && !row.text.starts_with('#')
+            && !row.text.starts_with('　')
+        {
+            row.text.insert_str(0, "　　");
         }
     }
 }

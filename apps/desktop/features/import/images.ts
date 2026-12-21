@@ -3,7 +3,7 @@ import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 import { tr } from "../i18n";
 
-type Preview = { count: number; hosts?: string[]; save?: boolean };
+type Preview = { count: number; hosts?: string[]; save?: boolean; saved?:number };
 export function imageImport(db: Notebook) {
   const info = signal<Preview>({ count: 0 });
   const copy = signal(false), network = signal(false), busy = signal(false);

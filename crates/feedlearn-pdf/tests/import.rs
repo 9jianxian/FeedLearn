@@ -81,6 +81,19 @@ fn reports_physical_pages_including_empty_and_broken_fonts() {
 }
 
 #[test]
+fn body_indents_and_aligned_cells_survive_small_page_numbers() {
+    let result = parse(&[
+        "BT /F 18 Tf 40 750 Td (Device) Tj ET BT /F 12 Tf 64 720 Td (First paragraph) Tj -24 -18 Td (continued.) Tj 24 -18 Td (Second paragraph) Tj ET BT /F 12 Tf 40 630 Td (Model) Tj 120 0 Td (RAM) Tj -120 -20 Td (Board) Tj 120 0 Td (8 GB) Tj ET BT /F 7 Tf 280 30 Td (12) Tj ET",
+    ]);
+    let body = &result.sections[0].body;
+    assert!(
+        body.contains("　　First paragraph\ncontinued.\n　　Second paragraph"),
+        "{body:?}"
+    );
+    assert!(body.contains("Model\tRAM\nBoard\t8 GB"), "{body:?}");
+}
+
+#[test]
 fn sorts_only_aligned_column_pairs() {
     let cols = "BT /F 12 Tf 1 0 0 1 30 750 Tm (A) Tj 1 0 0 1 330 750 Tm (C) Tj \
         1 0 0 1 30 720 Tm (B) Tj 1 0 0 1 330 720 Tm (D) Tj ET";

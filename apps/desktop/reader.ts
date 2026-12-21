@@ -13,7 +13,7 @@ import { createTransfer } from "./features/backup/transfer";
 import { createStorage } from "./features/backup/storage";
 import { readShelf, type Shelf } from "./features/reader/shelf";
 import { read, reason } from "./features/native";
-import { batch, computed, signal, Picker, openUrl } from "nsh";
+import { batch, computed, signal, Picker, openUrl, Storage } from "nsh";
 import process from "process";
 import { Notebook } from "feedlearn-native";
 
@@ -95,6 +95,25 @@ type Flag = "later" | "favorite" | "mastered" | "dismissed";
 
 export function createReader(directory = process.dataDir ?? "") {
   const db = new Notebook(directory);
+  const markdownLevel = signal(0);
+  const levelKey = "feedlearn.markdown.level";
+  let levelChosen = false;
+  void Storage.getItem(levelKey).then(value => {
+    if (!levelChosen && value && /^[0-6]$/.test(value)) markdownLevel.set(Number(value));
+  }).catch(() => {});
+  function selectLevel(value:number) {
+    if (imports.busy()) return;
+    const data = draft();
+    guard(() => {
+      levelChosen = true;
+      read(db.markdownLevel(value));
+      if (data && overlay() === "preview" && folderItem() === null) {
+        showPreview(data.name,data.text,read<Review>(db.preview(data.name,data.text)));
+      }
+      markdownLevel.set(value);
+      void Storage.setItem(levelKey,String(value)).catch(e => flash(reason(e)));
+    });
+  }
   const readIndex = () => readShelf(db);
   let initial: Shelf;
   let initialArchiveCount = 0;
@@ -129,6 +148,7 @@ export function createReader(directory = process.dataDir ?? "") {
     "notes" | "transfer" | "feeds" | "folder" | "pdf" | "pdfOptions" | "settings" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >("");
   const notes = createNotes(db, {
+    refreshImages: () => { const c=current(); if(c) previewPictures(c); },
     overlay, guard, afterRemoval, choose, close, openArchives, openFolders, pick,
     show: () => { notice.set(""); overlay.set("notes"); },
   });
@@ -572,7 +592,10 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function previewNote(name: string, text: string) {
     if (overlay()) return;
-    guard(() => showPreview(name, text, read<Review>(db.preview(name, text))));
+    guard(() => {
+      read(db.markdownLevel(markdownLevel()));
+      showPreview(name, text, read<Review>(db.preview(name, text)));
+    });
   }
   function showPreview(name: string, text: string, preview: Review, pdf?: PdfReport) {
     batch(() => {
@@ -752,7 +775,10 @@ export function createReader(directory = process.dataDir ?? "") {
   function scanFolder(path: string) {
     if (overlay() !== "folder") return;
     resetFolder();
-    scanTask.run(() => read(db.scanFolder(path)));
+    scanTask.run(() => {
+      read(db.markdownLevel(markdownLevel()));
+      return read(db.scanFolder(path));
+    });
   }
   function toggleFile(index: number, link = false) {
     const target = link ? links : selectedFiles;
@@ -818,7 +844,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   const folder = {
-    open: openFolders, path: folderPath, roots, scanning, progress, scan, start: scanFolder,
+    open: openFolders, path: folderPath, roots, scanning, progress, scan, start: scanFolder, markdownLevel, selectLevel,
     reset: resetFolder, available, changeTotal, selected: selectedFiles, links, reviewed,
     folderCopy, folderCopies, toggle: toggleFile, review: reviewFile, apply: applyFolder,
     selectAll: () => selectedFiles.set(new Set(selectedFiles().size === available().length ? [] : available())),

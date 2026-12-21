@@ -126,12 +126,17 @@ impl Source {
             && page > 0
             && self.ids.get(page - 1).is_some_and(|id| {
                 // Existing cards may still have the original drawing order.
-                [Layout::Spaced, Layout::Compact, Layout::DrawingOrder]
-                    .into_iter()
-                    .any(|layout| {
-                        text::page(&self.doc, *id, &AtomicBool::new(false), layout)
-                            .is_ok_and(|(text, _)| text.contains(body))
-                    })
+                [
+                    Layout::Reading,
+                    Layout::Spaced,
+                    Layout::Compact,
+                    Layout::DrawingOrder,
+                ]
+                .into_iter()
+                .any(|layout| {
+                    text::page(&self.doc, *id, &AtomicBool::new(false), layout)
+                        .is_ok_and(|(text, _)| text.contains(body))
+                })
             })
     }
 
@@ -143,7 +148,7 @@ impl Source {
         if first == 0 || last < first || last > self.pages() || body.trim().is_empty() {
             return false;
         }
-        [Layout::Spaced, Layout::Compact]
+        [Layout::Reading, Layout::Spaced, Layout::Compact]
             .into_iter()
             .any(|layout| self.matches_span(first, last, body, layout))
     }
@@ -213,7 +218,7 @@ impl Source {
             check()?;
             let id = self.ids[number - 1];
             let mut images = vec![];
-            match text::inspect(&self.doc, id, cancel, Layout::Spaced, Some(&mut images)) {
+            match text::inspect(&self.doc, id, cancel, Layout::Reading, Some(&mut images)) {
                 Ok((body, _)) if body.is_empty() && images.is_empty() => result.empty.push(number),
                 Ok((mut body, columns)) => {
                     if body.is_empty() {

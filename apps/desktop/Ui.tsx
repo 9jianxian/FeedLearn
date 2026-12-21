@@ -1,9 +1,24 @@
 import { tr } from "./features/i18n";
-import { Icon } from "./Art";
+import { Icon, type Glyph } from "./Art";
 import { Text, View } from "nsh";
 
 import { palette } from "./features/settings/theme";
 export { palette };
+
+export function Tip(p:{label:string}) {
+  return <View style={{backgroundColor:"#20292f",borderWidth:1,borderColor:"#53616b",borderRadius:6,
+    paddingHorizontal:10,paddingVertical:6,maxWidth:420}}>
+    <Text style={{fontSize:13,lineHeight:19,color:"#ffffff"}}>{p.label}</Text>
+  </View>;
+}
+
+export function IconButton(p:{id:string;label:string;icon:Glyph;press:()=>void}) {
+  return <View role="button" testID={p.id} accessibilityLabel={p.label} onPress={p.press}
+    tooltip={<Tip label={p.label}/>} style={{...box,width:34,height:34,borderRadius:6}}
+    hoverStyle={{backgroundColor:palette().hover}}>
+    <Icon name={p.icon} size={19} color={palette().ink}/>
+  </View>;
+}
 export const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
 export const hint = () => ({ color: palette().muted, fontSize: 13, lineHeight: 19 } as const);
 
@@ -41,6 +56,13 @@ export function Button(p: {
 export const inlineRow = { flexDirection: "row", alignItems: "center" } as const;
 export const box = { alignItems: "center", justifyContent: "center", cursor: "pointer" } as const;
 export const small = () => ({ fontSize: 13, color: palette().muted } as const);
+export function HeadingLevel(p:{markdownLevel:()=>number; selectLevel:(level:number)=>void}) {
+  return <View style={{...row,gap:4,flexWrap:"wrap"}}>
+    <Text style={small()}>{tr("分卡起始标题")}</Text>
+    {[0,1,2,3,4,5,6].map(level=><Button id={"heading-"+level} label={level?"H"+level:tr("自动识别")}
+      primary={p.markdownLevel()===level} press={()=>p.selectLevel(level)}/>)}
+  </View>;
+}
 export const safe = { images: false, html: false, links: false, math: false };
 
 export function Tag(p: { label: string; color: string; background: string }) {

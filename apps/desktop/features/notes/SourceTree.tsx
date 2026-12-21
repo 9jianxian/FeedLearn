@@ -1,6 +1,6 @@
 import { computed, List, signal, Text, View, type ListRef } from "nsh";
 import { Icon } from "../../Art";
-import { inlineRow as row, palette, small } from "../../Ui";
+import { inlineRow as row, palette, small, Tip } from "../../Ui";
 import type { createReader } from "../../reader";
 import { tr } from "../i18n";
 import { noteTree, sourceTree, supportsOutline, type Folder, type Node } from "./outline";
@@ -142,7 +142,7 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
           ) : null}
           <View testID={(item().folder ? "dir-" : item().file ? "source-" : "toc-") + i()} role="button"
             accessibilityLabel={item().file || item().folder || item().title} onPress={() => press(item())}
-            tooltip={<Text>{item().file || item().folder || item().title}</Text>}
+            tooltip={<Tip label={item().file || item().folder || item().title}/>}
             style={{ ...row, flex: 1, height: "100%", cursor: "pointer", gap: 5, borderRadius: 5 }}
             hoverStyle={{ backgroundColor: palette().control }}>
             {item().folder || item().file ? (

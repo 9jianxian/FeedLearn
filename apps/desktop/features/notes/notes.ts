@@ -1,7 +1,10 @@
 import { createSelection } from "../selection";
-import { batch, computed, signal } from "nsh";
+import { batch, computed, signal, Picker } from "nsh";
+import { imageImport } from "../import/images";
+import { pdfLimit } from "../import/pdf";
+import { tr } from "../i18n";
 import type { Notebook } from "feedlearn-native";
-import { read } from "../native";
+import { read, reason } from "../native";
 
 type NoteInfo = {
   id: number; revision: number; name: string; root: string | null; relative: string | null;
@@ -9,6 +12,7 @@ type NoteInfo = {
 };
 
 export function createNotes(db: Notebook, host: {
+  refreshImages: () => void;
   overlay: () => string; show: () => void; guard: (run: () => void) => void;
   afterRemoval: (names: Set<string>) => void; choose: (mode: "file", name: string) => void;
   close: () => void; openArchives: (name: string) => void; openFolders: () => void;
@@ -19,6 +23,47 @@ export function createNotes(db: Notebook, host: {
   const noteFilter = signal<"all" | "file" | "folder">("all");
   const noteQuery = signal("");
   const deleting = signal<NoteInfo[]>([]);
+  const images = imageImport(db);
+  const managed = signal<NoteInfo|null>(null);
+  const linking = signal(false);
+  const picking = signal(false);
+  let generation = 0;
+  function back() {
+    generation++;
+    if (managed()) db.discardPreview();
+    managed.set(null); images.reset(); linking.set(false); picking.set(false);
+  }
+  function manage(note:NoteInfo) {
+    guard(() => {
+      back();
+      images.info.set(read<ReturnType<typeof images.info>>(db.noteImages(note.id)));
+      managed.set(note);
+    });
+  }
+  async function switchImages(save:boolean) {
+    const note=managed(), token=generation;
+    if(!note || images.busy() || picking()) return;
+    if(!save && !linking()){linking.set(true);return;}
+    linking.set(false);
+    images.change(save,images.network());
+    try {
+      if(save && /\.pdf$/i.test(note.name)){
+        picking.set(true);
+        const [picked]=await Picker.pickFiles({multiple:false,maxSize:pdfLimit,filters:[{name:"PDF",extensions:["pdf"]}]});
+        if(token!==generation || !picked) return;
+        if(!picked.file || picked.size>pdfLimit) throw new Error(tr("原件不能超过 128 MiB"));
+        const bytes=new Uint8Array(await picked.file.arrayBuffer());
+        if(token!==generation) return;
+        db.imageOriginal(bytes);
+      }
+      images.prepare(() => {
+        read(db.commitImages());
+        host.refreshImages();
+        manage(note);
+      });
+    } catch(e) {if(token===generation) images.error.set(reason(e));}
+    finally {if(token===generation) picking.set(false);}
+  }
   const filteredNotes = computed(() => {
     const type = noteFilter();
     const text = noteQuery().trim().toLowerCase();
@@ -29,6 +74,7 @@ export function createNotes(db: Notebook, host: {
   const selection = createSelection(ids);
   const checkedNotes = selection.checked;
   function clear() {
+    back();
     deleting.set([]);
     imports.set([]);
     checkedNotes.set(new Set());
@@ -58,6 +104,7 @@ export function createNotes(db: Notebook, host: {
     });
   }
   return {
+    images,managed,linking,picking,manage,back,switchImages,
     clear,
     open: openNotes, imports, query: noteQuery, filter: noteFilter, filtered: filteredNotes,
     checked: checkedNotes, select: selection.toggle, deleting, remove: deleteNotes,

@@ -3,7 +3,7 @@ import { List, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
-import { Button, hint, row, palette } from "./Ui";
+import { Button, HeadingLevel, hint, row, palette } from "./Ui";
 
 type Folder = ReturnType<typeof createReader>["folder"];
 const button = () => ({ borderRadius: 7, paddingHorizontal: 13, height: 36, cursor: "pointer",
@@ -28,6 +28,7 @@ export function FolderPanel(p: { folder: Folder }) {
       ) : !f.scan() ? (
         <View style={{ flex: 1, gap: 12 }}>
           <Text style={hint()}>{tr("包含子目录中的 Markdown 和 TXT 文件。不会修改原文件，也不会自动删除失联笔记。")}</Text>
+          <HeadingLevel markdownLevel={f.markdownLevel} selectLevel={f.selectLevel}/>
           <View testID="folder-browse" role="button" onPress={() => f.start("")}
             style={{ ...button(), height: 44, backgroundColor: palette().fill }}>
             <Text style={{ color: "#fff", fontSize: 15, fontWeight: "600" }}>{tr("选择本地文件夹")}</Text>

@@ -1,7 +1,9 @@
 import type { Card } from "../../reader";
 
 type Location = { page: number; part: number; total: number };
-type Run = { kind: "title" | "heading" | "code" | "body"; text: string };
+type Run = { kind: "title" | "heading" | "code" | "body" | "table" | "item"; text: string; bullet?:string };
+const listItem = /^\s*([•●○▪◦‣◆·]|[-*+]\s|\d{1,3}[.)、](?!\d)|[（(]\d{1,3}[)）])\s*(\S.*)$/;
+const joinWrap = (a:string,b:string) => /[A-Za-z0-9]$/.test(a) && /^[A-Za-z0-9]/.test(b) ? " " : "";
 type PdfCard = Pick<Card, "id" | "name" | "trail" | "dismissed" | "rss">;
 
 function location(trail: string): Location | undefined {
@@ -156,7 +158,8 @@ export function pdfRuns(text: string, title: string, chapter = false) {
     if (!line.trim() && last && !inside) {
       // The separator already in the source belongs to the preceding run.
       // Keep empty lines in a single selectable code block, even at EOF.
-      last.text += "\n";
+      if (last.kind !== "item" && last.kind !== "table" &&
+        (last.kind !== "body" || !lines[i+1]?.startsWith("　"))) last.text += "\n";
       continue;
     }
     const previous = lines[i - 1] ?? "";
@@ -164,10 +167,28 @@ export function pdfRuns(text: string, title: string, chapter = false) {
       && ((line.length < 20 && lines[i + 1]?.startsWith("    "))
         || (/^[一-龥，。、；：！？]/.test(line) && /[一-龥，、]$/.test(previous.trimEnd())
           && previous.trim().length >= 12));
+    const cells = line.split("\t");
+    if (!inside && !match && !line.startsWith("    ") && cells.length>=2 && cells.length<=12) {
+      if(last?.kind==="table" && previous.trim() && last.text.split("\n",1)[0].split("\t").length===cells.length)
+        last.text+="\n"+line;
+      else runs.push({kind:"table",text:line});
+      continue;
+    }
+    const item = !inside && !match && !line.startsWith("    ") && listItem.exec(line);
+    if (item) {
+      runs.push({kind:"item",bullet:item[1].trim(),text:item[2]});
+      continue;
+    }
     const kind = inside || wrapped || line.startsWith("    ") ? "code"
       : match ? match[1] === "#" ? "title" : "heading" : "body";
     const content = match ? match[2] : kind === "code" ? line.replace(/^    /, "") : line;
-    if (last && last.kind === kind && (kind === "body" || kind === "code")) last.text += "\n" + content;
+    if (kind==="body" && content.startsWith("　")) runs.push({kind,text:content});
+    else if (kind==="body" && last && (last.kind==="body" || last.kind==="item") &&
+      previous.trim() && !last.text.endsWith("\n") && !/^\s/.test(content) && unfinished(previous) &&
+      (last.kind==="item" || previous.trim().length>=20 || last.text.startsWith("　"))) {
+      last.text+=joinWrap(last.text,content)+content;
+    }
+    else if (last && last.kind === kind && (kind === "body" || kind === "code")) last.text += "\n" + content;
     else runs.push({ kind, text: content });
   }
   return runs;

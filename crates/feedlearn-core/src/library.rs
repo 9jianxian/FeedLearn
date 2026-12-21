@@ -22,6 +22,7 @@ pub struct Library(
     Connection,
     std::cell::RefCell<Option<Draft>>,
     std::cell::OnceCell<tempfile::TempDir>,
+    u8,
 );
 
 struct Draft {
@@ -208,6 +209,9 @@ impl Library {
 
     fn initialize(path: &Path, mut db: Connection, allow_new: bool) -> Result<Self> {
         db.busy_timeout(Duration::from_secs(3))?;
+        // TEMP tables, sorters and statement journals must work even if the
+        // Windows temp directory is inaccessible to the interactive user.
+        db.pragma_update(None, "temp_store", "MEMORY")?;
         db.pragma_update(None, "foreign_keys", true)?;
         let _: String = db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?;
@@ -263,12 +267,23 @@ impl Library {
             tx.execute_batch(include_str!("../migrations/008.sql"))?;
         }
         tx.commit()?;
-        Ok(Self(db, Default::default(), Default::default()))
+        Ok(Self(db, Default::default(), Default::default(), 1))
+    }
+
+    pub fn set_markdown_level(&mut self, level: u8) -> Result<()> {
+        if level > 6 {
+            return Err(Error::InvalidDecision);
+        }
+        if self.3 != level {
+            self.discard_preview();
+            self.3 = level;
+        }
+        Ok(())
     }
 
     pub fn preview(&self, name: &str, content: &str) -> Result<Preview> {
         self.discard_preview();
-        let sections = parse(name, content)?;
+        let sections = crate::parse::with_level(name, content, self.3)?;
         *self.1.borrow_mut() = Some(Draft {
             name: name.into(),
             text: content.into(),
@@ -343,7 +358,7 @@ impl Library {
         {
             return Ok(draft.sections.clone());
         }
-        Ok(parse(name, text)?.into())
+        Ok(crate::parse::with_level(name, text, self.3)?.into())
     }
 
     pub fn discard_preview(&self) {
@@ -479,7 +494,11 @@ impl Library {
                     .ok_or(Error::Stale)?;
                 (draft.sections, draft.partial_pdf, draft.pdf_rules)
             } else {
-                (parse(name, content)?.into(), false, None)
+                (
+                    crate::parse::with_level(name, content, self.3)?.into(),
+                    false,
+                    None,
+                )
             };
         let tx = self.0.transaction()?;
         let (doc_id, existing) = match document(&tx, name)? {

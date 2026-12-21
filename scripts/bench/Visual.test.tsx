@@ -291,6 +291,9 @@ test("visual stress screenshots", async () => {
   expect(app.texts()).not.toContain("3. Practice");
   expect(app.texts()).toContain("4. Next section");
   expect(app.texts()).toContain("Spaced repetition");
+  expect(app.texts()).toContain("Read the summary");
+  expect(app.texts()).toContain("Revisit key ideas");
+  expect(app.texts()).toContain("Tomorrow");
   expect(app.texts().some(s => s.includes("and continue on the next."))).toBe(false);
   await app.screenshot(shots + "windows-pdf-chapter-title.png");
   await app.setViewport(1120, 800);

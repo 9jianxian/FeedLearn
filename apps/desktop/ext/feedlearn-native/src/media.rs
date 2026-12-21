@@ -37,6 +37,8 @@ pub fn render(src: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
 type Batch = JoinHandle<Result<Option<(tempfile::TempDir, HashMap<String, String>)>, String>>;
 #[derive(Default)]
 pub(super) struct Import {
+    pub managed: Option<feedlearn_core::media::NoteImages>,
+    pub original: Option<Arc<Vec<u8>>>,
     pub plan: Plan,
     staged: Option<tempfile::TempDir>,
     sources: BTreeSet<String>,
@@ -50,6 +52,28 @@ impl Drop for Import {
 }
 
 impl Import {
+    pub fn manage(&mut self, db: &Library, id: i64) -> Result<Value, String> {
+        *self = Self::default();
+        let note = db.note_images(id).map_err(|e| e.to_string())?;
+        self.sources.extend(
+            note.entries
+                .iter()
+                .flat_map(|(_, keys)| keys.iter().cloned()),
+        );
+        let hosts: BTreeSet<_> = self
+            .sources
+            .iter()
+            .filter_map(|s| {
+                feedlearn_core::feeds::feed_url(s)
+                    .ok()?
+                    .host_str()
+                    .map(str::to_owned)
+            })
+            .collect();
+        let info = json!({"count":self.sources.len(),"hosts":hosts,"saved":note.saved.len(),"save":db.saves_images(&note.name).map_err(|e|e.to_string())?});
+        self.managed = Some(note);
+        Ok(info)
+    }
     pub fn preview(&mut self, db: &Library, name: &str, pdf: &Session) -> Result<Value, String> {
         *self = Self::default();
         let name_lower = name.to_ascii_lowercase();
@@ -93,7 +117,20 @@ impl Import {
         }
         let store = db.store().map_err(|e| e.to_string())?;
         self.staged = None;
-        let bytes = pdf.bytes.clone();
+        let bytes = self.original.take().unwrap_or_else(|| pdf.bytes.clone());
+        let folder = self
+            .managed
+            .as_ref()
+            .and_then(|m| m.entries.first())
+            .map(|(id, _)| db.picture_root(*id))
+            .transpose()
+            .map_err(|e| e.to_string())?
+            .flatten();
+        let existing = self
+            .managed
+            .as_ref()
+            .map(|m| m.saved.clone())
+            .unwrap_or_default();
         let sources = self.sources.clone();
         let cancel = self.cancel.clone();
         self.worker = Some(
@@ -120,6 +157,10 @@ impl Import {
                         Ok(())
                     };
                     if sources.iter().any(|s| s.starts_with("pdf:")) {
+                        let hash = digest(&bytes);
+                        if sources.iter().any(|s| crop(s).is_none_or(|v| v.0 != hash)) {
+                            return Err("原件版本不符，请重新关联或更新笔记".into());
+                        }
                         #[cfg(windows)]
                         {
                             let mut problem = None;
@@ -147,12 +188,16 @@ impl Import {
                             }
                         }
                     } else {
-                        let mut root = None;
+                        let mut root = folder.as_ref().map(|f| f.0.clone());
                         for src in &sources {
                             if cancel.load(Ordering::Relaxed) {
                                 return Ok(None);
                             }
-                            if feedlearn_core::feeds::feed_url(src).is_ok() {
+                            if let Some(hash) = existing.get(src)
+                                && let Ok(data) = store.read(hash)
+                            {
+                                keep(src, data)?;
+                            } else if feedlearn_core::feeds::feed_url(src).is_ok() {
                                 let data = store
                                     .cached(src)
                                     .or_else(|| remote.then(|| download(src)).and_then(Result::ok));
@@ -170,7 +215,9 @@ impl Import {
                                 }
                                 if let Ok(data) = pictures::local_bytes(
                                     root.as_ref().unwrap(),
-                                    std::path::Path::new(""),
+                                    folder
+                                        .as_ref()
+                                        .map_or(std::path::Path::new(""), |f| f.1.as_path()),
                                     src,
                                 ) && metadata(&data).is_ok()
                                 {

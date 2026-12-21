@@ -21,6 +21,15 @@ pub struct Figure {
     pub alt: String,
 }
 
+#[derive(Debug, PartialEq)]
+pub struct NoteImages {
+    doc: i64,
+    revision: i64,
+    pub name: String,
+    pub entries: Vec<(i64, Vec<String>)>,
+    pub saved: HashMap<String, String>,
+}
+
 #[derive(Default)]
 pub struct Plan {
     pub figures: HashMap<usize, Vec<Figure>>,
@@ -143,6 +152,74 @@ pub fn update_copies(
 }
 
 impl Library {
+    pub fn note_images(&self, doc: i64) -> Result<NoteImages> {
+        let (name,revision):(String,i64)=self.0.query_row("SELECT name,revision FROM document WHERE id=? AND sample=0 AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=document.id)",[doc],|r| Ok((r.get(0)?,r.get(1)?)))?;
+        let mut stmt = self
+            .0
+            .prepare("SELECT id FROM card WHERE document_id=? AND archived=0 ORDER BY position")?;
+        let mut entries = Vec::new();
+        let mut saved = HashMap::new();
+        for id in stmt.query_map([doc], |r| r.get::<_, i64>(0))? {
+            let id = id?;
+            let mut keys = Vec::new();
+            for block in self.media_blocks(id)? {
+                if let Block::Picture {
+                    src, local, host, ..
+                } = block
+                    && (local || host.is_some() || src.starts_with("pdf:"))
+                {
+                    if let Some(hash) = self.copied(id, &src)? {
+                        saved.insert(src.clone(), hash);
+                    }
+                    keys.push(src);
+                }
+            }
+            if !keys.is_empty() {
+                entries.push((id, keys));
+            }
+        }
+        Ok(NoteImages {
+            doc,
+            revision,
+            name,
+            entries,
+            saved,
+        })
+    }
+
+    pub fn switch_note_images(
+        &mut self,
+        before: &NoteImages,
+        save: bool,
+        copies: &HashMap<String, String>,
+    ) -> Result<()> {
+        if before.entries.is_empty() {
+            return Err(Error::InvalidDecision);
+        }
+        let tx = self.0.unchecked_transaction()?;
+        if self.note_images(before.doc)? != *before {
+            return Err(Error::Stale);
+        }
+        if save {
+            let store = self.store()?;
+            let mut verified = HashSet::new();
+            for src in before.entries.iter().flat_map(|(_, keys)| keys) {
+                let key = copies.get(src).ok_or(Error::Incomplete)?;
+                if verified.insert(key) {
+                    store.read(key)?;
+                }
+            }
+            tx.execute("INSERT OR IGNORE INTO picture_mode VALUES(?)", [before.doc])?;
+        } else {
+            tx.execute("DELETE FROM picture_mode WHERE document_id=?", [before.doc])?;
+        }
+        for (id, keys) in &before.entries {
+            update_copies(&tx, *id, keys, save, copies)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn has_figures(&self, id: i64) -> Result<bool> {
         Ok(self
             .0

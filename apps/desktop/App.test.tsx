@@ -260,6 +260,24 @@ test("invalid imports show clear messages and keep the library", async () => {
   }
 });
 // NSH's onPick is headless-only. A Windows target opens a real system dialog.
+test("Markdown title preview preserves the introduction and supports H1 to H3", async () => {
+  const app = await open("./App.tsx", {width:1120,height:800});
+  const data = new TextEncoder().encode("# Handbook\nIntroduction\n## Tools\nTools overview\n### Editor\nInstall");
+  app.onPick(()=>[{name:"handbook.md",data}]);
+  await app.press("id:import");
+  await app.waitFor("handbook.md  ·  2 张卡片");
+  await app.press("id:heading-1");
+  await app.waitFor("handbook.md  ·  3 张卡片");
+  await app.press("id:heading-3");
+  await app.waitFor("handbook.md  ·  1 张卡片");
+  await app.press("id:save");
+  await app.waitFor("Editor");
+  await app.press("id:detail");
+  await app.waitFor("Introduction");
+  expect(app.texts()).toContain("Tools overview");
+  expect(app.texts()).toContain("Install");
+});
+
 test("import a local note", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
   let note = "# 新的知识\n第一段\n## 第二节\n第二段";
@@ -272,6 +290,7 @@ test("import a local note", async () => {
   expect(app.texts()).not.toContain("新的知识");
   await app.press("导入笔记");
   await app.wait(350);
+  await app.press("id:heading-1");
   await app.press("确认导入");
   await app.waitFor("新的知识");
   await app.wait(350);
@@ -719,6 +738,17 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.press("id:detail");
   await app.waitFor("id:zoom-0");
   expect(app.shows("id:pdf-locate")).toBe(true);
+  await app.press("id:close");
+  await app.press("id:notes");
+  await app.waitFor("id:note-images-0");
+  await app.press("id:note-images-0");
+  await app.waitFor("已保存 1 / 1 张");
+  await app.press("id:images-link");
+  await app.waitFor("确认改用原件");
+  await app.press("id:images-link");
+  await app.waitFor("已保存 0 / 1 张");
+  await app.press("id:images-copy");
+  await app.waitFor("已保存 1 / 1 张");
 });
 
 test("PDF link preferences are isolated and forget removed files", async () => {
