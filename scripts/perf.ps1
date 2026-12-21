@@ -74,8 +74,8 @@ $picker = if ($scenario -eq 'Visual') {
       "BT /F 18 Tf 48 488 Td (2. Check your notes) Tj ET " +
       "BT /F 14 Tf 48 458 Td (Compare your answer with the original page.) Tj ET " +
       "BT /F 20 Tf 48 402 Td (3. Practice) Tj ET BT /F 14 Tf 48 370 Td 24 TL (''') Tj T* (Begin on this page) Tj ET",
-      "BT /F 14 Tf 48 730 Td 24 TL (and continue on the next.) Tj T* (''') Tj T* /F 22 Tf (4. Next section) Tj ET", "BT /F 12 Tf (Spaced repetition) Tj ET",
-    ]);
+      "BT /F 14 Tf 48 730 Td 24 TL (and continue on the next.) Tj T* (''') Tj T* /F 22 Tf (4. Next section) Tj T* /F 14 Tf (Spaced repetition) Tj ET",
+    ], ["3. Practice", "4. Next section"]);
     reader.original.remember("学习方法讲义.pdf", new File([data], "学习方法讲义.pdf"));
     reader.pdf.start("学习方法讲义.pdf", data);
   };
@@ -123,7 +123,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 51';Windows='windows 500';Update='update 10000'}[$scenario]
+$marker = @{Walk='walk 6000';Visual='visual 52';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -131,7 +131,7 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 51) { throw "Expected 51 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 52) { throw "Expected 52 screenshots, found $($shots.Count)" }
 } elseif ($scenario -eq 'Walk') {
     $rows = @(foreach ($line in $log) {
         if ($line -match 'WALK (\{.*\})') {

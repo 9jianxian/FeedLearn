@@ -53,6 +53,35 @@ function unfinished(line: string) {
     && (/[一-龥，、,‐-]$/.test(text) || text.length >= 35 || line.startsWith("    "));
 }
 
+// Earlier imports saved the first 40 characters of every fragment as its
+// title. Only repair that exact pattern, without rewriting library records.
+export function pdfReadingTitle(cards: PdfCard[], card: PdfCard & { title: string; summary: string },
+  readBody: (id: number) => string) {
+  const first = card.summary.split("\n", 1)[0];
+  let pos = location(card.trail);
+  if (!pos || !first || isHeading(first) || (pos.page === 1 && pos.part === 1)
+    || Array.from(first.trimStart()).slice(0, 40).join("") !== card.title) return card.title;
+  let index = cards.findIndex(c => c.id === card.id);
+  for (let step = 0; step < 8 && index > 0; step++) {
+    const prev = cards[--index];
+    const before = location(prev.trail);
+    if (!before || prev.name !== card.name || prev.rss || prev.dismissed || !consecutive(before, pos)) break;
+    let lines: string[];
+    try {
+      lines = readBody(prev.id).split("\n");
+    } catch {
+      break;
+    }
+    if (before.page !== pos.page && !openFence(lines) && !unfinished(lines[lines.length - 1])
+      && !(step === 0 && leadingFence(card.summary.split("\n")))) break;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (isHeading(lines[i])) return heading.exec(lines[i])?.[2] ?? lines[i].trim();
+    }
+    pos = before;
+  }
+  return card.title;
+}
+
 // Only the displayed text is joined. The database, original-page verification,
 // marks and navigation continue to refer to the individual physical cards.
 export function pdfSection(cards: PdfCard[], card: PdfCard, body: string,

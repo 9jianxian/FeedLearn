@@ -615,7 +615,7 @@ test("PDF section continues across pages without including the next heading", as
   const data = samplePdf([
     "BT /F 22 Tf 50 730 Td (5.1 Layout) Tj 26 TL /F 12 Tf T* (''') Tj T* (The first part) Tj ET",
     "BT /F 12 Tf 50 730 Td 26 TL (continues here.) Tj T* (''') Tj T* /F 20 Tf (5.2 Another section) Tj T* /F 12 Tf (Separate text) Tj ET",
-  ]);
+  ], ["5.1 Layout", "5.2 Another section"]);
   app.onPick(() => [{ name: "Across.pdf", data }]);
   await app.press("id:import");
   await app.waitFor("确认导入");
@@ -639,4 +639,10 @@ test("PDF section continues across pages without including the next heading", as
   expect(app.texts()).toContain("5.1 Layout");
   await app.press("id:next");
   expect(app.texts().some(t => t.includes("Separate text"))).toBe(true);
+  expect(app.texts()).toContain("5.1 Layout");
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  expect(app.texts()).toContain("5.1 Layout");
+  expect(app.texts()).toContain("5.2 Another section");
+  expect(app.texts().some(t => t.includes("continues here."))).toBe(true);
 });

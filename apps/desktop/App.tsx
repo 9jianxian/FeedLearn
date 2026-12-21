@@ -274,7 +274,7 @@ function Reader(p: { device: DeviceSettings }) {
           <View style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: 960,
             paddingHorizontal: compact() ? 18 : 38, paddingVertical: compact() ? 14 : 26, gap: 12 }}>
             {r.original.url() || r.original.busy() ? null : <Text style={{ color: palette().ink, fontSize: compact() ? 20 : 26, lineHeight: compact() ? 27 : 35,
-              fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.current()?.title}</Text>}
+              fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.readingTitle()}</Text>}
             <DetailPanel r={r} compact={compact} />
           </View>
         </View>

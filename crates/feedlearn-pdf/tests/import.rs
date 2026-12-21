@@ -342,3 +342,89 @@ fn markdown_export_reassembles_mixed_fonts_and_styles_in_visual_order() {
     assert!(source.contains(1, "一、\nWindows\n系统\n2. Notes\nlet x = 1;\n1. Files"));
     assert!(!source.contains(1, "unrelated text"));
 }
+
+#[test]
+fn outline_titles_follow_the_section_at_each_card_start() {
+    let second = format!(
+        "BT /F 12 Tf 40 730 Td 24 TL (continued from the first page.) Tj T* /F 20 Tf (5.2 Structure) Tj T* /F 12 Tf ({}) Tj T* /F 20 Tf (5.3 Example) Tj T* /F 12 Tf ({}) Tj ET",
+        "a".repeat(310),
+        "b".repeat(320)
+    );
+    let mut doc = Document::load_mem(&pdf(&[
+        "BT /F 12 Tf 40 730 Td (5.1 Basics) Tj 24 TL T* (Intro text) Tj ET",
+        &second,
+        "BT /F 12 Tf (more examples) Tj ET",
+    ]))
+    .unwrap();
+    let pages = doc.get_pages();
+    let root = doc.new_object_id();
+    let mut next = None;
+    for (page, title) in [(2, "5.3 Example"), (2, "5.2 Structure"), (1, "5.1 Basics")] {
+        let mut item = dictionary! {
+            "Title" => Object::string_literal(title),
+            "Parent" => root, "Dest" => vec![Object::Reference(pages[&page]), Object::Name(b"Fit".to_vec())],
+        };
+        if let Some(id) = next {
+            item.set("Next", Object::Reference(id));
+        }
+        next = Some(doc.add_object(item));
+    }
+    doc.objects
+        .insert(root, dictionary! {"First" => next.unwrap()}.into());
+    doc.catalog_mut().unwrap().set("Outlines", root);
+    let mut bytes = vec![];
+    doc.save_to(&mut bytes).unwrap();
+    let src = Source::load(&bytes).unwrap();
+    assert_eq!(src.chapters().len(), 3);
+    let mut rules = PdfRules {
+        length: 300,
+        sentences: false,
+        ..PdfRules::default()
+    };
+    let cancel = AtomicBool::new(false);
+    let result = src.extract(&rules, &cancel, |_, _| {}).unwrap();
+    let titles = |r: &Extraction| {
+        r.sections
+            .iter()
+            .map(|s| s.title.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        titles(&result),
+        [
+            "5.1 Basics",
+            "5.1 Basics",
+            "5.2 Structure",
+            "5.3 Example",
+            "5.3 Example"
+        ]
+    );
+    assert!(result.sections[1].body.starts_with("continued from"));
+    assert!(src.contains(2, &result.sections[1].body));
+    rules.pages = "2".into();
+    let selected = src.extract(&rules, &cancel, |_, _| {}).unwrap();
+    assert_eq!(
+        titles(&selected),
+        ["5.1 Basics", "5.2 Structure", "5.3 Example"]
+    );
+
+    // Simulate the older first-line title and reimport the same physical cards.
+    let mut legacy = src.extract(&rules, &cancel, |_, _| {}).unwrap().sections;
+    legacy[0].title = "continued from the first page.".into();
+    let mut db = Library::open(":memory:").unwrap();
+    db.preview_pdf(NAME, legacy, false).unwrap();
+    let id = db.import(NAME, "", 0).unwrap();
+    db.mark(id, Action::Favorite, true).unwrap();
+    let plan = db.preview_pdf(NAME, selected.sections, false).unwrap();
+    assert_eq!(plan.counts.to_archive, 0);
+    assert_eq!(db.import(NAME, "", 1).unwrap(), id);
+    let card = db
+        .shelf()
+        .unwrap()
+        .cards
+        .into_iter()
+        .find(|c| c.id == id)
+        .unwrap();
+    assert_eq!(card.title, "5.1 Basics");
+    assert!(card.favorite);
+}

@@ -137,6 +137,7 @@ impl Source {
             columns: vec![],
         };
         report(0, total);
+        let outline = self.chapters();
         let mut remaining = TEXT_LIMIT;
         for (i, number) in selected.into_iter().enumerate() {
             check()?;
@@ -148,7 +149,8 @@ impl Source {
                     if columns {
                         result.columns.push(number);
                     }
-                    split(&mut result.sections, number, &body, rules)?;
+                    let titles = chapters::titles(&outline, number, &body);
+                    split(&mut result.sections, number, &body, rules, &titles)?;
                 }
                 Err(()) => result.failed.push(number),
             }
@@ -173,8 +175,10 @@ fn split(
     page: usize,
     mut rest: &str,
     rules: &PdfRules,
+    titles: &[(usize, &str)],
 ) -> Result<(), &'static str> {
     let first = out.len();
+    let page_len = rest.len();
     while !rest.is_empty() {
         if out.len() >= MAX_CARDS {
             return Err(LARGE);
@@ -195,14 +199,10 @@ fn split(
         }
         let body = rest[..end].trim_end();
         let first_line = body.lines().next().unwrap_or("");
-        let title = first_line
-            .strip_prefix("# ")
-            .and_then(|s| s.strip_suffix(" #"))
-            .or_else(|| {
-                first_line
-                    .strip_prefix("## ")
-                    .and_then(|s| s.strip_suffix(" ##"))
-            })
+        let offset = page_len - rest.len();
+        let active = titles.partition_point(|(start, _)| *start <= offset);
+        let title = chapters::marked_heading(first_line)
+            .or_else(|| titles[..active].last().map(|(_, name)| *name))
             .unwrap_or(first_line)
             .trim_start()
             .chars()

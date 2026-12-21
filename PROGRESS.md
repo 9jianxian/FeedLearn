@@ -1,6 +1,11 @@
 # FeedLearn 开发进度
 
-**当前版本**　0.8.4 Windows 开发预览，构建号 24。**文档版本**　3.0。**数据库版本**　7。
+**当前版本**　0.8.5 Windows 开发预览，构建号 25。**文档版本**　3.0。**数据库版本**　7。
+
+## v0.8.5 交接
+
+- [M8-06](docs/tasks/M8/README.md) 有目录的 PDF 按书签及正文标题位置推断卡片所在章节。页首续文沿用前一节，页中出现的下一节不会提前覆盖页首标题。切分与原页校验不变。
+- 旧库不自动重写标题。卡片和全文尝试从前文中恢复小节名，搜索索引与存储标题可通过重新导入同名 PDF 更新。无目录、标题与原文不一致、缺页时仍可能需要核对。
 
 ## v0.8.4 交接
 
@@ -46,23 +51,23 @@
 
 ## 本地便携包
 
-本轮交付日志在 `.tools/verify/20261221-070206-863/`。91 项 Rust、42 项桌面无头、4 项 Windows 交互、清理机制、6000 次翻页、500 次预加载按键、万卡更新及 51 张截图检查通过。核对了 PDF 卡片与全文的标题和页码范围、两页文字共用代码框及原页定位。精简版编译中断后，复用前述结果，单独完成双包构建和启动验证，见 `package-resume.log`、`smoke.log`。
+本轮交付日志在 `.tools/verify/20261221-150131-221/`。92 项 Rust、43 项桌面无头、4 项 Windows 交互、清理机制、6000 次翻页、500 次预加载按键、万卡更新及 52 张截图检查通过。使用合成文档核对了续页大标题、页中下一节标题、同页多段、只选第 2 页及旧卡重导保留收藏。未使用用户原始文档。常规启动检查因 FeedLearn 已运行而停止，改用 `smoke.ps1 -IsolatedId` 验证解压副本的六种启动场景，详见 `smoke-isolated.log`。未验证正式应用 ID 的单实例行为。
 
 两个包均单独解压，用合成资料核对全新启动、旧库迁移和自选路径重开，检查资源、版本、数据库完整性和原库哈希。测试窗口隐藏时由脚本停止对应进程，未验证手动退出。真实 WebDAV 服务、实体触控板、高 DPI 和干净机器仍需现场验证。
 
 | release/ 下的文件 | ZIP | 解压后 | EXE | SHA256 |
 | --- | ---: | ---: | ---: | --- |
-| FeedLearn-0.8.4-windows.zip | 38.00 MiB | 91.20 MiB | 69.46 MiB | `720B7BD7287F72A031B57EE4AFBEC6BCA88A1952C9852ABCFA19480AD1149B75` |
-| FeedLearn-0.8.4-windows-compact.zip | 11.60 MiB | 23.05 MiB | 22.75 MiB | `3ABF178837EE1FDF37722F9B00D13490DC9551D753A7CCD8A215F1FB5D76498F` |
+| FeedLearn-0.8.5-windows.zip | 38.00 MiB | 91.21 MiB | 69.48 MiB | `9A842B810B91AB2F5A9C812F29D276DA5954294BA85856AB411E728DF1F68620` |
+| FeedLearn-0.8.5-windows-compact.zip | 11.60 MiB | 23.05 MiB | 22.76 MiB | `FB486C9D804259190AFA9B3483D2666C8F76A0B08CB50713E6BCC5CA59CFA7EE` |
 
-精简包为实验性构建。两个包均未签名，未上传。本轮仅构建便携包。启动测试后回收了 92.81 MiB 解压副本。
+精简包为实验性构建。两个包均未签名，未上传。本轮仅构建便携包。启动测试完成后自动轮换测试产物。
 
 ## 接手方式
 
 1. `git status --short --branch`、`git log -5 --oneline`，先读本文件、[开发约定](AGENTS.md)、[任务清单](docs/tasks/README.md)。
 2. 文档/脚本用 `.\scripts\verify.ps1 quick`；Rust 用 `.\scripts\verify.ps1 core`；桌面用 `.\scripts\verify.ps1 ui`（可加 `-Filter`）；交付用 `.\scripts\verify.ps1 release`（包含 full）。成功只回传计数与结论，完整日志在 `.tools/verify/<时间>/`。
 3. 合成数据、原始日志和截图在 `.tools/bench*` / `.tools/verify`，不得提交；不要使用真实用户库做故障注入。`scripts/perf.ps1 -Update` 可重跑万张更新测量；`-Visual` 需要合成 visual 档位并人工查看 `shots/`。
-4. [任务清单](docs/tasks/README.md)中 M8-01 至 M8-05 已实现，后续版本范围待定。
+4. [任务清单](docs/tasks/README.md)中 M8-01 至 M8-06 已实现，后续版本范围待定。
 
 ## 已保留的历史成果
 

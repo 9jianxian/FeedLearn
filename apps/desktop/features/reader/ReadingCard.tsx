@@ -133,7 +133,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                   numberOfLines: 2,
                 }}
               >
-                {r.current()?.title}
+                {r.readingTitle()}
               </Text>
             </View>
           </View>

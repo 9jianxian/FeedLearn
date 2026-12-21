@@ -1,7 +1,7 @@
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
 import { createPictures } from "./features/reader/pictures";
-import { pdfSection } from "./features/reader/pdfFlow";
+import { pdfReadingTitle, pdfSection } from "./features/reader/pdfFlow";
 import { createOriginal } from "./features/reader/original";
 import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
 import { createTask } from "./features/task";
@@ -213,6 +213,11 @@ export function createReader(directory = process.dataDir ?? "") {
     if (!card || card.summary) return card;
     const summary = summaries().byId.get(card.id);
     return summary === undefined ? card : { ...card, summary };
+  });
+  const readingTitle = computed(() => {
+    const card = current();
+    if (!card?.summary || card.rss || !/\.pdf$/i.test(card.name)) return card?.title ?? "";
+    return pdfReadingTitle(cards(), card, id => read<string>(db.detail(id)));
   });
   const pdfDetail = signal<ReturnType<typeof pdfSection> | null>(null);
   const showContinuation = signal(true);
@@ -1064,7 +1069,7 @@ export function createReader(directory = process.dataDir ?? "") {
     close,
     pick,
     previewNote,
-    pdf, editPdf, returnPdf, original, pdfRange, pdfSummary, pdfDetail, showContinuation, pictures, sequence, sequential, quota, editQuota, saveQuota,
+    pdf, editPdf, returnPdf, original, readingTitle, pdfRange, pdfSummary, pdfDetail, showContinuation, pictures, sequence, sequential, quota, editQuota, saveQuota,
     save,
     transfer,
     shuffle,

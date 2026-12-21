@@ -79,3 +79,61 @@ pub(super) fn outline(doc: &Document, ids: &[ObjectId]) -> Vec<(usize, usize, St
     }
     entries
 }
+
+pub(super) fn marked_heading(line: &str) -> Option<&str> {
+    line.strip_prefix("# ")
+        .and_then(|s| s.strip_suffix(" #"))
+        .or_else(|| line.strip_prefix("## ").and_then(|s| s.strip_suffix(" ##")))
+}
+
+fn normalized(title: &str) -> String {
+    title.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+// A bookmark destination gives a physical page, not necessarily its first line.
+// Keep byte offsets in the original text so title changes never recut cards.
+pub(super) fn titles<'a>(
+    outline: &'a [(usize, usize, String)],
+    page: usize,
+    body: &'a str,
+) -> Vec<(usize, &'a str)> {
+    if outline.is_empty() {
+        return Vec::new();
+    }
+    let start = outline.partition_point(|entry| entry.0 < page);
+    let end = outline.partition_point(|entry| entry.0 <= page);
+    let here = &outline[start..end];
+    let previous = outline[..start].last().map(|entry| entry.2.as_str());
+    let mut matches = Vec::new();
+    let mut names: HashMap<_, _> = here
+        .iter()
+        .map(|(_, _, title)| (normalized(title), title.as_str()))
+        .collect();
+    let mut offset = 0;
+    for line in body.lines() {
+        if names.is_empty() {
+            break;
+        }
+        if line.len() <= 1024 {
+            let key = normalized(marked_heading(line).unwrap_or(line));
+            if let Some(name) = names.remove(&key) {
+                matches.push((offset, name));
+            }
+        }
+        offset += line.len() + 1;
+    }
+    if matches.first().is_none_or(|(offset, _)| *offset > 0) {
+        let first_heading = body.lines().next().and_then(marked_heading);
+        // If the next heading is lower down, the top still belongs to the
+        // preceding chapter, including when extracting just this page.
+        let fallback = if matches.is_empty() {
+            here.first().map(|entry| entry.2.as_str()).or(previous)
+        } else {
+            previous
+        };
+        if let Some(name) = first_heading.or(fallback) {
+            matches.insert(0, (0, name));
+        }
+    }
+    matches
+}

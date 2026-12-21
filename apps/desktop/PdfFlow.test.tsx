@@ -1,5 +1,5 @@
 import { test, expect } from "nsh/test";
-import { pdfRuns, pdfSection } from "./features/reader/pdfFlow";
+import { pdfReadingTitle, pdfRuns, pdfSection } from "./features/reader/pdfFlow";
 
 function page(id: number, part = "") {
   return { id, name: "example.pdf", trail: "PDF · 第 " + id + " 页" + part, dismissed: false, rss: false };
@@ -36,4 +36,16 @@ test("PDF limits joins to adjacent visible parts of the same document", async ()
   expect(joined.last).toBe(2);
   expect(pdfSection(parts, parts[0], "句子未", () => "完整。", 4).text).toBe("句子未完");
   expect(pdfRuns("# Literal", "")[0].text).toBe("# Literal");
+});
+
+test("PDF legacy continuation titles follow the last real heading without replacing saved chapters", async () => {
+  const second = { ...page(2, " · 1/2"), title: "置与示例", summary: "置与示例\n    ’’’\n## 5.2 下一节 ##\n片段" };
+  const third = { ...page(2, " · 2/2"), id: 3, title: "后续内容", summary: "后续内容" };
+  const cards = [page(1), second, third];
+  const body = (id: number) => id === 1 ? "# 5 目录 #\n## 5.1 本节 ##\n    '''\n    第一段配" : second.summary;
+  expect(pdfReadingTitle(cards, second, body)).toBe("5.1 本节");
+  expect(pdfReadingTitle(cards, third, body)).toBe("5.2 下一节");
+  expect(pdfReadingTitle(cards, { ...second, title: "已有目录名" }, body)).toBe("已有目录名");
+  expect(pdfReadingTitle([{ ...page(1), dismissed: true }, second], second, body)).toBe(second.title);
+  expect(pdfReadingTitle(cards, { ...second, summary: "## 5.2 下一节 ##", title: "5.2 下一节" }, body)).toBe("5.2 下一节");
 });

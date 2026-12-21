@@ -252,6 +252,18 @@ test("visual stress screenshots", async () => {
   expect(app.shows("id:pdf-image")).toBe(true);
   await app.screenshot(shots + "windows-pdf-original.png");
   await app.press("id:close");
+  await app.press("id:next");
+  await app.wait(350);
+  expect(app.texts()).toContain("3. Practice");
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  await app.wait(350);
+  expect(app.texts()).toContain("3. Practice");
+  expect(app.texts()).toContain("4. Next section");
+  expect(app.texts().some(s => s.includes("and continue on the next."))).toBe(true);
+  await app.screenshot(shots + "windows-pdf-chapter-title.png");
+  await app.press("id:close");
+  await app.press("id:prev");
   await app.wait(400);
   await app.press("混合阅读");
   await app.press("id:edit-quota");
@@ -343,5 +355,5 @@ test("visual stress screenshots", async () => {
   expect(app.shows("id:picture-1")).toBe(true);
   expect(app.texts()).toContain("example.org");
   await app.screenshot(shots + "windows-illustrated.png");
-  console.log("BENCH_OK visual 51");
+  console.log("BENCH_OK visual 52");
 }, 120000);
