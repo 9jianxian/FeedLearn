@@ -1,3 +1,4 @@
+import { PdfText } from "./PdfText";
 import { pdfTrail, tr } from "../i18n";
 import { Text, View, windowSize } from "nsh";
 import { TextView } from "nsh/base";
@@ -116,7 +117,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                 <Text
                   style={{ fontSize: 13, fontWeight: "500", flex: 1, numberOfLines: 1, color: palette().accent }}
                 >
-                  {/\.pdf$/i.test(r.current()?.name ?? "") ? pdfTrail(r.current()?.trail) + "   /   " + r.current()?.name : r.current()?.trail || r.current()?.name}
+                  {/\.pdf$/i.test(r.current()?.name ?? "") ? (r.pdfRange(r.pdfSummary()) || pdfTrail(r.current()?.trail)) + "   /   " + r.current()?.name : r.current()?.trail || r.current()?.name}
                 </Text>
                 {r.current()?.rss ? <Tag label="RSS" color={palette().warning} background={palette().warningBg} /> : null}
                 {r.mode() === "smart" ? (
@@ -145,12 +146,10 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             }}
           >
             <View testID="summary" style={{ flex: 1, overflow: "hidden" }}>
-              {r.current()?.rss || /\.(txt|pdf)$/i.test(r.current()?.name ?? "") ? (
-                <Text style={{ ...r.appearance.type(compact()), color: palette().ink }}>
-                  {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "")
-                    ? r.current()?.summary?.replace(/^(#{1,2}) (.+) \1$/gm, "$2").replace(/^    /gm, "")
-                    : r.current()?.summary}
-                </Text>
+              {r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
+                <Text style={{ ...r.appearance.type(compact()), color: palette().ink }}>{r.current()?.summary}</Text>
+              ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
+                <PdfText r={r} compact={compact} text={() => r.pdfSummary()?.text ?? ""} />
               ) : (
                 <TextView
                   markdown={r.current()?.summary ?? ""}

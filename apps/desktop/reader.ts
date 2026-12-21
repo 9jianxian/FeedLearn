@@ -1,6 +1,7 @@
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
 import { createPictures } from "./features/reader/pictures";
+import { pdfSection } from "./features/reader/pdfFlow";
 import { createOriginal } from "./features/reader/original";
 import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
 import { createTask } from "./features/task";
@@ -213,6 +214,16 @@ export function createReader(directory = process.dataDir ?? "") {
     const summary = summaries().byId.get(card.id);
     return summary === undefined ? card : { ...card, summary };
   });
+  const pdfDetail = signal<ReturnType<typeof pdfSection> | null>(null);
+  const showContinuation = signal(true);
+  const pdfRange = (section: ReturnType<typeof pdfSection> | null) =>
+    section?.first && section.last && section.first !== section.last
+      ? tr("PDF · 第 {0}–{1} 页", section.first, section.last) : "";
+  const pdfSummary = computed(() => {
+    const card = current();
+    if (!card?.summary || card.rss || !/\.pdf$/i.test(card.name)) return null;
+    return pdfSection(cards(), card, card.summary, id => read<string>(db.summary(id)), 800);
+  });
   const pictures = createPictures(db);
   const original = createOriginal(db, current);
   let pickedPdf: File | null = null;
@@ -273,6 +284,8 @@ export function createReader(directory = process.dataDir ?? "") {
     overlay.set("");
     draft.set(null);
     body.set("");
+    pdfDetail.set(null);
+    showContinuation.set(true);
     review.set(null);
     decisions.set(new Map());
     expandedReview.set(null);
@@ -440,7 +453,13 @@ export function createReader(directory = process.dataDir ?? "") {
     if (!c || overlay()) return;
     guard(() => {
       ensureSummary(c);
-      body.set(read<string>(db.detail(c.id)));
+      const text = read<string>(db.detail(c.id));
+      const isPdf = !c.rss && /\.pdf$/i.test(c.name);
+      body.set(text);
+      if (isPdf) {
+        const section = pdfSection(cards(), c, text, id => read<string>(db.detail(id)));
+        pdfDetail.set(section.text === text ? null : section);
+      }
       article.set(c.rss ? read<string | null>(db.articleLink(c.id)) : null);
       read(db.mark(c.id, "read", true));
       cards.set(
@@ -449,7 +468,7 @@ export function createReader(directory = process.dataDir ?? "") {
       selected.set(c.id);
       if (!c.rss && /\.(md|markdown)$/i.test(c.name)) pictures.prepare(c.id, body());
       overlay.set("detail");
-      if (!c.rss && /\.pdf$/i.test(c.name)) void original.show();
+      if (isPdf) void original.checkLink();
     });
   }
   const pdf = createPdf(db, guard, (name, preview, report) => {
@@ -1045,7 +1064,7 @@ export function createReader(directory = process.dataDir ?? "") {
     close,
     pick,
     previewNote,
-    pdf, editPdf, returnPdf, original, pictures, sequence, sequential, quota, editQuota, saveQuota,
+    pdf, editPdf, returnPdf, original, pdfRange, pdfSummary, pdfDetail, showContinuation, pictures, sequence, sequential, quota, editQuota, saveQuota,
     save,
     transfer,
     shuffle,

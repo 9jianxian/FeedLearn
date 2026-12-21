@@ -164,6 +164,9 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   expect(app.texts()).toContain("Second page");
   await app.press("id:detail");
   await app.wait(350);
+  expect(app.shows("id:detail-scroll")).toBe(true);
+  expect(app.shows("id:pdf-image")).toBe(false);
+  await app.press("id:pdf-original");
   await app.waitFor("id:pdf-image");
   expect(app.shows("id:pdf-text")).toBe(true);
   const page = app.layout("id:pdf-image")!;
@@ -599,7 +602,41 @@ test("PDF link preferences are isolated and forget removed files", async () => {
   await app.press("确认导入");
   await app.wait(400);
   await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  expect(app.shows("id:pdf-image")).toBe(false);
+  await app.press("id:pdf-original");
   await app.waitFor("id:pdf-image");
   expect(app.shows("id:pdf-locate")).toBe(true);
   expect(app.storage()["feedlearn.pdfLinks.v1:"]).toBe(undefined);
+});
+
+test("PDF section continues across pages without including the next heading", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const data = samplePdf([
+    "BT /F 22 Tf 50 730 Td (5.1 Layout) Tj 26 TL /F 12 Tf T* (''') Tj T* (The first part) Tj ET",
+    "BT /F 12 Tf 50 730 Td 26 TL (continues here.) Tj T* (''') Tj T* /F 20 Tf (5.2 Another section) Tj T* /F 12 Tf (Separate text) Tj ET",
+  ]);
+  app.onPick(() => [{ name: "Across.pdf", data }]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("确认导入");
+  await app.wait(350);
+  await app.press("id:detail");
+  await app.wait(450);
+  expect(app.shows("id:pdf-image")).toBe(false);
+  expect(app.texts().some(s => s.includes("The first part") && s.includes("continues here."))).toBe(true);
+  expect(app.texts().some(s => s.includes("5.2 Another section") || s.includes("Separate text"))).toBe(false);
+  expect(app.texts().some(s => s.includes("PDF · 第 1–2 页"))).toBe(true);
+  expect(app.shows("id:pdf-code-0")).toBe(true);
+  const detailColor = app.viewStyle("id:pdf-code-0")?.backgroundColor;
+  await app.press("仅看本卡");
+  expect(app.texts().some(t => t.includes("continues here."))).toBe(false);
+  await app.press("显示续文");
+  expect(app.texts().some(t => t.includes("continues here."))).toBe(true);
+  await app.press("id:close");
+  expect(app.shows("id:pdf-code-0")).toBe(true);
+  expect(app.viewStyle("id:pdf-code-0")?.backgroundColor).toBe(detailColor);
+  expect(app.texts()).toContain("5.1 Layout");
+  await app.press("id:next");
+  expect(app.texts().some(t => t.includes("Separate text"))).toBe(true);
 });

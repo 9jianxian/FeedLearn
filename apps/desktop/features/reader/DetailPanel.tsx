@@ -7,10 +7,12 @@ import type { createReader } from "../../reader";
 
 export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
   const { r, compact } = p;
+  const showJoined = () => !r.original.url() && r.showContinuation() ? r.pdfDetail() : null;
+  const pdfText = () => showJoined()?.text ?? r.body();
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
       <Text style={{ ...small(), numberOfLines: 1 }}>
-        {r.current()?.name + "   /   " + (r.current()?.rss ? tr("订阅内容") : displayTrail(r.current()) || tr("正文"))}
+        {r.current()?.name + "   /   " + (r.current()?.rss ? tr("订阅内容") : (r.pdfRange(showJoined())) || displayTrail(r.current()) || tr("正文"))}
       </Text>
       {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
         <View style={{ gap: 6 }}>
@@ -21,10 +23,14 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
               <Button id="pdf-original" label={r.original.busy() ? tr("正在渲染原页…") : tr("查看原页")}
                 press={() => void r.original.open()} disabled={r.original.busy()} />
             )}
+            {!r.original.url() && r.pdfDetail() ? (
+              <Button id="pdf-continue" label={r.showContinuation() ? tr("仅看本卡") : tr("显示续文")}
+                press={() => r.showContinuation.set(!r.showContinuation())} />
+            ) : null}
             {r.original.linked()
               ? <Button id="pdf-unlink" label={tr("取消关联")} press={() => void r.original.unlink()} disabled={r.original.busy()} />
               : <Button id="pdf-locate" label={tr("关联原件")} press={() => void r.original.open(true)} disabled={r.original.busy()} />}
-            <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : "") : tr("关联后将在本机记住原件路径")}</Text>
+            <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : tr("关联后将在本机记住原件路径")}</Text>
           </View>
           {r.original.error() ? <Text style={{ ...small(), color: palette().warning }}>{r.original.error()}</Text> : null}
         </View>
@@ -49,7 +55,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         {r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
           <Text style={{ userSelect: "text", ...r.appearance.type(compact()), color: palette().ink }}>{r.body()}</Text>
         ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
-          <PdfText r={r} compact={compact} />
+          <PdfText r={r} compact={compact} text={pdfText} />
         ) : (
           <MarkdownBody r={r} compact={compact} />
         )}

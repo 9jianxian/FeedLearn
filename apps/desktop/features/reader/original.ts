@@ -47,7 +47,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
     } catch { if (token === generation) error.set(tr("无法保存原件关联")); }
     finally { if (token === generation) busy.set(false); }
   }
-  async function show() {
+  async function checkLink() {
     const card = current();
     if (!card) return;
     const token = generation;
@@ -55,9 +55,8 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
     const path = await links.get(card.name);
     if (token !== generation || current()?.id !== card.id) return;
     linked.set(!!path);
-    if (available()) void open(false, path);
   }
-  async function open(associate = false, saved?: string) {
+  async function open(associate = false) {
     const card = current();
     if (!card || card.rss || !/\.pdf$/i.test(card.name) || busy()) return;
     clear();
@@ -71,7 +70,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
     }
     try {
       let file = cached?.name === card.name ? cached.file : null;
-      const path = associate ? "" : file ? undefined : saved ?? await links.get(name);
+      const path = associate ? "" : file ? undefined : await links.get(name);
       if (token !== generation) return;
       if (path === undefined && !file) {
         const [picked] = await Picker.pickFiles({ multiple: false, maxSize: pdfLimit,
@@ -110,6 +109,5 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       poll();
     } catch (e) { failed(e); }
   }
-  const available = () => linked() || !!cached && cached.name === current()?.name;
-  return { show, linked, unlink, available, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
+  return { checkLink, linked, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
 }
