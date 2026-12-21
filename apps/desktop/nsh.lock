@@ -3,7 +3,7 @@
   "packages": [
     {
       "name": "feedlearn-native",
-      "version": "0.9.3",
+      "version": "0.9.4",
       "path": "ext/feedlearn-native",
       "module": "feedlearn-native"
     }

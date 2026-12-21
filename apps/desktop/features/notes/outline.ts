@@ -3,6 +3,38 @@ import type { Card } from "../../reader";
 type Entry = Pick<Card, "id" | "name" | "title" | "trail" | "dismissed" | "rss">;
 export type Node = { key: string; title: string; id?: number; children: Node[] };
 
+type Source = { name: string; count: number };
+export type Folder = { path: string; title: string; children: Map<string, Folder>; files: Source[] };
+
+// Folder imports store "label [root_id]/relative/path". Keep that identity
+// for navigation, including after moving a portable library to another drive.
+export function sourceTree(sources: Source[]) {
+  const root: Folder = { path: "", title: "", children: new Map(), files: [] };
+  const labels = new Map<string, Folder>();
+  for (const file of sources) {
+    let parent = root;
+    if (/^[^/]+ \[\d+\]\//.test(file.name)) {
+      for (const part of file.name.split("/").slice(0, -1)) {
+        let folder = parent.children.get(part);
+        if (!folder) {
+          const path = parent.path ? parent.path + "/" + part : part;
+          folder = { path, title: part, children: new Map(), files: [] };
+          if (parent === root) {
+            const label = part.replace(/ \[\d+\]$/, "");
+            const prior = labels.get(label);
+            if (prior) prior.title = prior.path;
+            else { folder.title = label; labels.set(label, folder); }
+          }
+          parent.children.set(part, folder);
+        }
+        parent = folder;
+      }
+    }
+    parent.files.push(file);
+  }
+  return root;
+}
+
 export function supportsOutline(name: string) {
   return /\.(pdf|md|markdown)$/i.test(name);
 }

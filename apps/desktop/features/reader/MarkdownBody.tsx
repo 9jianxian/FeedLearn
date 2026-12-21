@@ -1,4 +1,5 @@
 import { PdfText } from "./PdfText";
+import { previewBlocks } from "./pictures";
 import { Image, Text, View } from "nsh";
 import { TextView } from "nsh/base";
 import { tr } from "../i18n";
@@ -9,7 +10,7 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
   const photos = p.r.pictures;
   const remote = () => photos.blocks().filter(b => b.host && !b.cached && !b.saved);
   const pdf = () => !p.r.current()?.rss && /\.pdf$/i.test(p.r.current()?.name ?? "");
-  const shown = () => p.preview ? photos.blocks().slice(0,3) : photos.blocks();
+  const shown = () => p.preview ? photos.blocks().slice(0,previewBlocks) : photos.blocks();
   return (
     <View style={{ gap: 12 }}>
       {!p.preview && remote().length ? (
@@ -26,6 +27,7 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
         if (block.mermaid !== undefined) {
           const diagram = () => photos.diagrams().get(index);
           if (diagram()) {
+            const url = diagram()!.url;
             return (
               <View testID={"mermaid-block-" + index} style={{ gap: 6 }}>
                 <View role="button" testID={"mermaid-" + index} accessibilityLabel={tr("Mermaid 图表")}
@@ -33,7 +35,8 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
                   style={{ alignSelf: "center", width: "100%", maxWidth: p.preview ? 260 : Math.max(320, diagram()!.width),
                     overflow: "hidden", borderRadius: 8, backgroundColor: "#ffffff",
                     borderWidth: 1, borderColor: palette().line, padding: p.preview ? 5 : 12 }}>
-                  <Image src={diagram()!.url} style={{ width: "100%", aspectRatio: diagram()!.width / diagram()!.height }} />
+                  <Image src={url} onError={() => photos.rejectDiagram(index, url)}
+                    style={{ width: "100%", aspectRatio: diagram()!.width / diagram()!.height }} />
                 </View>
               </View>
             );

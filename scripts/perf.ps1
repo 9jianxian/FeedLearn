@@ -56,9 +56,26 @@ $picker = if ($scenario -eq 'Visual') {
     $null = New-Item -ItemType Directory -Path "$dir/data/outside"
     "不可导入" | Set-Content "$dir/data/outside/不应导入.md" -Encoding utf8
     $null = New-Item -ItemType Junction -Path "$dir/data/notes/link" -Target "$dir/data/outside"
-    $null = New-Item -ItemType Directory -Path "$dir/data/illustrated"
-    Copy-Item 'docs/images/reader.png' "$dir/data/illustrated/reader.png"
-    "# Field guide`n## Illustrated notes`nLocal screenshot`n`n![FeedLearn](reader.png)`n`n![Online](https://example.org/photo.png)`n### Captions`nWrite a useful caption.`n## Notes`nKeep a list." | Set-Content "$dir/data/illustrated/gallery.md" -Encoding utf8
+    $null = New-Item -ItemType Directory -Path "$dir/data/illustrated/handbook" -Force
+    Copy-Item 'docs/images/reader.png' "$dir/data/illustrated/handbook/reader.png"
+    @'
+# Field guide
+## Illustrated notes
+Local screenshot
+
+![FeedLearn](reader.png)
+
+![Online](https://example.org/photo.png)
+### Captions
+Write a useful caption.
+## Notes
+Keep a list.
+## Reading flow
+~~~~mermaid
+flowchart LR
+  A[Collect] --> B[Read] --> C[Review]
+~~~~
+'@ | Set-Content "$dir/data/illustrated/handbook/gallery.md" -Encoding utf8
     Copy-Item "$source/pdfFixture.ts" $dir
     $fixtureImport = 'import { samplePdf } from "./pdfFixture";'
     @"
@@ -128,7 +145,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 58';Windows='windows 500';Update='update 10000'}[$scenario]
+$marker = @{Walk='walk 6000';Visual='visual 60';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -136,7 +153,21 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 58) { throw "Expected 58 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 60) { throw "Expected 60 screenshots, found $($shots.Count)" }
+    # A blank white SVG can still have a correctly laid out Image node.
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = [System.Drawing.Bitmap]::new("$dir/shots/windows-mermaid-viewer.png")
+    try {
+        $ink = $paper = 0
+        foreach ($x in ([int]($bitmap.Width * 0.44))..([int]($bitmap.Width * 0.56))) {
+            foreach ($y in ([int]($bitmap.Height * 0.49))..([int]($bitmap.Height * 0.53))) {
+                $pixel = $bitmap.GetPixel($x,$y)
+                if ($pixel.GetBrightness() -lt 0.65) { $ink++ }
+                if ($pixel.GetBrightness() -gt 0.85) { $paper++ }
+            }
+        }
+        if ($ink -lt 30 -or $paper -lt 100) { throw "Missing Mermaid drawing ($ink ink, $paper paper)" }
+    } finally { $bitmap.Dispose() }
 } elseif ($scenario -eq 'Walk') {
     $rows = @(foreach ($line in $log) {
         if ($line -match 'WALK (\{.*\})') {

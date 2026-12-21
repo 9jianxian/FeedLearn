@@ -2,7 +2,7 @@ import { createSelection } from "./features/selection";
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
 import { imageImport } from "./features/import/images";
-import { createPictures } from "./features/reader/pictures";
+import { createPictures, richMarkdown } from "./features/reader/pictures";
 import { pdfReadingTitle, pdfSection } from "./features/reader/pdfFlow";
 import { createOriginal } from "./features/reader/original";
 import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
@@ -264,10 +264,7 @@ export function createReader(directory = process.dataDir ?? "") {
   function previewPictures(card: Card) {
     const text = card.summary || summaries().byId.get(card.id) || "";
     // Feed picture offsets belong to the full article, not its independent summary.
-    const richMarkdown = /\.(md|markdown)$/i.test(card.name)
-      && (text.includes("![") || /(?:^|\n) {0,3}(?:```|~~~)\s*mermaid\b/i.test(text)
-        || /(?:^|\n) {0,3}> ?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
-    if (!card.rss && (/\.pdf$/i.test(card.name) || richMarkdown)) {
+    if (!card.rss && (/\.pdf$/i.test(card.name) || richMarkdown(card.name, text))) {
       pictures.prepare(card.id, card.name, text, true);
     } else if (pictures.blocks().length) pictures.clear();
   }

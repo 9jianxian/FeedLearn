@@ -10,6 +10,12 @@ type Size = { width: number; height: number; mime: string };
 type Photo = Size & { url: string };
 type Diagram = Size & { svg: string };
 const limit = 8 * 1024 * 1024;
+export const previewBlocks = 3;
+export function richMarkdown(doc: string, text: string) {
+  return /\.(md|markdown)$/i.test(doc) &&
+    (text.includes("![") || /(?:`{3,}|~{3,})[ \t]*mermaid\b/i.test(text)
+      || />[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
+}
 
 export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>) {
   const blocks = signal<Block[]>([]);
@@ -26,12 +32,16 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   let queue: number[] = [];
   let failedCount = 0;
   let timer: number | undefined;
+  let diagramTimer: number | undefined;
+  let diagramBytes = 0;
 
   function clear() {
     generation++;
     caching.set(false); status.set(""); queue = []; card = 0;
     diagrams.set(new Map()); diagramBusy.set(-1); diagramFailed.set(new Set()); viewer.close();
     clearTimeout(timer);
+    clearTimeout(diagramTimer);
+    diagramBytes = 0;
     db.cancelPicture();
     for (const photo of images().values()) URL.revokeObjectURL(photo.url);
     images.set(new Map());
@@ -41,10 +51,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   }
   function prepare(id: number, doc: string, text: string, summary = false) {
     clear();
-    const rich = /\.(md|markdown)$/i.test(doc)
-      && (text.includes("![") || /(?:^|\n) {0,3}(?:```|~~~)\s*mermaid\b/i.test(text)
-        || /(?:^|\n) {0,3}> ?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
-    if (!rich && !text.includes("![") && !db.hasFigures(id)) {
+    if (!richMarkdown(doc, text) && !text.includes("![") && !db.hasFigures(id)) {
       if (!summary) blocks.set([{text}]);
       return;
     }
@@ -55,19 +62,26 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
     blocks.set(items);
     queue = items.map((b,i) => b.saved || b.cached || b.pdf ? i : -1).filter(i => i >= 0).slice(0, summary ? 1 : 8);
     if (queue.length) advance();
-    nextDiagram(generation, summary ? 3 : 32);
+    nextDiagram(generation, 0, summary ? Math.min(items.length, previewBlocks) : items.length);
   }
-  function nextDiagram(token: number, remaining: number) {
-    if (token !== generation || remaining <= 0 || diagramBusy() !== -1) return;
-    const index = blocks().findIndex((b, i) => b.mermaid !== undefined && !diagrams().has(i) && !diagramFailed().has(i));
-    if (index < 0) return;
+  function rejectDiagram(index: number, url?: string) {
+    if (url && diagrams().get(index)?.url !== url) return;
+    const failed = new Set(diagramFailed()); failed.add(index); diagramFailed.set(failed);
+    if (url) {
+      const next = new Map(diagrams()); next.delete(index); diagrams.set(next);
+    }
+  }
+  function nextDiagram(token: number, index: number, end: number) {
+    if (token !== generation || diagramBusy() !== -1) return;
+    while (index < end && blocks()[index].mermaid === undefined) index++;
+    if (index >= end) return;
     if (!db.startDiagram(blocks()[index].mermaid!)) {
       // A renderer for the previous card is still finishing. Drain its result
       // once it is ready; never drop the new card's pending diagram.
-      timer = setTimeout(() => {
+      diagramTimer = setTimeout(() => {
         if (token !== generation) return;
         try { read<Diagram | false | null>(db.pollDiagram()); } catch {}
-        nextDiagram(token, remaining);
+        nextDiagram(token, index, end);
       }, 70);
       return;
     }
@@ -76,21 +90,20 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       if (token !== generation) return;
       try {
         const value = read<Diagram | false | null>(db.pollDiagram());
-        if (value === null) { timer = setTimeout(poll, 70); return; }
+        if (value === null) { diagramTimer = setTimeout(poll, 70); return; }
         if (value) {
-          const next = new Map(diagrams());
-          next.set(index, { width: value.width, height: value.height, mime: "image/svg+xml",
-            url: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(value.svg) });
-          diagrams.set(next);
-        } else {
-          const failed = new Set(diagramFailed()); failed.add(index); diagramFailed.set(failed);
-        }
-        diagramBusy.set(-1);
-        nextDiagram(token, remaining - 1);
-      } catch {
-        const failed = new Set(diagramFailed()); failed.add(index); diagramFailed.set(failed);
-        diagramBusy.set(-1); nextDiagram(token, remaining - 1);
-      }
+          const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(value.svg);
+          // Bound retained encoded SVGs, regardless of the number of small charts.
+          if (diagramBytes + url.length <= 32 * 1024 * 1024) {
+            diagramBytes += url.length;
+            const next = new Map(diagrams());
+            next.set(index, { width: value.width, height: value.height, mime: "image/svg+xml", url });
+            diagrams.set(next);
+          } else rejectDiagram(index);
+        } else rejectDiagram(index);
+      } catch { rejectDiagram(index); }
+      diagramBusy.set(-1);
+      nextDiagram(token, index + 1, end);
     };
     poll();
   }
@@ -185,6 +198,6 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
     } catch (e) { if (token === generation) fail(e); }
   }
   return { clear, prepare, blocks, images, load, busy, error, failed, pin, cache, caching, status,
-    viewer, openPicture, openDiagram, diagrams, diagramBusy, diagramFailed,
+    viewer, openPicture, openDiagram, diagrams, diagramBusy, diagramFailed, rejectDiagram,
     active: (id?: number) => blocks().length > 0 && id === card };
 }

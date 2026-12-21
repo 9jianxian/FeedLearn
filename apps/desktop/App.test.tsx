@@ -1,4 +1,5 @@
 import { samplePdf } from "./pdfFixture";
+import { sourceTree } from "./features/notes/outline";
 import { expect, open, test } from "nsh/test";
 test("reader navigation and marks", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
@@ -602,7 +603,7 @@ test("Markdown images are opt-in, local image selection and code are independent
 
 test("PDF crops appear between paragraphs and open in the image viewer",async()=>{
   const app=await open("./App.tsx",{width:1120,height:800});
-  const data=samplePdf(["BT /F 12 Tf 40 700 Td (Before) Tj ET q 200 0 0 100 30 500 cm /Fig Do Q BT /F 12 Tf 40 450 Td (After) Tj ET"]);
+  const data=samplePdf(["BT /F 12 Tf 40 700 Td (Before) Tj ET q 200 0 0 320 30 350 cm /Fig Do Q BT /F 12 Tf 40 300 Td (After) Tj ET"]);
   app.onPick(()=>[{name:"Crops.pdf",data}]);
   await app.press("id:import");
   await app.waitFor("id:image-link");
@@ -617,12 +618,25 @@ test("PDF crops appear between paragraphs and open in the image viewer",async()=
   await app.press("id:zoom-in");
   await app.wait(100);
   const enlarged = app.layout("id:zoom-image")!;
+  expect(fitted.clipped).toBe(false);
   expect(enlarged.width > fitted.width).toBe(true);
   await app.drag("id:zoom-stage", { x: 35, y: 22 });
   await app.wait(100);
   const moved = app.layout("id:zoom-image")!;
   expect(Math.abs(moved.x - enlarged.x) + Math.abs(moved.y - enlarged.y) > 2).toBe(true);
   await app.press("id:zoom-out");
+  await app.press("id:zoom-fit");
+  await app.setViewport(800, 560);
+  await app.waitUntil(() => app.layout("id:zoom-image")!.height < fitted.height);
+  const stage = app.layout("id:zoom-stage")!;
+  const resized = app.layout("id:zoom-image")!;
+  expect(resized.width <= stage.width + 1 && resized.height <= stage.height + 1).toBe(true);
+  await app.press("id:zoom-in");
+  await app.waitUntil(() => app.layout("id:zoom-image")!.width > resized.width);
+  const manual = app.layout("id:zoom-image")!;
+  await app.setViewport(1120, 800);
+  await app.wait(100);
+  expect(Math.abs(app.layout("id:zoom-image")!.width - manual.width) < 1).toBe(true);
   await app.press("id:zoom-close");
   await app.waitUntil(() => !app.shows("id:picture-viewer"));
   await app.waitFor("id:detail-scroll");
@@ -664,6 +678,33 @@ test("Markdown renders offline Mermaid diagrams and GitHub alerts with source fa
   await app.press("id:detail");
   await app.waitFor("id:mermaid-1");
   expect(app.texts().some(t => t.includes("flowchart LR"))).toBe(true);
+});
+
+test("long fences and more than 32 Mermaid charts render in a single chapter", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const content = "# Charts\n" + Array.from({length:33}, (_, i) =>
+    (i % 2 ? "~~~~" : "````") + "mermaid\ngraph LR\nA-->B\n" + (i % 2 ? "~~~~" : "````")).join("\n\n");
+  app.onPick(() => [{ name:"charts.md", data:new TextEncoder().encode(content) }]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.waitFor("id:mermaid-0");
+  await app.press("id:detail");
+  await app.waitFor("id:mermaid-32", {timeout:15000});
+  expect(app.texts()).not.toContain("图表渲染中…");
+}, 20000);
+
+test("folder imports keep duplicate roots and names separate from loose files", async () => {
+  const files = ["docs [1]/甲/a.md","docs [2]/甲/a.md","docs [1]/乙/a.md","notes [3]/a.txt","a.md"];
+  const tree = sourceTree(files.map(name => ({name,count:1})));
+  expect(tree.files[0].name).toBe("a.md");
+  expect(tree.children.get("notes [3]")!.title).toBe("notes");
+  for (const label of ["docs [1]", "docs [2]"]) {
+    const dir = tree.children.get(label)!;
+    expect(dir.title).toBe(label);
+    expect(dir.children.get("甲")!.files[0].name).toBe(label + "/甲/a.md");
+  }
+  expect(tree.children.get("docs [1]")!.children.get("乙")!.files[0].name).toBe(files[2]);
 });
 
 test("Saving an illustrated PDF works without an associated original", async () => {

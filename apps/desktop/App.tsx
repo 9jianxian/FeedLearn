@@ -163,7 +163,7 @@ function Reader(p: { device: DeviceSettings }) {
   );
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: palette().surface }}>
-      {!p.device.value().collapsed ? <View testID="sidebar" style={{ width: compact() ? 164 : outline.name() && windowSize().width >= 1000 ? 264 : 214, backgroundColor: palette().side, borderRightWidth: 1,
+      {!p.device.value().collapsed ? <View testID="sidebar" style={{ width: compact() ? 164 : outline.hasOpen() && windowSize().width >= 1000 ? 264 : 214, backgroundColor: palette().side, borderRightWidth: 1,
         borderColor: palette().line, paddingHorizontal: compact() ? 9 : 13 }}>
         <View style={{ ...row, gap: 10, height: compact() ? 49 : 65, paddingLeft: 9 }}>
           <Image src={logo} style={{ width: compact() ? 24 : 28, height: compact() ? 24 : 28 }} />
@@ -227,7 +227,7 @@ function Reader(p: { device: DeviceSettings }) {
               <Icon name="locate" size={16} color={palette().accent} />
             </View>
           ) : null}
-          {outline.name() ? (
+          {outline.hasOpen() ? (
             <View testID="toc-collapse" role="button" accessibilityLabel={tr("收起目录")} onPress={outline.collapse}
               style={{ padding: 4, cursor: "pointer", borderRadius: 4 }} hoverStyle={{ backgroundColor: palette().control }}>
               <Icon name="up" size={14} color={palette().muted} />
