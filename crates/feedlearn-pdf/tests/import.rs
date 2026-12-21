@@ -376,6 +376,67 @@ fn outline_titles_follow_the_section_at_each_card_start() {
     doc.save_to(&mut bytes).unwrap();
     let src = Source::load(&bytes).unwrap();
     assert_eq!(src.chapters().len(), 3);
+    let grouped = src
+        .extract(&PdfRules::default(), &AtomicBool::new(false), |_, _| {})
+        .unwrap();
+    assert_eq!(grouped.sections.len(), 3);
+    let first = &grouped.sections[0];
+    assert_eq!(first.title, "5.1 Basics");
+    assert!(first.body.ends_with("continued from the first page."));
+    assert!(!first.body.contains("5.2"));
+    assert_eq!(first.trail, "PDF · 第 1–2 页 · 章节");
+    assert_eq!(grouped.sections[1].title, "5.2 Structure");
+    assert!(grouped.sections[1].body.ends_with(&"a".repeat(310)));
+    assert_eq!(grouped.sections[2].title, "5.3 Example");
+    assert!(grouped.sections[2].body.ends_with("more examples"));
+    let mut range = src.chapters();
+    grouped.include_continuation_pages(&mut range);
+    assert_eq!(range[0], (1, 2, "5.1 Basics".into()));
+    assert_eq!(range[1], (2, 2, "5.2 Structure".into()));
+    assert!(src.contains_span(1, 2, &first.body));
+    assert!(!src.contains_span(1, 2, &first.body.replace("continued", "changed")));
+    assert!(!src.contains_span(1, 3, &first.body));
+    let mut library = Library::open(":memory:").unwrap();
+    library
+        .preview_pdf_range(NAME, grouped.sections, false, PdfRules::default())
+        .unwrap();
+    let first_id = library.import(NAME, "", 0).unwrap();
+    library.mark(first_id, Action::Favorite, true).unwrap();
+    let snapshot = library.export_json().unwrap();
+    let only_second = PdfRules {
+        pages: "2".into(),
+        ..PdfRules::default()
+    };
+    let data = src
+        .extract(&only_second, &AtomicBool::new(false), |_, _| {})
+        .unwrap();
+    assert!(matches!(
+        library.preview_pdf_range(NAME, data.sections, false, only_second),
+        Err(Error::PdfChapterRange)
+    ));
+    assert_eq!(library.export_json().unwrap(), snapshot);
+    let grouped = src
+        .extract(
+            &PdfRules {
+                length: 300,
+                ..PdfRules::default()
+            },
+            &AtomicBool::new(false),
+            |_, _| {},
+        )
+        .unwrap();
+    assert_eq!(grouped.sections.len(), 3);
+    assert!(grouped.sections[1].body.chars().count() > 300);
+    library.preview_pdf(NAME, grouped.sections, false).unwrap();
+    assert_eq!(library.import(NAME, "", 1).unwrap(), first_id);
+    assert!(
+        library
+            .shelf()
+            .unwrap()
+            .cards
+            .iter()
+            .any(|c| c.id == first_id && c.favorite)
+    );
     let mut rules = PdfRules {
         length: 300,
         sentences: false,

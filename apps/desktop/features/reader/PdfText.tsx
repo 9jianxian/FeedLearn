@@ -7,7 +7,7 @@ export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => 
   const type = (code = false) => p.r.appearance.type(p.compact(), code);
   return (
     <View style={{ gap: 12 }}>
-      {pdfRuns(p.text(), p.r.readingTitle()).map((run, index) => run.kind === "code" ? (
+      {pdfRuns(p.text(), p.r.readingTitle(), p.r.current()?.trail.endsWith(" · 章节")).map((run, index) => run.kind === "code" ? (
         <View testID={"pdf-code-" + index} style={{ padding: 14, borderRadius: 8, backgroundColor: palette().control }}>
           <Text style={{ ...type(true), userSelect: "text", color: palette().accent, fontFamily: "Consolas" }}>{run.text}</Text>
         </View>

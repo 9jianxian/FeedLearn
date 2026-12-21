@@ -46,8 +46,13 @@ pub(super) fn start(
     link: Option<String>,
     trail: String,
     body: String,
+    offset: i32,
 ) -> Result<Render, String> {
-    let page = feedlearn_core::pdf::page_number(&trail).ok_or("缺少原始页码")?;
+    let (first, last) = feedlearn_core::pdf::page_span(&trail).ok_or("缺少原始页码")?;
+    let page = first + usize::try_from(offset).map_err(|_| "缺少原始页码")?;
+    if page > last {
+        return Err("缺少原始页码".into());
+    }
     if bytes.len() > feedlearn_pdf::MAX_BYTES {
         return Err("PDF 文件超过 128 MiB".into());
     }
@@ -72,7 +77,7 @@ pub(super) fn start(
                 (bytes, None)
             };
             let source = feedlearn_pdf::Source::load(&bytes).map_err(str::to_owned)?;
-            if !source.contains(page, &body) {
+            if !source.contains_span(first, last, &body) {
                 return Err("所选文件的对应页与卡片内容不符，请重新选择原件".into());
             }
             drop(source);

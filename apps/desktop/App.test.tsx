@@ -619,6 +619,12 @@ test("PDF section continues across pages without including the next heading", as
   app.onPick(() => [{ name: "Across.pdf", data }]);
   await app.press("id:import");
   await app.waitFor("确认导入");
+  // Explicit page mode keeps the legacy single-card / continuation controls.
+  await app.press("id:pdf-options");
+  await app.waitFor("id:pdf-fixed");
+  await app.press("id:pdf-fixed");
+  await app.press("id:pdf-apply");
+  await app.waitFor("id:pdf-card-0");
   await app.press("确认导入");
   await app.wait(350);
   await app.press("id:detail");
@@ -645,4 +651,44 @@ test("PDF section continues across pages without including the next heading", as
   expect(app.texts()).toContain("5.1 Layout");
   expect(app.texts()).toContain("5.2 Another section");
   expect(app.texts().some(t => t.includes("continues here."))).toBe(true);
+});
+
+test("PDF chapter cards really span pages, verify originals and stop at the next bookmark", async () => {
+  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const data = samplePdf([
+    "BT /F 22 Tf 50 730 Td (5.1 Layout) Tj 26 TL /F 12 Tf T* (Page one ends.) Tj ET",
+    "BT /F 12 Tf 50 730 Td 26 TL (Page two continues.) Tj T* /F 20 Tf (5.2 Another section) Tj T* /F 12 Tf (Separate text) Tj ET",
+  ], ["5.1 Layout", "5.2 Another section"]);
+  app.onPick(() => [{ name: "Chapters.pdf", data }]);
+  await app.press("id:import");
+  await app.waitFor("id:pdf-card-0");
+  expect(app.texts().some(s => s.includes("按目录分卡"))).toBe(true);
+  expect(app.shows("id:pdf-card-1")).toBe(true);
+  expect(app.shows("id:pdf-card-2")).toBe(false);
+  await app.press("id:pdf-options");
+  await app.waitFor("id:pdf-chapter-0");
+  await app.press("id:pdf-chapter-0");
+  expect(app.texts()).toContain("将解析 2 页");
+  await app.press("id:pdf-return");
+  await app.waitFor("确认导入");
+  await app.press("确认导入");
+  await app.wait(400);
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  expect(app.shows("id:pdf-continue")).toBe(false);
+  expect(app.texts().some(s => s.includes("Page one ends.") && s.includes("Page two continues."))).toBe(true);
+  expect(app.texts().some(s => s.includes("5.2 Another section"))).toBe(false);
+  await app.press("id:pdf-original");
+  await app.waitFor("id:pdf-image");
+  await app.press("id:pdf-next-page");
+  await app.waitFor("id:pdf-image");
+  expect(app.texts().some(t => t.includes("PDF · 第 2 页"))).toBe(true);
+  await app.press("id:pdf-prev-page");
+  await app.waitFor("id:pdf-image");
+  expect(app.texts().some(t => t.includes("PDF · 第 1 页"))).toBe(true);
+  await app.press("id:close");
+  await app.press("id:next");
+  expect(app.texts()).toContain("5.2 Another section");
+  expect(app.texts()).toContain("Separate text");
+  expect(app.texts().some(t => t.includes("Page two continues."))).toBe(false);
 });

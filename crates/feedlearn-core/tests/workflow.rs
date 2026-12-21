@@ -205,3 +205,20 @@ fn index_matches_shelf_and_summary_is_loaded_on_demand() {
     assert_ne!(db.index().unwrap().cards[0].0, id);
     assert_eq!(db.shelf().unwrap().cards[0].summary, "新版");
 }
+
+#[test]
+fn markdown_groups_prose_under_each_heading_and_skips_empty_parents() {
+    let text = format!(
+        "# 主题\n## 工具\n### 5.1 示例\n{}\n\n```txt\n# 代码内不是标题\n```\n#### 细节\n说明\n##### 次级\n内容\n###### 末级\n补充\n### 5.2 练习\n答案",
+        "段落".repeat(3000)
+    );
+    let cards = parse("示例.md", &text).unwrap();
+    assert_eq!(
+        cards.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(),
+        ["5.1 示例", "细节", "次级", "末级", "5.2 练习"]
+    );
+    assert_eq!(cards[0].trail, "主题 / 工具");
+    assert!(cards[0].body.contains("# 代码内不是标题"));
+    assert_eq!(cards[3].trail, "主题 / 工具 / 5.1 示例 / 细节 / 次级");
+    assert_eq!(cards[4].trail, "主题 / 工具");
+}

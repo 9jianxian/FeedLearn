@@ -195,8 +195,9 @@ export function createReader(directory = process.dataDir ?? "") {
     });
     if (sequential() && filter === "file" && /\.pdf$/i.test(source())) {
       const key = (c: Card) => {
-        const m = /^PDF · 第 (\d+) 页(?: · (\d+)\/\d+)?/.exec(c.trail);
-        return m ? Number(m[1]) * 100000 + Number(m[2] ?? 1) : Infinity;
+        // Preserve document order within a page, including multiple chapter starts.
+        const m = /^PDF · 第 (\d+)(?:–\d+)? 页/.exec(c.trail);
+        return m ? Number(m[1]) : Infinity;
       };
       list.sort((a, b) => key(a) - key(b));
     } else if (ranked) list.sort((a, b) => ranked.get(a.id)!.rank - ranked.get(b.id)!.rank);

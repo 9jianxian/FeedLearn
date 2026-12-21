@@ -135,7 +135,7 @@ export function pdfSection(cards: PdfCard[], card: PdfCard, body: string,
 
 // All content stays inert. Keep wrapped lines in the same block even when the
 // PDF switches between Latin monospace and a proportional Chinese fallback font.
-export function pdfRuns(text: string, title: string) {
+export function pdfRuns(text: string, title: string, chapter = false) {
   const runs: Run[] = [];
   const lines = text.split("\n");
   let active = leadingFence(lines);
@@ -146,7 +146,10 @@ export function pdfRuns(text: string, title: string) {
     const inside = !!active || !!marker;
     if (marker && (!active || marker === active)) active = active ? "" : marker;
     const match = !inside && heading.exec(line);
-    if (!i && match && match[2] === title && lines.length > 1) continue;
+    if (!i && lines.length > 1) {
+      const label = match ? match[2] : line;
+      if (match && label === title || chapter && label.replace(/\s/g, "") === title.replace(/\s/g, "")) continue;
+    }
     const last = runs[runs.length - 1];
     const wrapped = !match && last?.kind === "code" && line.length < 20
       && !isHeading(line) && lines[i + 1]?.startsWith("    ") && !fence(lines[i - 1]);

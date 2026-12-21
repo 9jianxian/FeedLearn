@@ -28,18 +28,18 @@ export function PdfOptions(p: { r: ReturnType<typeof createReader> }) {
         <Button id="pdf-all" label={tr("全部页")} press={() => f.pages.set("")} />
       </View>
       <View style={row}>
-        <Text style={{ color: palette().ink, width: 68 }}>{tr("每卡上限")}</Text>
+        <Text style={{ color: palette().ink, width: 68 }}>{info.chapters.length && f.sentences() ? tr("备用上限") : tr("每卡上限")}</Text>
         <Input testID="pdf-length" value={f.length()} onChange={e => f.length.set(e.value)}
           style={{ ...field(), width: 78 }} />
         <Text style={hint()}>{tr("字（300–4000）")}</Text>
         <View style={{ flex: 1 }} />
-        <Button id="pdf-natural" label={tr("优先断句")} primary={f.sentences()} press={() => f.sentences.set(true)} />
+        <Button id="pdf-natural" label={info.chapters.length ? tr("按目录分卡") : tr("优先断句")} primary={f.sentences()} press={() => f.sentences.set(true)} />
         <Button id="pdf-fixed" label={tr("固定字数")} primary={!f.sentences()} press={() => f.sentences.set(false)} />
       </View>
-      <Text style={hint()}>{tr("按物理页切分，短页不合并。确认导入后记住设置，范围外的旧卡会保留。")}</Text>
+      <Text style={hint()}>{info.chapters.length && f.sentences() ? tr("匹配到目录标题时一节一卡。字数上限只用于未匹配的内容，固定字数按页切分。") : tr("按物理页切分，短页不合并。确认导入后记住设置，范围外的旧卡会保留。")}</Text>
       {info.chapters.length ? (
         <View style={{ flex: 1, gap: 5 }}>
-          <Text style={{ fontSize: 14, color: palette().ink, fontWeight: "600" }}>{tr("按书签选择章节（可多选）")}</Text>
+          <Text style={{ fontSize: 14, color: palette().ink, fontWeight: "600" }}>{tr("按书签选择页码（可多选）")}</Text>
           <List each={info.chapters} style={{ flex: 1 }} estimatedItemSize={42}>
             {(chapter, i) => (
               <View role="button" testID={"pdf-chapter-" + i()} onPress={() => f.toggle(chapter()[0], chapter()[1])}

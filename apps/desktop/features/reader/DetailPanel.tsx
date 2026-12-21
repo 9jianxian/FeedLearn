@@ -8,11 +8,17 @@ import type { createReader } from "../../reader";
 export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
   const { r, compact } = p;
   const showJoined = () => !r.original.url() && r.showContinuation() ? r.pdfDetail() : null;
+  const sourceLabel = () => {
+    if (r.current()?.rss) return tr("订阅内容");
+    const span = r.original.span();
+    if (span && r.original.url()) return tr("PDF · 第 {0} 页", span.first + r.original.offset());
+    return r.pdfRange(showJoined()) || displayTrail(r.current()) || tr("正文");
+  };
   const pdfText = () => showJoined()?.text ?? r.body();
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
       <Text style={{ ...small(), numberOfLines: 1 }}>
-        {r.current()?.name + "   /   " + (r.current()?.rss ? tr("订阅内容") : (r.pdfRange(showJoined())) || displayTrail(r.current()) || tr("正文"))}
+        {r.current()?.name + "   /   " + sourceLabel()}
       </Text>
       {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
         <View style={{ gap: 6 }}>
@@ -32,6 +38,17 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
               : <Button id="pdf-locate" label={tr("关联原件")} press={() => void r.original.open(true)} disabled={r.original.busy()} />}
             <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : tr("关联后将在本机记住原件路径")}</Text>
           </View>
+          {r.original.url() && r.original.span() ? (
+            <View style={{ ...row, gap: 10 }}>
+              <Button id="pdf-prev-page" label={tr("上一页")} disabled={r.original.offset() === 0}
+                press={() => void r.original.open(false, r.original.offset() - 1)} />
+              <Text style={small()}>{displayTrail(r.current())}</Text>
+              <Button id="pdf-next-page" label={tr("下一页")}
+                disabled={r.original.offset() >= r.original.span()!.last - r.original.span()!.first}
+                press={() => void r.original.open(false, r.original.offset() + 1)} />
+              <Text style={{ ...small(), flex: 1, numberOfLines: 1, color: palette().ink }}>{r.readingTitle()}</Text>
+            </View>
+          ) : null}
           {r.original.error() ? <Text style={{ ...small(), color: palette().warning }}>{r.original.error()}</Text> : null}
         </View>
       ) : null}

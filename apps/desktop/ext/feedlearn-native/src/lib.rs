@@ -305,22 +305,22 @@ impl Notebook {
     }
 
     /// Verify a source PDF against the selected card and render its original page.
-    pub fn start_page(&mut self, id: i32, bytes: Vec<u8>) -> String {
+    pub fn start_page(&mut self, id: i32, bytes: Vec<u8>, offset: i32) -> String {
         self.cancel_page();
         reply((|| -> Result<(), String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
             let (trail, body) = db.pdf_card(id.into()).map_err(|e| e.to_string())?;
-            self.page = Some(page::start(bytes, None, trail, body)?);
+            self.page = Some(page::start(bytes, None, trail, body, offset)?);
             Ok(())
         })())
     }
     /// Verify a device-only PDF association. An empty path explicitly opens the native picker.
-    pub fn linked_page(&mut self, id: i32, path: String) -> String {
+    pub fn linked_page(&mut self, id: i32, path: String, offset: i32) -> String {
         self.cancel_page();
         reply((|| -> Result<(), String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
             let (trail, body) = db.pdf_card(id.into()).map_err(|e| e.to_string())?;
-            self.page = Some(page::start(vec![], Some(path), trail, body)?);
+            self.page = Some(page::start(vec![], Some(path), trail, body, offset)?);
             Ok(())
         })())
     }

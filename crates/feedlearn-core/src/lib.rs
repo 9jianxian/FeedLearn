@@ -17,6 +17,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("部分页面未能提取，更新可能覆盖或归档旧卡。已保留原库，请修复文件或改名后另行导入")]
     PartialPdf,
+    #[error("所选页码只覆盖已有章节的一部分，请选全该章节的页码或导入全部页")]
+    PdfChapterRange,
     #[error("请检查页码范围（如 1-5,8）和每张卡片的字数（300–4000）")]
     PdfRules,
     #[error("PDF 合计最多 20000 张卡片、32 MiB 正文，请缩小范围或分卷导入")]

@@ -62,14 +62,34 @@ impl PdfRules {
     }
 }
 
+pub fn page_span(trail: &str) -> Option<(usize, usize)> {
+    let (pages, suffix) = trail.strip_prefix("PDF · 第 ")?.split_once(" 页")?;
+    let (first, last) = if let Some((first, last)) = pages.split_once('–') {
+        if suffix != " · 章节" {
+            return None;
+        }
+        (first.parse().ok()?, last.parse().ok()?)
+    } else {
+        let n = pages.parse().ok()?;
+        (n, n)
+    };
+    (first > 0 && first <= last && last <= MAX_PAGES).then_some((first, last))
+}
+
 pub fn page_number(trail: &str) -> Option<usize> {
-    trail
-        .strip_prefix("PDF · 第 ")?
-        .split_once(" 页")?
-        .0
-        .parse()
-        .ok()
-        .filter(|n| (1..=MAX_PAGES).contains(n))
+    page_span(trail).map(|span| span.0)
+}
+
+// A stored chapter is indivisible. Replacing just a subset of its pages
+// would either discard an unselected suffix or duplicate overlapping content.
+fn selected_span(trail: &str, selection: &[usize]) -> Result<bool> {
+    let (first, last) = page_span(trail).ok_or(Error::PdfRules)?;
+    let count = selection.partition_point(|&page| page <= last)
+        - selection.partition_point(|&page| page < first);
+    if count > 0 && count != last - first + 1 {
+        return Err(Error::PdfChapterRange);
+    }
+    Ok(count > 0)
 }
 
 impl Library {
@@ -94,12 +114,13 @@ impl Library {
     ) -> Result<(super::Preview, usize)> {
         self.discard_preview();
         let selected = rules.selection(MAX_PAGES)?;
-        if parts.is_empty()
-            || parts
-                .iter()
-                .any(|s| page_number(&s.trail).is_none_or(|n| selected.binary_search(&n).is_err()))
-        {
+        if parts.is_empty() {
             return Err(Error::PdfRules);
+        }
+        for section in &parts {
+            if !selected_span(&section.trail, &selected)? {
+                return Err(Error::PdfRules);
+            }
         }
         let initial = parts.len();
         if !rules.pages.trim().is_empty()
@@ -109,8 +130,7 @@ impl Library {
             let mut rows = stmt.query([id])?;
             while let Some(row) = rows.next()? {
                 let trail: String = row.get(1)?;
-                let page = page_number(&trail).ok_or(Error::PartialPdf)?;
-                if selected.binary_search(&page).is_err() {
+                if !selected_span(&trail, &selected)? {
                     parts.push(Section {
                         title: row.get(0)?,
                         trail,

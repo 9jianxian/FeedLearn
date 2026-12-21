@@ -353,6 +353,12 @@ const english = {
   "全部页": "All",
   "每卡上限": "Limit",
   "字（300–4000）": "chars (300–4000)",
+  "按目录分卡": "By chapter",
+  "备用上限": "Fallback",
+  "按目录分卡，跨页章节保持完整。": "One card per matched chapter, including page breaks.",
+  "匹配到目录标题时一节一卡。字数上限只用于未匹配的内容，固定字数按页切分。": "Matched chapters stay whole. The limit applies to unmatched text. Fixed length splits each page.",
+  "按书签选择页码（可多选）": "Select page ranges by bookmark",
+  "所选页码只覆盖已有章节的一部分，请选全该章节的页码或导入全部页": "Select every page of the existing chapter or import all pages.",
   "优先断句": "Sentences",
   "固定字数": "Fixed length",
   "按物理页切分，短页不合并。确认导入后记住设置，范围外的旧卡会保留。": "Split by physical page. Short pages stay separate. Settings are saved on import. Cards outside the range are kept.",
@@ -595,6 +601,8 @@ export function nativeMessage(text: string): string {
 
 // Page trails also identify the original page in storage. Only localize the rendered label.
 export function pdfTrail(trail = ""): string {
+  const chapter = /^PDF · 第 (\d+)(?:–(\d+))? 页 · 章节$/.exec(trail);
+  if (chapter) return chapter[2] ? tr("PDF · 第 {0}–{1} 页", chapter[1], chapter[2]) : tr("PDF · 第 {0} 页", chapter[1]);
   return trail.replace(/^PDF · 第 (\d+) 页(?= · \d+\/\d+$|$)/, (_, page) => tr("PDF · 第 {0} 页", page));
 }
 

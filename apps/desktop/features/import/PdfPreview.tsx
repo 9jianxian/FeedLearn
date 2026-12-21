@@ -35,7 +35,8 @@ export function PdfSummary(p: { info: PdfReport }) {
       <Scroll testID="pdf-info" style={{ flex: 1 }}>
         <Text style={{ ...hint(), color: info.empty.length || info.failed.length ? palette().warning : palette().accent }}>
           {tr("共 {0} 页 · ", info.pages) + (notes.length ? notes.join(tr("。")) + tr("。") : "") +
-            tr("每卡最多 ") + info.rules.length + tr(" 字，") + (info.rules.sentences ? tr("优先断句") : tr("固定字数")) + tr("。请核对阅读顺序。")}
+            (info.grouped ? tr("按目录分卡，跨页章节保持完整。") :
+              tr("每卡最多 ") + info.rules.length + tr(" 字，") + (info.rules.sentences ? tr("优先断句") : tr("固定字数")) + tr("。请核对阅读顺序。"))}
         </Text>
       </Scroll>
     </View>

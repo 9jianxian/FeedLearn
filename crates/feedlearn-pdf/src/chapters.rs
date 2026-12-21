@@ -90,15 +90,22 @@ fn normalized(title: &str) -> String {
     title.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
-// A bookmark destination gives a physical page, not necessarily its first line.
-// Keep byte offsets in the original text so title changes never recut cards.
+// Only exact heading lines on the bookmarked physical page are boundaries.
+// A title inferred for a page fragment is not evidence of a new chapter.
+#[derive(Default)]
+pub(super) struct Headings<'a> {
+    pub anchors: Vec<(usize, &'a str)>,
+    pub fallback: Option<&'a str>,
+    pub unresolved: bool,
+}
+
 pub(super) fn titles<'a>(
     outline: &'a [(usize, usize, String)],
     page: usize,
     body: &'a str,
-) -> Vec<(usize, &'a str)> {
+) -> Headings<'a> {
     if outline.is_empty() {
-        return Vec::new();
+        return Headings::default();
     }
     let start = outline.partition_point(|entry| entry.0 < page);
     let end = outline.partition_point(|entry| entry.0 <= page);
@@ -122,18 +129,17 @@ pub(super) fn titles<'a>(
         }
         offset += line.len() + 1;
     }
-    if matches.first().is_none_or(|(offset, _)| *offset > 0) {
-        let first_heading = body.lines().next().and_then(marked_heading);
-        // If the next heading is lower down, the top still belongs to the
-        // preceding chapter, including when extracting just this page.
-        let fallback = if matches.is_empty() {
-            here.first().map(|entry| entry.2.as_str()).or(previous)
+    let unresolved = !here.is_empty() && matches.is_empty();
+    let fallback = body.lines().next().and_then(marked_heading).or_else(|| {
+        if unresolved {
+            here.first().map(|entry| entry.2.as_str())
         } else {
             previous
-        };
-        if let Some(name) = first_heading.or(fallback) {
-            matches.insert(0, (0, name));
         }
+    });
+    Headings {
+        anchors: matches,
+        fallback,
+        unresolved,
     }
-    matches
 }

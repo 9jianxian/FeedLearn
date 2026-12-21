@@ -14,11 +14,17 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
   const error = signal("");
   const busy = signal(false);
   const aspectRatio = signal(1);
+  const offset = signal(0);
+  const span = () => {
+    const match = /^PDF · 第 (\d+)–(\d+) 页 · 章节$/.exec(current()?.trail ?? "");
+    return match ? { first: Number(match[1]), last: Number(match[2]) } : null;
+  };
   let cached: { name: string; file: File } | null = null;
   let timer: number | undefined;
   let generation = 0;
   function clear() {
     generation++;
+    offset.set(0);
     clearTimeout(timer);
     db.cancelPage();
     if (url()) URL.revokeObjectURL(url());
@@ -56,7 +62,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
     if (token !== generation || current()?.id !== card.id) return;
     linked.set(!!path);
   }
-  async function open(associate = false) {
+  async function open(associate = false, pageOffset = 0) {
     const card = current();
     if (!card || card.rss || !/\.pdf$/i.test(card.name) || busy()) return;
     clear();
@@ -81,11 +87,11 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
         file = picked.file;
       }
       const original = file;
-      if (path !== undefined) read(db.linkedPage(card.id, path));
+      if (path !== undefined) read(db.linkedPage(card.id, path, pageOffset));
       else if (file) {
         const buffer = await file.arrayBuffer();
         if (token !== generation) return;
-        read(db.startPage(card.id, new Uint8Array(buffer)));
+        read(db.startPage(card.id, new Uint8Array(buffer), pageOffset));
       }
       function poll() {
         if (token !== generation) return;
@@ -101,6 +107,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
           } else if (original) remember(name, original);
           const png = db.takePage();
           const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+          offset.set(pageOffset);
           aspectRatio.set(view.getUint32(16) / view.getUint32(20));
           url.set(URL.createObjectURL(new Blob([png], { type: "image/png" })));
           busy.set(false);
@@ -109,5 +116,5 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       poll();
     } catch (e) { failed(e); }
   }
-  return { checkLink, linked, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
+  return { span, offset, checkLink, linked, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
 }

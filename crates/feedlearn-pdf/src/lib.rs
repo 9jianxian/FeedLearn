@@ -1,5 +1,6 @@
 //! Local extraction only. No document actions, links, image decoding or file writes.
 mod chapters;
+mod grouping;
 mod text;
 use feedlearn_core::pdf::{MAX_CARDS, MAX_PAGES, MAX_TEXT, PdfRules};
 
@@ -27,6 +28,24 @@ pub struct Extraction {
 }
 
 impl Extraction {
+    /// A bookmark can end midway down the page on which its sibling begins.
+    /// Prefer verified coverage to the estimate from the outline alone.
+    pub fn include_continuation_pages(&self, chapters: &mut [(usize, usize, String)]) {
+        let mut ends = std::collections::HashMap::new();
+        for section in &self.sections {
+            if let Some((first, last)) = feedlearn_core::pdf::page_span(&section.trail)
+                && last > first
+            {
+                ends.insert((first, section.title.as_str()), last);
+            }
+        }
+        for (start, end, name) in chapters {
+            if let Some(&last) = ends.get(&(*start, name.as_str())) {
+                *end = (*end).max(last);
+            }
+        }
+    }
+
     pub fn incomplete(&self) -> bool {
         !self.empty.is_empty() || !self.failed.is_empty()
     }
@@ -107,6 +126,38 @@ impl Source {
             })
     }
 
+    /// Verify every page in a chapter before displaying any of its pages.
+    pub fn contains_span(&self, first: usize, last: usize, body: &str) -> bool {
+        if first == last {
+            return self.contains(first, body);
+        }
+        if first == 0 || last < first || last > self.pages() || body.trim().is_empty() {
+            return false;
+        }
+        let mut joined = String::new();
+        let mut first_end = 0;
+        let mut last_start = 0;
+        let cancel = AtomicBool::new(false);
+        for id in &self.ids[first - 1..last] {
+            let Ok((part, _)) = text::page(&self.doc, *id, &cancel, false) else {
+                return false;
+            };
+            if part.is_empty() || joined.len() + part.len() > TEXT_LIMIT + MAX_PAGES {
+                return false;
+            }
+            if joined.is_empty() {
+                first_end = part.len();
+            } else {
+                joined.push('\n');
+            }
+            last_start = joined.len();
+            joined.push_str(&part);
+        }
+        joined
+            .match_indices(body)
+            .any(|(offset, _)| offset < first_end && offset + body.len() > last_start)
+    }
+
     pub fn extract(
         &self,
         rules: &PdfRules,
@@ -139,6 +190,7 @@ impl Source {
         report(0, total);
         let outline = self.chapters();
         let mut remaining = TEXT_LIMIT;
+        let mut chapter = grouping::Group::default();
         for (i, number) in selected.into_iter().enumerate() {
             check()?;
             let id = self.ids[number - 1];
@@ -150,13 +202,17 @@ impl Source {
                         result.columns.push(number);
                     }
                     let titles = chapters::titles(&outline, number, &body);
-                    split(&mut result.sections, number, &body, rules, &titles)?;
+                    chapter.push(&mut result.sections, number, &body, rules, &titles)?;
                 }
                 Err(()) => result.failed.push(number),
             }
             report(i + 1, total);
         }
         check()?;
+        chapter.finish(&mut result.sections)?;
+        if result.sections.iter().map(|s| s.body.len()).sum::<usize>() > TEXT_LIMIT {
+            return Err(LARGE);
+        }
         if result.sections.is_empty() {
             return Err(if result.failed.is_empty() {
                 SCAN
@@ -175,7 +231,7 @@ fn split(
     page: usize,
     mut rest: &str,
     rules: &PdfRules,
-    titles: &[(usize, &str)],
+    titles: &chapters::Headings<'_>,
 ) -> Result<(), &'static str> {
     let first = out.len();
     let page_len = rest.len();
@@ -200,9 +256,12 @@ fn split(
         let body = rest[..end].trim_end();
         let first_line = body.lines().next().unwrap_or("");
         let offset = page_len - rest.len();
-        let active = titles.partition_point(|(start, _)| *start <= offset);
+        let active = titles
+            .anchors
+            .partition_point(|(start, _)| *start <= offset);
         let title = chapters::marked_heading(first_line)
-            .or_else(|| titles[..active].last().map(|(_, name)| *name))
+            .or_else(|| titles.anchors[..active].last().map(|(_, name)| *name))
+            .or(titles.fallback)
             .unwrap_or(first_line)
             .trim_start()
             .chars()
