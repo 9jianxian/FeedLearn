@@ -4,13 +4,18 @@ import { read, reason } from "../native";
 import { tr } from "../i18n";
 
 type Preview = { count: number; hosts?: string[]; save?: boolean; saved?:number };
+type Progress = {running:true; done:number; total:number; failed:number; bytes:number};
+type Failure = {number:number;location:string;reason:string};
+type Result = Progress | {running?:false;missing:number;failures:Failure[]};
 export function imageImport(db: Notebook) {
   const info = signal<Preview>({ count: 0 });
   const copy = signal(false), network = signal(false), busy = signal(false);
   const error = signal(""), incomplete = signal(false);
+  const progress = signal<Progress|null>(null), failures = signal<Failure[]>([]);
   let generation = 0;
   function reset() {
     generation++;
+    failures.set([]); progress.set(null);
     info.set({ count: 0 });
     busy.set(false);
     incomplete.set(false);
@@ -23,31 +28,38 @@ export function imageImport(db: Notebook) {
     info.set(value);
     copy.set(!!value.save);
   }
-  function prepare(commit: () => void) {
+  function prepare(commit: () => void, folder?:number[]) {
     if (busy()) return;
-    if (!copy() || !info().count) { db.linkImages(); commit(); return; }
+    if (!folder && (!copy() || !info().count)) { db.linkImages(); commit(); return; }
     if (incomplete()) { commit(); return; }
     const token = ++generation;
+    failures.set([]); progress.set(null);
     busy.set(true);
     error.set("");
     function fail(e: unknown) { busy.set(false); error.set(reason(e)); }
     function poll() {
       if (token !== generation) return;
       try {
-        const value = read<null | false | {missing: number}>(db.pollImages());
-        if (value === null) { setTimeout(poll, 100); return; }
+        const value = read<false | Result>(db.pollImages());
+        if (value && value.running) { progress.set(value); setTimeout(poll, 90); return; }
         busy.set(false);
         if (!value) return;
         if (value.missing) {
+          failures.set(value.failures);
           incomplete.set(true);
           error.set(tr("有 {0} 张未保存，可重试或保留文字继续。", value.missing));
         } else commit();
       } catch (e) { fail(e); }
     }
-    try { read(db.prepareImages(network())); poll(); } catch (e) { fail(e); }
+    try {
+      if (folder) read(db.prepareFolderImages(JSON.stringify(folder)));
+      else read(db.prepareImages(network()));
+      poll();
+    } catch (e) { fail(e); }
   }
   function change(save: boolean, remote = false) {
+    failures.set([]); progress.set(null);
     incomplete.set(false); error.set(""); copy.set(save); network.set(remote);
   }
-  return { info, busy, error, incomplete, copy, network, preview, reset, prepare, change };
+  return { info, busy, error, incomplete, copy, network, preview, reset, prepare, change, progress, failures };
 }

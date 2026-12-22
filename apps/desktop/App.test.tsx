@@ -620,6 +620,24 @@ test("Markdown images are opt-in, local image selection and code are independent
   expect(app.shows("id:picture-1")).toBe(false);
 });
 
+test("copy failures list their sources without URL parameters and allow retry",async()=>{
+  const app=await open("./App.tsx",{width:1120,height:800});
+  const data=new TextEncoder().encode("# Pictures\n![A](https://example.org/a.png?size=large)\n![B](https://example.org/b.png)");
+  app.onPick(()=>[{name:"images.md",data}]);
+  await app.press("id:import");
+  await app.waitFor("id:image-copy");
+  await app.press("id:image-copy");
+  await app.press("id:save");
+  await app.waitFor("id:image-failures");
+  expect(app.texts()).toContain("1. https://example.org/a.png");
+  expect(app.texts()).toContain("2. https://example.org/b.png");
+  expect(app.texts()).toContain("无缓存，未授权联网");
+  await app.press("id:retry-images");
+  await app.waitFor("id:image-failures");
+  await app.press("id:save");
+  await app.waitFor("Pictures");
+});
+
 test("PDF crops appear between paragraphs and open in the image viewer",async()=>{
   const app=await open("./App.tsx",{width:1120,height:800});
   const data=samplePdf(["BT /F 12 Tf 40 700 Td (Before) Tj ET q 200 0 0 320 30 350 cm /Fig Do Q BT /F 12 Tf 40 300 Td (After) Tj ET"]);
@@ -724,6 +742,42 @@ test("folder imports keep duplicate roots and names separate from loose files", 
     expect(dir.children.get("甲")!.files[0].name).toBe(label + "/甲/a.md");
   }
   expect(tree.children.get("docs [1]")!.children.get("乙")!.files[0].name).toBe(files[2]);
+});
+
+test("printed contents skip the page and bookmark until fixed mode is selected", async () => {
+  const app = await open("./App.tsx", {width:1120, height:800});
+  const data = samplePdf([
+    "BT /F 12 Tf 40 750 Td 20 TL (Contents) Tj T* (Setup .... 2) Tj T* (Review .... 3) Tj ET",
+    "BT /F 12 Tf 40 750 Td 20 TL (Setup) Tj T* (Body text) Tj ET",
+  ], ["Contents", "Setup"]);
+  app.onPick(() => [{name:"Index.pdf",data}]);
+  await app.press("id:import");
+  await app.waitFor("id:pdf-card-0");
+  expect(app.texts().some(t => t.includes("已跳过目录页 1"))).toBe(true);
+  expect(app.shows("id:pdf-card-1")).toBe(false);
+  await app.press("id:pdf-options");
+  await app.waitFor("id:pdf-chapter-0");
+  expect(app.texts()).toContain("Setup");
+  expect(app.texts()).not.toContain("Contents");
+  await app.press("id:pdf-fixed");
+  await app.press("id:pdf-apply");
+  await app.waitFor("id:pdf-card-1");
+  expect(app.texts().some(t => t.includes("已跳过目录页"))).toBe(false);
+});
+
+test("multiple PDF workers can save repeated pictures in a new library", async () => {
+  const app = await open("./App.tsx", {width:1120, height:800});
+  const data = samplePdf(Array.from({length:12}, () => "q 540 0 0 710 30 40 cm /Fig Do Q"));
+  app.onPick(() => [{name:"Repeated.pdf",data}]);
+  await app.press("id:import");
+  await app.waitFor("id:image-copy");
+  await app.press("id:image-copy");
+  await app.press("id:save");
+  await app.waitFor("id:picture-0");
+  await app.press("id:notes");
+  await app.waitFor("id:note-images-0");
+  await app.press("id:note-images-0");
+  await app.waitFor("已保存 12 / 12 张");
 });
 
 test("Saving an illustrated PDF works without an associated original", async () => {

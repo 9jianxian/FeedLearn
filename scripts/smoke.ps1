@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([switch]$IsolatedId)
+param([switch]$IsolatedId, [switch]$CheckMinimize)
 # Check both archives in isolated directories and never launch against the user's library.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -7,6 +7,10 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 $app = Get-Content 'apps/desktop/nsh.json' -Raw | ConvertFrom-Json
 $version = $app.version
 . "$PSScriptRoot/artifacts.ps1"
+if ($CheckMinimize) {
+    if (!$IsolatedId) { throw 'Use -IsolatedId for the interactive minimize check.' }
+    . "$PSScriptRoot/check-minimize.ps1"
+}
 $stage = New-TestRunDirectory smoke
 $null = New-Item -ItemType Directory -Force release
 $standard = "release/FeedLearn-$version-windows.zip"
@@ -111,6 +115,9 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
                     Start-Sleep -Milliseconds 150
                 }
                 if ($proc.WaitForExit(1500) -or !(Test-Path -LiteralPath $db)) { throw "Startup failed for $zip" }
+                if ($CheckMinimize -and $scenario -eq 'fresh') {
+                    Test-FeedLearnMinimize -Child $proc
+                }
                 if ($scenario -eq 'selected' -and (!(Test-Path "$db-wal") -or (Test-Path $defaultDb))) {
                     throw "Saved library was not opened in $zip"
                 }

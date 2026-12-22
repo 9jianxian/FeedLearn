@@ -113,6 +113,57 @@ fn normalized(title: &str) -> String {
     title.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+pub(super) fn contents_title(text: &str) -> bool {
+    matches!(
+        normalized(text)
+            .trim_matches([':', '：'])
+            .to_ascii_lowercase()
+            .as_str(),
+        "目录" | "目錄" | "contents" | "tableofcontents" | "目录(续)" | "目录（续）"
+    )
+}
+
+// Printed contents often have separate text objects for labels, leaders and
+// page numbers. Require repeated references so a chapter about directories
+// or an ordinary page with a running header is not discarded.
+pub(super) fn printed_contents(body: &str, continuation: bool, bookmarked: bool) -> bool {
+    let mut title = bookmarked;
+    let (mut refs, mut leaders, mut lines, mut separate) = (0, 0, 0, 0);
+    for raw in body.lines().filter(|s| !s.trim().is_empty()) {
+        let line = marked_heading(raw).unwrap_or(raw).trim();
+        if lines < 3 && contents_title(line) {
+            title = true;
+            continue;
+        }
+        lines += 1;
+        let label = line.trim_end_matches(|c: char| c.is_ascii_digit());
+        if label.len() == line.len() || line.len() - label.len() > 5 {
+            continue;
+        }
+        if label.is_empty() {
+            separate += 1;
+            continue;
+        }
+        let leader = label.contains("..")
+            || label.contains("…")
+            || label.contains("··")
+            || label.contains("．．");
+        if leader || label.ends_with(char::is_whitespace) {
+            refs += 1;
+            if leader {
+                leaders += 1;
+            }
+        }
+    }
+    let pairs = refs + separate.min(lines - refs - separate);
+    (title && pairs >= 2 && pairs * 3 >= lines)
+        || (continuation
+            && pairs >= 3
+            && pairs * 2 >= lines
+            && (leaders > 0 || body.contains('\t') || separate >= 3))
+        || (leaders >= 3 && leaders * 2 >= lines)
+}
+
 // Only exact heading lines on the bookmarked physical page are boundaries.
 // A title inferred for a page fragment is not evidence of a new chapter.
 #[derive(Default)]

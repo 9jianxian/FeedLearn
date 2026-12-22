@@ -34,8 +34,9 @@ const nav = (): { mode: Mode; icon: Glyph; label: string }[] => [
   { mode: "dismissed", icon: "hide", label: tr("已隐藏") },
 ];
 
-function Reader(p: { device: DeviceSettings }) {
+function Reader(p: { device: DeviceSettings; registerTray: (check:()=>boolean)=>void }) {
   const r = createReader();
+  p.registerTray(r.trayAvailable);
   if (r.failure) {
     const storage = r.storage;
     return (
@@ -432,18 +433,27 @@ function Reader(p: { device: DeviceSettings }) {
 function showReader() {
   const reader = Window.get("main");
   reader?.show();
+  reader?.restore();
   reader?.focus();
 }
 
 mount(() => {
   const windows = process.platform === "windows";
+  let trayAvailable = () => false;
   const device = createDeviceSettings({
-    tray: () => Window.get("main")?.hide(),
+    tray: () => {
+      const main=Window.get("main");
+      try {
+        if (trayAvailable()) { main?.hide(); return; }
+      } catch { /* Explorer may be restarting. */ }
+      main?.minimize();
+    },
     quit: () => Application.quit(),
   });
   if (windows) {
     Application.setQuitMode("lastWindowClosed");
-    effect(() => Tray.set({
+    const register = () => Tray.set({
+      icon: logo,
       tooltip: tr("FeedLearn · 点击打开阅读器"),
       onClick: showReader,
       menu: [
@@ -451,7 +461,13 @@ mount(() => {
         { type: "separator" },
         { label: tr("退出 FeedLearn"), onSelect: () => Application.quit() },
       ],
-    }));
+    });
+    effect(register);
+    // The first request can precede creation of the top-level window.
+    const retry = setTimeout(() => {
+      if (!trayAvailable()) register();
+    }, 750);
+    cleanup(() => clearTimeout(retry));
     cleanup(Application.on("reopen", showReader));
     cleanup(() => Tray.set(null));
   }
@@ -467,13 +483,10 @@ mount(() => {
         if (reason === "system") Application.quit();
         else device.requestClose();
       }}
-      onModeChange={({ minimized }) => {
-        if (windows && minimized) Window.get("main")?.hide();
-      }}
     >
       {() => (
         <View style={{ flex: 1 }}>
-          <Reader device={device} />
+          <Reader device={device} registerTray={check=>{trayAvailable=check;}} />
           {windows ? <ClosePrompt device={device} /> : null}
         </View>
       )}

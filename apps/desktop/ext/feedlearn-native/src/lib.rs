@@ -173,6 +173,57 @@ impl Notebook {
         self.read(Library::notes)
     }
 
+    /// Check our own notification icon before taking away the taskbar fallback.
+    pub fn tray_available(&self) -> bool {
+        #[cfg(not(windows))]
+        {
+            false
+        }
+        #[cfg(windows)]
+        {
+            use windows::{
+                Win32::{
+                    Foundation::{HWND, LPARAM},
+                    UI::{
+                        Shell::{NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect},
+                        WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId},
+                    },
+                },
+                core::BOOL,
+            };
+            unsafe extern "system" fn check(hwnd: HWND, param: LPARAM) -> BOOL {
+                let mut pid = 0;
+                // NSH 0.10.1 registers UID 1 against its top-level window.
+                unsafe {
+                    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                }
+                if pid == std::process::id() {
+                    let icon = NOTIFYICONIDENTIFIER {
+                        cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
+                        hWnd: hwnd,
+                        uID: 1,
+                        ..Default::default()
+                    };
+                    if unsafe { Shell_NotifyIconGetRect(&icon) }
+                        .is_ok_and(|rect| rect.right > rect.left && rect.bottom > rect.top)
+                    {
+                        // EnumWindows calls synchronously while found is live.
+                        unsafe {
+                            *(param.0 as *mut bool) = true;
+                        }
+                        return BOOL(0);
+                    }
+                }
+                BOOL(1)
+            }
+            let mut found = false;
+            unsafe {
+                let _ = EnumWindows(Some(check), LPARAM((&raw mut found) as isize));
+            }
+            found
+        }
+    }
+
     /// Remove the confirmed imports from the library only.
     pub fn remove_notes(&mut self, selection: String) -> String {
         reply((|| -> Result<(), String> {
@@ -483,7 +534,16 @@ impl Notebook {
                 .and_then(|db| self.media.start(db, &self.pdf, remote)),
         )
     }
-    /// Return missing image count when staging completes.
+    /// Start copying the images for the selected scanned files.
+    pub fn prepare_folder_images(&mut self, indices: String) -> String {
+        reply((|| -> Result<(), String> {
+            let db = self.db.as_ref().map_err(Clone::clone)?;
+            let scan = self.folder.ready.as_ref().ok_or("请重新扫描")?;
+            let selected = serde_json::from_str(&indices).map_err(|_| "文件选择无效")?;
+            self.media.start_folder(db, scan, selected)
+        })())
+    }
+    /// Return progress while staging, then individual failures.
     pub fn poll_images(&mut self) -> String {
         reply(self.media.poll())
     }
@@ -690,6 +750,7 @@ impl Notebook {
 
     /// Cancel a scan or discard a completed preview.
     pub fn cancel_folder(&mut self) {
+        self.media = Default::default();
         self.folder.clear();
     }
 
@@ -712,19 +773,23 @@ impl Notebook {
             let selected: Vec<feedlearn_core::FolderChoice> =
                 serde_json::from_str(&choices).map_err(|_| "文件选择无效")?;
             let scan = self.folder.ready.as_ref().ok_or("请重新扫描")?;
-            let saves = serde_json::from_str::<Vec<serde_json::Value>>(&choices)
-                .map_err(|_| "文件选择无效")?
-                .iter()
-                .zip(&selected)
-                .filter(|(v, _)| v["save"] == true)
-                .map(|(_, v)| v.index)
-                .collect();
-            let id = self
-                .db
-                .as_mut()
-                .map_err(|e| e.clone())?
-                .apply_folder_images(scan, &selected, &saves, |b| pictures::metadata(b).is_ok())
+            let saves: std::collections::HashSet<_> =
+                serde_json::from_str::<Vec<serde_json::Value>>(&choices)
+                    .map_err(|_| "文件选择无效")?
+                    .iter()
+                    .zip(&selected)
+                    .filter(|(v, _)| v["save"] == true)
+                    .map(|(_, v)| v.index)
+                    .collect();
+            if saves.is_empty() {
+                self.media = Default::default();
+            }
+            let db = self.db.as_mut().map_err(|e| e.clone())?;
+            self.media.publish(db)?;
+            let id = db
+                .apply_prepared_folder(scan, &selected, &saves, &self.media.folders)
                 .map_err(|e| e.to_string())?;
+            self.media = Default::default();
             self.folder.clear();
             if let Ok(db) = &self.db {
                 let _ = db.collect_assets();

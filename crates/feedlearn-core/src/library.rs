@@ -108,7 +108,7 @@ pub struct PendingArchive {
     pub tentative: bool,
 }
 
-#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+#[derive(Debug, Default, Serialize, PartialEq, Eq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewCounts {
     pub added: usize,

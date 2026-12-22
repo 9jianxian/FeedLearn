@@ -95,6 +95,7 @@ impl Session {
                 };
                 let mut chapters = source.chapters();
                 if let Ok(Some(data)) = &result {
+                    chapters.retain(|(start, _, _)| data.contents.binary_search(start).is_err());
                     data.include_continuation_pages(&mut chapters);
                 }
                 Ok(Output {
@@ -137,6 +138,7 @@ impl Session {
                 info["grouped"] =
                     json!(data.sections.iter().any(|s| s.trail.contains(" 页 · 章节")));
                 info["empty"] = json!(data.empty);
+                info["contents"] = json!(data.contents);
                 info["failed"] = json!(data.failed);
                 info["columns"] = json!(data.columns);
                 match db.preview_pdf_range(&job.name, data.sections, partial, job.rules) {

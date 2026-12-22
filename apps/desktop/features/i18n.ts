@@ -3,6 +3,14 @@ import { signal } from "nsh";
 export const language = signal<"zh" | "en">("zh");
 
 const english = {
+  "已跳过目录页 {0}":"Contents pages skipped: {0}",
+  "文件缺失、不可读或路径受限":"Missing file, inaccessible or restricted path",
+  "无缓存，未授权联网":"Not cached, network access disabled",
+  "下载失败":"Download failed",
+  "PDF 裁图失败":"PDF crop failed",
+  "写入失败":"Write failed",
+  "超过单批 1 GiB 上限":"Batch exceeds 1 GiB",
+  "失败 {0}":"Failed {0}",
   "分卡起始标题": "Split from",
   "自动识别": "Auto",
   "插图管理": "Note images",

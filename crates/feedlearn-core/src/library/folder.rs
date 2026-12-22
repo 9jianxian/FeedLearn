@@ -28,7 +28,7 @@ pub enum FileChange {
     Missing,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, Clone)]
 pub struct FolderScan {
     #[serde(skip)]
     level: u8,
@@ -47,7 +47,7 @@ struct Source {
     digest: Vec<u8>,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, Clone)]
 pub struct FolderItem {
     pub relative: String,
     pub change: FileChange,
@@ -152,6 +152,26 @@ fn filename(relative: &str) -> &str {
 }
 fn format(relative: &str) -> Option<crate::DocumentFormat> {
     crate::DocumentFormat::from_extension(relative.rsplit_once('.')?.1)
+}
+
+impl FolderScan {
+    /// Revalidate the scanned note before resolving any relative image paths.
+    pub fn image_sources(&self, index: usize) -> Result<Vec<String>> {
+        let item = self.items.get(index).ok_or(Error::InvalidDecision)?;
+        if !item.images || matches!(item.change, FileChange::Skipped | FileChange::Missing) {
+            return Err(Error::InvalidDecision);
+        }
+        let root = Path::new(&self.root);
+        check_path(root)?;
+        let text = item.checked_text(root, self.level)?;
+        let sections = crate::parse::with_level(filename(&item.relative), &text, self.level)?;
+        let mut seen = HashSet::new();
+        Ok(sections
+            .iter()
+            .flat_map(|s| crate::media::sources(&s.body))
+            .filter(|s| seen.insert(s.clone()))
+            .collect())
+    }
 }
 
 impl FolderItem {
@@ -519,6 +539,30 @@ impl Library {
         save: &HashSet<usize>,
         valid: impl Fn(&[u8]) -> bool,
     ) -> Result<i64> {
+        self.apply_folder_with(scan, choices, save, valid, None)
+    }
+
+    pub fn apply_prepared_folder(
+        &mut self,
+        scan: &FolderScan,
+        choices: &[FolderChoice],
+        save: &HashSet<usize>,
+        prepared: &HashMap<usize, HashMap<String, String>>,
+    ) -> Result<i64> {
+        if save.len() != prepared.len() || !save.iter().all(|key| prepared.contains_key(key)) {
+            return Err(Error::Stale);
+        }
+        self.apply_folder_with(scan, choices, save, |_| false, Some(prepared))
+    }
+
+    fn apply_folder_with(
+        &mut self,
+        scan: &FolderScan,
+        choices: &[FolderChoice],
+        save: &HashSet<usize>,
+        valid: impl Fn(&[u8]) -> bool,
+        prepared: Option<&HashMap<usize, HashMap<String, String>>>,
+    ) -> Result<i64> {
         let store = self.store().ok();
         if choices.is_empty() {
             return Err(Error::InvalidDecision);
@@ -624,7 +668,9 @@ impl Library {
                     save: save.contains(&choice.index),
                     ..Default::default()
                 };
-                if plan.save {
+                if let Some(copies) = prepared.and_then(|p| p.get(&choice.index)) {
+                    plan.copies.clone_from(copies);
+                } else if plan.save {
                     let store = store.as_ref().ok_or(Error::Folder)?;
                     let parent = Path::new(rel).parent().ok_or(Error::Folder)?;
                     for src in parts.iter().flat_map(|s| crate::media::sources(&s.body)) {

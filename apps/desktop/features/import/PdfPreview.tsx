@@ -26,6 +26,7 @@ export function PdfSummary(p: { info: PdfReport }) {
   const notes = [
     info.rules.pages ? tr("选取第 {0} 页", info.rules.pages) : "",
     info.retained ? tr("保留范围外 ") + info.retained + tr(" 张旧卡") : "",
+    info.contents?.length ? tr("已跳过目录页 {0}",info.contents.join(tr("、"))) : "",
     info.empty.length ? tr("无文字，已跳过第 {0} 页", info.empty.join(tr("、"))) : "",
     info.failed.length ? tr("无法可靠读取，已跳过第 {0} 页", info.failed.join(tr("、"))) : "",
     info.columns.length ? tr("第 {0} 页按双栏排列", info.columns.join(tr("、"))) : "",

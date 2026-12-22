@@ -1,4 +1,5 @@
 import { tr } from "./features/i18n";
+import { ImageProgress } from "./features/import/ImageProgress";
 import { List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./Art";
@@ -137,6 +138,7 @@ function NoteImages(p:{notes:Notes}) {
       </View>
       <Text style={hint()}>{n.linking()?tr("改用原件会移除本笔记的离线副本关联。"): /\.pdf$/i.test(n.managed()?.name??"")?tr("图片随库保存，查看原页仍需 PDF。"):tr("保存时选择笔记所在目录。网络来源需单独授权。")}</Text>
       {images.error()?<Text style={{...hint(),color:palette().warning}}>{images.incomplete()?tr("插图来源不完整，未更改原设置"):images.error()}</Text>:null}
+      <ImageProgress images={images}/>
     </View>:null}
   </View>;
 }

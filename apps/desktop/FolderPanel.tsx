@@ -1,4 +1,5 @@
 import { tr, nativeMessage } from "./features/i18n";
+import { ImageReview } from "./features/import/ImageProgress";
 import { List, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
@@ -15,7 +16,9 @@ export function FolderPanel(p: { folder: Folder }) {
   const f = p.folder;
   return (
     <View style={{ flex: 1, gap: 12 }}>
-      {f.scanning() ? (
+      {f.imports.busy() || f.imports.incomplete() || f.imports.error() ?
+        <ImageReview images={f.imports} cancel={f.reset} save={f.apply} folder/> :
+      f.scanning() ? (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 16 }}>
           <Text style={{ color: palette().ink, fontSize: 17 }}>
             {f.progress() ? tr("正在检查文件 ") + f.progress()!.completed + " / " + f.progress()!.total : tr("正在准备文件夹预览…")}

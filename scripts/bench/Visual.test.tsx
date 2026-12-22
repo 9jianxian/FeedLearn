@@ -388,6 +388,13 @@ test("visual stress screenshots", async () => {
   await app.type("id:folder-path", dataDir + "/illustrated");
   await app.press("id:folder-start");
   await app.waitFor("id:folder-apply");
+  await app.press("id:folder-copy");
+  await app.press("id:folder-apply");
+  await app.waitFor("id:image-failures");
+  await app.waitUntil(() => app.texts().some(t => t.includes("handbook/gallery.md") && t.includes("example.org/photo.png")));
+  await app.press("id:images-options");
+  await app.waitFor("id:folder-copy");
+  await app.press("id:folder-copy");
   await app.press("id:folder-apply");
   await app.waitFor("illustrated");
   await app.press("illustrated");

@@ -81,6 +81,25 @@ fn reports_physical_pages_including_empty_and_broken_fonts() {
 }
 
 #[test]
+fn skip_printed_contents_keep_physical_page_and_actual_chapter() {
+    let pages = [
+        "BT /F 12 Tf 40 750 Td 20 TL (Table of Contents) Tj T* (Setup ....... 3) Tj T* (Config ....... 4) Tj ET",
+        "BT /F 12 Tf 40 750 Td 20 TL (Review .... 5) Tj T* (Index .... 8) Tj T* (Appendix .... 9) Tj ET",
+        "BT /F 12 Tf 40 750 Td 20 TL (Setup) Tj T* (Body text) Tj ET",
+    ];
+    let result = parse(&pages);
+    assert_eq!(result.contents, [1, 2]);
+    assert_eq!(result.sections.len(), 1);
+    assert!(result.sections[0].trail.contains("第 3 页"));
+    assert!(result.sections[0].body.contains("Body text"));
+    assert!(
+        parse(&["BT /F 12 Tf 40 750 Td 20 TL (Contents) Tj T* (Some real prose.) Tj ET"])
+            .contents
+            .is_empty()
+    );
+}
+
+#[test]
 fn body_indents_and_aligned_cells_survive_small_page_numbers() {
     let result = parse(&[
         "BT /F 18 Tf 40 750 Td (Device) Tj ET BT /F 12 Tf 64 720 Td (First paragraph) Tj -24 -18 Td (continued.) Tj 24 -18 Td (Second paragraph) Tj ET BT /F 12 Tf 40 630 Td (Model) Tj 120 0 Td (RAM) Tj -120 -20 Td (Board) Tj 120 0 Td (8 GB) Tj ET BT /F 7 Tf 280 30 Td (12) Tj ET",

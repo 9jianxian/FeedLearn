@@ -713,6 +713,7 @@ export function createReader(directory = process.dataDir ?? "") {
     }
   }
   function resetFolder() {
+    imports.reset();
     scanTask.cancel();
     progress.set(null);
     scan.set(null);
@@ -766,7 +767,7 @@ export function createReader(directory = process.dataDir ?? "") {
       progress.set(null);
       if (!result) return;
       folderPath.set(result.root);
-      folderCopies.set(new Set(result.items.flatMap((v,i)=>v.saving?[i]:[])));
+      folderCopies.set(new Set(result.items.flatMap((v,i)=>v.images && v.saving?[i]:[])));
       scan.set(result);
       selectedFiles.set(new Set(available()));
     },
@@ -835,15 +836,21 @@ export function createReader(directory = process.dataDir ?? "") {
         index, save:folderCopies().has(index), link: links().has(index), retained: [...(reviewed().get(index)?.retained ?? [])],
         decisions: Array.from(reviewed().get(index)?.choices ?? [], ([index, oldId]) => ({ index, oldId })),
       }));
-      const id = read<number>(db.applyFolder(JSON.stringify(selected)));
-      const shelf = readIndex();
-      resetCards(shelf.cards);
-      archiveCount.set(read<number>(db.archiveCount()));
-      choose("feed", "", id);
-      flash(tr("已同步 ") + selected.length + tr(" 个文件，原文件保持不变"));
+      const commitFiles=()=>{
+        const id = read<number>(db.applyFolder(JSON.stringify(selected)));
+        const shelf = readIndex();
+        resetCards(shelf.cards);
+        archiveCount.set(read<number>(db.archiveCount()));
+        choose("feed", "", id);
+        flash(tr("已同步 ") + selected.length + tr(" 个文件，原文件保持不变"));
+      };
+      const copies=selected.filter(v=>v.save).map(v=>v.index);
+      if(copies.length) imports.prepare(commitFiles,copies);
+      else commitFiles();
     });
   }
   const folder = {
+    imports,
     open: openFolders, path: folderPath, roots, scanning, progress, scan, start: scanFolder, markdownLevel, selectLevel,
     reset: resetFolder, available, changeTotal, selected: selectedFiles, links, reviewed,
     folderCopy, folderCopies, toggle: toggleFile, review: reviewFile, apply: applyFolder,
@@ -1220,6 +1227,7 @@ export function createReader(directory = process.dataDir ?? "") {
     close,
     pick,
     previewNote,
+    trayAvailable: () => db.trayAvailable(),
     pdf, editPdf, returnPdf, original, readingTitle, pdfRange, pdfSummary, pdfDetail, showContinuation, pictures, sequence, sequential, quota, editQuota, saveQuota,
     save,
     transfer,

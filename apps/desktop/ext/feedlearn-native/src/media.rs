@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeSet, HashMap},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::JoinHandle,
 };
@@ -34,12 +34,53 @@ pub fn render(src: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
     page::render(bytes, index, Some(rect)).map_err(|_| "无法显示插图，请查看原页".into())
 }
 
-type Batch = JoinHandle<Result<Option<(tempfile::TempDir, HashMap<String, String>)>, String>>;
+type Copies = HashMap<String, String>;
+type FolderCopies = HashMap<usize, Copies>;
+#[derive(Default)]
+struct Progress {
+    done: AtomicUsize,
+    total: AtomicUsize,
+    bytes: AtomicUsize,
+    failed: AtomicUsize,
+}
+struct Job {
+    index: Option<usize>,
+    src: String,
+    relative: String,
+}
+impl Job {
+    fn label(&self) -> String {
+        let location = if let Some((_, page, rect)) = crop(&self.src) {
+            format!(
+                "PDF · p. {} · x {:.1}% y {:.1}%",
+                page + 1,
+                rect[0] * 100.,
+                rect[1] * 100.
+            )
+        } else {
+            self.src.split(['?', '#']).next().unwrap_or("").to_owned()
+        };
+        if self.relative.is_empty() {
+            location
+        } else {
+            format!("{} · {location}", self.relative)
+        }
+    }
+}
+struct Finished {
+    temp: tempfile::TempDir,
+    copies: Copies,
+    folders: FolderCopies,
+    failures: Vec<Value>,
+}
+type Batch = JoinHandle<Result<Option<Finished>, String>>;
 #[derive(Default)]
 pub(super) struct Import {
     pub managed: Option<feedlearn_core::media::NoteImages>,
     pub original: Option<Arc<Vec<u8>>>,
     pub plan: Plan,
+    pub folders: FolderCopies,
+    progress: Arc<Progress>,
     staged: Option<tempfile::TempDir>,
     sources: BTreeSet<String>,
     cancel: Arc<AtomicBool>,
@@ -112,12 +153,6 @@ impl Import {
         )
     }
     pub fn start(&mut self, db: &Library, pdf: &Session, remote: bool) -> Result<(), String> {
-        if self.worker.is_some() {
-            return Err("图片正在保存".into());
-        }
-        let store = db.store().map_err(|e| e.to_string())?;
-        self.staged = None;
-        let bytes = self.original.take().unwrap_or_else(|| pdf.bytes.clone());
         let folder = self
             .managed
             .as_ref()
@@ -126,6 +161,39 @@ impl Import {
             .transpose()
             .map_err(|e| e.to_string())?
             .flatten();
+        let bytes = self.original.take().unwrap_or_else(|| pdf.bytes.clone());
+        self.spawn(db, bytes, folder, remote, None)
+    }
+    pub fn start_folder(
+        &mut self,
+        db: &Library,
+        scan: &feedlearn_core::FolderScan,
+        indices: Vec<usize>,
+    ) -> Result<(), String> {
+        *self = Self::default();
+        self.spawn(
+            db,
+            Default::default(),
+            None,
+            false,
+            Some((scan.clone(), indices)),
+        )
+    }
+    fn spawn(
+        &mut self,
+        db: &Library,
+        bytes: Arc<Vec<u8>>,
+        folder: Option<(std::path::PathBuf, std::path::PathBuf)>,
+        remote: bool,
+        scan: Option<(feedlearn_core::FolderScan, Vec<usize>)>,
+    ) -> Result<(), String> {
+        if self.worker.is_some() {
+            return Err("图片正在保存".into());
+        }
+        let store = db.store().map_err(|e| e.to_string())?;
+        self.staged = None;
+        self.progress = Default::default();
+        let progress = self.progress.clone();
         let existing = self
             .managed
             .as_ref()
@@ -137,96 +205,186 @@ impl Import {
             std::thread::Builder::new()
                 .name("picture-copies".into())
                 .spawn(move || {
+                    let mut jobs = Vec::new();
+                    let mut folders = HashMap::new();
+                    let mut root = folder.as_ref().map(|f| f.0.clone());
+                    if let Some((scan, indices)) = scan {
+                        root = Some(scan.root.clone().into());
+                        for index in indices {
+                            if cancel.load(Ordering::Relaxed) {
+                                return Ok(None);
+                            }
+                            if folders.insert(index, HashMap::new()).is_some() {
+                                return Err("文件选择无效".into());
+                            }
+                            for src in scan.image_sources(index).map_err(|e| e.to_string())? {
+                                jobs.push(Job {
+                                    index: Some(index),
+                                    src,
+                                    relative: scan.items[index].relative.clone(),
+                                });
+                            }
+                        }
+                    } else {
+                        jobs.extend(sources.into_iter().map(|src| Job {
+                            index: None,
+                            src,
+                            relative: String::new(),
+                        }));
+                    }
+                    progress.total.store(jobs.len(), Ordering::Relaxed);
+                    let pdf = jobs.iter().any(|j| j.src.starts_with("pdf:"));
+                    if pdf {
+                        let hash = digest(&bytes);
+                        if jobs
+                            .iter()
+                            .any(|j| crop(&j.src).is_none_or(|v| v.0 != hash))
+                        {
+                            return Err("原件版本不符，请重新关联或更新笔记".into());
+                        }
+                    } else if root.is_none()
+                        && jobs.iter().any(|j| {
+                            !existing.contains_key(&j.src)
+                                && feedlearn_core::feeds::feed_url(&j.src).is_err()
+                        })
+                    {
+                        root = super::folders::pick_folder()?;
+                        if root.is_none() {
+                            return Ok(None);
+                        }
+                    }
                     let temp = tempfile::Builder::new()
                         .prefix(".pictures-")
                         .tempdir_in(&store.0)
                         .map_err(|e| e.to_string())?;
                     let staged = Store(temp.path().to_owned());
-                    let mut copies = HashMap::new();
-                    let mut total = 0usize;
-                    let mut keep = |src: &str, data: Vec<u8>| -> Result<(), String> {
-                        metadata(&data)?;
-                        total += data.len();
-                        if total > 1024 * 1024 * 1024 {
-                            return Err("本次图片超过 1 GiB，请缩小导入范围".into());
+                    // All workers share a fresh store. Create its asset directory
+                    // once so simultaneous first writes cannot race on mkdir.
+                    std::fs::create_dir(staged.0.join("assets")).map_err(|e| e.to_string())?;
+                    let next = AtomicUsize::new(0);
+                    let results = std::sync::Mutex::new(Vec::new());
+                    let reserved = AtomicUsize::new(0);
+                    let work = |render: &dyn Fn(&str) -> Result<Vec<u8>, &'static str>| {
+                        while !cancel.load(Ordering::Relaxed) {
+                            let index = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(job) = jobs.get(index) else { break };
+                            let src = &job.src;
+                            let result = (|| -> Result<String, &'static str> {
+                                if let Some(key) = existing.get(src)
+                                    && store.read(key).is_ok()
+                                {
+                                    return Ok(key.clone());
+                                }
+                                let data = if pdf {
+                                    render(src)?
+                                } else if feedlearn_core::feeds::feed_url(src).is_ok() {
+                                    if let Some(data) = store.cached(src) {
+                                        data
+                                    } else if remote {
+                                        download(src).map_err(|_| "download")?
+                                    } else {
+                                        return Err("offline");
+                                    }
+                                } else {
+                                    let parent = if job.index.is_some() {
+                                        std::path::Path::new(&job.relative).parent()
+                                    } else {
+                                        folder.as_ref().map(|f| f.1.as_path())
+                                    }
+                                    .unwrap_or(std::path::Path::new(""));
+                                    pictures::local_bytes(
+                                        root.as_ref().ok_or("local")?,
+                                        parent,
+                                        src,
+                                    )
+                                    .map_err(|_| "local")?
+                                };
+                                metadata(&data).map_err(|_| "format")?;
+                                let len = data.len();
+                                reserved
+                                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                                        n.checked_add(len).filter(|v| *v <= 1024 * 1024 * 1024)
+                                    })
+                                    .map_err(|_| "limit")?;
+                                let hash = staged.save(&data).map_err(|_| {
+                                    reserved.fetch_sub(len, Ordering::Relaxed);
+                                    "write"
+                                })?;
+                                progress.bytes.fetch_add(len, Ordering::Relaxed);
+                                Ok(hash)
+                            })();
+                            if result.is_err() {
+                                progress.failed.fetch_add(1, Ordering::Relaxed);
+                            }
+                            results.lock().unwrap().push((index, result));
+                            progress.done.fetch_add(1, Ordering::Relaxed);
                         }
-                        copies.insert(
-                            src.to_string(),
-                            staged.save(&data).map_err(|e| e.to_string())?,
-                        );
-                        Ok(())
                     };
-                    if sources.iter().any(|s| s.starts_with("pdf:")) {
-                        let hash = digest(&bytes);
-                        if sources.iter().any(|s| crop(s).is_none_or(|v| v.0 != hash)) {
-                            return Err("原件版本不符，请重新关联或更新笔记".into());
-                        }
-                        #[cfg(windows)]
-                        {
-                            let mut problem = None;
-                            page::render_many(&bytes, |doc| {
-                                for src in &sources {
-                                    if cancel.load(Ordering::Relaxed) {
-                                        break;
-                                    }
-                                    let Some((_, n, rect)) = crop(src) else {
-                                        continue;
-                                    };
-                                    if let Ok(data) = page::render_page(doc, n, Some(rect))
-                                        && metadata(&data).is_ok()
-                                        && let Err(e) = keep(src, data)
-                                    {
-                                        problem = Some(e);
-                                        break;
-                                    }
-                                }
-                                Ok(())
-                            })
-                            .map_err(|_| "无法呈现 PDF 插图")?;
-                            if let Some(err) = problem {
-                                return Err(err);
-                            }
-                        }
+                    // Each Windows PDF worker owns a separate WinRT apartment and document.
+                    // Bound the duplicate PDF streams as well as the in-flight image bytes.
+                    let workers = jobs.len().min(if pdf {
+                        if bytes.len() > 64 * 1024 * 1024 { 1 } else { 2 }
                     } else {
-                        let mut root = folder.as_ref().map(|f| f.0.clone());
-                        for src in &sources {
-                            if cancel.load(Ordering::Relaxed) {
-                                return Ok(None);
+                        4
+                    });
+                    std::thread::scope(|scope| -> Result<(), String> {
+                        let mut threads = Vec::new();
+                        for _ in 0..workers {
+                            threads.push(
+                                std::thread::Builder::new()
+                                    .name("picture-worker".into())
+                                    .spawn_scoped(scope, || {
+                                        #[cfg(windows)]
+                                        if pdf {
+                                            return page::render_many(&bytes, |doc| {
+                                                work(&|src| {
+                                                    let (_, page, rect) =
+                                                        crop(src).ok_or("render")?;
+                                                    page::render_page(doc, page, Some(rect))
+                                                        .map_err(|_| "render")
+                                                });
+                                                Ok(())
+                                            })
+                                            .map_err(|_| "无法呈现 PDF 插图");
+                                        }
+                                        work(&|_| Err("render"));
+                                        Ok(())
+                                    })
+                                    .map_err(|e| e.to_string())?,
+                            );
+                        }
+                        for thread in threads {
+                            thread.join().map_err(|_| "图片任务中断")??;
+                        }
+                        Ok(())
+                    })?;
+                    if cancel.load(Ordering::Relaxed) {
+                        return Ok(None);
+                    }
+                    let mut copies = HashMap::new();
+                    let mut failures = Vec::new();
+                    let mut results = results.into_inner().unwrap();
+                    results.sort_unstable_by_key(|r| r.0);
+                    for (i, result) in results {
+                        let job = &jobs[i];
+                        match result {
+                            Ok(key) => {
+                                let map = job
+                                    .index
+                                    .and_then(|index| folders.get_mut(&index))
+                                    .unwrap_or(&mut copies);
+                                map.insert(job.src.clone(), key);
                             }
-                            if let Some(hash) = existing.get(src)
-                                && let Ok(data) = store.read(hash)
-                            {
-                                keep(src, data)?;
-                            } else if feedlearn_core::feeds::feed_url(src).is_ok() {
-                                let data = store
-                                    .cached(src)
-                                    .or_else(|| remote.then(|| download(src)).and_then(Result::ok));
-                                if let Some(data) = data
-                                    && metadata(&data).is_ok()
-                                {
-                                    keep(src, data)?;
-                                }
-                            } else {
-                                if root.is_none() {
-                                    root = super::folders::pick_folder()?;
-                                    if root.is_none() {
-                                        return Ok(None);
-                                    }
-                                }
-                                if let Ok(data) = pictures::local_bytes(
-                                    root.as_ref().unwrap(),
-                                    folder
-                                        .as_ref()
-                                        .map_or(std::path::Path::new(""), |f| f.1.as_path()),
-                                    src,
-                                ) && metadata(&data).is_ok()
-                                {
-                                    keep(src, data)?;
-                                }
-                            }
+                            Err(reason) => failures
+                                .push(json!({"number":i+1,"location":job.label(),"reason":reason})),
                         }
                     }
-                    Ok(Some((temp, copies)))
+                    Ok(Some(Finished {
+                        temp,
+                        copies,
+                        folders,
+                        failures,
+                    }))
                 })
                 .map_err(|e| e.to_string())?,
         );
@@ -239,7 +397,13 @@ impl Import {
         {
             let staged = Store(temp.path().to_owned());
             let target = db.store().map_err(|e| e.to_string())?;
-            for key in self.plan.copies.values().collect::<BTreeSet<_>>() {
+            for key in self
+                .plan
+                .copies
+                .values()
+                .chain(self.folders.values().flat_map(|f| f.values()))
+                .collect::<BTreeSet<_>>()
+            {
                 target.publish(&staged, key).map_err(|e| e.to_string())?;
             }
         }
@@ -248,9 +412,18 @@ impl Import {
 
     pub fn poll(&mut self) -> Result<Value, String> {
         if !self.worker.as_ref().ok_or("没有图片任务")?.is_finished() {
-            return Ok(Value::Null);
+            return Ok(
+                json!({"running":true,"done":self.progress.done.load(Ordering::Relaxed),
+                "total":self.progress.total.load(Ordering::Relaxed),"bytes":self.progress.bytes.load(Ordering::Relaxed),
+                "failed":self.progress.failed.load(Ordering::Relaxed)}),
+            );
         }
-        let Some((temp, copies)) = self
+        let Some(Finished {
+            temp,
+            copies,
+            folders,
+            failures,
+        }) = self
             .worker
             .take()
             .unwrap()
@@ -259,11 +432,11 @@ impl Import {
         else {
             return Ok(json!(false));
         };
-        let missing = self.sources.len() - copies.len();
+        self.folders = folders;
         self.staged = Some(temp);
         self.plan.copies = copies;
         self.plan.save = true;
-        Ok(json!({"missing":missing}))
+        Ok(json!({"missing":failures.len(),"failures":failures}))
     }
 }
 

@@ -27,6 +27,7 @@ pub struct Extraction {
     pub pages: usize,
     pub sections: Vec<Section>,
     pub empty: Vec<usize>,
+    pub contents: Vec<usize>,
     pub failed: Vec<usize>,
     pub columns: Vec<usize>,
 }
@@ -207,11 +208,20 @@ impl Source {
             pages,
             sections: vec![],
             empty: vec![],
+            contents: vec![],
             failed: vec![],
             columns: vec![],
         };
         report(0, total);
-        let outline = chapters::outline(&self.doc, &self.ids);
+        let mut outline = chapters::outline(&self.doc, &self.ids);
+        let toc_pages: std::collections::HashSet<_> = outline
+            .iter()
+            .filter(|e| chapters::contents_title(&e.title))
+            .map(|e| e.page)
+            .collect();
+        if rules.sentences {
+            outline.retain(|e| !chapters::contents_title(&e.title));
+        }
         let mut remaining = TEXT_LIMIT;
         let mut chapter = grouping::Group::default();
         for (i, number) in selected.into_iter().enumerate() {
@@ -220,6 +230,17 @@ impl Source {
             let mut images = vec![];
             match text::inspect(&self.doc, id, cancel, Layout::Reading, Some(&mut images)) {
                 Ok((body, _)) if body.is_empty() && images.is_empty() => result.empty.push(number),
+                Ok((body, _))
+                    if rules.sentences
+                        && chapters::printed_contents(
+                            &body,
+                            result.contents.last() == Some(&(number - 1)),
+                            toc_pages.contains(&number),
+                        ) =>
+                {
+                    chapter.finish(&mut result.sections)?;
+                    result.contents.push(number);
+                }
                 Ok((mut body, columns)) => {
                     if body.is_empty() {
                         body = format!("〔第 {number} 页 · 整页插图〕");
@@ -326,6 +347,9 @@ impl Source {
             }
         }
         if result.sections.is_empty() {
+            if !result.contents.is_empty() {
+                return Err("所选页面仅含目录或无可读正文，请调整页码或使用固定字数切分");
+            }
             return Err(if result.failed.is_empty() {
                 SCAN
             } else {

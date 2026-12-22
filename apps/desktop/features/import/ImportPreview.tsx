@@ -1,6 +1,7 @@
 import { tr, nativeMessage } from "../i18n";
 import { PdfCards, PdfSummary } from "./PdfPreview";
 import { HeadingLevel } from "../../Ui";
+import { ImageReview } from "./ImageProgress";
 import { computed, Text, View, List, Scroll } from "nsh";
 import { Input } from "nsh/base";
 import { Button, SelectBox, Tag, StateTags, inlineRow as row, small, box, palette } from "../../Ui";
@@ -63,6 +64,8 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
   }
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 14 }}>
+      {r.imports.busy() || r.imports.incomplete()? <ImageReview images={r.imports} cancel={dismiss} save={r.save}/> :
+      <View style={{flex:1,gap:compact()?8:14}}>
       <View style={{ ...row, gap: 10 }}>
         <Text style={{ flex: 1, fontSize: compact() ? 13 : 15, color: palette().accent, numberOfLines: 1 }}>
           {r.draft()?.name + "  ·  " + r.draft()?.titles.length + tr(" 张卡片")}
@@ -83,8 +86,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
             {r.imports.copy() && r.imports.info().hosts?.length ? <Button id="image-remote" label={r.imports.network() ? tr("允许联网下载") : tr("仅本地和缓存")} primary={r.imports.network()} disabled={r.imports.busy()} press={() => r.imports.change(true,!r.imports.network())} /> : null}
           </View>
           <Text style={{...small(),numberOfLines:2}}>{r.imports.copy() ? (r.draft()?.pdf ? tr("图片随库保存，查看原页仍需 PDF。") : tr("保存时选择笔记所在目录。网络来源需单独授权。")) : tr("按需读取，移走原件后可能无法显示图片。")}{(r.imports.info().hosts ?? []).join(", ")}</Text>
-          {r.imports.error() ? <View style={row}><Text style={{...small(),flex:1,color:palette().warning}}>{r.imports.error()}</Text>
-            {r.imports.incomplete() ? <Button id="retry-images" label={tr("重试图片")} press={() => {r.imports.change(true,r.imports.network());r.save();}} /> : null}</View> : null}
+          {r.imports.error() ? <Text style={{...small(),color:palette().warning}}>{r.imports.error()}</Text> : null}
         </View>
       ) : null}
       {r.reviewError() ? <Text style={{ ...small(), color: palette().danger }}>{r.reviewError()}</Text> : null}
@@ -448,10 +450,11 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
         {r.undoChoices() ? <Button id="undo-batch" label={tr("撤销批量选择")} press={r.undoBatch} /> : null}
         <View style={{ flex: 1 }} />
         <Button id="review-cancel" label={tr("取消")} press={dismiss} />
-        <Button id="save" primary disabled={r.imports.busy() || !!r.review()?.counts.conflicts}
-          label={r.imports.busy() ? tr("正在保存插图…") : r.imports.incomplete() ? tr("继续导入") : r.review()?.counts.conflicts ? tr("请先处理冲突") : r.folderItem() !== null ? tr("保存选择") : r.draft()?.revision ? tr("确认更新") : tr("确认导入")}
+        <Button id="save" primary disabled={!!r.review()?.counts.conflicts}
+          label={r.review()?.counts.conflicts ? tr("请先处理冲突") : r.folderItem() !== null ? tr("保存选择") : r.draft()?.revision ? tr("确认更新") : tr("确认导入")}
           press={r.save} />
       </View>
+      </View>}
     </View>
   );
 }

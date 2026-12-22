@@ -7,7 +7,7 @@ import { createTask } from "../task";
 
 type Rules = { pages: string; length: number; sentences: boolean };
 export type PdfReport = {
-  pages: number; grouped?: boolean; rules: Rules; warning: string; retained: number;
+  pages: number; grouped?: boolean; rules: Rules; warning: string; retained: number; contents?:number[];
   chapters: [number, number, string][]; empty: number[]; failed: number[]; columns: number[] };
 type Result = { preview: Review | null; pdf: PdfReport };
 type Progress = { done: number; total: number };
