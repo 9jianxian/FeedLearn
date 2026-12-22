@@ -161,7 +161,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const notes = createNotes(db, {
     originalFor: name => original.supply(name),
     refreshImages: () => { const c=current(); if(c) previewPictures(c); },
-    overlay, guard, afterRemoval, choose, close, openArchives, openFolders, pick,
+    overlay, guard, afterRemoval, choose, close, openArchives, pick,
     show: () => { notice.set(""); overlay.set("notes"); },
   });
   const removing = signal<Subscription | null>(null);

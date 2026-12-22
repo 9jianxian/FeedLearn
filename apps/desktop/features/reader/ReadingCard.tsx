@@ -1,3 +1,4 @@
+import { CardTags } from "../study/Tags";
 import { ReviewButtons,ReviewScopePicker } from "../study/ReviewTools";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
@@ -108,6 +109,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                 >
                   {/\.pdf$/i.test(r.current()?.name ?? "") ? (r.pdfRange(r.pdfSummary()) || pdfTrail(r.current()?.trail)) + "   /   " + r.current()?.name : r.current()?.trail || r.current()?.name}
                 </Text>
+                <CardTags s={r.study}/>
                 {r.current()?.rss ? <Tag label="RSS" color={palette().warning} background={palette().warningBg} /> : null}
                 {r.mode() === "smart" ? (
                   <Tag label={r.recommendation()} color={palette().success} background={palette().successBg} />

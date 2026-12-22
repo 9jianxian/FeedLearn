@@ -1,3 +1,5 @@
+import { createTasks } from "./features/Tasks";
+import { signal } from "nsh";
 import { createPictures } from "./features/reader/pictures";
 import { calendar } from "./features/study/learning";
 import { cacheSummary,summaryLimit } from "./features/reader/queue";
@@ -68,7 +70,7 @@ test("mouse selection stores a highlight, accepts a memo and deletes the selecte
   await app.waitFor("id:highlight");
   await app.press("id:highlight");
   await app.waitFor("批注 1");
-  await app.press("id:study");
+  await app.press("id:nav-marks");
   await app.press("id:study-marks");
   await app.waitFor("id:memo-edit-1");
   await app.press("id:memo-edit-1");
@@ -112,9 +114,79 @@ test("right click on the highlighted run removes just the highlight and keeps it
   await app.waitFor("Keep the note");
   expect(app.shows("id:unmark-1")).toBe(false);
 });
+test("task notifications follow running background work, not stored results",()=>{
+  const busy=signal(false),screen=signal(""),quiet=()=>false;
+  const cache={busy,progress:()=>({done:1,total:3,failed:0}),scanning:quiet,cancel:()=>busy.set(false)};
+  const tasks=createTasks({
+    imageCache:cache,overlay:screen,settingsPage:()=>"images",imports:{progress:quiet,busy:quiet},pdf:{progress:quiet},
+    notes:{images:{busy:quiet}},folder:{watch:{busy:quiet},progress:quiet,scanning:quiet},
+    feeds:{refreshing:quiet,status:()=>"completed"},transfer:{dav:{busy:quiet}}
+  } as unknown as Parameters<typeof createTasks>[0]);
+  expect(tasks.list().length).toBe(2);
+  expect(tasks.running().length).toBe(0);
+  busy.set(true);
+  expect(tasks.background()[0].info.includes("1/3")).toBe(true);
+  screen.set("settings");
+  expect(tasks.background().length).toBe(0);
+  expect(tasks.running().length).toBe(1);
+  screen.set("");
+  tasks.hidden.set(true);
+  expect(tasks.hidden()).toBe(true);
+  expect(busy()).toBe(true);
+  tasks.running()[0].cancel!();
+  expect(tasks.background().length).toBe(0);
+  expect(tasks.hidden()).toBe(false);
+});
+test("reader guide and management routes keep the full workspace visible",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:890,height:660});
+  await app.setViewport(890,660);
+  await app.wait(280);
+  await app.press("id:import-guide");
+  await app.waitFor("id:guide-file");
+  await app.press("id:guide-folder");
+  await app.waitFor("id:folder-start");
+  for(const id of ["library-notes","library-feeds","study-cards","library-archive","study-stats","library-folder","library-transfer"]){
+    await app.press("id:"+id);
+    expect(app.shows("id:workspace")).toBe(true);
+    expect(app.layout("id:workspace")!.height).toBe(660);
+  }
+  await app.waitFor("导入 JSON");
+  await app.press("id:close");
+  await app.waitFor("id:import-guide");
+  await app.press("id:import-guide");
+  await app.press("id:guide-feed");
+  await app.waitFor("id:feed-auto");
+});
+test("reader creates and toggles a colored tag on one card from card and detail",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.press("id:card-tags");
+  await app.type("id:tag-name","Review soon");
+  await app.press("id:tone-2");
+  await app.press("id:tag-create");
+  await app.waitFor("id:tag-1");
+  await app.press("id:tags-close");
+  await app.waitFor("Review soon");
+  await app.press("id:next");
+  expect(app.shows("Review soon")).toBe(false);
+  await app.press("id:prev");
+  await app.press("id:detail");
+  await app.waitFor("Review soon");
+  await app.press("id:card-tags");
+  await app.press("id:tag-1");
+  await app.press("id:tags-close");
+  expect(app.shows("Review soon")).toBe(false);
+  await app.press("id:card-tags");
+  await app.press("id:tag-1");
+  await app.press("id:tags-manage");
+  await app.waitFor("id:label-edit-1");
+  await app.press("id:study-cards");
+  await app.press("id:filter-label-1");
+  await app.waitFor("匹配 1 · 已选 0（含筛选外）");
+});
 test("study labels, bulk flags and source scoped search",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
-  await app.press("id:study");
+  await app.press("id:library");
+  await app.press("id:study-cards");
   await app.waitFor("id:study-labels");
   await app.press("id:study-labels");
   await app.type("id:label-name","Reading");
@@ -680,7 +752,8 @@ test("full text search pages and cancellation", async () => {
 
 test("reader subscription controls stay local until explicitly refreshed", async () => {
   const app = await open("./App.tsx", { width: 890, height: 660 });
-  await app.press("id:feeds");
+  await app.press("id:library");
+  await app.press("id:library-feeds");
   await app.waitFor("还没有订阅");
   await app.type("id:feed-url", "file:///a");
   await app.press("id:feed-add");
@@ -754,7 +827,7 @@ test("transfer rejects damaged package without replacing the library", async () 
 
 test("manage imports, cancel a deletion and remove a filtered batch", async () => {
   const app = await open("./App.tsx", {width: 890, height: 660});
-  await app.press("id:notes");
+  await app.press("id:library");
   await app.waitFor("还没有导入笔记");
   for (const name of ["留下.md", "周记一.md", "周记二.md"]) {
     app.onPick(() => [{name, data: new TextEncoder().encode("# 标题\n正文" + name)}]);
@@ -764,7 +837,7 @@ test("manage imports, cancel a deletion and remove a filtered batch", async () =
     await app.wait(400);
   }
   await app.press("id:favorite");
-  await app.press("id:notes");
+  await app.press("id:library");
   await app.waitFor("3 份笔记");
   await app.press("id:note-filter-folder");
   await app.waitFor("没有匹配的笔记");
@@ -1200,7 +1273,7 @@ test("a full PDF copy covers repeated pictures in a new library", async () => {
   await app.press("id:image-copy");
   await app.press("id:save");
   await app.waitFor("id:picture-0");
-  await app.press("id:notes");
+  await app.press("id:library");
   await app.waitFor("id:note-images-0");
   await app.press("id:note-images-0");
   await app.waitFor("已保存 12 / 12 张");
@@ -1223,7 +1296,7 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.waitFor("id:pdf-image");
   await app.press("id:pdf-text");
   await app.press("id:close");
-  await app.press("id:notes");
+  await app.press("id:library");
   await app.waitFor("id:note-images-0");
   await app.press("id:note-images-0");
   await app.waitFor("已保存 1 / 1 张");
@@ -1237,7 +1310,7 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.waitFor("id:pdf-locate");
   expect(app.shows("id:pdf-locate")).toBe(true);
   await app.press("id:close");
-  await app.press("id:notes");
+  await app.press("id:library");
   await app.waitFor("id:note-images-0");
   await app.press("id:note-images-0");
   await app.waitFor("当前使用原件");

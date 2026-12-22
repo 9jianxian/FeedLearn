@@ -7,6 +7,18 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-default-long-title.png");
   expect(app.shows("id:settings")).toBe(true);
   expect(app.shows("id:next")).toBe(true);
+  await app.press("id:import-guide");
+  await app.waitFor("id:guide-folder");
+  await app.screenshot(shots+"windows-import-guide.png");
+  await app.press("id:guide-close");
+  await app.press("id:card-tags");
+  await app.waitFor("id:tag-name");
+  await app.type("id:tag-name","Read again");
+  await app.press("id:tone-1");
+  await app.press("id:tag-create");
+  await app.waitFor("Read again");
+  await app.screenshot(shots+"windows-card-tags.png");
+  await app.press("id:tags-close");
   await app.setViewport(890, 660);
   await app.wait(350);
   await app.screenshot(shots + "windows-minimum-long-title.png");
@@ -110,9 +122,9 @@ test("visual stress screenshots", async () => {
   await app.press("取消");
   await app.wait(350);
 
-  await app.press("id:notes");
-  await app.waitFor("id:folders");
-  await app.press("id:folders");
+  await app.press("id:library");
+  await app.waitFor("id:library-folder");
+  await app.press("id:library-folder");
   await app.waitFor("id:folder-path");
   await app.screenshot(shots + "windows-folders.png");
   await app.type("id:folder-path", dataDir + "/notes");
@@ -128,8 +140,8 @@ test("visual stress screenshots", async () => {
   await app.press("id:folder-all");
   await app.press("id:folder-apply");
   await app.wait(500);
-  await app.press("id:notes");
-  await app.waitFor("id:folders");
+  await app.press("id:library");
+  await app.waitFor("id:library-folder");
   await app.waitFor("id:note-delete-0");
   await app.wait(300);
   await app.screenshot(shots + "windows-notes.png");
@@ -137,8 +149,8 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:note-confirm");
   await app.screenshot(shots + "windows-notes-confirm.png");
   await app.press("id:note-cancel");
-  await app.waitFor("id:folders");
-  await app.press("id:folders");
+  await app.waitFor("id:library-folder");
+  await app.press("id:library-folder");
   await app.waitFor("id:rescan-0");
   await app.press("id:rescan-0");
   await app.waitFor("4 项 · 0 项变更");
@@ -146,9 +158,9 @@ test("visual stress screenshots", async () => {
   await app.press("id:close");
   await app.wait(350);
 
-  await app.press("id:notes");
-  await app.waitFor("id:folders");
-  await app.press("id:folders");
+  await app.press("id:library");
+  await app.waitFor("id:library-folder");
+  await app.press("id:library-folder");
   await app.waitFor("id:rescan-1");
   await app.press("id:rescan-1");
   await app.waitFor("待确认 1");
@@ -166,9 +178,9 @@ test("visual stress screenshots", async () => {
   await app.waitFor("已选 1 个文件");
   await app.press("id:folder-apply");
   await app.wait(500);
-  await app.press("id:notes");
-  await app.waitFor("id:folders");
-  await app.press("id:folders");
+  await app.press("id:library");
+  await app.waitFor("id:library-folder");
+  await app.press("id:library-folder");
   await app.press("id:rescan-1");
   await app.waitFor("1 项 · 0 项变更");
   await app.press("id:close");
@@ -195,7 +207,8 @@ test("visual stress screenshots", async () => {
   await app.press("id:close");
   await app.wait(350);
 
-  await app.press("id:feeds");
+  await app.press("id:library");
+  await app.press("id:library-feeds");
   await app.waitFor("开发者周刊");
   await app.wait(350);
   expect(app.texts()).toContain("2 篇");
@@ -239,7 +252,8 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:reading-card");
   expect(app.texts()).toContain("用本地缓存保留阅读进度。");
   await app.wait(350);
-  await app.press("id:feeds");
+  await app.press("id:library");
+  await app.press("id:library-feeds");
   await app.waitFor("id:feed-auto");
   await app.press("id:close");
   await app.wait(350);
@@ -387,7 +401,8 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-detail-dark.png");
   await app.press("id:close");
   await app.wait(350);
-  await app.press("id:feeds");
+  await app.press("id:library");
+  await app.press("id:library-feeds");
   await app.wait(350);
   await app.screenshot(shots + "windows-feeds-dark.png");
   await app.window("main").pressClose();
@@ -418,10 +433,10 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-full-en.png");
   await app.press("id:close");
   await app.press("id:toggle-sidebar");
-  await app.waitFor("id:notes");
-  await app.press("id:notes");
-  await app.waitFor("id:folders");
-  await app.press("id:folders");
+  await app.waitFor("id:library");
+  await app.press("id:library");
+  await app.waitFor("id:library-folder");
+  await app.press("id:library-folder");
   await app.waitFor("id:folder-path");
   await app.type("id:folder-path", dataDir + "/illustrated");
   await app.press("id:folder-start");
@@ -477,5 +492,5 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:zoom-image");
   await app.wait(500);
   await app.screenshot(shots + "windows-mermaid-viewer.png");
-  console.log("BENCH_OK visual 67");
+  console.log("BENCH_OK visual 69");
 }, 120000);

@@ -930,7 +930,12 @@ impl Notebook {
         self.read(|db| db.dashboard(&day, now))
     }
 
-    /// Read card annotations, or the complete study index if card is zero.
+    /// List available colored tags without loading all annotations.
+    pub fn card_tags(&self) -> String {
+        self.read(|db| db.tags())
+    }
+
+    /// Read card annotations and tags, or the complete study index if card is zero.
     pub fn study_index(&self, day: String, card: i32) -> String {
         self.read(|db| db.study_index(&day, i64::from(card)))
     }

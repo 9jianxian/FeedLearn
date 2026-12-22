@@ -1,14 +1,13 @@
-import { libraryEntries,Workspace } from "../Workspace";
+import { colors,Tones } from "./Tags";
 import { Dashboard } from "./Dashboard";
-import { List,Scroll,signal,Text,View,windowSize } from "nsh";
-import { Dialog,Input } from "nsh/base";
+import { List,Scroll,signal,Text,View } from "nsh";
+import { Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import { Button,SelectBox,box,hint,row,palette } from "../../Ui";
+import { Button,SelectBox,hint,row,palette } from "../../Ui";
 import { tr } from "../i18n";
 import type { Study } from "./study";
 import type { createReader } from "../../reader";
 
-const colors=["#168470","#2563eb","#9157cd","#d88a26","#c55163","#64748b"];
 const field=()=>({height:36,flex:1,backgroundColor:palette().side,borderRadius:6,paddingHorizontal:10,fontSize:14,color:palette().ink});
 function Labels(p:{s:Study}){
   const s=p.s;
@@ -20,10 +19,7 @@ function Labels(p:{s:Study}){
       <Button id="label-save" label={s.id()?tr("保存"):tr("新建")} primary disabled={!s.name().trim()} press={s.saveLabel}/>
       {s.id()?<Button id="label-cancel" label={tr("取消")} press={()=>s.resetLabel()}/>:null}
     </View>
-    <View style={row}>{colors.map((color,i)=><View testID={"tone-"+i} role="button" accessibilityLabel={tr("颜色 {0}",i+1)}
-      style={{...box,width:24,height:24,borderRadius:12,backgroundColor:color}} onPress={()=>s.color.set(i)}>
-      <Text style={{color:"#ffffff",fontWeight:"700"}}>{s.color()===i?"✓":""}</Text>
-    </View>)}
+    <View style={row}><Tones s={s}/>
     <Text style={{...hint(),flex:1}}>{tr("删除分类会解除关联，保留卡片、子分类与收藏。")}</Text></View>
     <Scroll style={{flex:1}}>
       {s.data().labels.map(l=><View style={{...row,paddingVertical:7,borderBottomWidth:1,borderColor:palette().line}}>
@@ -126,13 +122,8 @@ function Marks(p:{s:Study}){
 
 export function StudyPanel(p:{r:ReturnType<typeof createReader>}){
   const s=p.r.study;
-  const entries=()=>libraryEntries(p.r,true);
-  return <Dialog open={s.opened()} onOpenChange={e=>{if(!e.open)s.close();}} animation="fade" style={{cursor:"default"}} backdropStyle={{backgroundColor:palette().surface}}>
-    {s.opened()?<View style={{width:windowSize().width,height:windowSize().height}}><Workspace group={tr("知识库")} title={entries().find(item=>item.active)?.title??""} entries={entries()} study back={s.close}>
-      <View style={{flex:1,gap:12}}>
+  return <View style={{flex:1,gap:12}}>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
       {s.tab()==="labels"?<Labels s={s}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s}/>:<Dashboard r={p.r}/>}
-      </View>
-    </Workspace></View>:null}
-  </Dialog>;
+    </View>;
 }

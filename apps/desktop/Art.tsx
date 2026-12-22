@@ -1,6 +1,8 @@
 import { Image } from "nsh";
 
 const shapes = {
+  tasks:"M4 5h16v4H4zM4 13h16M4 17h9M17 18l2 2 3-4",
+  tag:"M3 3h9l9 9-9 9-9-9zM7 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0",
   memo:"M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H10l-5 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z",
   edit:"M4 16 16 4l4 4L8 20l-5 1zM14 6l4 4",
   eraser:"m3 13 10-10 8 8-9 9H9zM8 8l8 8M11 20h10",

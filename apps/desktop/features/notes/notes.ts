@@ -16,10 +16,10 @@ export function createNotes(db: Notebook, host: {
   refreshImages: () => void;
   overlay: () => string; show: () => void; guard: (run: () => void) => void;
   afterRemoval: (names: Set<string>) => void; choose: (mode: "file", name: string) => void;
-  close: () => void; openArchives: (name: string) => void; openFolders: () => void;
+  close: () => void; openArchives: (name: string) => void;
   pick: (expected?:string) => Promise<void>;
 }) {
-  const { overlay, guard, afterRemoval, choose, close, openArchives, openFolders, pick } = host;
+  const { overlay, guard, afterRemoval, choose, close, openArchives, pick } = host;
   const imports = signal<NoteInfo[]>([]);
   const noteFilter = signal<"all" | "file" | "folder">("all");
   const noteQuery = signal("");
@@ -121,7 +121,6 @@ export function createNotes(db: Notebook, host: {
     confirm: () => deleting.set(imports().filter(n => checkedNotes().has(n.id))),
     read: (note: NoteInfo) => choose("file", note.name),
     archive: (name = "") => { close(); openArchives(name); },
-    folders: () => { close(); openFolders(); },
     update: (name:string) => { close(); void pick(name); },
     pick: () => { close(); void pick(); },
   };

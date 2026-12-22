@@ -1,3 +1,5 @@
+import { CardTags,TagPicker } from "./features/study/Tags";
+import { ImportActions,ImportGuide } from "./features/import/ImportActions";
 import { CardNotes } from "./features/study/CardNotes";
 import { libraryEntries, Workspace } from "./features/Workspace";
 import { dialogLayout } from "./features/dialogs";
@@ -5,10 +7,10 @@ import { countsFor } from "./features/reader/queue";
 import { EmptyReview } from "./features/study/ReviewTools";
 import { PictureViewer } from "./features/reader/PictureViewer";
 import { NearbyLibraries } from "./features/backup/NearbyLibraries";
-import { untracked } from "nsh";
+import { signal,untracked } from "nsh";
 import { StudyPanel } from "./features/study/StudyPanel";
 import { ReadingTools,SidebarGrip } from "./features/reader/ReadingTools";
-import { createTasks,TaskCenter } from "./features/Tasks";
+import { createTasks,TaskCenter,TaskButton,TaskToast } from "./features/Tasks";
 import { language, tr, nativeMessage } from "./features/i18n";
 import { ClosePrompt } from "./features/settings/ClosePrompt";
 import { createDeviceSettings, type DeviceSettings } from "./features/settings/device";
@@ -90,14 +92,15 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   }
   cleanup(r.feeds.startSchedule());
   const dismiss = () => {
-    if (r.notes.deleting().length) r.notes.deleting.set([]);
+    if(r.study.opened())r.study.close();
+    else if (r.notes.deleting().length) r.notes.deleting.set([]);
     else if (r.folderItem() !== null) r.leaveFile();
     else r.close();
   };
   const compact = computed(
     () => windowSize().width < 845 || windowSize().height < 600 || fontScale() > 1.05,
   );
-  const libraryPage=()=>["notes","folder","feeds","archive"].includes(r.overlay());
+  const libraryPage=()=>r.study.opened()||["notes","folder","feeds","archive","transfer"].includes(r.overlay());
   const framed=()=>libraryPage()||r.overlay()==="settings";
   const {workspace,dialogPadding,dialogMax,dialogHeight,dialogTitle}=dialogLayout(r,compact);
   const heading = computed(() =>
@@ -116,6 +119,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   );
   const outline = createOutline(r);
   const tasks=createTasks(r);
+  const guide=signal(false);
+  const importFile=()=>fromSidebar(()=>void r.pick());
   const sideVisible=()=>!r.study.drawer()&&!p.device.value().collapsed&&!r.controls.focus();
   const sideWidth=()=>{
     const width=windowSize().width;
@@ -138,15 +143,15 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
     run();
   }
   const manage = (id: string, label: string, icon: Glyph, open: () => void) => (
-    <View role="button" testID={id} accessibilityLabel={label} onPress={() => id==="study"?open():fromSidebar(open)}
+    <View role="button" testID={id} accessibilityLabel={label} onPress={() => fromSidebar(open)}
       hoverStyle={{ backgroundColor: palette().hover }}
-      style={{ ...row, flex: 1, flexDirection: "column", justifyContent: "center", gap: 4, cursor: "pointer", height: compact() ? 52 : 58, borderRadius: 7 }}>
+      style={{ ...row, flex: 1, flexDirection: compact()?"column":"row", justifyContent: "center", gap: 5, cursor: "pointer", height: compact() ? 45 : 42, borderRadius: 7 }}>
       <Icon name={icon} size={compact() ? 16 : 18} color={palette().muted} />
-      <Text style={{ color: palette().body, fontSize: 12, numberOfLines: 1 }}>{id === "notes" ? tr("笔记") : id === "feeds" ? tr("订阅") : id==="study"?tr("知识"):tr("设置")}</Text>
+      <Text style={{ color: palette().body, fontSize: 12, numberOfLines: 1 }}>{label}</Text>
     </View>
   );
   const counts=computed(()=>countsFor(r.cards()));
-  const shortcut = (run: () => void) => () => { if (!p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()) run(); };
+  const shortcut = (run: () => void) => () => { if (!p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!guide()&&!r.study.tagging()) run(); };
   const score=(rating:number)=>shortcut(()=>{if(r.mode()==="smart"&&!r.overlay())r.rate(rating);});
   effect(()=>
     keymap.bind(
@@ -180,10 +185,6 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         <View style={{ ...row, gap: compact()?5:10, height: compact() ? 49 : 65, paddingLeft: compact()?2:9 }}>
           <Image src={logo} style={{ width: compact() ? 21 : 28, height: compact() ? 21 : 28 }} />
           <Text testID="brand" style={{ flex:1,numberOfLines:1,color: palette().ink, fontWeight: "700", fontSize: compact() ? 15 : 19 }}>FeedLearn</Text>
-          <View role="button" testID="tasks" onPress={tasks.open} accessibilityLabel={tr("后台任务")} tooltip={<Tip label={tr("后台任务")+" · Ctrl+Shift+T"}/>}
-            style={{...box,width:26,height:30,borderRadius:6}} hoverStyle={{backgroundColor:palette().hover}}>
-            <Icon name="clock" size={16} color={tasks.list().length?palette().accent:palette().muted}/>
-          </View>
         </View>
         {nav().slice(0,4).map((n) => (
           <View
@@ -280,11 +281,10 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             </Text>
           </View>
         </View>
+        <ImportActions compact={compact()} file={importFile} guide={()=>guide.set(true)}/>
         <SourceTree r={r} outline={outline} compact={compact} />
         <View style={{ ...row, gap: 1, borderTopWidth: 1, borderColor: palette().line, paddingVertical: compact() ? 4 : 8 }}>
-          {manage("notes", tr("笔记管理"), "library", r.notes.open)}
-          {manage("feeds", tr("订阅管理"), "rss", r.feeds.open)}
-          {manage("study",tr("知识管理"),"book",()=>r.study.open())}
+          {manage("library",tr("知识库"),"library",r.notes.open)}
           {manage("settings", tr("设置"), "settings", () => r.openSettings())}
         </View>
       </View> : null}
@@ -301,6 +301,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               {tightTools()?null:<Text style={{ color: palette().accent, fontSize: 14 }}>{tr("返回卡片")}</Text>}
             </View>
             <View style={{ flex: 1 }} />
+            {!tightTools()?<TaskButton tasks={tasks}/>:null}
             <ReadingTools r={r} tight={tightTools}/>
             <View testID="detail-actions" role="button" accessibilityLabel={tr("阅读操作")} tooltip={<Tip label={tr("阅读操作")}/>}
               onPress={()=>r.readingMenu()} style={{...box,width:36,height:32,cursor:"pointer",borderRadius:6}}
@@ -310,8 +311,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           </View>
           <View style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: r.controls.width(),
             paddingHorizontal: compact() ? 18 : 38, paddingVertical: compact() ? 14 : 26, gap: 12 }}>
-            {r.original.url() || r.original.busy() ? null : <Text style={{ color: palette().ink, fontSize: compact() ? 20 : 26, lineHeight: compact() ? 27 : 35,
-              fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.readingTitle()}</Text>}
+            {r.original.url() || r.original.busy() ? null : <View style={{...row,gap:8}}><Text style={{ flex:1,color: palette().ink, fontSize: compact() ? 20 : 26, lineHeight: compact() ? 27 : 35,
+              fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.readingTitle()}</Text><CardTags s={r.study}/></View>}
             {r.study.focus()?.quote?<Text style={{...hint(),color:palette().accent,numberOfLines:2}}>{tr("摘录")+" · "+r.study.focus()!.quote}</Text>:null}
             {r.notice()?<Text style={hint()}>{r.notice()}</Text>:null}
             <DetailPanel r={r} compact={compact} />
@@ -337,13 +338,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             {!compact() ? <Text style={{ ...small(), flex: 1 }}>{language() === "en" ? tr("搜索") : tr("搜索卡片")}</Text> : null}
             {!compact() ? <Text style={{ color: palette().muted, fontSize: 12 }}>Ctrl K</Text> : null}
           </View>
-          <View testID="import" role="button" onPress={() => void r.pick()} accessibilityLabel={tr("导入笔记")}
-            hoverStyle={{ backgroundColor: palette().hover }}
-            style={{ ...row, ...box, height: compact() ? 31 : 34, paddingHorizontal: compact() ? 8 : 12,
-              gap: 7, borderRadius: 6 }}>
-            <Icon name="import" color={palette().ink} size={15} />
-            <Text style={{ color: palette().ink, fontSize: 13, fontWeight: "500" }}>{tr("导入笔记")}</Text>
-          </View>
+          <TaskButton tasks={tasks}/>
         </View>
         {r.folder.watch.pending().length?<View testID="watch-notice" role="button" onPress={r.folder.open}
           style={{...row,backgroundColor:palette().tint,paddingHorizontal:20,paddingVertical:8,cursor:"pointer"}}>
@@ -388,13 +383,16 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
       </View>)}
 
       {fullText() && r.study.drawer()?<CardNotes s={r.study}/>:null}
+      {!r.study.opened()&&(!r.overlay()||fullText())?<TaskToast tasks={tasks}/>:null}
+      <ImportGuide open={guide()} close={()=>guide.set(false)} file={importFile}
+        folder={()=>fromSidebar(r.folder.open)} feed={()=>fromSidebar(r.feeds.open)}/>
       <PictureViewer viewer={r.pictures.viewer} />
       <Dialog
-        open={!!r.overlay() && !fullText()}
+        open={r.study.opened() || (!!r.overlay() && !fullText())}
         onOpenChange={(e) => {
           if (!e.open && !p.device.prompt()) dismiss();
         }}
-        animation="fade"
+        animation="none"
         style={{ ...box, cursor: "default", padding: dialogPadding() }}
         backdropStyle={{ backgroundColor: palette().dim }}
       >
@@ -417,7 +415,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             <Text style={{ flex: 1, color: palette().ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
               {dialogTitle()}
             </Text>
-            {tasks.list().length?<Button id="dialog-tasks" label={tr("后台任务")} press={tasks.open}/>:null}
+            {tasks.running().length?<Button id="dialog-tasks" label={tr("后台任务")} press={tasks.open}/>:null}
             <View
               onPress={dismiss}
               testID="close" tooltip={<Tip label={tr("关闭")+" · Esc"}/>} role="button"
@@ -433,7 +431,6 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               <Icon name="close" color={palette().muted} />
             </View>
           </View> : null}
-          {r.overlay() === "transfer" ? <TransferPanel transfer={r.transfer} /> : null}
           {r.overlay() === "message" ? (
             <Text
               style={{
@@ -449,15 +446,16 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           {r.overlay() === "search" ? (
             <SearchPanel r={r} compact={compact} />
           ) : null}
-          {r.overlay() === "settings" ? <SettingsPanel r={r} device={p.device} /> : null}
+          {r.overlay() === "settings" ? <SettingsPanel r={r} device={p.device} tasks={tasks}/> : null}
           {r.overlay() === "pdfOptions" ? <PdfOptions r={r} /> : null}
           {r.overlay() === "pdf" ? <PdfProgress r={r} /> : null}
           {r.overlay() === "preview" ? (
             <ImportPreview r={r} compact={compact} dismiss={dismiss} />
           ) : null}
-          {libraryPage()?<Workspace group={tr("知识库")} title={dialogTitle()} entries={libraryEntries(r)} back={dismiss}>
+          {libraryPage()?<Workspace group={tr("知识库")} title={dialogTitle()} study={r.study.opened()} tasks={tasks} entries={libraryEntries(r,r.study.opened())} back={dismiss}>
             <View style={{flex:1,gap:8}}>
-              {tasks.list().length?<View style={{alignSelf:"flex-end"}}><Button id="dialog-tasks" label={tr("后台任务")} press={tasks.open}/></View>:null}
+              {r.study.opened()?<StudyPanel r={r}/>:null}
+              {r.overlay()==="transfer"?<TransferPanel transfer={r.transfer}/>:null}
               {r.overlay()==="notes"?<NotesPanel notes={r.notes} cards={r.cards}/>:null}
               {r.overlay()==="feeds"?<FeedPanel feeds={r.feeds}/>:null}
               {r.overlay()==="folder"?<FolderPanel folder={r.folder}/>:null}
@@ -469,7 +467,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           ) : null}
         </View>
       </Dialog>
-      <StudyPanel r={r}/>
+      <TagPicker s={r.study}/>
       <TaskCenter tasks={tasks}/>
     </View>
   );

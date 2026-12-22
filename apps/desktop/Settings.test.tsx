@@ -93,7 +93,11 @@ test("settings reuse refresh and backup, and editing a future mix preserves the 
   await app.press("id:auto-30");
   await app.waitFor("已开启自动刷新，每 30 分钟更新");
   await app.press("id:settings-data");
-  await app.press("id:settings-feeds");
+  expect(app.shows("id:settings-feeds")).toBe(false);
+  expect(app.shows("id:settings-notes")).toBe(false);
+  await app.press("id:close");
+  await app.press("id:library");
+  await app.press("id:library-feeds");
   await app.waitFor("自动刷新 · 30 分钟");
   await app.press("id:feed-auto");
   await app.press("id:auto-0");

@@ -223,3 +223,35 @@ fn repeated_highlights_are_idempotent_and_memos_survive_unhighlight() {
         .unwrap();
     assert_eq!(db.study_index(DAY, card).unwrap().marks.len(), 1);
 }
+
+#[test]
+fn create_and_apply_color_tag_is_atomic_and_scoped() {
+    let dir = tempdir().unwrap();
+    let mut db = Library::open(dir.path().join("tags.db")).unwrap();
+    let cards = db.shelf().unwrap().cards;
+    let id = cards[0].id;
+    let create = |card, color| Change::CreateTag {
+        card,
+        color,
+        name: "Review".into(),
+    };
+    assert!(db.study_change(create(-1, 1)).is_err());
+    assert!(db.study_change(create(id, 6)).is_err());
+    assert!(db.tags().unwrap().is_empty());
+    let tag = db.study_change(create(id, 2)).unwrap();
+    assert_eq!(db.tags().unwrap(), vec![(tag, "Review".into(), 2)]);
+    assert!(db.study_change(create(cards[1].id, 3)).is_err());
+    assert!(db.study_index(DAY, cards[1].id).unwrap().labels.is_empty());
+    assert_eq!(
+        db.study_index(DAY, id).unwrap().labels,
+        vec![(tag, "tag".into(), "Review".into(), 2)]
+    );
+    db.study_change(Change::Assign {
+        ids: vec![id],
+        label: tag,
+        add: false,
+    })
+    .unwrap();
+    assert!(db.study_index(DAY, id).unwrap().labels.is_empty());
+    assert_eq!(db.tags().unwrap().len(), 1);
+}

@@ -3,7 +3,7 @@ import type {createReader} from "../reader";
 import {tr} from "./i18n";
 
 export function dialogLayout(r:ReturnType<typeof createReader>,compact:()=>boolean){
-  const workspace=computed(()=>["settings","notes","folder","feeds","archive","archiveDetail","transfer","preview","pdfOptions"].includes(r.overlay()));
+  const workspace=computed(()=>r.study.opened()||["settings","notes","folder","feeds","archive","archiveDetail","transfer","preview","pdfOptions"].includes(r.overlay()));
   const dialogPadding=computed(()=>workspace()?0:compact()?14:36);
   const dialogMax=computed(()=>workspace()?windowSize().height:Math.min(760,Math.max(280,windowSize().height-dialogPadding()*2)));
   const dialogHeight=computed(()=>{
@@ -15,6 +15,7 @@ export function dialogLayout(r:ReturnType<typeof createReader>,compact:()=>boole
     }
   });
   const dialogTitle=computed(()=>{
+    if(r.study.opened())return tr(({cards:"卡片管理",labels:"标签与收藏夹",marks:"高亮与批注",stats:"阅读统计"} as const)[r.study.tab()]);
     switch(r.overlay()){
       case "pdfOptions":return tr("章节与切分");
       case "pdf":return tr("解析 PDF");

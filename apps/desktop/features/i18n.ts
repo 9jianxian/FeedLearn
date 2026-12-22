@@ -3,6 +3,16 @@ import { signal } from "nsh";
 export const language = signal<"zh" | "en">("zh");
 
 const english = {
+  "本卡标签":"Card tags",
+  "新建并应用":"Create & apply",
+  "管理标签":"Manage tags",
+  "点击标签即可添加或移除，自动保存。":"Select a tag to add or remove it. Changes are saved immediately.",
+  "收起提示":"Dismiss notification",
+  "导入向导":"Import guide",
+  "导入文件夹":"Import folder",
+  "订阅网站":"Subscribe to a site",
+  "选择 Markdown、TXT 或文本型 PDF，预览后导入。":"Choose a Markdown, TXT or text PDF file to preview.",
+  "扫描 Markdown 和 TXT，保留文件夹层级。":"Scan Markdown and TXT files, keeping the folder structure.",
   "知识库":"Library",
   "阅读进度":"Reading progress",
   "开启":"On",

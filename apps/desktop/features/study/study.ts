@@ -16,6 +16,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   const learning=createLearning(db);
   const opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
   const data=signal<Index>(empty), marks=signal<Mark[]>([]),picked=signal(new Set<number>()),filters=signal(new Set<number>());
+  const tagging=signal(0),options=signal<[number,string,number][]>([]);
   const drawer=signal(false),revision=signal(0);
   const focus=signal<Mark|null>(null),editing=signal<Mark|null>(null),selection=signal<Mark|null>(null);
   const id=signal(0),kind=signal<"tag"|"folder">("tag"),name=signal(""),color=signal(0),remove=signal("");
@@ -43,7 +44,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     catch(e){since=0;flash(reason(e));}
   }
   function pause(){tick();since=0;}
-  function resume(){if(foreground && active && !opened())since=Date.now();}
+  function resume(){if(foreground && active && !opened()&&!tagging())since=Date.now();}
   function windowFocus(value:boolean){foreground=value;if(!value)pause();else resume();}
   function leave(){
     hideDrawer();pause();active=0;selection.set(null);focus.set(null);marks.set([]);
@@ -100,7 +101,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   }
   function apply(command:object){
     run(()=>{
-      change(command);
+      change(command);revision.set(revision()+1);
       refresh();reload();picked.set(new Set());
       flash(tr("已更新"));
     });
@@ -112,7 +113,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
       const label=name().trim();
       if(!label||label.length>128||data().labels.some(l=>l[0]!==id()&&l[1]===kind()&&l[2].toLowerCase()===label.toLowerCase()))
         throw new Error(tr("请使用不重复的名称，最长 128 字"));
-      change({op:"label",id:id(),kind:kind(),name:label,color:color()});reload();resetLabel();
+      change({op:"label",id:id(),kind:kind(),name:label,color:color()});revision.set(revision()+1);reload();resetLabel();
     });
   }
   function erase(key:string,command:object){
@@ -124,12 +125,41 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     selection.set(quote.trim()?{id:0,card:active,quote,start,anchor,memo:""}:null);
   }
   function readMarks(card:number){return read<Index>(db.studyIndex(day(),card)).marks;}
-  const count=computed(()=>{
+  const currentInfo=computed(()=>{
     revision();
     const card=current()?.id;
-    if(!card)return 0;
-    try{return readMarks(card).length;}catch{return 0;}
+    if(!card)return empty;
+    try{return read<Index>(db.studyIndex(day(),card));}catch{return empty;}
   });
+  const count=()=>currentInfo().marks.length;
+  const tags=()=>currentInfo().labels;
+  function openTags(){
+    const card=current()?.id;
+    if(!card||opened())return;
+    pause();resetLabel();tagging.set(card);
+    options.set([]);
+    run(()=>options.set(read(db.cardTags())));
+  }
+  function closeTags(){
+    tagging.set(0);options.set([]);error.set("");resetLabel();resume();
+  }
+  function tag(label?:number){
+    if(!tagging() || current()?.id!==tagging())return;
+    run(()=>{
+      const card=tagging();
+      if(label){
+        change({op:"assign",ids:[card],label,add:!tags().some(t=>t[0]===label)});
+      }else{
+        const value=name().trim();
+        if(!value||value.length>128||options().some(t=>t[1].toLowerCase()===value.toLowerCase()))
+          throw new Error(tr("请使用不重复的名称，最长 128 字"));
+        const created=change({op:"createTag",card,name:value,color:color()});
+        options.set([[created,value,color()],...options()]);
+        resetLabel();
+      }
+      revision.set(revision()+1);
+    });
+  }
   const match=computed(()=>{
     const m=selection();
     if(m)return marks().find(a=>a.anchor===m.anchor && a.start===m.start && a.quote===m.quote);
@@ -181,7 +211,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     });
   }
 
-  return {count,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  return {count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }

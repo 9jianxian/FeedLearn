@@ -1,21 +1,23 @@
-import { computed,signal,Text,View,Scroll } from "nsh";
+import { computed,linkedSignal,signal,Text,View,Scroll } from "nsh";
 import { Dialog } from "nsh/base";
-import { Button,box,row,palette,hint } from "../Ui";
+import { Button,box,row,palette,hint,Tip } from "../Ui";
+import { Icon } from "../Art";
 import { tr } from "./i18n";
 import type { createReader } from "../reader";
 
 export function createTasks(r:ReturnType<typeof createReader>){
   const opened=signal(false);
   const list=computed(()=>{
-    const all:{name:string;info:string;cancel?:()=>void}[]=[];
-    const add=(name:string,info:string,cancel?:()=>void)=>all.push({name,info,cancel});
+    const all:{name:string;info:string;cancel?:()=>void;active:boolean;toast:boolean}[]=[];
+    const add=(name:string,info:string,cancel?:()=>void,active=true,toast=false)=>all.push({name,info,cancel,active,toast});
     const c=r.imageCache,cache=c.progress(),file=r.folder.progress(),copy=r.imports.progress(),pdf=r.pdf.progress();
     if(c.busy()||cache)add(tr("图片与缓存"),(c.busy()?tr("处理中…"):cache?.cancelled?tr("已停止"):tr("已完成"))+
-      " "+(cache?.done??0)+"/"+(cache?.total??0)+" · "+tr("失败 {0}",cache?.failed??0),c.busy()?c.cancel:undefined);
+      " "+(cache?.done??0)+"/"+(cache?.total??0)+" · "+tr("失败 {0}",cache?.failed??0),c.busy()?c.cancel:undefined,c.busy(),
+        !(r.overlay()==="settings"&&r.settingsPage()==="images"));
     if(c.scanning())add(tr("图片与缓存"),tr("检查中…"));
     if(r.folder.scanning())add(tr("文件夹管理"),file?file.completed+"/"+file.total:tr("检查中…"),r.folder.reset);
-    if(r.folder.watch.busy())add(tr("目录监测"),tr("检查中…"),r.folder.watch.pause);
-    if(r.feeds.refreshing()||r.feeds.status())add(tr("订阅管理"),r.feeds.status(),r.feeds.refreshing()?r.feeds.stop:undefined);
+    if(r.folder.watch.busy())add(tr("目录监测"),tr("检查中…"),r.folder.watch.pause,true,true);
+    if(r.feeds.refreshing()||r.feeds.status())add(tr("订阅管理"),r.feeds.status(),r.feeds.refreshing()?r.feeds.stop:undefined,r.feeds.refreshing(),r.overlay()!=="feeds");
     if(r.overlay()==="pdf")add(tr("导入 PDF"),pdf.done+"/"+pdf.total,r.close);
     for(const task of [r.imports,r.notes.images]){
       if(task.busy()){
@@ -26,8 +28,48 @@ export function createTasks(r:ReturnType<typeof createReader>){
     if(r.transfer.dav.busy())add("WebDAV",r.transfer.dav.status());
     return all;
   });
-  return {list,opened,open:()=>opened.set(true),close:()=>opened.set(false)};
+  // Keep completed runs in the task center only. A stored status is not live work.
+  const running=computed(()=>list().filter(t=>t.active));
+  const background=computed(()=>running().filter(t=>t.toast));
+  // Progress ticks must not reopen a dismissed notification.
+  const kinds=computed(()=>background().map(task=>task.name).join("|"));
+  const hidden=linkedSignal(()=>{kinds();return false;});
+  return {list,running,background,hidden,opened,open:()=>opened.set(true),close:()=>opened.set(false)};
 }
+export type Tasks=ReturnType<typeof createTasks>;
+
+export function TaskButton(p:{tasks:Tasks;workspace?:boolean}){
+  const n=()=>p.tasks.running().length;
+  return <View testID={p.workspace?"dialog-tasks":"tasks"} role="button" onPress={p.tasks.open}
+    accessibilityLabel={tr("后台任务")} tooltip={<Tip label={tr("后台任务")+" · Ctrl+Shift+T"}/>}
+    hoverStyle={{backgroundColor:palette().hover}} style={{...row,...box,gap:4,height:34,paddingHorizontal:8,borderRadius:6}}>
+    <Icon name="tasks" color={n()?palette().accent:palette().body} size={18}/>
+    {n()?<Text style={{fontSize:13,color:palette().accent,fontWeight:"700"}}>{n()}</Text>:null}
+  </View>;
+}
+export function TaskToast(p:{tasks:Tasks}){
+  const t=p.tasks;
+  const first=()=>t.background()[0];
+  return <View style={{position:"absolute",bottom:74,right:16,zIndex:24}}>
+    {first()&&!t.hidden()&&!t.opened()?<View testID="task-toast" style={{...row,gap:8,width:286,padding:10,
+        borderRadius:9,backgroundColor:palette().surface,borderWidth:1,borderColor:palette().strongBorder,boxShadow:"0 4px 14px #162c2620"}}>
+      <View testID="task-details" role="button" onPress={t.open} style={{...row,flex:1,cursor:"pointer"}}>
+        <Icon name="tasks" color={palette().accent} size={18}/>
+        <View style={{flex:1,gap:3}}>
+          <Text style={{fontSize:14,fontWeight:"600",color:palette().ink,numberOfLines:1}}>
+            {first()?.name+(t.background().length>1?"  +"+(t.background().length-1):"")}
+          </Text>
+          <Text style={{...hint(),numberOfLines:2}}>{first()?.info||tr("处理中…")}</Text>
+        </View>
+      </View>
+      <View testID="task-dismiss" role="button" accessibilityLabel={tr("收起提示")} tooltip={<Tip label={tr("收起提示")}/>}
+        onPress={()=>t.hidden.set(true)} style={{...box,width:27,height:28}}>
+        <Icon name="close" size={15} color={palette().muted}/>
+      </View>
+    </View>:null}
+  </View>;
+}
+
 export function TaskCenter(p:{tasks:ReturnType<typeof createTasks>}){
   const t=p.tasks;
   return <Dialog open={t.opened()} onOpenChange={e=>{if(!e.open)t.close();}} style={box} backdropStyle={{backgroundColor:palette().dim}}>

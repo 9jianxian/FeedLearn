@@ -60,9 +60,6 @@ function LibraryList(p:Props) {
     <View style={{ flex: 1, gap: 12 }}>
       <View style={row}>
         <Button id="note-file" label={tr("导入文件")} primary press={n.pick} />
-        <Button id="folders" label={tr("文件夹管理")} press={n.folders} />
-        <View style={{ flex: 1 }} />
-        <Button id="note-archives" label={tr("查看归档")} press={() => n.archive()} />
       </View>
       {n.imports().length ? (
         <View style={{ flex: 1, gap: 9 }}>

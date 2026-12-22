@@ -1,6 +1,7 @@
+import type { Tasks } from "../Tasks";
 import { Workspace } from "../Workspace";
 import { tr } from "../i18n";
-import { Scroll, Text, View, colorScheme } from "nsh";
+import { batch, Scroll, Text, View, colorScheme } from "nsh";
 import { Application } from "nsh/desktop";
 import { SchedulePanel } from "../../FeedPanel";
 import { Button, hint, palette, row } from "../../Ui";
@@ -83,10 +84,6 @@ function LibraryOptions(p: { r: Reader }) {
   const r = p.r;
   const storage = r.storage;
   const blocked = () => storage.busy() || r.transfer.busy() || r.imageCache.busy();
-  function jump(open: () => void) {
-    r.close();
-    open();
-  }
   return (
     <Scroll style={{ flex: 1 }}>
       <View style={{ gap: 16 }}>
@@ -116,26 +113,19 @@ function LibraryOptions(p: { r: Reader }) {
           </View>
         ) : <Text style={hint()}>{tr("选择专用文件夹，应用将在其中创建 library 子目录。也可以选择已有知识库。")}</Text>}
         {storage.error() ? <Text style={{ ...hint(), color: palette().danger, userSelect: "text" }}>{storage.error()}</Text> : null}
-        <Text style={label()}>{tr("备份与迁移")}</Text>
-        <Text style={hint()}>{tr("创建本地快照、导出或恢复迁移包，管理 WebDAV 连接。恢复后自动刷新会关闭，本机排版保持不变。")}</Text>
-        <Button id="settings-backup" label={tr("打开备份与迁移")} press={() => jump(r.transfer.open)} />
-        <Text style={label()}>{tr("按来源管理")}</Text>
-        <Text style={hint()}>{tr("每个订阅可单独设置解析规则。重新导入 PDF 时可以调整该文件的页码与切分方式。")}</Text>
-        <View style={row}>
-          <Button id="settings-feeds" label={tr("订阅管理")} press={() => jump(r.feeds.open)} />
-          <Button id="settings-notes" label={tr("笔记管理")} press={() => jump(r.notes.open)} />
-        </View>
       </View>
     </Scroll>
   );
 }
 
-export function SettingsPanel(p: { r: Reader; device: DeviceSettings }) {
+export function SettingsPanel(p: { r: Reader; device: DeviceSettings; tasks:Tasks }) {
   const r = p.r;
   return (
-    <Workspace group={tr("设置")} title={pages().find(page=>page.id===r.settingsPage())?.label??""}
-      entries={pages().map(page=>({id:"settings-"+page.id,title:page.label,icon:page.icon,
-        active:r.settingsPage()===page.id,go:()=>r.openSettings(page.id)}))} back={r.close}>
+    <Workspace tasks={p.tasks} group={tr("设置")} title={pages().find(page=>page.id===r.settingsPage())?.label??""}
+      entries={[...pages().map(page=>({id:"settings-"+page.id,title:page.label,icon:page.icon,
+        active:r.settingsPage()===page.id,go:()=>r.openSettings(page.id)})),
+        {id:"settings-backup",title:tr("备份与迁移"),icon:"backup",active:false,
+          go:()=>batch(()=>{r.close();r.transfer.open();})}]} back={r.close}>
       <View style={{flex:1}}>
         {r.settingsPage() === "general" ? <GeneralOptions device={p.device} /> : null}
         {r.settingsPage() === "reading" ? <ReadingOptions r={r} /> : null}

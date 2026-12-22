@@ -11,6 +11,11 @@ pub enum Change {
         name: String,
         color: u8,
     },
+    CreateTag {
+        card: i64,
+        name: String,
+        color: u8,
+    },
     DeleteLabel {
         id: i64,
     },
@@ -89,6 +94,16 @@ fn affected(n: usize) -> Result<()> {
 }
 
 impl Library {
+    /// The picker needs tag names and colors only, never full notes or other cards.
+    pub fn tags(&self) -> Result<Vec<(i64, String, u8)>> {
+        let mut stmt = self.0.prepare_cached(
+            "SELECT id,name,color FROM study_label WHERE kind='tag' ORDER BY name",
+        )?;
+        Ok(stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn study_index(&self, day: &str, card: i64) -> Result<Index> {
         let db = &self.0;
         // A card read uses the card_id index even in a large library.
@@ -128,6 +143,14 @@ impl Library {
             .marks
             .retain(|m| m.anchor.is_empty() || !m.memo.is_empty() || seen.insert(key(m)));
         if card != 0 {
+            let mut labels = db.prepare_cached(
+                "SELECT l.id,l.kind,l.name,l.color FROM study_member m
+              JOIN study_label l ON l.id=m.label_id JOIN card c ON c.id=m.card_id
+              WHERE m.card_id=?1 AND c.archived=0 AND l.kind='tag' ORDER BY l.name",
+            )?;
+            index.labels = labels
+                .query_map([card], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect::<rusqlite::Result<_>>()?;
             return Ok(index);
         }
         index.labels = db
@@ -192,6 +215,21 @@ impl Library {
                     )?)?;
                     result = id;
                 }
+            }
+            Change::CreateTag { card, name, color } => {
+                check(card)?;
+                if !valid_name("tag", &name) || name.chars().count() > 128 || color > 5 {
+                    return Err(Error::InvalidDecision);
+                }
+                tx.execute(
+                    "INSERT INTO study_label(kind,name,color) VALUES('tag',?1,?2)",
+                    params![name, color],
+                )?;
+                result = tx.last_insert_rowid();
+                tx.execute(
+                    "INSERT INTO study_member(card_id,label_id) VALUES(?1,?2)",
+                    params![card, result],
+                )?;
             }
             Change::DeleteLabel { id } => {
                 affected(tx.execute("DELETE FROM study_label WHERE id=?1", [id])?)?
