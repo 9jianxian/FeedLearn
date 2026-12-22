@@ -1,0 +1,116 @@
+use super::*;
+use feedlearn_core::archive;
+use serde_json::Value;
+
+fn value(raw: String) -> Value {
+    let result: Value = serde_json::from_str(&raw).unwrap();
+    assert!(result.get("error").is_none(), "{result}");
+    result["value"].clone()
+}
+
+#[test]
+fn desktop_to_mobile_and_back_with_active_wal() {
+    let first = tempfile::tempdir().unwrap();
+    let phone = tempfile::tempdir().unwrap();
+    let last = tempfile::tempdir().unwrap();
+    let root = first.path().join("library");
+    std::fs::create_dir(&root).unwrap();
+    let mut desktop = Library::open(root.join("feedlearn.db")).unwrap();
+    let (name, text) = (
+        "shared.md",
+        "# Notes\n## Alpha\nShared **body**.\n## Beta\n第二章。",
+    );
+    let plan = desktop.preview(name, text).unwrap();
+    desktop.import(name, text, plan.revision).unwrap();
+    let id = desktop
+        .shelf()
+        .unwrap()
+        .cards
+        .into_iter()
+        .find(|c| c.name == name && c.title == "Beta")
+        .unwrap()
+        .id;
+    desktop.mark(id, Action::Favorite, true).unwrap();
+    desktop.mark(id, Action::Resume, true).unwrap();
+    let zip = first.path().join("pc.zip");
+    archive::pack(&root, &zip).unwrap();
+    archive::unpack(&zip, phone.path()).unwrap();
+
+    let path = phone.path().to_string_lossy().into_owned();
+    let mut mobile = MobileLibrary::new(path.clone());
+    assert_eq!(value(mobile.index()), json!(desktop.index().unwrap()));
+    assert_eq!(
+        value(mobile.body(id as i32, true)),
+        desktop.detail(id).unwrap()
+    );
+    value(mobile.mark(id as i32, "later".into(), true));
+    value(mobile.mark(id as i32, "read".into(), true));
+    value(mobile.rate(id as i32, 2, "2026-12-01".into()));
+    let doc = "phone.md";
+    let source = "# Pocket\n## A\n正文甲。\n## B\n正文乙。";
+    let preview = value(mobile.preview(doc.into(), source.into()));
+    assert_eq!(
+        preview["titles"],
+        json!(desktop.preview(doc, source).unwrap().titles)
+    );
+    value(mobile.confirm());
+    value(mobile.mark(id as i32, "resume".into(), true));
+    let before = value(mobile.index());
+    drop(mobile);
+
+    let mut reopened = MobileLibrary::new(path);
+    assert_eq!(value(reopened.index()), before);
+    let zip = phone.path().join("phone.zip");
+    archive::pack(&phone.path().join("library"), &zip).unwrap();
+    archive::unpack(&zip, last.path()).unwrap();
+    let restored = Library::open(last.path().join("library/feedlearn.db")).unwrap();
+    assert_eq!(json!(restored.index().unwrap()), before);
+    assert_eq!(restored.index().unwrap().current, Some(id));
+    let row = restored
+        .index()
+        .unwrap()
+        .cards
+        .into_iter()
+        .find(|c| c.0 == id)
+        .unwrap();
+    assert_eq!(row.4 & 9, 9);
+    assert!(row.5.is_some());
+    assert_eq!(
+        json!(restored.dashboard("2026-12-01", 0).unwrap())["days"][0]["ratings"],
+        json!([0, 0, 1])
+    );
+    let second = restored
+        .shelf()
+        .unwrap()
+        .cards
+        .into_iter()
+        .find(|c| c.name == doc && c.title == "B")
+        .unwrap();
+    assert_eq!(restored.detail(second.id).unwrap(), "正文乙。");
+    assert_eq!(restored.detail(id).unwrap(), desktop.detail(id).unwrap());
+}
+
+#[test]
+fn cancel_and_unsafe_updates_cannot_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = MobileLibrary::new(dir.path().to_string_lossy().into_owned());
+    let name = "fixture.md";
+    let content = "# A\n正文一\n# B\n正文二";
+    let initial = value(db.index());
+    value(db.preview(name.into(), content.into()));
+    db.cancel();
+    assert!(db.confirm().contains("error"));
+    assert_eq!(initial, value(db.index()));
+    value(db.preview(name.into(), content.into()));
+    value(db.confirm());
+    let saved = value(db.index());
+    let risky = value(db.preview(name.into(), "# A\n正文一".into()));
+    assert_eq!(risky["counts"]["toArchive"], 1);
+    assert!(db.confirm().contains("error"));
+    assert_eq!(saved, value(db.index()));
+    assert!(
+        db.preview("../evil.md".into(), content.into())
+            .contains("error")
+    );
+    assert_eq!(saved, value(db.index()));
+}

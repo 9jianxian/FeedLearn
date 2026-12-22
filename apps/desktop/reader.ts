@@ -27,28 +27,9 @@ import process from "process";
 import { Notebook } from "feedlearn-native";
 import { Menu, type MenuItem } from "nsh/desktop";
 
-export type Card = {
-  id: number;
-  name: string;
-  sample: boolean;
-  rss: boolean;
-  title: string;
-  summary: string;
-  trail: string;
-  favorite: boolean;
-  mastered: boolean;
-  later: boolean;
-  dismissed: boolean;
-  lastRead: number | null;
-};
-type ReviewCounts = {
-  added: number;
-  modified: number;
-  unchanged: number;
-  restored: number;
-  toArchive: number;
-  conflicts: number;
-};
+import type { Card, ReviewCounts } from "../shared/library";
+export type { Card } from "../shared/library";
+
 export type ReviewItem = {
   index: number;
   title: string;

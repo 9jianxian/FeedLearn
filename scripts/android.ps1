@@ -1,0 +1,63 @@
+param(
+    [ValidateSet('test','package','verify')]
+    [string] $Action = 'test'
+)
+$ErrorActionPreference = 'Stop'
+$saved = @{}
+foreach ($name in 'USERPROFILE','LIBRARY_PATH','PATH','ANDROID_HOME','ANDROID_NDK_HOME',
+    'CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS','CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS',
+    'RUSTFLAGS','RUSTUP_HOME','CARGO_HOME','CARGO_TARGET_DIR','CARGO_PROFILE_DEV_DEBUG','CARGO_PROFILE_TEST_DEBUG',
+    'NSH_TSC','TEMP','TMP','TMPDIR') {
+    $saved[$name] = [Environment]::GetEnvironmentVariable($name)
+}
+try {
+    . "$PSScriptRoot/local.ps1"
+    $dir = 'apps/android'
+    $manifest = "$dir/ext/feedlearn-mobile/Cargo.toml"
+
+    # Host tests need neither a connected phone nor Android SDK credentials.
+    if ($Action -ne 'package') {
+        cargo fmt --manifest-path $manifest -- --check
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cargo clippy --manifest-path $manifest --all-targets --locked -- -D warnings
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        nsh check $dir
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        nsh test $dir
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        if ($Action -eq 'test') { exit 0 }
+    }
+
+    # Limit SDK and toolchain changes to this process. Keep the Android debug
+    # keystore in an ignored project-local profile, never in the APK output tree.
+    $localSdk = Join-Path $tools 'android'
+    if (Test-Path "$localSdk/platforms/android-36/android.jar") { $env:ANDROID_HOME = $localSdk }
+    if (Test-Path "$localSdk/ndk/30.0.16248370/source.properties") {
+        $env:ANDROID_NDK_HOME = "$localSdk/ndk/30.0.16248370"
+    }
+    $buildTools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
+    if (!(Test-Path "$buildTools/apksigner.bat")) { throw 'Android build-tools 36.0.0 required' }
+    if ($env:JAVA_HOME) { $env:Path = "$env:JAVA_HOME/bin;$env:Path" }
+    $env:USERPROFILE = $localSdk
+    $sysroot = rustc --print sysroot
+    if ((rustc -vV) -match '^host: x86_64-pc-windows-gnu') {
+        $env:LIBRARY_PATH = "$sysroot\lib\rustlib\x86_64-pc-windows-gnu\lib\self-contained"
+        $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = '-C link-self-contained=yes'
+        Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue
+    }
+    $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384'
+    $out = 'release/android'
+    nsh package $dir --target android --abi arm64-v8a --out $out
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $apk = @(Get-ChildItem $out -File -Filter '*.apk')
+    if ($apk.Count -ne 1) { throw 'Expected one Android APK' }
+    & "$buildTools/apksigner.bat" verify $apk[0].FullName
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    & "$buildTools/zipalign.exe" -c -P 16 4 $apk[0].FullName
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    Get-FileHash -LiteralPath $apk[0].FullName -Algorithm SHA256
+} finally {
+    foreach ($name in $saved.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $saved[$name])
+    }
+}

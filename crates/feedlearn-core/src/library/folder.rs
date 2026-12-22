@@ -10,7 +10,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     io::Read,
-    path::{Path, PathBuf},
+    path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -322,11 +322,13 @@ impl Library {
     ) -> Result<FolderScan> {
         cancelled(cancel)?;
         check_path(root)?;
-        let mut canonical = fs::canonicalize(root)?;
+        let canonical = fs::canonicalize(root)?;
         #[cfg(windows)]
-        if let Some(p) = canonical.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
-            canonical = PathBuf::from(p);
-        }
+        let canonical = canonical
+            .to_str()
+            .and_then(|s| s.strip_prefix(r"\\?\"))
+            .map(std::path::PathBuf::from)
+            .unwrap_or(canonical);
         let root = canonical.to_str().ok_or(Error::Folder)?.to_owned();
         let mut items = enumerate(&canonical, cancel)?;
         let root_id = root_id(&self.0, &root)?;

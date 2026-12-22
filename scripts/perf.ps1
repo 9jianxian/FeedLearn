@@ -42,6 +42,13 @@ if (Test-Path "$source/.nsh/rust/Cargo.lock") {
 }
 Copy-Item "$source/features" "$dir/features" -Recurse
 Copy-Item "$source/reader.ts" "$dir/implementation.ts"
+# Keep the shared contract inside this run's isolated directory.
+Copy-Item "apps/shared" "$dir/shared" -Recurse
+foreach ($entry in @('Art.tsx','implementation.ts','features/native.ts','features/reader/shelf.ts','features/reader/position.ts')) {
+    $file = Join-Path $dir $entry
+    (Get-Content -Raw -LiteralPath $file).Replace('../shared/','./shared/') |
+        Set-Content -LiteralPath $file -NoNewline -Encoding utf8NoBOM
+}
 Copy-Item "$PSScriptRoot/bench/$scenario.test.tsx" "$dir/bench/"
 if ($scenario -eq 'Walk') { Copy-Item "$PSScriptRoot/bench/Walk.tsx" "$dir/bench/" }
 $location = ConvertTo-Json -InputObject "$dir/data" -Compress

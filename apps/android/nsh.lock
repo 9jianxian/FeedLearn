@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "feedlearn-mobile",
+      "version": "0.15.0",
+      "path": "ext/feedlearn-mobile",
+      "module": "feedlearn-mobile"
+    }
+  ]
+}

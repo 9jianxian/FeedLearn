@@ -1,0 +1,12 @@
+{
+  "name": "FeedLearn",
+  "id": "io.github.9jianxian.feedlearn",
+  "version": "0.15.0",
+  "build": 48,
+  "icon": "icon.svg",
+  "android": { "targetSdk": 36, "allowBackup": false },
+  "capabilities": { "picker": true },
+  "dependencies": {
+    "feedlearn-mobile": { "path": "ext/feedlearn-mobile" }
+  }
+}

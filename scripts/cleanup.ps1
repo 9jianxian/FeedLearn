@@ -215,7 +215,7 @@ function Clear-Profile([IO.DirectoryInfo]$Profile) {
             for ($i=$start; $i -lt $units.Count; $i++) {
                 # Frequent rebuilds of our own packages can exceed the budget in one day.
                 $excess = $level -eq 'pressure' -and $i -ge 2 -and
-                    $crate.Name -match '^(feedlearn-(core|pdf|http|native)|nsh-app-feedlearn-native-[\w-]+)$'
+                    $crate.Name -match '^(feedlearn-(core|pdf|http|native|mobile)|nsh-app-feedlearn-(native|mobile)-[\w-]+)$'
                 Clear-CacheUnit $units[$i] $false $excess
             }
         }
@@ -228,7 +228,8 @@ function Clear-CargoCaches {
         return
     }
     $cutoff = [datetime]::UtcNow.AddDays(-7)
-    foreach ($target in '.tools/cache','.tools/compact','.tools/pdf062/target','target','apps/desktop/target','apps/desktop/ext/feedlearn-native/target') {
+    foreach ($target in '.tools/cache','.tools/cache/aarch64-linux-android','.tools/compact','.tools/pdf062/target',
+        'target','apps/desktop/target','apps/desktop/ext/feedlearn-native/target','apps/android/ext/feedlearn-mobile/target') {
         $base = Join-Path $artifactRoot $target
         $tag = Join-Path $base 'CACHEDIR.TAG'
         if (![IO.File]::Exists($tag) -or !(Test-ArtifactPath $tag) -or

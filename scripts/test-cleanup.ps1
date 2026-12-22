@@ -111,10 +111,20 @@ Assert-File $inc $true
     Assert-File $units[3] $true
     Assert-File $fresh $true
     $duplicates = @{}
+    $android = '.tools/cache/aarch64-linux-android'
+    $null = Add-Sample "$android/CACHEDIR.TAG" 'Signature: 8a477f597d28d172789f06886806bc55'
+    $null = Add-Sample "$android/runner/.cargo-lock"
+    $androidUnits = @{}
+    $debugKey = Add-Sample '.tools/android/.android/debug.keystore' 'fixture only'
+    $apk = Add-Sample 'release/android/FeedLearn.apk' 'fixture only'
     foreach ($n in 1..3) {
         $unit = "$cache/build/nsh-app-feedlearn-native-test/000000000000000$n"
         $null = Add-Sample "$unit/fingerprint/invoked.timestamp"
         $duplicates[$n] = Add-Sample "$unit/out/runner.exe"
+        [IO.Directory]::SetLastWriteTimeUtc("$sandbox/$unit",[datetime]::UtcNow.AddMinutes($n-10))
+        $unit = "$android/runner/build/nsh-app-feedlearn-mobile-android/000000000000000$n"
+        $null = Add-Sample "$unit/fingerprint/invoked.timestamp"
+        $androidUnits[$n] = Add-Sample "$unit/out/libnsh.so"
         [IO.Directory]::SetLastWriteTimeUtc("$sandbox/$unit",[datetime]::UtcNow.AddMinutes($n-10))
     }
     # Simulate a full workspace without creating a 60 GiB fixture.
@@ -122,6 +132,9 @@ Assert-File $inc $true
     (Get-Content -Raw -LiteralPath $cleanup).Replace('$before = Measure-WorkspaceBytes $artifactRoot','$before = 60GB') |
         Set-Content -LiteralPath $pressure
     & $pressure auto
+    Assert-File $androidUnits[1] $false
+    Assert-File $androidUnits[2] $true
+    Assert-File $androidUnits[3] $true
     Assert-File $duplicates[1] $false
     Assert-File $duplicates[2] $true
     & $cleanup trim
@@ -129,6 +142,8 @@ Assert-File $inc $true
     Assert-File $duplicates[3] $true
     Assert-File $units[3] $true
     & $cleanup full
+    Assert-File $debugKey $true
+    Assert-File $apk $true
     Assert-File $fresh $false
     Assert-File $units[3] $false
 }
