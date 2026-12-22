@@ -149,7 +149,7 @@ function FeedList(p: { feeds: Feeds }) {
           <Text style={hint()}>{tr("添加后点击刷新，即可离线阅读摘要和源内正文。")}</Text>
         </View>
       ) : (
-        <List each={f.subscriptions()} estimatedItemSize={104} style={{ flex: 1 }}>
+        <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.subscriptions()} estimatedItemSize={104} style={{ flex: 1 }}>
           {(s, i) => (
             <View style={{ height: 104, justifyContent: "center", borderTopWidth: 1, borderColor: palette().border, gap: 5 }}>
               <View style={row}>

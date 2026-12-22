@@ -1,6 +1,6 @@
 import { buildSession,cacheSummary,queue } from "./features/reader/queue";
 import type { ReviewScope } from "./features/study/learning";
-import { createSelection } from "./features/selection";
+import { createSelection,listPosition } from "./features/selection";
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
 import { createImageCache } from "./features/settings/imageCache";
@@ -230,6 +230,8 @@ export function createReader(directory = process.dataDir ?? "") {
   const notice = signal("");
   const archiveCount = signal(initialArchiveCount);
   const archives = signal<Card[]>([]);
+  const archiveScroll=listPosition(),previewScroll=listPosition();
+  const scanError=signal("");
   const archiveQuery = signal("");
   const archiveSource = signal("");
   const archiveSelected = signal<Card | null>(null);
@@ -359,7 +361,7 @@ export function createReader(directory = process.dataDir ?? "") {
       pdf.clear();
       pickedPdf = null;
     }
-    if (overlay() === "feeds" && refreshing() && !background) stopRefresh();
+    if (overlay() === "feeds" && refreshing()) background=true;
     if (overlay() === "notes") notes.clear();
     transfer.clear();
     removing.set(null);
@@ -367,7 +369,8 @@ export function createReader(directory = process.dataDir ?? "") {
     editing.set(null);
     article.set(null);
     if (overlay() === "search") lookup.clear();
-    if (scan() || scanning()) resetFolder();
+    // Scanning and the pending read-only preview belong to the reader, not the tab.
+    if(folderItem()!==null)folderItem.set(null);
     if (draft()) db.discardPreview();
     resetInspection();
     overlay.set("");
@@ -381,8 +384,6 @@ export function createReader(directory = process.dataDir ?? "") {
     expandedReview.set(null);
     reviewDetail.set(null);
     archives.set([]);
-    archiveQuery.set("");
-    archiveSource.set("");
     archiveSelected.set(null);
     archiveBody.set("");
   }
@@ -811,7 +812,10 @@ export function createReader(directory = process.dataDir ?? "") {
     }
   }
   function resetFolder() {
-    imports.reset();
+    if (overlay()==="folder") imports.reset();
+    scanError.set("");
+    previewScroll.reset();
+    folderCopies.set(new Set());
     scanTask.cancel();
     progress.set(null);
     scan.set(null);
@@ -826,7 +830,7 @@ export function createReader(directory = process.dataDir ?? "") {
     guard(() => {
       roots.set(read<string[]>(db.folders()));
       watch.refresh();
-      folderPath.set("");
+      if(!scan()&&!scanning())folderPath.set("");
       overlay.set("folder");
     });
   }
@@ -853,7 +857,13 @@ export function createReader(directory = process.dataDir ?? "") {
   const changeTotal = computed(() => (scan()?.items ?? []).filter((item) =>
     ["added", "changed", "moved"].includes(item.change)).length);
   const scanTask = createTask<FolderScan | false>({
-    interval: 80, guard,
+    interval: 80,
+    guard(action){
+      try{action();}catch(e){
+        resetFolder();scanError.set(reason(e));
+        if(overlay()!=="folder")flash(tr("文件夹扫描失败"));
+      }
+    },
     cancel: () => db.cancelFolder(),
     poll() {
       const data = read<FolderScan | false | null | { completed: number; total: number }>(db.pollFolder());
@@ -870,6 +880,7 @@ export function createReader(directory = process.dataDir ?? "") {
       folderCopies.set(new Set(result.items.flatMap((v,i)=>v.images && v.saving?[i]:[])));
       scan.set(result);
       selectedFiles.set(new Set(available()));
+      if(overlay()!=="folder")flash(tr("扫描完成，请到文件夹管理确认同步"));
     },
   });
   const scanning = scanTask.busy;
@@ -939,6 +950,7 @@ export function createReader(directory = process.dataDir ?? "") {
       }));
       const commitFiles=()=>{
         const id = read<number>(db.applyFolder(JSON.stringify(selected)));
+        resetFolder();
         watch.invalidate();
         const shelf = readIndex();
         resetCards(shelf.cards);
@@ -952,7 +964,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   const folder = {
-    watch,
+    watch,scanError,scroll:listPosition(),previewScroll,
     imports,
     open: openFolders, path: folderPath, roots, scanning, progress, scan, start: scanFolder, markdownLevel, selectLevel,
     reset: resetFolder, available, changeTotal, selected: selectedFiles, links, reviewed,
@@ -967,7 +979,7 @@ export function createReader(directory = process.dataDir ?? "") {
     guard(() => {
       loadFeeds();
       address.set("");
-      if (!refreshing()) refreshStatus.set("");
+      // Show the result even if a manual refresh finished on a different page.
       notice.set("");
       overlay.set("feeds");
     });
@@ -1034,6 +1046,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function afterRemoval(names: Set<string>) {
+    if(overlay()==="notes"&&(scanning()||scan()))resetFolder();
     watch.invalidate();
     original.forget(names);
     const previous = current()?.id;
@@ -1041,6 +1054,7 @@ export function createReader(directory = process.dataDir ?? "") {
     const remaining = new Set(shelf.cards.map(c => c.id));
     batch(() => {
       resetCards(shelf.cards);
+      study.pruneDrafts();
       session.set(new Map(Array.from(session()).filter(([id]) => remaining.has(id))));
       if (shuffled()) shuffled.set(new Map(Array.from(shuffled()!).filter(([id]) => remaining.has(id))));
       if (mode() === "file" && names.has(source())) {
@@ -1099,6 +1113,7 @@ export function createReader(directory = process.dataDir ?? "") {
       position.interrupt();
       position.flush();
       stopWatch();
+      if(scanning()||scan())scanTask.cancel();
       imageCache.dispose();
       clearTimeout(autoTimer);
       clearTimeout(refreshTimer);
@@ -1171,7 +1186,7 @@ export function createReader(directory = process.dataDir ?? "") {
     if (!(await openWeb(url))) notify(tr("未能打开原文，可在详情中复制链接"));
   }
   const feeds = {
-    startSchedule, interval, scheduleOpen, changeInterval, removing, removeFeed,
+    scroll:listPosition(),startSchedule, interval, scheduleOpen, changeInterval, removing, removeFeed,
     open: openFeeds, subscriptions, address, status: refreshStatus, refreshing, add: addFeed,
     enable: enableFeed, refresh, stop: stopRefresh, article, openArticle,
     cacheFeed, editing, editRules, saveRules, manual, titleField, summaryField, contentField, excerptLength, settingsError,
@@ -1203,7 +1218,7 @@ export function createReader(directory = process.dataDir ?? "") {
       restoreError.set(reason(error));
     }
   }
-  function openArchives(filter = "") {
+  function openArchives(filter?:string) {
     if (overlay()) return;
     guard(() => {
       const list = read<Card[]>(db.archives());
@@ -1213,8 +1228,9 @@ export function createReader(directory = process.dataDir ?? "") {
         restoreError.set("");
         archives.set(list);
         archiveCount.set(list.length);
-        archiveQuery.set("");
-        archiveSource.set(filter);
+        if(filter!==undefined||!list.some(c=>c.name===archiveSource())&&archiveSource()){
+          archiveScroll.reset();archiveQuery.set("");archiveSource.set(filter??"");
+        }
         archiveSelected.set(null);
         archiveBody.set("");
         overlay.set("archive");
@@ -1252,6 +1268,9 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function restored(path: string) {
+    resetFolder();study.resetSession();notes.resetFilters();
+    archiveScroll.reset();archiveSource.set("");archiveQuery.set("");
+    feeds.scroll.reset();folder.scroll.reset();
     position.reset();
     watch.invalidate();
     sequential.set(false);
@@ -1304,7 +1323,7 @@ export function createReader(directory = process.dataDir ?? "") {
     move(1);
   }
   return {
-    failure,
+    failure,archiveScroll,
     appearance, settingsPage, openSettings, imageCache, openWeb, prefs, position,study,controls,chapter,chapterList,chapterIndex,
     storage,
     notes,

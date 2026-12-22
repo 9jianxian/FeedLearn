@@ -9,6 +9,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
   const { r, compact, dismiss } = p;
   const checks = r.archiveChecks;
   function clearSelection() {
+    r.archiveScroll.reset();
     checks.clear();
     r.restorePrompt.set(false);
     r.restoreError.set("");
@@ -87,7 +88,10 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
         ))}
       </View>
       {r.restoreError() ? <Text style={small()}>{r.restoreError()}</Text> : null}
-      <Text style={small()}>{r.archiveResults().length + tr(" 张归档卡片")}</Text>
+      <View style={row}>
+        <Text style={small()}>{r.archiveResults().length + tr(" 张归档卡片")}</Text>
+        <Text style={small()}>{tr("已选 ")+checks.checked().size}</Text>
+      </View>
       {r.archives().length === 0 ? (
         <View testID="archive-empty" style={{ flex: 1, ...box, gap: 12, cursor: "default" }}>
           <Icon name="archive" size={34} color={palette().muted} />
@@ -116,7 +120,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         </View>
       ) : (
-        <List each={r.archiveResults()} style={{ flex: 1 }} estimatedItemSize={compact() ? 64 : 76}>
+        <List contentOffset={r.archiveScroll.start()} onScroll={r.archiveScroll.scroll} each={r.archiveResults()} style={{ flex: 1 }} estimatedItemSize={compact() ? 64 : 76}>
           {(item) => (
             <View style={{ ...row, height: compact() ? 64 : 76 }}>
             <SelectBox id={"archive-check-" + item().id} title={item().title} checked={checks.checked().has(item().id)}

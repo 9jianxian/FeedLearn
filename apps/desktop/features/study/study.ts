@@ -1,3 +1,4 @@
+import { listPosition,selectionScope } from "../selection";
 import { computed,signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import type { Card } from "../../reader";
@@ -15,13 +16,32 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void){
   const learning=createLearning(db);
   const opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
+  const scroll={cards:listPosition(),marks:listPosition(),labels:listPosition(),stats:listPosition()};
+  const searches={cards:"",marks:"",labels:"",stats:""};
   const data=signal<Index>(empty), marks=signal<Mark[]>([]),picked=signal(new Set<number>()),filters=signal(new Set<number>());
   const tagging=signal(0),options=signal<[number,string,number][]>([]);
   const drawer=signal(false),revision=signal(0);
   const focus=signal<Mark|null>(null),editing=signal<Mark|null>(null),selection=signal<Mark|null>(null);
+  const byId=computed(()=>new Map(cards().map(c=>[c.id,c] as const)));
+  // Drafts never change the persisted annotation until Save succeeds. The same
+  // excerpt can occur more than once, so a new draft also needs its anchor.
+  const drafts=signal(new Map<string,{mark:Mark;text:string}>());
+  const draftKey=(m:Mark)=>m.id?m.card+":"+m.id:JSON.stringify([m.card,m.anchor,m.start,m.quote]);
+  const draftText=(m:Mark)=>drafts().get(draftKey(m))?.text??m.memo;
+  const hasDraft=(m:Mark)=>drafts().has(draftKey(m));
+  const newDrafts=computed(()=>[...drafts().values()].filter(d=>!d.mark.id&&byId().has(d.mark.card)));
+  function writeDraft(m:Mark,text:string){
+    const next=new Map(drafts()),key=draftKey(m);
+    if(text===m.memo)next.delete(key);
+    else next.set(key,{mark:m,text});
+    drafts.set(next);
+  }
+  function discardDraft(m:Mark){writeDraft(m,m.memo);editing.set(null);}
+  function pruneDrafts(){
+    drafts.set(new Map([...drafts()].filter(([,d])=>byId().has(d.mark.card))));
+  }
   const id=signal(0),kind=signal<"tag"|"folder">("tag"),name=signal(""),color=signal(0),remove=signal("");
   const onlyNotes=signal(false),onlyFavorite=signal(false);
-  const byId=computed(()=>new Map(cards().map(c=>[c.id,c] as const)));
   function change(command:object){
     return read<number>(db.studyChange(JSON.stringify(command)));
   }
@@ -73,6 +93,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     return cards().filter(c=>(!onlyFavorite()||c.favorite) && (!q||(c.title+" "+c.trail+" "+c.name).toLowerCase().includes(q))
       && groups.every(ids=>ids.some(i=>map.get(c.id)?.has(i))));
   });
+  const scope=selectionScope(()=>rows().map(c=>c.id),picked);
   const results=computed(()=>{
     const q=query().trim().toLowerCase(),map=byId();
     return data().marks.filter(m=>(!onlyNotes()||m.memo) && (!q || [m.memo,m.quote,map.get(m.card)?.title,map.get(m.card)?.name].join(" ").toLowerCase().includes(q)));
@@ -81,14 +102,24 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     id.set(label?.[0]??0);name.set(label?.[2]??"");kind.set(label?.[1]??"tag");color.set(label?.[3]??0);remove.set("");
   }
   function show(page:Tab){
-    query.set("");tab.set(page);error.set("");editing.set(null);remove.set("");resetLabel();
+    searches[tab()]=query();
+    query.set(searches[page]);tab.set(page);error.set("");editing.set(null);remove.set("");resetLabel();
     if(page==="stats")run(learning.load);
     else if(data()===empty)run(reload);
   }
   function open(page:Tab="cards",preselect=false,source=""){
-    hideDrawer();pause();data.set(empty);show(page);filters.set(new Set());onlyFavorite.set(false);onlyNotes.set(false);
+    hideDrawer();pause();data.set(empty);show(page);
+    if(preselect||source){
+      query.set(source);filters.set(new Set());onlyFavorite.set(false);scroll.cards.reset();
+    }
     picked.set(new Set(preselect && current()?[current()!.id]:[]));
-    query.set(source);opened.set(true);
+    opened.set(true);
+  }
+  function resetSession(){
+    drafts.set(new Map());editing.set(null);picked.set(new Set());filters.set(new Set());
+    onlyFavorite.set(false);onlyNotes.set(false);query.set("");
+    for(const key of Object.keys(scroll) as Tab[]){scroll[key].reset();searches[key]="";}
+    data.set(empty);revision.set(revision()+1);
   }
   function close(){opened.set(false);editing.set(null);data.set(empty);resume();}
   function locate(card:number,mark?:Mark){
@@ -100,6 +131,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     const values=new Set(set());if(values.has(i))values.delete(i);else values.add(i);set.set(values);
   }
   function apply(command:object){
+    if(!picked().size||scope.outside())return;
     run(()=>{
       change(command);revision.set(revision()+1);
       refresh();reload();picked.set(new Set());
@@ -118,7 +150,9 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   }
   function erase(key:string,command:object){
     if(remove()!==key){remove.set(key);return;}
-    run(()=>{change(command);remove.set("");revision.set(revision()+1);reload();filters.set(new Set());resetLabel();});
+    run(()=>{change(command);
+      if(key.startsWith("m"))drafts.set(new Map([...drafts()].filter(([,d])=>"m"+d.mark.id!==key)));
+      remove.set("");revision.set(revision()+1);reload();filters.set(new Set());resetLabel();});
   }
   function select(quote:string,start:number,anchor:string){
     if(!active || opened())return;
@@ -177,7 +211,10 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   function showDrawer(){
     if(!active)return;
     drawer.set(true);
-    if(!marks().length)newMemo();
+    if(!marks().length){
+      const draft=newDrafts().find(d=>d.mark.card===active);
+      if(draft)editing.set(draft.mark);else newMemo();
+    }
   }
   function edit(m:Mark){
     if(m.card!==active)return;
@@ -207,11 +244,12 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     const m=editing();if(!m)return;
     run(()=>{
       change({op:"annotate",...m,memo:memo.trim()});
+      writeDraft(m,m.memo);
       changed();
     });
   }
 
-  return {count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  return {readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }

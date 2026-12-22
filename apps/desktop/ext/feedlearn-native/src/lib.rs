@@ -1022,7 +1022,11 @@ impl Notebook {
 
     /// Cancel a scan or discard a completed preview.
     pub fn cancel_folder(&mut self) {
-        self.media = Default::default();
+        // A background scan can coexist with another document's media preview.
+        // Folder image preparation is only possible once the scan is ready.
+        if self.folder.ready.is_some() {
+            self.media = Default::default();
+        }
         self.folder.clear();
     }
 

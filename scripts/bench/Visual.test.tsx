@@ -7,10 +7,14 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-default-long-title.png");
   expect(app.shows("id:settings")).toBe(true);
   expect(app.shows("id:next")).toBe(true);
-  await app.press("id:import-guide");
-  await app.waitFor("id:guide-folder");
-  await app.screenshot(shots+"windows-import-guide.png");
-  await app.press("id:guide-close");
+  await app.press("id:import-menu");
+  await app.waitFor("id:import-folder");
+  await app.screenshot(shots+"windows-import-menu.png");
+  await app.keyboard.press("escape");
+  await app.press("id:tasks");
+  await app.waitFor("id:tasks-close");
+  await app.screenshot(shots+"windows-task-popup.png");
+  await app.press("id:tasks-close");
   await app.press("id:card-tags");
   await app.waitFor("id:tag-name");
   await app.type("id:tag-name","Read again");
@@ -80,9 +84,10 @@ test("visual stress screenshots", async () => {
   await app.press("id:restore");
   await app.wait(450);
   expect(app.texts().some((text) => text.startsWith("已恢复“待恢复的收藏”"))).toBe(true);
-  expect(app.texts()).toContain("归档 1");
+  expect(app.shows("label:归档 1")).toBe(true);
   await app.screenshot(shots + "windows-minimum-archive-restored.png");
 
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("即将归档 1");
   await app.screenshot(shots + "windows-update-preview.png");
@@ -100,6 +105,7 @@ test("visual stress screenshots", async () => {
   await app.press("取消");
   await app.wait(350);
 
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("id:pdf-card-0");
   await app.wait(350);
@@ -129,6 +135,9 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-folders.png");
   await app.type("id:folder-path", dataDir + "/notes");
   await app.press("id:folder-start");
+  await app.press("id:library-feeds");
+  await app.waitFor("id:feed-url");
+  await app.press("id:library-folder");
   await app.waitFor("已选 2 个文件");
   expect(app.texts()).toContain("4 项 · 2 项变更");
   expect(app.texts()).toContain("链接或目录联接，已跳过");
@@ -161,6 +170,10 @@ test("visual stress screenshots", async () => {
   await app.press("id:library");
   await app.waitFor("id:library-folder");
   await app.press("id:library-folder");
+  // Closing the workspace preserves the scan until Back or Confirm.
+  await app.waitFor("4 项 · 0 项变更");
+  expect(app.texts()).toContain("已选 0 个文件");
+  await app.press("id:folder-back");
   await app.waitFor("id:rescan-1");
   await app.press("id:rescan-1");
   await app.waitFor("待确认 1");
@@ -183,6 +196,8 @@ test("visual stress screenshots", async () => {
   await app.press("id:library-folder");
   await app.press("id:rescan-1");
   await app.waitFor("1 项 · 0 项变更");
+  await app.press("id:folder-back");
+  await app.waitFor("id:rescan-1");
   await app.press("id:close");
   await app.wait(350);
 
@@ -292,6 +307,7 @@ test("visual stress screenshots", async () => {
   expect(compact.layout("id:source-list").height >= 34).toBe(true);
   expect(compact.shows("id:next")).toBe(true);
   await app.wait(350);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("id:pdf-card-0");
   expect(app.texts().some(t => t.includes("按目录分卡"))).toBe(true);
@@ -492,5 +508,5 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:zoom-image");
   await app.wait(500);
   await app.screenshot(shots + "windows-mermaid-viewer.png");
-  console.log("BENCH_OK visual 69");
+  console.log("BENCH_OK visual 70");
 }, 120000);

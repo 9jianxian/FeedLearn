@@ -19,3 +19,19 @@ export function createSelection(ids: () => number[]) {
   }
   return { checked, all, toggle, toggleAll, clear: () => checked.set(new Set()) };
 }
+
+// Keep a single offset per list for this reader session. A new filter starts at the top.
+export function listPosition(){
+  let y=0;
+  return {
+    start:()=>({y}),
+    scroll:(event:{offset:{y:number}})=>{y=Math.max(0,event.offset.y);},
+    reset:()=>{y=0;},
+  };
+}
+
+export function selectionScope(visible:()=>number[],selected:()=>Set<number>){
+  const within=computed(()=>visible().filter(id=>selected().has(id)));
+  const outside=computed(()=>selected().size?selected().size-within().length:0);
+  return {within,outside};
+}

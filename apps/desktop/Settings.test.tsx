@@ -29,6 +29,7 @@ test("settings persist appearance on reopen and reset each field independently",
   expect(reopened.viewStyle("id:reading-card")?.backgroundColor).toBe("#fbf4e4ff");
   const text = "A sample sentence for typography.";
   reopened.onPick(() => [{ name: "font.txt", data: new TextEncoder().encode(text) }]);
+  await reopened.press("id:import-menu");
   await reopened.press("id:import");
   await reopened.waitFor("确认导入");
   await reopened.press("确认导入");

@@ -50,7 +50,7 @@ function LibraryList(p:Props) {
   });
   const percent=(item:Note)=>Math.min(100,Math.round(100*(progress().get(item.name)??0)/Math.max(1,item.active)));
   const filter = (key: "all" | "file" | "folder", label: string) => (
-    <View testID={"note-filter-" + key} role="button" onPress={() => n.filter.set(key)}
+    <View testID={"note-filter-" + key} role="button" onPress={() => {n.scroll.reset();n.filter.set(key);}}
       style={{ paddingHorizontal: 10, height: 31, justifyContent: "center", cursor: "pointer",
         backgroundColor: n.filter() === key ? palette().tint : palette().surface, borderRadius: 6 }}>
       <Text style={{ fontSize: 13, color: n.filter() === key ? palette().accent : palette().muted, fontWeight: "500" }}>{label}</Text>
@@ -66,7 +66,7 @@ function LibraryList(p:Props) {
           <View style={{ ...row, height: 37, paddingHorizontal: 11, borderWidth: 1, borderColor: palette().line, borderRadius: 7 }}>
             <Icon name="search" color={palette().muted} size={16} />
             <Input testID="note-query" placeholder={tr("搜索文件名或路径")} value={n.query()}
-              onChange={e => n.query.set(e.value)} style={{ flex: 1, height: 34, fontSize: 14, color: palette().ink }} />
+              onChange={e => {n.scroll.reset();n.query.set(e.value);}} style={{ flex: 1, height: 34, fontSize: 14, color: palette().ink }} />
           </View>
           <View style={{ ...row, gap: 4 }}>
             {filter("all", tr("全部"))}
@@ -75,7 +75,7 @@ function LibraryList(p:Props) {
             <Text style={{ ...hint(), flex: 1, textAlign: "right" }}>{n.filtered().length + tr(" 份笔记")}</Text>
           </View>
           {n.filtered().length ? (
-            <List each={n.filtered()} style={{ flex: 1 }} estimatedItemSize={85}>
+            <List testID="note-list" contentOffset={n.scroll.start()} onScroll={n.scroll.scroll} each={n.filtered()} style={{ flex: 1 }} estimatedItemSize={85}>
               {(item, i) => (
                 <View style={{ ...row, height: 85, gap: windowSize().width<840?3:10,backgroundColor:n.checked().has(item().id)?palette().tint:palette().surface, borderTopWidth: 1, borderColor: palette().line }}>
                   <SelectBox id={"note-select-" + i()} title={item().name} checked={n.checked().has(item().id)} press={() => n.select(item().id)} />
@@ -109,11 +109,12 @@ function LibraryList(p:Props) {
               )}
             </List>
           ) : <View style={{ flex: 1, justifyContent: "center" }}><Text style={{ ...hint(), textAlign: "center" }}>{tr("没有匹配的笔记")}</Text></View>}
+          {n.scope.outside()?<Button id="note-keep" label={tr("移除筛选外 {0} 项",n.scope.outside())} press={()=>n.checked.set(new Set(n.scope.within()))}/>:null}
           <View style={{ ...row, paddingTop: 10, borderTopWidth: 1, borderColor: palette().line }}>
             <Button id="note-all" label={n.allChecked() ? tr("取消全选") : tr("全选结果")} disabled={!n.filtered().length} press={n.toggleAll} />
             <Text style={{ ...hint(), flex: 1 }}>{n.checked().size ? tr("已选 ") + n.checked().size + tr(" 份") : tr("仅管理导入的笔记")}</Text>
             {n.checked().size ? <Button id="note-clear" label={tr("清空选择")} press={() => n.checked.set(new Set())} /> : null}
-            <Button id="note-remove" label={tr("删除所选")} disabled={!n.checked().size} danger press={n.confirm} />
+            <Button id="note-remove" label={tr("删除所选")} disabled={!n.checked().size||!!n.scope.outside()} danger press={n.confirm} />
           </View>
         </View>
       ) : (

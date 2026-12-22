@@ -1,7 +1,7 @@
 import { Scroll,Text,View,windowSize } from "nsh";
 import { IconButton,Button,hint,row,palette } from "../../Ui";
 import { tr } from "../i18n";
-import { Editor } from "./StudyPanel";
+import { Drafts,Editor } from "./StudyPanel";
 import type { Study } from "./study";
 
 export function CardNotes(p:{s:Study}){
@@ -16,6 +16,7 @@ export function CardNotes(p:{s:Study}){
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
       {s.editing()?<Editor s={s}/>:<View style={{flex:1,gap:10}}>
         <Scroll style={{flex:1}}>
+          <Drafts s={s} card={s.marks()[0]?.card??s.readingId()}/>
           {s.marks().map(m=><View style={{paddingVertical:12,gap:8,borderBottomWidth:1,borderColor:palette().line}}>
             {m.quote?<View role="button" testID={"excerpt-"+m.id} onPress={()=>s.focus.set({...m})}
               style={{borderLeftWidth:3,borderColor:m.anchor?"#e3b634":palette().border,paddingLeft:10,cursor:m.anchor?"pointer":"default"}}>
@@ -25,7 +26,7 @@ export function CardNotes(p:{s:Study}){
             <View style={{...row,gap:2}}>
               <View style={{flex:1}}/>
               {m.anchor?<IconButton id={"unmark-"+m.id} label={tr("取消高亮")} icon="eraser" press={()=>s.unhighlight(m)}/>:null}
-              <IconButton id={"edit-"+m.id} label={tr("编辑")} icon="edit" press={()=>s.edit(m)}/>
+              {s.hasDraft(m)?<Button id={"edit-"+m.id} label={tr("继续草稿")} press={()=>s.edit(m)}/>:<IconButton id={"edit-"+m.id} label={tr("编辑")} icon="edit" press={()=>s.edit(m)}/>}
               {s.remove()==="m"+m.id?<Button id={"remove-"+m.id} danger label={tr("确认删除")} press={()=>s.erase("m"+m.id,{op:"remove",id:m.id,card:m.card})}/>:
                 <IconButton id={"delete-"+m.id} label={tr("删除")} icon="trash" press={()=>s.remove.set("m"+m.id)}/>}
             </View>

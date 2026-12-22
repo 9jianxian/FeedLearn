@@ -2,7 +2,8 @@ import { expect, open, test } from "nsh/test";
 
 async function chooseText(app: any, name: string, text: string) {
   app.onPick(() => [{ name, data: new TextEncoder().encode(text) }]);
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
 }
 
 test("update preview counts, lazy details, cancel and cache refresh", async () => {
@@ -161,8 +162,10 @@ test("conflicts stay pending, show old bodies and commit explicit choices atomic
   expect(app.texts().some((text) => text.includes("新增 1、修改 1、归档 1"))).toBe(true);
   expect(app.texts()).toContain("第二版一");
   expect(app.texts()).toContain("已收藏");
-  expect(app.texts().some((text) => text.startsWith("归档 "))).toBe(true);
-  expect(app.texts()).toContain("归档 1");
+  expect(app.texts().some((text) => text.startsWith("归档 "))).toBe(false);
+  await app.hover("id:archives");
+  await app.waitFor("归档管理 · 1");
+  expect(app.shows("label:归档 1")).toBe(true);
   await app.press("id:archives");
   await app.waitFor("1 张归档卡片");
   await app.press("id:archive-item-8");
@@ -171,10 +174,10 @@ test("conflicts stay pending, show old bodies and commit explicit choices atomic
   expect(app.texts()).toContain("已掌握");
   await app.press("id:restore");
   await app.waitFor("当前笔记已有同名章节，不能直接恢复");
-  expect(app.texts()).toContain("归档 1");
+  expect(app.shows("label:归档 1")).toBe(true);
   await app.press("id:close");
   await app.wait(350);
-  expect(app.texts()).toContain("归档 1");
+  expect(app.shows("label:归档 1")).toBe(true);
   expect(app.texts()).not.toContain("归档卡片");
 }, 120000);
 
@@ -203,7 +206,7 @@ test("archive manager filters, searches, shows original state and restores witho
   expect(app.texts()).toContain("即将归档 1");
   await app.press("id:save");
   await app.wait(450);
-  expect(app.texts()).toContain("归档 1");
+  expect(app.shows("label:归档 1")).toBe(true);
 
   const second = "归档乙.md";
   await chooseText(app, second, "# 乙一\n乙正文一\n# 乙二\n乙正文二\n");
@@ -214,7 +217,7 @@ test("archive manager filters, searches, shows original state and restores witho
   await app.press("id:mastered");
   await app.press("id:dismissed");
   expect(app.texts()).toContain("恢复显示");
-  expect(app.texts()).toContain("归档 1");
+  expect(app.shows("label:归档 1")).toBe(true);
   await chooseText(app, second, "# 乙一\n乙正文一\n");
   await app.waitFor("更新预览");
   expect(app.texts()).toContain("保持不变 1");
@@ -222,7 +225,7 @@ test("archive manager filters, searches, shows original state and restores witho
   expect(app.texts()).not.toContain("待确认 1");
   await app.press("id:save");
   await app.wait(450);
-  expect(app.texts()).toContain("归档 2");
+  expect(app.shows("label:归档 2")).toBe(true);
 
   await app.press("id:archives");
   await app.waitFor("归档卡片");
@@ -253,7 +256,7 @@ test("archive manager filters, searches, shows original state and restores witho
   await app.press("id:restore");
   await app.wait(450);
   expect(app.texts().some((text) => text.startsWith("已恢复“旧甲”"))).toBe(true);
-  expect(app.texts()).toContain("归档 1");
+  expect(app.shows("label:归档 1")).toBe(true);
   expect(app.texts()).toContain("旧甲正文UNIQUE");
   expect(app.texts()).toContain("已收藏");
 
@@ -268,7 +271,7 @@ test("archive manager filters, searches, shows original state and restores witho
   await app.press("id:restore");
   await app.wait(450);
   expect(app.texts().some((text) => text.startsWith("已恢复“乙二”"))).toBe(true);
-  expect(app.texts()).toContain("归档 0");
+  expect(app.shows("label:归档 0")).toBe(true);
   expect(app.texts()).toContain("乙正文二");
   expect(app.texts()).toContain("已掌握");
   expect(app.texts()).toContain("恢复显示");

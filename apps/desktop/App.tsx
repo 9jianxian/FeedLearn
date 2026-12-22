@@ -1,5 +1,5 @@
-import { CardTags,TagPicker } from "./features/study/Tags";
-import { ImportActions,ImportGuide } from "./features/import/ImportActions";
+import { CardTags } from "./features/study/Tags";
+import { ImportActions } from "./features/import/ImportActions";
 import { CardNotes } from "./features/study/CardNotes";
 import { libraryEntries, Workspace } from "./features/Workspace";
 import { dialogLayout } from "./features/dialogs";
@@ -10,7 +10,7 @@ import { NearbyLibraries } from "./features/backup/NearbyLibraries";
 import { signal,untracked } from "nsh";
 import { StudyPanel } from "./features/study/StudyPanel";
 import { ReadingTools,SidebarGrip } from "./features/reader/ReadingTools";
-import { createTasks,TaskCenter,TaskButton,TaskToast } from "./features/Tasks";
+import { createTasks,TaskButton,TaskToast } from "./features/Tasks";
 import { language, tr, nativeMessage } from "./features/i18n";
 import { ClosePrompt } from "./features/settings/ClosePrompt";
 import { createDeviceSettings, type DeviceSettings } from "./features/settings/device";
@@ -119,7 +119,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   );
   const outline = createOutline(r);
   const tasks=createTasks(r);
-  const guide=signal(false);
+  const importMenu=signal(false);
   const importFile=()=>fromSidebar(()=>void r.pick());
   const sideVisible=()=>!r.study.drawer()&&!p.device.value().collapsed&&!r.controls.focus();
   const sideWidth=()=>{
@@ -145,13 +145,13 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const manage = (id: string, label: string, icon: Glyph, open: () => void) => (
     <View role="button" testID={id} accessibilityLabel={label} onPress={() => fromSidebar(open)}
       hoverStyle={{ backgroundColor: palette().hover }}
-      style={{ ...row, flex: 1, flexDirection: compact()?"column":"row", justifyContent: "center", gap: 5, cursor: "pointer", height: compact() ? 45 : 42, borderRadius: 7 }}>
+      style={{ ...row, flex: 1, flexDirection: "column", justifyContent: "center", gap: 4, cursor: "pointer", height: 48, borderRadius: 7 }}>
       <Icon name={icon} size={compact() ? 16 : 18} color={palette().muted} />
       <Text style={{ color: palette().body, fontSize: 12, numberOfLines: 1 }}>{label}</Text>
     </View>
   );
   const counts=computed(()=>countsFor(r.cards()));
-  const shortcut = (run: () => void) => () => { if (!p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!guide()&&!r.study.tagging()) run(); };
+  const shortcut = (run: () => void) => () => { if (!p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!importMenu()&&!r.study.tagging()) run(); };
   const score=(rating:number)=>shortcut(()=>{if(r.mode()==="smart"&&!r.overlay())r.rate(rating);});
   effect(()=>
     keymap.bind(
@@ -173,7 +173,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         "mod+shift+t":shortcut(tasks.open),
         "mod+k": shortcut(r.search),
         "mod+,": shortcut(() => { if (!r.overlay()) r.openSettings(); }),
-        "mod+o": shortcut(() => void r.pick()),
+        "mod+o": shortcut(() => {if(!r.overlay()||fullText())importFile();}),
       },
       { when: "notEditing" },
     ),
@@ -218,11 +218,6 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             </Text>
           </View>
         ))}
-        <View testID="nav-marks" role="button" onPress={()=>r.study.open("marks")}
-          hoverStyle={{backgroundColor:palette().hover}} style={{...row,cursor:"pointer",gap:compact()?9:12,height:compact()?26:36,paddingHorizontal:compact()?8:12,borderRadius:6}}>
-          <Icon name="edit" size={compact()?16:18} color={palette().muted}/>
-          <Text style={{color:palette().body,fontSize:compact()?13:14}}>{tr("批注")}</Text>
-        </View>
         <View style={{...row,justifyContent:"space-between",paddingHorizontal:6}}>
           {nav().slice(4).map(n=><View testID={"nav-"+n.mode} role="button" accessibilityLabel={n.label}
             tooltip={<Tip label={n.label+"  "+(counts()[n.mode]??0)}/>} onPress={()=>r.choose(n.mode)}
@@ -270,20 +265,19 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           <View
             testID="archives"
             role="button"
-            accessibilityLabel={tr("归档管理")}
+            accessibilityLabel={tr("归档 ") + r.archiveCount()}
+            tooltip={<Tip label={tr("归档管理")+" · "+r.archiveCount()}/>}
             onPress={() => fromSidebar(() => r.openArchives())}
             hoverStyle={{ backgroundColor: palette().control }}
             style={{ ...row, gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, cursor: "pointer" }}
           >
-            <Icon name="archive" color={palette().accent} size={compact() ? 13 : 14} />
-            <Text style={{ fontSize: compact() ? 12 : 13, color: palette().accent }}>
-              {tr("归档 ") + r.archiveCount()}
-            </Text>
+            <Icon name="archive" color={palette().accent} size={16} />
           </View>
         </View>
-        <ImportActions compact={compact()} file={importFile} guide={()=>guide.set(true)}/>
         <SourceTree r={r} outline={outline} compact={compact} />
         <View style={{ ...row, gap: 1, borderTopWidth: 1, borderColor: palette().line, paddingVertical: compact() ? 4 : 8 }}>
+          <ImportActions open={importMenu()} change={value=>importMenu.set(value)} file={importFile}
+            folder={()=>fromSidebar(r.folder.open)} feed={()=>fromSidebar(r.feeds.open)}/>
           {manage("library",tr("知识库"),"library",r.notes.open)}
           {manage("settings", tr("设置"), "settings", () => r.openSettings())}
         </View>
@@ -301,7 +295,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               {tightTools()?null:<Text style={{ color: palette().accent, fontSize: 14 }}>{tr("返回卡片")}</Text>}
             </View>
             <View style={{ flex: 1 }} />
-            {!tightTools()?<TaskButton tasks={tasks}/>:null}
+            <TaskButton tasks={tasks}/>
             <ReadingTools r={r} tight={tightTools}/>
             <View testID="detail-actions" role="button" accessibilityLabel={tr("阅读操作")} tooltip={<Tip label={tr("阅读操作")}/>}
               onPress={()=>r.readingMenu()} style={{...box,width:36,height:32,cursor:"pointer",borderRadius:6}}
@@ -384,8 +378,6 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
 
       {fullText() && r.study.drawer()?<CardNotes s={r.study}/>:null}
       {!r.study.opened()&&(!r.overlay()||fullText())?<TaskToast tasks={tasks}/>:null}
-      <ImportGuide open={guide()} close={()=>guide.set(false)} file={importFile}
-        folder={()=>fromSidebar(r.folder.open)} feed={()=>fromSidebar(r.feeds.open)}/>
       <PictureViewer viewer={r.pictures.viewer} />
       <Dialog
         open={r.study.opened() || (!!r.overlay() && !fullText())}
@@ -415,7 +407,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             <Text style={{ flex: 1, color: palette().ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
               {dialogTitle()}
             </Text>
-            {tasks.running().length?<Button id="dialog-tasks" label={tr("后台任务")} press={tasks.open}/>:null}
+            <TaskButton tasks={tasks} workspace/>
             <View
               onPress={dismiss}
               testID="close" tooltip={<Tip label={tr("关闭")+" · Esc"}/>} role="button"
@@ -467,8 +459,6 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           ) : null}
         </View>
       </Dialog>
-      <TagPicker s={r.study}/>
-      <TaskCenter tasks={tasks}/>
     </View>
   );
 }

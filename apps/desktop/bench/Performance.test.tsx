@@ -16,7 +16,8 @@ test("benchmark cold import", async () => {
   });
   for (file = 1; file <= 2; file++) {
     const t = performance.now();
-    await app.press("导入笔记");
+    await app.press("id:import-menu");
+    await app.press("id:import");
     await app.waitFor("确认导入");
     const previewed = performance.now();
     await app.press("确认导入");

@@ -31,6 +31,7 @@ export function FolderPanel(p: { folder: Folder }) {
       ) : !f.scan() ? (
         <View style={{ flex: 1, gap: 12 }}>
           <Text style={hint()}>{tr("包含子目录中的 Markdown 和 TXT 文件。不会修改原文件，也不会自动删除失联笔记。")}</Text>
+          {f.scanError()?<Text style={{...hint(),color:palette().danger}}>{f.scanError()}</Text>:null}
           <HeadingLevel markdownLevel={f.markdownLevel} selectLevel={f.selectLevel}/>
           <View testID="folder-browse" role="button" onPress={() => f.start("")}
             style={{ ...button(), height: 44, backgroundColor: palette().fill }}>
@@ -54,7 +55,7 @@ export function FolderPanel(p: { folder: Folder }) {
           {f.roots().length?<Text style={hint()}>{tr("开启监测后，每 5 分钟检查一次。只提醒变化，确认后才更新。")}</Text>:null}
           {f.watch.error()?<Text style={{...hint(),color:palette().danger}}>{f.watch.error()}</Text>:null}
           {!f.roots().length ? <Text style={hint()}>{tr("首次确认导入后，可在这里手动重新扫描。")}</Text> : (
-            <List each={f.roots()} style={{ flex: 1 }} estimatedItemSize={66}>
+            <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.roots()} style={{ flex: 1 }} estimatedItemSize={66}>
               {(root, i) => (
                 <View style={{ ...row, height:66,borderBottomWidth:1,borderColor:palette().border }}>
                   <View testID={"rescan-"+i()} role="button" onPress={()=>f.start(root())} style={{flex:1,gap:3,cursor:"pointer"}}>
@@ -91,7 +92,7 @@ export function FolderPanel(p: { folder: Folder }) {
           </View>
           <Text style={hint()}>{tr("缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。")}</Text>
           {!f.scan()?.items.length ? <Text style={hint()}>{tr("文件夹为空")}</Text> : (
-            <List each={f.scan()?.items ?? []} estimatedItemSize={68} style={{ flex: 1 }}>
+            <List contentOffset={f.previewScroll.start()} onScroll={f.previewScroll.scroll} each={f.scan()?.items ?? []} estimatedItemSize={68} style={{ flex: 1 }}>
               {(entry, i) => {
                 const counts = () => f.reviewed().get(i())?.counts ?? entry().counts;
                 const locked = () => !f.available().includes(i()) || !!counts().conflicts;

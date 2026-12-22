@@ -29,7 +29,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
     return tr("下次到期 {0}",(d.getMonth()+1)+"/"+d.getDate()+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"));
   });
   const heading=()=>({fontWeight:"600" as const,fontSize:17,color:palette().ink});
-  return <Scroll style={{flex:1}} testID="stats-scroll">
+  return <Scroll style={{flex:1}} testID="stats-scroll" contentOffset={p.r.study.scroll.stats.start()} onScroll={p.r.study.scroll.stats.scroll}>
     <View style={{gap:14,padding:3}}>
       <View style={{...row,flexWrap:"wrap"}}>
         <Text style={{...heading(),flex:1}}>{tr("今日阅读")}</Text>

@@ -5,6 +5,11 @@ import { Text, View } from "nsh";
 import { palette } from "./features/settings/theme";
 export { palette };
 
+export const popupSurface = () => ({
+  backgroundColor:palette().surface,borderColor:palette().line,borderWidth:1,borderRadius:10,
+  boxShadow:"0 6px 20px #10272c24",cursor:"default",
+} as const);
+
 export function Tip(p:{label:string}) {
   return <View style={{backgroundColor:"#20292f",borderWidth:1,borderColor:"#53616b",borderRadius:6,
     paddingHorizontal:10,paddingVertical:6,maxWidth:420}}>

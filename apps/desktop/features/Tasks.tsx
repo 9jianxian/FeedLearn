@@ -1,6 +1,6 @@
 import { computed,linkedSignal,signal,Text,View,Scroll } from "nsh";
-import { Dialog } from "nsh/base";
-import { Button,box,row,palette,hint,Tip } from "../Ui";
+import { Popover } from "nsh/base";
+import { Button,IconButton,popupSurface,box,row,palette,hint,Tip } from "../Ui";
 import { Icon } from "../Art";
 import { tr } from "./i18n";
 import type { createReader } from "../reader";
@@ -15,7 +15,9 @@ export function createTasks(r:ReturnType<typeof createReader>){
       " "+(cache?.done??0)+"/"+(cache?.total??0)+" · "+tr("失败 {0}",cache?.failed??0),c.busy()?c.cancel:undefined,c.busy(),
         !(r.overlay()==="settings"&&r.settingsPage()==="images"));
     if(c.scanning())add(tr("图片与缓存"),tr("检查中…"));
-    if(r.folder.scanning())add(tr("文件夹管理"),file?file.completed+"/"+file.total:tr("检查中…"),r.folder.reset);
+    if(r.folder.scanning())add(tr("文件夹管理"),file?file.completed+"/"+file.total:tr("检查中…"),r.folder.reset,true,r.overlay()!=="folder");
+    else if(r.folder.scanError())add(tr("文件夹管理"),r.folder.scanError(),undefined,false);
+    else if(r.folder.scan())add(tr("文件夹管理"),tr("扫描完成，请到文件夹管理确认同步"),undefined,false);
     if(r.folder.watch.busy())add(tr("目录监测"),tr("检查中…"),r.folder.watch.pause,true,true);
     if(r.feeds.refreshing()||r.feeds.status())add(tr("订阅管理"),r.feeds.status(),r.feeds.refreshing()?r.feeds.stop:undefined,r.feeds.refreshing(),r.overlay()!=="feeds");
     if(r.overlay()==="pdf")add(tr("导入 PDF"),pdf.done+"/"+pdf.total,r.close);
@@ -34,18 +36,24 @@ export function createTasks(r:ReturnType<typeof createReader>){
   // Progress ticks must not reopen a dismissed notification.
   const kinds=computed(()=>background().map(task=>task.name).join("|"));
   const hidden=linkedSignal(()=>{kinds();return false;});
-  return {list,running,background,hidden,opened,open:()=>opened.set(true),close:()=>opened.set(false)};
+  const inPanel=()=>r.study.opened()||!!r.overlay()&&r.overlay()!=="detail";
+  return {inPanel,list,running,background,hidden,opened,open:()=>opened.set(true),close:()=>opened.set(false)};
 }
 export type Tasks=ReturnType<typeof createTasks>;
 
 export function TaskButton(p:{tasks:Tasks;workspace?:boolean}){
   const n=()=>p.tasks.running().length;
-  return <View testID={p.workspace?"dialog-tasks":"tasks"} role="button" onPress={p.tasks.open}
+  const t=p.tasks;
+  return <Popover open={t.opened()&&!!p.workspace===t.inPanel()} onOpenChange={e=>e.open?t.open():t.close()}
+    placement="bottom" align="end" offset={6} popupStyle={popupSurface()}
+    trigger={<View testID={p.workspace?"dialog-tasks":"tasks"} role="button"
     accessibilityLabel={tr("后台任务")} tooltip={<Tip label={tr("后台任务")+" · Ctrl+Shift+T"}/>}
     hoverStyle={{backgroundColor:palette().hover}} style={{...row,...box,gap:4,height:34,paddingHorizontal:8,borderRadius:6}}>
     <Icon name="tasks" color={n()?palette().accent:palette().body} size={18}/>
     {n()?<Text style={{fontSize:13,color:palette().accent,fontWeight:"700"}}>{n()}</Text>:null}
-  </View>;
+  </View>}>
+    <TaskCenter tasks={t}/>
+  </Popover>;
 }
 export function TaskToast(p:{tasks:Tasks}){
   const t=p.tasks;
@@ -70,20 +78,18 @@ export function TaskToast(p:{tasks:Tasks}){
   </View>;
 }
 
-export function TaskCenter(p:{tasks:ReturnType<typeof createTasks>}){
+function TaskCenter(p:{tasks:ReturnType<typeof createTasks>}){
   const t=p.tasks;
-  return <Dialog open={t.opened()} onOpenChange={e=>{if(!e.open)t.close();}} style={box} backdropStyle={{backgroundColor:palette().dim}}>
-    <View style={{width:520,maxHeight:480,gap:14,padding:24,borderRadius:12,backgroundColor:palette().surface,cursor:"default"}}>
-      <View style={row}><Text style={{fontSize:19,fontWeight:"700",color:palette().ink,flex:1}}>{tr("后台任务")}</Text>
-        <Button id="tasks-close" label={tr("关闭")} press={t.close}/></View>
+  return <View testID="task-popup" style={{width:362,gap:12,padding:16}}>
+      <View style={row}><Text style={{fontSize:16,fontWeight:"700",color:palette().ink,flex:1}}>{tr("后台任务")}</Text>
+        <IconButton icon="close" id="tasks-close" label={tr("关闭")} press={t.close}/></View>
       {!t.list().length?<Text style={hint()}>{tr("暂无后台任务")}</Text>:null}
-      <Scroll style={{maxHeight:350}}>{t.list().map(task=><View style={{...row,borderTopWidth:1,borderColor:palette().line,paddingVertical:12}}>
+      {t.list().length?<Scroll style={{maxHeight:300}}>{t.list().map(task=><View style={{...row,borderTopWidth:1,borderColor:palette().line,paddingVertical:12}}>
         <View style={{flex:1,gap:6}}>
           <Text style={{fontSize:15,color:palette().ink}}>{task.name}</Text>
           <Text style={hint()}>{task.info}</Text>
         </View>
         {task.cancel?<Button id={"task-stop-"+task.name} label={tr("停止")} press={()=>{task.cancel?.();t.close();}}/>:null}
-      </View>)}</Scroll>
-    </View>
-  </Dialog>;
+      </View>)}</Scroll>:null}
+    </View>;
 }

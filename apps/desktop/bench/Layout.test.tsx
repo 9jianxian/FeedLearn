@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 const controls = [
-  "import",
+  "import-menu",
   "library",
   "feed-mixed",
   "feed-articles",
@@ -14,7 +14,7 @@ const controls = [
   "nav-dismissed",
   "settings",
   "tasks",
-  "import-guide",
+  "sidebar",
   "card-tags",
   "search",
   "detail",
@@ -70,6 +70,7 @@ test("long content and dialogs remain usable at minimum window and 150 percent U
     app.onPick(() => [
       { name: "界面压力测试.md", data: new TextEncoder().encode(stressNote()) },
     ]);
+    await app.press("id:import-menu");
     await app.press("id:import");
     await app.waitFor("确认导入");
     assertInside(app, ["dialog-panel", "close", "save"], 890, 660);
@@ -120,6 +121,7 @@ test("conflict and archive panels stay bounded at minimum window and 150 percent
     app.onPick(() => [
       { name: "缩放冲突.md", data: new TextEncoder().encode("# 同名\n旧一\n# 同名\n旧二") },
     ]);
+    await app.press("id:import-menu");
     await app.press("id:import");
     await app.waitFor("确认导入");
     await app.press("id:save");
@@ -127,6 +129,7 @@ test("conflict and archive panels stay bounded at minimum window and 150 percent
     app.onPick(() => [
       { name: "缩放冲突.md", data: new TextEncoder().encode("# 同名\n新一\n# 同名\n新二") },
     ]);
+    await app.press("id:import-menu");
     await app.press("id:import");
     await app.waitFor("更新预览");
     assertInside(app, ["dialog-panel", "close", "save", "review-item-0", "review-item-1"], 890, 660);
@@ -143,6 +146,7 @@ test("conflict and archive panels stay bounded at minimum window and 150 percent
     app.onPick(() => [
       { name: "缩放归档.md", data: new TextEncoder().encode("# 甲\n甲正文\n# 乙\n乙正文") },
     ]);
+    await app.press("id:import-menu");
     await app.press("id:import");
     await app.waitFor("确认导入");
     await app.press("id:save");
@@ -150,6 +154,7 @@ test("conflict and archive panels stay bounded at minimum window and 150 percent
     app.onPick(() => [
       { name: "缩放归档.md", data: new TextEncoder().encode("# 甲\n甲正文") },
     ]);
+    await app.press("id:import-menu");
     await app.press("id:import");
     await app.waitFor("更新预览");
     await app.press("id:save");

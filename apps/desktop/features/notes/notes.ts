@@ -1,4 +1,4 @@
-import { createSelection } from "../selection";
+import { createSelection,listPosition,selectionScope } from "../selection";
 import { batch, computed, signal, Picker } from "nsh";
 import { imageImport } from "../import/images";
 import { pdfLimit } from "../import/pdf";
@@ -82,13 +82,16 @@ export function createNotes(db: Notebook, host: {
   const ids = computed(() => filteredNotes().map(n => n.id));
   const selection = createSelection(ids);
   const checkedNotes = selection.checked;
+  const scroll=listPosition();
+  const scope=selectionScope(ids,checkedNotes);
   function clear() {
     back();
     deleting.set([]);
     imports.set([]);
     checkedNotes.set(new Set());
-    noteQuery.set("");
-    noteFilter.set("all");
+  }
+  function resetFilters(){
+    scroll.reset();noteQuery.set("");noteFilter.set("all");
   }
   function openNotes() {
     if (overlay()) return;
@@ -107,18 +110,17 @@ export function createNotes(db: Notebook, host: {
         imports.set(read<NoteInfo[]>(db.notes()));
         checkedNotes.set(new Set());
         deleting.set([]);
-        noteQuery.set("");
-        noteFilter.set("all");
+        if(!filteredNotes().length)resetFilters();
       });
     });
   }
   return {
     images,managed,linking,picking,manage,back,switchImages,
-    clear,
+    clear,scope,scroll,resetFilters,
     open: openNotes, imports, query: noteQuery, filter: noteFilter, filtered: filteredNotes,
     checked: checkedNotes, select: selection.toggle, deleting, remove: deleteNotes,
     allChecked: selection.all, toggleAll: selection.toggleAll,
-    confirm: () => deleting.set(imports().filter(n => checkedNotes().has(n.id))),
+    confirm: () => {if(!scope.outside())deleting.set(filteredNotes().filter(n => checkedNotes().has(n.id)));},
     read: (note: NoteInfo) => choose("file", note.name),
     archive: (name = "") => { close(); openArchives(name); },
     update: (name:string) => { close(); void pick(name); },

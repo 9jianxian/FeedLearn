@@ -1,7 +1,7 @@
 import { Text,View,Scroll,windowSize } from "nsh";
-import { Dialog,Input } from "nsh/base";
+import { Popover,Input } from "nsh/base";
 import { Icon } from "../../Art";
-import { Button,IconButton,box,hint,row,palette,Tip } from "../../Ui";
+import { Button,IconButton,box,popupSurface,hint,row,palette,Tip } from "../../Ui";
 import { tr } from "../i18n";
 import type { Study } from "./study";
 
@@ -15,8 +15,11 @@ export function Tones(p:{s:Study}){
 
 export function CardTags(p:{s:Study}){
   const s=p.s;
+  const chosen=(id:number)=>s.tags().some(t=>t[0]===id);
   const limit=()=>windowSize().width<960?1:2;
-  return <View role="button" testID="card-tags" accessibilityLabel={tr("本卡标签")} onPress={s.openTags}
+  return <Popover placement="bottom" align="end" offset={7} margin={10} popupStyle={popupSurface()}
+    open={!!s.tagging()} onOpenChange={e=>e.open?s.openTags():s.closeTags()}
+    trigger={<View role="button" testID="card-tags" accessibilityLabel={tr("本卡标签")}
     tooltip={<Tip label={tr("本卡标签")+(s.tags().length?" · "+s.tags().map(t=>t[2]).join("、"):"")}/>}
     hoverStyle={{backgroundColor:palette().hover}}
     style={{...row,gap:5,paddingHorizontal:7,height:27,borderRadius:5,cursor:"pointer",backgroundColor:palette().control}}>
@@ -27,15 +30,8 @@ export function CardTags(p:{s:Study}){
       <Text style={{maxWidth:80,numberOfLines:1,fontSize:13,color:palette().ink}}>{t[2]}</Text>
     </View>)}
     {s.tags().length>limit()?<Text style={hint()}>{"+"+(s.tags().length-limit())}</Text>:null}
-  </View>;
-}
-
-export function TagPicker(p:{s:Study}){
-  const s=p.s;
-  const chosen=(id:number)=>s.tags().some(t=>t[0]===id);
-  return <Dialog open={!!s.tagging()} onOpenChange={e=>{if(!e.open)s.closeTags();}} style={box}
-      animation="none" backdropStyle={{backgroundColor:palette().dim}}>
-    <View style={{width:464,maxHeight:windowSize().height-36,padding:20,gap:12,borderRadius:12,cursor:"default",backgroundColor:palette().surface}}>
+  </View>}>
+    <View testID="tag-popup" style={{width:410,maxHeight:windowSize().height-36,padding:16,gap:10}}>
       <View style={row}>
         <Text style={{flex:1,color:palette().ink,fontWeight:"700",fontSize:19}}>{tr("本卡标签")}</Text>
         <IconButton id="tags-close" icon="close" label={tr("关闭")} press={s.closeTags}/>
@@ -48,7 +44,7 @@ export function TagPicker(p:{s:Study}){
             style={{...row,paddingHorizontal:10,height:34,borderWidth:1,borderRadius:6,cursor:"pointer",
               borderColor:chosen(t[0])?colors[t[2]]:palette().line,backgroundColor:chosen(t[0])?colors[t[2]]+"20":palette().surface}}>
             <View style={{width:11,height:11,borderRadius:6,backgroundColor:colors[t[2]]}}/>
-            <Text style={{maxWidth:316,fontSize:14,numberOfLines:1,color:palette().ink}}>{t[1]}</Text>
+            <Text style={{maxWidth:286,fontSize:14,numberOfLines:1,color:palette().ink}}>{t[1]}</Text>
             {chosen(t[0])?<Icon name="tick" size={16} color={palette().ink}/>:null}
           </View>)}
         </View>
@@ -65,5 +61,5 @@ export function TagPicker(p:{s:Study}){
       </View>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
     </View>
-  </Dialog>;
+  </Popover>;
 }

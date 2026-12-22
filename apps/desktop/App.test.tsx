@@ -60,6 +60,7 @@ test("mouse selection stores a highlight, accepts a memo and deletes the selecte
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
   const data=new TextEncoder().encode("# Selection\n"+"读书摘记".repeat(9));
   app.onPick(()=>[{name:"Selection.md",data}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -70,7 +71,8 @@ test("mouse selection stores a highlight, accepts a memo and deletes the selecte
   await app.waitFor("id:highlight");
   await app.press("id:highlight");
   await app.waitFor("批注 1");
-  await app.press("id:nav-marks");
+  expect(app.shows("id:nav-marks")).toBe(false);
+  await app.press("id:library");
   await app.press("id:study-marks");
   await app.waitFor("id:memo-edit-1");
   await app.press("id:memo-edit-1");
@@ -87,6 +89,7 @@ test("mouse selection stores a highlight, accepts a memo and deletes the selecte
 test("right click on the highlighted run removes just the highlight and keeps its memo",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
   app.onPick(()=>[{name:"Range.md",data:new TextEncoder().encode("# Focus\n"+"摘录".repeat(28))}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -116,11 +119,12 @@ test("right click on the highlighted run removes just the highlight and keeps it
 });
 test("task notifications follow running background work, not stored results",()=>{
   const busy=signal(false),screen=signal(""),quiet=()=>false;
+  const refreshing=signal(false),scanning=signal(false);
   const cache={busy,progress:()=>({done:1,total:3,failed:0}),scanning:quiet,cancel:()=>busy.set(false)};
   const tasks=createTasks({
     imageCache:cache,overlay:screen,settingsPage:()=>"images",imports:{progress:quiet,busy:quiet},pdf:{progress:quiet},
-    notes:{images:{busy:quiet}},folder:{watch:{busy:quiet},progress:quiet,scanning:quiet},
-    feeds:{refreshing:quiet,status:()=>"completed"},transfer:{dav:{busy:quiet}}
+    notes:{images:{busy:quiet}},folder:{watch:{busy:quiet},progress:quiet,scanning,reset:()=>scanning.set(false),scan:quiet,scanError:()=>""},
+    feeds:{refreshing,status:()=>"completed",stop:()=>refreshing.set(false)},transfer:{dav:{busy:quiet}}
   } as unknown as Parameters<typeof createTasks>[0]);
   expect(tasks.list().length).toBe(2);
   expect(tasks.running().length).toBe(0);
@@ -136,14 +140,27 @@ test("task notifications follow running background work, not stored results",()=
   tasks.running()[0].cancel!();
   expect(tasks.background().length).toBe(0);
   expect(tasks.hidden()).toBe(false);
+  screen.set("feeds");refreshing.set(true);
+  expect(tasks.background().length).toBe(0);
+  screen.set("folder");scanning.set(true);
+  expect(tasks.background().length).toBe(1);
+  screen.set("notes");
+  expect(tasks.background().length).toBe(2);
+  tasks.background().find(t=>t.name==="订阅管理")!.cancel!();
+  expect(refreshing()).toBe(false);
+  expect(scanning()).toBe(true);
+  tasks.background()[0].cancel!();
+  expect(tasks.running().length).toBe(0);
 });
-test("reader guide and management routes keep the full workspace visible",async()=>{
+test("reader import menu and management routes keep the full workspace visible",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:890,height:660});
   await app.setViewport(890,660);
   await app.wait(280);
-  await app.press("id:import-guide");
-  await app.waitFor("id:guide-file");
-  await app.press("id:guide-folder");
+  await app.press("id:import-menu");
+  await app.waitFor("id:import");
+  expect(app.layout("id:import-options")!.y<app.layout("id:import-menu")!.y).toBe(true);
+  expect(app.shows("id:dialog-panel")).toBe(false);
+  await app.press("id:import-folder");
   await app.waitFor("id:folder-start");
   for(const id of ["library-notes","library-feeds","study-cards","library-archive","study-stats","library-folder","library-transfer"]){
     await app.press("id:"+id);
@@ -152,14 +169,15 @@ test("reader guide and management routes keep the full workspace visible",async(
   }
   await app.waitFor("导入 JSON");
   await app.press("id:close");
-  await app.waitFor("id:import-guide");
-  await app.press("id:import-guide");
-  await app.press("id:guide-feed");
+  await app.waitFor("id:import-menu");
+  await app.press("id:import-menu");
+  await app.press("id:import-feed");
   await app.waitFor("id:feed-auto");
 });
 test("reader creates and toggles a colored tag on one card from card and detail",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
   await app.press("id:card-tags");
+  expect(app.layout("id:tag-popup")!.y>=app.layout("id:card-tags")!.y+app.layout("id:card-tags")!.height).toBe(true);
   await app.type("id:tag-name","Review soon");
   await app.press("id:tone-2");
   await app.press("id:tag-create");
@@ -181,7 +199,7 @@ test("reader creates and toggles a colored tag on one card from card and detail"
   await app.waitFor("id:label-edit-1");
   await app.press("id:study-cards");
   await app.press("id:filter-label-1");
-  await app.waitFor("匹配 1 · 已选 0（含筛选外）");
+  await app.waitFor("匹配 1 · 已选 0");
 });
 test("study labels, bulk flags and source scoped search",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
@@ -252,6 +270,7 @@ test("long code can fold and copy the full block while collapsed",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
   const code=Array.from({length:20},(_,i)=>"let x"+i+" = "+i+";").join("\n");
   app.onPick(()=>[{name:"Code.md",data:new TextEncoder().encode("# Example\n~~~rust\n"+code+"\n~~~")}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -273,6 +292,7 @@ test("outline filtering, background tasks and personal shortcuts",async()=>{
   await app.press("id:tree-clear");
   await app.press("id:tasks");
   await app.waitFor("暂无后台任务");
+  expect(app.layout("id:task-popup")!.y>=app.layout("id:tasks")!.y+app.layout("id:tasks")!.height).toBe(true);
   await app.press("id:tasks-close");
   await app.press("id:settings");
   await app.waitFor("id:settings-keys");
@@ -323,6 +343,7 @@ test("reader menu and keyboard share card and full text actions",async()=>{
 test("full text retains scroll position on return without storing the body",async()=>{
   const app=await open("./App.tsx",{width:900,height:650});
   app.onPick(()=>[{name:"Scroll.txt",data:new TextEncoder().encode("Long private line. ".repeat(90))}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -434,7 +455,8 @@ test("PDF preview, cancel and import keep physical page numbers", async () => {
   const data = samplePdf(["BT /F 12 Tf (First page) Tj T* (# Literal) Tj ET",
     "0 0 40 30 re f", "BT /F 12 Tf (Final page) Tj ET"]);
   app.onPick(() => [{ name: "讲义.PDF", data }]);
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
   await app.waitFor("id:pdf-card-0");
   await app.wait(350);
   expect(app.texts().some(t => t.includes("无文字，已跳过第 2 页"))).toBe(true);
@@ -453,7 +475,8 @@ test("PDF preview, cancel and import keep physical page numbers", async () => {
   await app.press("取消");
   await app.wait(350);
   expect(app.texts()).not.toContain("First page");
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
   await app.waitFor("确认导入");
   await app.wait(350);
   await app.press("确认导入");
@@ -469,7 +492,8 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   const data = samplePdf(["First chapter", "Second page", "Last chapter"].map(t =>
     "BT /F 16 Tf 30 700 Td (" + t + ") Tj ET"));
   app.onPick(() => [{ name: "Guide.pdf", data }]);
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
   await app.waitFor("id:pdf-options");
   await app.press("id:pdf-options");
   await app.waitFor("id:pdf-chapter-0");
@@ -513,7 +537,8 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   await app.waitFor("id:pdf-image");
   await app.press("id:close");
   await app.wait(350);
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
   await app.waitFor("确认更新");
   expect(app.texts().some(t => t.includes("选取第 1-2 页") && t.includes("固定字数"))).toBe(true);
   await app.press("id:pdf-options");
@@ -568,7 +593,8 @@ test("invalid imports show clear messages and keep the library", async () => {
   ];
   for (const item of cases) {
     app.onPick(() => [{ name: item.name, data: item.data }]);
-    await app.press("导入笔记");
+    await app.press("id:import-menu");
+    await app.press("id:import");
     await app.waitFor(item.message);
     expect(app.texts()).toContain(item.message);
     expect(app.texts()).not.toContain("导入预览");
@@ -585,6 +611,7 @@ test("Markdown title preview preserves the introduction and supports H1 to H3", 
   const app = await open("./App.tsx", {width:1120,height:800});
   const data = new TextEncoder().encode("# Handbook\nIntroduction\n## Tools\nTools overview\n### Editor\nInstall");
   app.onPick(()=>[{name:"handbook.md",data}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("handbook.md  ·  2 张卡片");
   await app.press("id:heading-1");
@@ -603,13 +630,15 @@ test("import a local note", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
   let note = "# 新的知识\n第一段\n## 第二节\n第二段";
   app.onPick(() => [{ name: "笔记.md", data: new TextEncoder().encode(note) }]);
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
   await app.wait(350);
   expect(app.texts()).toContain("导入预览");
   await app.press("取消");
   await app.wait(350);
   expect(app.texts()).not.toContain("新的知识");
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
   await app.wait(350);
   await app.press("id:heading-1");
   await app.press("确认导入");
@@ -620,14 +649,16 @@ test("import a local note", async () => {
   await app.press("id:favorite");
   expect(app.texts()).toContain("第二段");
   note = "# 插入的前言\n正文\n\n" + note.replace("第二段", "更新后的段落");
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
   await app.waitFor("确认更新");
   await app.press("取消");
   await app.wait(350);
   expect(app.texts()).toContain("第二节");
   expect(app.texts()).toContain("第二段");
   expect(app.texts()).toContain("已收藏");
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
   await app.waitFor("确认更新");
   await app.press("确认更新");
   await app.wait(350);
@@ -660,7 +691,8 @@ test("navigate a 10000-card library", async () => {
     return [{ name: `笔记${file}.md`, data: new TextEncoder().encode(text) }];
   });
   for (file = 1; file <= 2; file++) {
-    await app.press("导入笔记");
+    await app.press("id:import-menu");
+    await app.press("id:import");
     await app.waitFor("确认导入");
     await app.press("确认导入");
     await app.wait(350);
@@ -724,7 +756,8 @@ test("full text search pages and cancellation", async () => {
   const text = Array.from({ length: 26 }, (_, i) =>
     "# 分页条目" + i + "\n" + "远".repeat(900) + "连接池 foo_bar-" + i).join("\n");
   app.onPick(() => [{ name: "全文.md", data: new TextEncoder().encode(text) }]);
-  await app.press("导入笔记");
+  await app.press("id:import-menu");
+  await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("确认导入");
   await app.waitFor("分页条目0");
@@ -831,6 +864,7 @@ test("manage imports, cancel a deletion and remove a filtered batch", async () =
   await app.waitFor("还没有导入笔记");
   for (const name of ["留下.md", "周记一.md", "周记二.md"]) {
     app.onPick(() => [{name, data: new TextEncoder().encode("# 标题\n正文" + name)}]);
+    if(name!=="留下.md")await app.press("id:import-menu");
     await app.press(name === "留下.md" ? "id:note-file" : "id:import");
     await app.waitFor("确认导入");
     await app.press("id:save");
@@ -839,10 +873,17 @@ test("manage imports, cancel a deletion and remove a filtered batch", async () =
   await app.press("id:favorite");
   await app.press("id:library");
   await app.waitFor("3 份笔记");
+  await app.press("id:note-all");
   await app.press("id:note-filter-folder");
+  await app.waitFor("移除筛选外 3 项");
+  await app.press("id:note-keep");
+  expect(app.shows("id:note-keep")).toBe(false);
   await app.waitFor("没有匹配的笔记");
   await app.press("id:note-filter-file");
   await app.type("id:note-query", "周记");
+  await app.press("id:library-feeds");
+  await app.press("id:library-notes");
+  expect(app.value("id:note-query")).toBe("周记");
   await app.waitFor("2 份笔记");
   await app.press("id:note-delete-0");
   await app.waitFor("从知识库删除 1 份笔记？");
@@ -924,6 +965,7 @@ test("HTML notes render native typography and keep web images opt-in", async()=>
     "<img src='https://example.org/photo.jpg' alt='图注' width='140'>","",
     "<script>hiddenScript()</script>"].join("\n");
   app.onPick(()=>[{name:"html.md",data:new TextEncoder().encode(content)}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:image-copy");
@@ -955,6 +997,7 @@ test("Markdown images are opt-in, local image selection and code are independent
   const app = await open("./App.tsx", { width: 1120, height: 800 });
   const content = "# 图片测试\n正文\n\n![说明](photos/1.png)\n\n![外链](https://example.org/photo.png)\n\n~~~\n![样例](skip.png)\n~~~";
   app.onPick(() => [{ name: "图文.md", data: new TextEncoder().encode(content) }]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:image-copy");
@@ -1009,6 +1052,7 @@ test("image settings discover individual articles and notes without going online
   const app=await open("./App.tsx",{width:1120,height:800});
   const local="https://127.0.0.1/blocked.jpg?private=1";
   app.onPick(()=>[{name:"Travel.md",data:new TextEncoder().encode("# Lake\n![lake]("+local+")\n![same]("+local+")")}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -1072,6 +1116,7 @@ test("image settings discover individual articles and notes without going online
 test("Markdown text links open the browser on explicit press", async()=>{
   const app=await open("./App.tsx",{width:1120,height:800});
   app.onPick(()=>[{name:"Guide.md",data:new TextEncoder().encode("# Guide\n[Documentation](https://example.org/guide)")}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -1087,6 +1132,7 @@ test("copy failures list their sources without URL parameters and allow retry",a
   const app=await open("./App.tsx",{width:1120,height:800});
   const data=new TextEncoder().encode("# Pictures\n![A](https://example.org/a.png?size=large)\n![B](https://example.org/b.png)");
   app.onPick(()=>[{name:"images.md",data}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("id:image-copy");
   await app.press("id:image-copy");
@@ -1105,6 +1151,7 @@ test("PDF crops appear between paragraphs and open in the image viewer",async()=
   const app=await open("./App.tsx",{width:1120,height:800});
   const data=samplePdf(["BT /F 12 Tf 40 700 Td (Before) Tj ET q 200 0 0 320 30 350 cm /Fig Do Q BT /F 12 Tf 40 300 Td (After) Tj ET"]);
   app.onPick(()=>[{name:"Crops.pdf",data}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("id:image-link");
   await app.press("id:save");
@@ -1148,6 +1195,7 @@ test("Markdown disclosure keeps linked images, math and alert icons in one card"
     "## 例子","","[![图示](image.png)](https://example.org/learn)","","$$","\\frac{1}{2}","$$","","</details>",
     "","> [!TIP]","> Tip body","","> [!IMPORTANT]","> Important body","","> [!CAUTION]","> Careful"].join("\n");
   app.onPick(()=>[{name:"Formula.md",data:new TextEncoder().encode(content)}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -1196,6 +1244,7 @@ test("Markdown renders offline Mermaid diagrams and GitHub alerts with source fa
     "```",
   ].join("\n");
   app.onPick(() => [{ name: "提示.md", data: new TextEncoder().encode(content) }]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -1221,6 +1270,7 @@ test("long fences and more than 32 Mermaid charts render in a single chapter", a
   const content = "# Charts\n" + Array.from({length:33}, (_, i) =>
     (i % 2 ? "~~~~" : "````") + "mermaid\ngraph LR\nA-->B\n" + (i % 2 ? "~~~~" : "````")).join("\n\n");
   app.onPick(() => [{ name:"charts.md", data:new TextEncoder().encode(content) }]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -1250,6 +1300,7 @@ test("printed contents skip the page and bookmark until fixed mode is selected",
     "BT /F 12 Tf 40 750 Td 20 TL (Setup) Tj T* (Body text) Tj ET",
   ], ["Contents", "Setup"]);
   app.onPick(() => [{name:"Index.pdf",data}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("id:pdf-card-0");
   expect(app.texts().some(t => t.includes("已跳过目录页 1"))).toBe(true);
@@ -1268,6 +1319,7 @@ test("a full PDF copy covers repeated pictures in a new library", async () => {
   const app = await open("./App.tsx", {width:1120, height:800});
   const data = samplePdf(Array.from({length:12}, () => "q 540 0 0 710 30 40 cm /Fig Do Q"));
   app.onPick(() => [{name:"Repeated.pdf",data}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("id:image-copy");
   await app.press("id:image-copy");
@@ -1283,6 +1335,7 @@ test("Saving an illustrated PDF works without an associated original", async () 
   const app = await open("./App.tsx", { width:1120,height:800 });
   const data = samplePdf(["q 540 0 0 710 30 40 cm /Fig Do Q"]);
   app.onPick(() => [{name:"Figures.pdf",data}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("id:image-copy");
   await app.press("id:image-copy");
@@ -1326,6 +1379,7 @@ test("layout preview and offline pages work even without figures",async()=>{
   const app=await open("./App.tsx",{width:1120,height:800});
   const data=samplePdf(["BT /F 12 Tf 30 700 Td (Only text) Tj ET"]);
   app.onPick(()=>[{name:"NoFigures.pdf",data}]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("id:pdf-options");
   await app.press("id:pdf-options");
@@ -1349,6 +1403,7 @@ test("PDF link preferences are isolated and forget removed files", async () => {
   } });
   const data = samplePdf(["BT /F 12 Tf (New revision) Tj ET"]);
   app.onPick(() => [{ name: "Guide.pdf", data }]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("确认导入");
@@ -1369,6 +1424,7 @@ test("PDF section continues across pages without including the next heading", as
     "BT /F 12 Tf 50 730 Td 26 TL (continues here.) Tj T* (''') Tj T* /F 20 Tf (5.2 Another section) Tj T* /F 12 Tf (Separate text) Tj ET",
   ], ["5.1 Layout", "5.2 Another section"]);
   app.onPick(() => [{ name: "Across.pdf", data }]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   // Explicit page mode keeps the legacy single-card / continuation controls.
@@ -1412,6 +1468,7 @@ test("PDF chapter cards really span pages, verify originals and stop at the next
     "BT /F 12 Tf 50 730 Td 26 TL (Page two continues.) Tj T* /F 20 Tf (5.2 Another section) Tj T* /F 12 Tf (Separate text) Tj ET",
   ], ["5.1 Layout", "5.2 Another section"]);
   app.onPick(() => [{ name: "Chapters.pdf", data }]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("id:pdf-card-0");
   expect(app.texts().some(s => s.includes("按目录分卡"))).toBe(true);
@@ -1449,6 +1506,7 @@ test("outline jumps to Markdown siblings, collapses parents and switches chapter
   const app = await open("./App.tsx", { width: 1120, height: 850 });
   const data = new TextEncoder().encode("# 旅行\n## 地图\n第一段\n### 路线\n第二段\n## 日记\n第三段");
   app.onPick(() => [{ name: "Travel.md", data }]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -1479,6 +1537,7 @@ test("locate expands the current note branch and scrolls its card into view", as
   const content = "# 定位\n" + Array.from({ length: 40 }, (_, i) =>
     `## 定位章节 ${i}\n内容 ${i}\n`).join("\n");
   app.onPick(() => [{ name: "定位.md", data: new TextEncoder().encode(content) }]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -1501,6 +1560,7 @@ test("outline opens nested PDF bookmarks and targets the right card by id", asyn
     "BT /F 12 Tf 50 730 Td 26 TL (Continuation) Tj T* /F 20 Tf (Second) Tj T* /F 12 Tf (Beta) Tj ET",
   ], ["First", "Second"], "Part A");
   app.onPick(() => [{ name: "Outline.pdf", data }]);
+  await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
   await app.press("id:save");
@@ -1524,4 +1584,71 @@ test("outline opens nested PDF bookmarks and targets the right card by id", asyn
   expect(app.shows("id:pdf-image")).toBe(false);
   await app.press("id:toc-collapse");
   await app.waitUntil(() => !app.shows("id:toc-1"));
+});
+
+test("drafts survive navigation in both editors and are discarded only explicitly",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.press("id:detail");
+  await app.press("id:add-memo");
+  await app.type("id:memo-input","First draft");
+  await app.press("id:drawer-close");
+  await app.press("id:close");
+  await app.press("id:next");
+  await app.press("id:prev");
+  await app.press("id:card-memo");
+  await app.waitFor("id:memo-input");
+  expect(app.value("id:memo-input")).toBe("First draft");
+  await app.press("id:memo-save");
+  await app.press("id:all-memos");
+  await app.press("id:memo-edit-1");
+  await app.clear("id:memo-input");
+  await app.type("id:memo-input","Second draft");
+  await app.press("id:study-stats");
+  await app.press("id:study-marks");
+  await app.waitFor("继续草稿");
+  await app.press("id:memo-edit-1");
+  expect(app.value("id:memo-input")).toBe("Second draft");
+  await app.press("id:memo-discard");
+  await app.waitFor("First draft");
+  expect(app.shows("继续草稿")).toBe(false);
+});
+test("card and memo filters are independent and hidden picks require explicit resolution",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.press("id:library");
+  await app.press("id:study-cards");
+  await app.press("id:study-all");
+  await app.type("id:study-find","No such sample");
+  await app.waitFor("移除筛选外 6 项");
+  await app.press("id:study-marks");
+  expect(app.value("id:memo-find")).toBe("");
+  await app.type("id:memo-find","different");
+  await app.press("id:study-cards");
+  expect(app.value("id:study-find")).toBe("No such sample");
+  await app.press("id:study-keep");
+  await app.waitFor("匹配 0 · 已选 0");
+  await app.press("id:study-marks");
+  expect(app.value("id:memo-find")).toBe("different");
+});
+
+test("management list returns to its previous scroll position after switching sections",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:890,height:660});
+  const text=Array.from({length:40},(_,i)=>"# Chapter "+i+"\nBody "+i).join("\n");
+  app.onPick(()=>[{name:"Scroll.md",data:new TextEncoder().encode(text)}]);
+  await app.press("id:import-menu");
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.press("id:library");
+  await app.press("id:study-cards");
+  await app.type("id:study-find","Scroll.md");
+  await app.waitFor("匹配 40 · 已选 0");
+  const start=app.layout("id:study-card-12")!.y;
+  await app.scroll("id:study-rows",244);
+  await app.wait(200);
+  const before=app.layout("id:study-card-12")!.y;
+  expect(before<start-100).toBe(true);
+  await app.press("id:study-marks");
+  await app.press("id:study-cards");
+  await app.wait(200);
+  expect(Math.abs(app.layout("id:study-card-12")!.y-before)<2).toBe(true);
 });
