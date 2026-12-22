@@ -79,6 +79,7 @@ const english = {
   "详细内容":"Details",
   "打开图片链接":"Open image link",
   "无法打开图片链接":"Could not open image link",
+  "无法打开链接":"Could not open link",
   "当前使用知识库 PDF 副本":"Using library PDF copy",
   "当前部分使用副本":"Using a mix of copies and originals",
   "当前使用旧版插图副本":"Using legacy figure copies",

@@ -53,7 +53,7 @@ pub fn digest(bytes: &[u8]) -> String {
 }
 
 pub fn sources(body: &str) -> Vec<String> {
-    if !body.contains("![") {
+    if !body.contains("![") && !body.contains('<') {
         return vec![];
     }
     pictures::blocks(body)
@@ -301,6 +301,9 @@ impl Library {
             out.push(Block::Picture {
                 alt: r.get(2)?,
                 link: None,
+                width: None,
+                percent: None,
+                zoom: None,
                 src,
                 host,
                 local: false,

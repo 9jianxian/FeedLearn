@@ -207,6 +207,16 @@ fn index_matches_shelf_and_summary_is_loaded_on_demand() {
 }
 
 #[test]
+fn heading_right_after_html_keeps_the_next_card_and_its_diagram() {
+    let body = "# Guide\n## Data\n<table><tr><td>Cell</td></tr></table>\n## Flow\n~~~mermaid\ngraph LR\nA-->B\n~~~\n\n~~~html\n</table>\n## Literal\n~~~";
+    let parts = feedlearn_core::parse("notes.md", body).unwrap();
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].body, "<table><tr><td>Cell</td></tr></table>");
+    assert_eq!(parts[1].title, "Flow");
+    assert!(parts[1].body.contains("</table>\n## Literal"));
+}
+
+#[test]
 fn markdown_groups_prose_under_each_heading_and_skips_empty_parents() {
     let text = format!(
         "# 主题\n## 工具\n### 5.1 示例\n{}\n\n```txt\n# 代码内不是标题\n```\n#### 细节\n说明\n##### 次级\n内容\n###### 末级\n补充\n### 5.2 练习\n答案",

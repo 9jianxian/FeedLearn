@@ -8,6 +8,7 @@ use std::{
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Layout {
     Reading,
+    Grid,
     Previous,
     DrawingOrder,
     Compact,
@@ -58,7 +59,7 @@ pub(super) fn inspect(
     layout: Layout,
     regions: Option<&mut Vec<(usize, [f32; 4])>>,
 ) -> Result<(String, bool), ()> {
-    let reading = matches!(layout, Layout::Reading | Layout::Previous);
+    let reading = matches!(layout, Layout::Reading | Layout::Grid | Layout::Previous);
     let legacy = layout == Layout::DrawingOrder;
     let mut advances = 0usize;
     let bytes = doc
@@ -220,12 +221,19 @@ pub(super) fn inspect(
         lines.push(line);
     }
     if !legacy {
-        lines = visual_rows(lines, reading, layout == Layout::Reading);
+        lines = visual_rows(
+            lines,
+            reading,
+            matches!(layout, Layout::Reading | Layout::Grid),
+        );
         if reading {
             lines = table_rows(lines);
         }
     }
     let columns = order_columns(&mut lines);
+    if layout == Layout::Reading && !columns {
+        code_indents(&mut lines);
+    }
     if !legacy {
         style_rows(&mut lines, reading && !columns);
     }
@@ -235,7 +243,7 @@ pub(super) fn inspect(
         if i > 0 {
             let blanks = if line.text.contains('\t') && lines[i - 1].text.contains('\t') {
                 0
-            } else if matches!(layout, Layout::Spaced | Layout::Reading | Layout::Previous) {
+            } else if reading || layout == Layout::Spaced {
                 line.blank_before
                     .max(if columns { 0 } else { geometric_gap(&lines, i) })
             } else {
@@ -343,6 +351,88 @@ fn advance(point: Option<(f32, f32)>, distance: f32) -> Option<(f32, f32)> {
         None
     } else {
         point.map(|(x, y)| (x, y - distance))
+    }
+}
+
+// PDF writers often position the first glyph instead of emitting spaces.
+// Preserve the left edge of each code block independently. A wrapped line
+// may use a proportional fallback font and start back at the margin.
+fn code_indents(rows: &mut [Line]) {
+    fn marker(text: &str) -> Option<char> {
+        let mut chars = text.trim().chars();
+        let mark = chars.next()?;
+        if !matches!(mark, '\'' | '’' | '‘' | '"' | '“' | '”' | '`' | '~')
+            || chars.next() != Some(mark)
+            || chars.next() != Some(mark)
+            || !chars.all(|ch| {
+                ch == mark || ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '+' | '.')
+            })
+        {
+            return None;
+        }
+        Some(match mark {
+            '’' | '‘' => '\'',
+            '“' | '”' => '"',
+            other => other,
+        })
+    }
+    let mut i = 0;
+    while i < rows.len() {
+        let row = &rows[i];
+        let Some((left, _)) = row.point else {
+            i += 1;
+            continue;
+        };
+        let fence = marker(&row.text);
+        if !row.mono && fence.is_none() {
+            i += 1;
+            continue;
+        }
+        let size = row.height;
+        let mut end = i + 1;
+        while end < rows.len() {
+            let next = &rows[end];
+            let Some((x, y)) = next.point else {
+                break;
+            };
+            let gap = rows[end - 1].point.unwrap().1 - y;
+            if gap <= 0.
+                || gap > size * 5.
+                || (next.height / size - 1.).abs() > 0.22
+                || next.text.contains('\t')
+                || (x - left).abs() > size * 24.
+            {
+                break;
+            }
+            let close = marker(&next.text);
+            if fence.is_none() && (!next.mono || close.is_some()) {
+                break;
+            }
+            end += 1;
+            if fence.is_some() && close == fence {
+                break;
+            }
+        }
+        // A lone closing marker at the top of a continuation page must
+        // not turn the following ordinary paragraphs into code.
+        if fence.is_some() && end > i + 1 && marker(&rows[end - 1].text) != fence {
+            end = i + 1 + rows[i + 1..end].iter().take_while(|r| r.mono).count();
+        }
+        if end > i + 1 {
+            let group = &mut rows[i..end];
+            let margin = group
+                .iter()
+                .map(|r| r.point.unwrap().0)
+                .fold(left, f32::min);
+            for line in group {
+                let offset = ((line.point.unwrap().0 - margin) / (size * 0.6)).round() as usize;
+                if offset > 0 {
+                    line.text.insert_str(0, &" ".repeat(offset.min(48)));
+                }
+                line.mono = true;
+            }
+        }
+        i = end;
     }
 }
 

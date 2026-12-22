@@ -422,8 +422,9 @@ impl Library {
     ) -> Result<Hash> {
         let (text, hash) = file_text(&root.join(&item.relative), self.3)?;
         let lower = item.relative.to_ascii_lowercase();
-        item.images =
-            (lower.ends_with(".md") || lower.ends_with(".markdown")) && text.contains("![");
+        item.images = (lower.ends_with(".md") || lower.ends_with(".markdown"))
+            && (text.contains("![")
+                || (text.contains('<') && !super::media::sources(&text).is_empty()));
         if let Some(source) = prior {
             item.saving = self.saves_images(&source.name)?;
         }

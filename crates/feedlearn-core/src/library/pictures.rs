@@ -1,4 +1,5 @@
-//! Resolve only Markdown image spans. Never follow paths from code or HTML.
+//! Resolve Markdown and static HTML image spans without loading a resource.
+mod html;
 use super::{Error, Library, Result, folder::check_path};
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
@@ -29,6 +30,9 @@ pub enum Block {
     },
     Picture {
         link: Option<String>,
+        width: Option<u16>,
+        percent: Option<u8>,
+        zoom: Option<u16>,
         alt: String,
         src: String,
         host: Option<String>,
@@ -72,7 +76,8 @@ fn append(body: &str, out: &mut Vec<Block>, depth: u8) {
 }
 
 fn plain(body: &str, out: &mut Vec<Block>) {
-    let mut link = None;
+    let mut html = html::Media::default();
+    let mut link: Option<(std::ops::Range<usize>, Option<String>)> = None;
     let mut offset = 0;
     let mut alert = None;
     let emit = |out: &mut Vec<Block>, text: &str, alert: &Option<String>| {
@@ -109,6 +114,38 @@ fn plain(body: &str, out: &mut Vec<Block>) {
             break;
         }
         match &event {
+            Event::Start(Tag::HtmlBlock) | Event::InlineHtml(_) => {
+                if matches!(event, Event::Start(Tag::HtmlBlock)) {
+                    for (e, _) in events.by_ref() {
+                        if matches!(e, Event::End(TagEnd::HtmlBlock)) {
+                            break;
+                        }
+                    }
+                }
+                for (range, mut picture) in html.scan(body, span, 256 - out.len()) {
+                    let mut range = range;
+                    if let Some((outer, url)) = &link
+                        && outer.start + 1 == range.start
+                        && range.end <= outer.end
+                        && body[range.end..outer.end].starts_with(']')
+                        && let Block::Picture { link: target, .. } = &mut picture
+                    {
+                        range = outer.clone();
+                        target.clone_from(url);
+                    }
+                    if range.start < offset {
+                        continue;
+                    }
+                    emit(out, &body[offset..range.start], &alert);
+                    out.push(picture);
+                    offset = range.end;
+                    if out.len() >= 256 {
+                        break;
+                    }
+                }
+                continue;
+            }
+            _ if html.inert() => continue,
             Event::Start(Tag::Link { dest_url, .. }) => {
                 link = Some((
                     span.clone(),
@@ -197,6 +234,9 @@ fn plain(body: &str, out: &mut Vec<Block>) {
         let local = relative(&src).is_some();
         out.push(Block::Picture {
             link: target,
+            width: None,
+            percent: None,
+            zoom: None,
             alt,
             src,
             host,
@@ -287,6 +327,31 @@ pub fn local_bytes(root: &Path, parent: &Path, src: &str) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn html_pictures_use_the_same_storage_rules_as_markdown() {
+        let md = r#"<p align="center"><a href="https://example.org/read"><img src="my image.png" width="120" alt="A &amp; B"></a></p>
+
+图 <IMG alt='next' src='https://example.org/a?i=1&amp;b=2'/> 后
+
+<pre><img src="skip.png"></pre>
+
+<script><img src="hidden.png"></script>
+
+<!-- <img src="comment.png"> -->
+
+`<img src="code.png">`
+
+~~~html
+<img src="fence.png">
+~~~"#;
+        assert_eq!(
+            super::super::media::sources(md),
+            ["my image.png", "https://example.org/a?i=1&b=2"]
+        );
+        let parts = blocks(md);
+        assert!(parts.iter().any(|b| matches!(b,Block::Picture{local:true,alt,link:Some(url),..} if alt=="A & B" && url=="https://example.org/read")));
+    }
+
     #[test]
     fn linked_pictures_disclosures_and_formulas_keep_original_indices() {
         let md = "# A\n<details open><summary>提示</summary>\n\n## 内部标题\n\n[![图](asset.png)](https://example.org/docs#intro)\n\n<details><summary>更多</summary>\n![图](other.jpg)\n</details>\n</details>\n\n## B\n普通正文";

@@ -2,9 +2,9 @@ import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
 import { pdfTrail, tr } from "../i18n";
 import { Text, View, windowSize } from "nsh";
-import { TextView } from "nsh/base";
+import { NoteText } from "./NoteText";
 import { Icon, type Glyph } from "../../Art";
-import { Tag, inlineRow as row, small, safe, box, palette } from "../../Ui";
+import { Tag, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () => void; id: string }) {
@@ -153,9 +153,8 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
                 <PdfText r={r} compact={compact} text={() => r.pdfSummary()?.text ?? ""} />
               ) : (
-                <TextView
+                <NoteText
                   markdown={r.current()?.summary ?? ""}
-                  options={safe}
                   styles={{
                     root: { ...r.appearance.type(compact()), color: palette().body },
                     paragraph: { marginBottom: compact() ? 8 : 11 },

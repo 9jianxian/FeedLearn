@@ -1,6 +1,16 @@
 import { noteTree } from "./features/notes/outline";
 import { test, expect } from "nsh/test";
-import { pdfReadingTitle, pdfRuns, pdfSection } from "./features/reader/pdfFlow";
+import { pdfCodeSpans, pdfReadingTitle, pdfRuns, pdfSection } from "./features/reader/pdfFlow";
+
+test("PDF indentation, wraps, blank lines and quoted code survive styling",async()=>{
+  const input="    ’’’\n        示例\n    续行\n                下一段\n    ’’’\n\n    ## 说明";
+  const runs=pdfRuns(input,"");
+  expect(runs.length).toBe(1);
+  const spans=pdfCodeSpans(runs[0].text);
+  expect(spans[0].tone).toBe("quote");
+  expect(spans[1].tone).toBe("comment");
+  expect(spans.map(span=>span.text).join("")).toBe("’’’\n    示例\n续行\n            下一段\n’’’\n\n## 说明");
+});
 
 function page(id: number, part = "") {
   return { id, name: "example.pdf", trail: "PDF · 第 " + id + " 页" + part, dismissed: false, rss: false };

@@ -1,4 +1,5 @@
 import { samplePdf } from "./pdfFixture";
+import { noteDocument, webTarget } from "./features/reader/NoteText";
 import { sourceTree } from "./features/notes/outline";
 import { expect, open, test } from "nsh/test";
 test("reader navigation and marks", async () => {
@@ -592,6 +593,40 @@ test("search close and reopen discards the previous session", async () => {
   await app.waitFor("1 张匹配的卡片");
   await app.wait(200);
   expect(app.texts()).toContain("1 张匹配的卡片");
+});
+
+test("HTML notes render native typography and keep web images opt-in", async()=>{
+  const app=await open("./App.tsx",{width:1120,height:800});
+  const content=["# 原生排版","<p align='center'>说明 &amp; 示例</p>","",
+    "<u>下划线</u> <kbd>Ctrl</kbd> H<sub>2</sub>O x<sup>3</sup> <mark>重点</mark><br>第二行","",
+    "<table><tr><th>列名</th></tr><tr><td>内容</td></tr></table>","",
+    "<img src='https://example.org/photo.jpg' alt='图注' width='140'>","",
+    "<script>hiddenScript()</script>"].join("\n");
+  app.onPick(()=>[{name:"html.md",data:new TextEncoder().encode(content)}]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:image-copy");
+  expect(app.shows("id:image-remote")).toBe(true);
+  await app.press("id:image-link");
+  await app.press("确认导入");
+  await app.waitFor("说明 & 示例");
+  await app.press("id:detail");
+  await app.waitFor("加载网络图片");
+  expect(app.texts()).toContain("列名");
+  expect(app.texts()).toContain("图注");
+  expect(app.shows("id:picture-1")).toBe(false);
+  expect(app.texts().some(s=>s.includes("<kbd>")||s.includes("hiddenScript"))).toBe(false);
+});
+
+test("HTML and Typora text styles do not turn code into live markup",async()=>{
+  const doc=noteDocument("x^2^ ==重点== <u>text</u> H<sub>2</sub>O <kbd>Ctrl</kbd> <span style='color:red'>红</span> `==code==`");
+  const json=JSON.stringify(doc);
+  for(const type of ["superscript","highlight","underline","subscript","keyboard","textStyle"]) expect(json.includes('"'+type+'"')).toBe(true);
+  expect(json.includes("==code==")).toBe(true);
+  expect(webTarget("javascript:alert(1)")).toBe(undefined);
+  expect(webTarget("file:///C:/example.txt")).toBe(undefined);
+  expect(webTarget("https://name@example.org/")).toBe(undefined);
+  expect(webTarget("https://example.org/test")).toBe("https://example.org/test");
 });
 
 test("Markdown images are opt-in, local image selection and code are independent", async () => {

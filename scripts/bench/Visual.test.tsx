@@ -294,7 +294,10 @@ test("visual stress screenshots", async () => {
   expect(app.texts()).toContain("Read the summary");
   expect(app.texts()).toContain("Revisit key ideas");
   expect(app.texts()).toContain("Tomorrow");
+  expect(app.texts().some(t=>t.includes("    First line\nWrapped line\n            Nested line"))).toBe(true);
   expect(app.texts().some(s => s.includes("and continue on the next."))).toBe(false);
+  await app.setViewport(1120, 900);
+  await app.wait(300);
   await app.screenshot(shots + "windows-pdf-chapter-title.png");
   await app.setViewport(1120, 800);
   await app.press("学习方法讲义.pdf");
@@ -411,12 +414,14 @@ test("visual stress screenshots", async () => {
   await app.wait(500);
   expect(app.shows("id:picture-1")).toBe(true);
   expect(app.shows("id:picture-link-1")).toBe(true);
+  expect(app.layout("id:picture-1").width<=301).toBe(true);
   expect(app.texts()).toContain("example.org");
   await app.screenshot(shots + "windows-illustrated.png");
   await app.setViewport(1120, 800);
   await app.waitFor("Field guide");
   await app.press("Captions");
   await app.waitFor("Write a useful caption.");
+  await app.waitFor("Ready");
   await app.wait(400);
   await app.screenshot(shots + "windows-markdown-outline.png");
   await app.press("id:toc-collapse");

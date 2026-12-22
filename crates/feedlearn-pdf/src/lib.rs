@@ -129,6 +129,7 @@ impl Source {
                 // Existing cards may still have the original drawing order.
                 [
                     Layout::Reading,
+                    Layout::Grid,
                     Layout::Previous,
                     Layout::Spaced,
                     Layout::Compact,
@@ -152,6 +153,7 @@ impl Source {
         }
         [
             Layout::Reading,
+            Layout::Grid,
             Layout::Previous,
             Layout::Spaced,
             Layout::Compact,

@@ -1,5 +1,5 @@
-import { pdfRuns } from "./pdfFlow";
-import { Text, View } from "nsh";
+import { pdfCodeSpans, pdfRuns } from "./pdfFlow";
+import { colorScheme, Text, View } from "nsh";
 import { palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
@@ -9,7 +9,11 @@ export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => 
     <View style={{ gap: 12 }}>
       {pdfRuns(p.text(), p.r.readingTitle(), p.r.current()?.trail.includes(" 页 · 章节")).map((run, index) => run.kind === "code" ? (
         <View testID={"pdf-code-" + index} style={{ padding: 14, borderRadius: 8, backgroundColor: palette().control }}>
-          <Text style={{ ...type(true), userSelect: "text", color: palette().accent, fontFamily: "Consolas" }}>{run.text}</Text>
+          <Text style={{ ...type(true), userSelect: "text", color: palette().ink, fontFamily: "Consolas" }}>
+            {pdfCodeSpans(run.text).map(span=>
+              <Text style={{color:span.tone==="quote" ? palette().danger : span.tone==="comment" ?
+                (colorScheme()==="dark"?"#f6b76d":"#a44800") : palette().ink}}>{span.text}</Text>)}
+          </Text>
         </View>
       ) : run.kind === "table" ? (
         <View testID={"pdf-table-"+index} style={{borderWidth:1,borderColor:palette().line,borderRadius:6,overflow:"hidden"}}>

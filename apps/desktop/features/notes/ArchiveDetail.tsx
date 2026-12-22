@@ -1,7 +1,7 @@
 import { displayTrail, tr } from "../i18n";
 import { Text, View, Scroll } from "nsh";
-import { TextView } from "nsh/base";
-import { StateTags, inlineRow as row, small, safe, box, palette } from "../../Ui";
+import { NoteText } from "../reader/NoteText";
+import { StateTags, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
@@ -25,10 +25,9 @@ export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: 
             {r.archiveBody()}
           </Text>
         ) : (
-          <TextView
+          <NoteText
             selectable
             markdown={r.archiveBody()}
-            options={safe}
             styles={{
               root: { fontSize: compact() ? 15 : 17, lineHeight: compact() ? 24 : 29, color: palette().ink },
               codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },

@@ -135,6 +135,25 @@ export function pdfSection(cards: PdfCard[], card: PdfCard, body: string,
   return { text, first, last: pos?.page };
 }
 
+// Color common triple-quoted strings and comments without parsing commands.
+// Group adjacent lines so a long example remains a single selectable text.
+export function pdfCodeSpans(text:string) {
+  const spans:{tone:"quote"|"comment"|"plain";text:string}[]=[];
+  let quote="";
+  for(const line of text.split("\n")) {
+    const marker=fence(line);
+    const quoted=marker==="'''" || marker==='"""';
+    const tone=quote || quoted ? "quote" : /^\s*#+(?:\s|$)/.test(line) ? "comment" : "plain";
+    const last=spans[spans.length-1];
+    if(last) last.text+="\n";
+    if(last && !line) continue;
+    if(last?.tone===tone) last.text+=line;
+    else spans.push({tone,text:line});
+    if(quoted && (!quote || marker===quote)) quote=quote?"":marker;
+  }
+  return spans;
+}
+
 // All content stays inert. Keep wrapped lines in the same block even when the
 // PDF switches between Latin monospace and a proportional Chinese fallback font.
 export function pdfRuns(text: string, title: string, chapter = false) {

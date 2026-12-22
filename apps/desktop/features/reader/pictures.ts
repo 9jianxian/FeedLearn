@@ -5,6 +5,7 @@ import { tr } from "../i18n";
 import { createViewer } from "./PictureViewer";
 
 type Block = { saved?: boolean; cached?: boolean; pdf?: boolean; text?: string; alt?: string; src?: string; host?: string; local?: boolean;
+  width?:number; percent?:number; zoom?:number;
   details?: string; open?:boolean; until?:number; link?:string; mermaid?: string; alert?: "Note"|"Tip"|"Important"|"Warning"|"Caution" };
 type Size = { width: number; height: number; mime: string };
 type Photo = Size & { url: string };
@@ -13,7 +14,7 @@ const limit = 8 * 1024 * 1024;
 export const previewBlocks = 3;
 export function richMarkdown(doc: string, text: string) {
   return /\.(md|markdown)$/i.test(doc) &&
-    (text.includes("![") || /<details\b/i.test(text) || /(?:`{3,}|~{3,})[ \t]*(?:mermaid|math)\b/i.test(text)
+    (text.includes("![") || /<(?:details|img)\b/i.test(text) || /(?:`{3,}|~{3,})[ \t]*(?:mermaid|math)\b/i.test(text)
       || />[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
 }
 

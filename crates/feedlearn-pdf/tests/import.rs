@@ -111,6 +111,36 @@ fn legacy_stream_order_still_verifies_after_switching_to_reading_order() {
 }
 
 #[test]
+fn code_keeps_each_baseline_indent_when_cjk_fallback_wraps_at_the_margin() {
+    let page = "BT /M 10 Tf 48 700 Td (''') Tj
+        /C 10 Tf 24 -15 Td <4E2D6587> Tj /M 10 Tf 24 0 Td (Label) Tj
+        /C 10 Tf -48 -15 Td <75286237> Tj
+        72 -15 Td <4E2D6587> Tj
+        -72 -15 Td <7EED884C> Tj
+        /M 10 Tf 0 -15 Td (''') Tj
+        0 -30 Td (## note) Tj
+        /F 10 Tf 0 -30 Td (Plain paragraph) Tj ET";
+    let data = pdf(&[page]);
+    let source = Source::load(&data).unwrap();
+    let sections = source
+        .extract(&PdfRules::default(), &AtomicBool::new(false), |_, _| {})
+        .unwrap()
+        .sections;
+    let body = &sections[0].body;
+    let lines: Vec<_> = body.lines().collect();
+    assert_eq!(lines[1].len() - lines[1].trim_start().len(), 8, "{body}");
+    assert_eq!(lines[2], "    用户");
+    assert_eq!(lines[3], "                中文");
+    assert_eq!(lines[4], "    续行");
+    assert_eq!(
+        &lines[5..],
+        ["    ’’’", "", "    ## note", "", "Plain paragraph"]
+    );
+    assert!(source.contains(1, body));
+    assert!(source.contains(1, "用户\n中文\n续行"));
+}
+
+#[test]
 fn command_columns_keep_cjk_headers_and_inline_comments_in_one_code_block() {
     let page = "BT /M 12 Tf 40 700 Td (## flags:) Tj
         /C 12 Tf 18 -16 Td <547D4EE4> Tj 60 0 Td <53C26570> Tj 84 0 Td <76EE6807> Tj

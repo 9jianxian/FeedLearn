@@ -63,11 +63,19 @@ $picker = if ($scenario -eq 'Visual') {
 ## Illustrated notes
 Local screenshot
 
-[![FeedLearn](reader.png)](https://example.org/manual)
+<a href="https://example.org/manual"><img src="reader.png" alt="FeedLearn" style="width:300px"></a>
 
 ![Online](https://example.org/photo.png)
 ### Captions
 Write a useful caption.
+
+<p align="center"><strong>HTML</strong> &amp; Markdown</p>
+
+<kbd>Ctrl</kbd> + <kbd>S</kbd> &nbsp; <u>Underline</u> · <span style="color:#48ab90">Color</span> · <mark>Highlight</mark>
+
+H~2~O and x^2^ · ==Review== · H<sub>2</sub>O and x<sup>2</sup>
+
+<table><tr><th>Topic</th><th>Status</th></tr><tr><td>Notes</td><td>Ready</td></tr></table>
 ## Notes
 Keep a list.
 ## Reading flow
@@ -109,7 +117,8 @@ $$
       "BT /F 20 Tf 48 402 Td (3. Practice) Tj ET BT /F 14 Tf 48 370 Td 19 TL (''') Tj T* (Begin on this page) Tj T* T* (Leave space between examples) Tj ET",
       "BT /F 14 Tf 48 730 Td 24 TL (and continue on the next.) Tj T* (''') Tj T* /F 22 Tf (4. Next section) Tj T* /F 14 Tf (Spaced repetition) Tj ET " +
       "BT /F 14 Tf 76 610 Td (Plan a short review.) Tj ET BT /F 14 Tf 48 576 Td (1. Read the summary) Tj 0 -22 Td (- Revisit key ideas) Tj ET " +
-      "BT /F 14 Tf 48 502 Td (Topic) Tj 120 0 Td (Review) Tj -120 -24 Td (Notes) Tj 120 0 Td (Tomorrow) Tj ET BT /F 8 Tf 290 30 Td (2) Tj ET",
+      "BT /F 14 Tf 48 502 Td (Topic) Tj 120 0 Td (Review) Tj -120 -24 Td (Notes) Tj 120 0 Td (Tomorrow) Tj ET " +
+      "BT /M 12 Tf 48 440 Td (''') Tj 28.8 -18 Td (First line) Tj /F 12 Tf -28.8 -18 Td (Wrapped line) Tj 86.4 -18 Td (Nested line) Tj /M 12 Tf -86.4 -18 Td (''') Tj 0 -36 Td (## Comment) Tj ET BT /F 8 Tf 290 30 Td (2) Tj ET",
     ], ["3. Practice", "4. Next section"], "Study methods");
     reader.original.remember("学习方法讲义.pdf", new File([data], "学习方法讲义.pdf"));
     reader.pdf.start("学习方法讲义.pdf", data);

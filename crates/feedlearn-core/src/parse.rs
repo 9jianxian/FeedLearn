@@ -72,7 +72,76 @@ pub fn parse(name: &str, text: &str) -> Result<Vec<Section>> {
     Ok(parse_document(name, text)?.sections)
 }
 
+// CommonMark consumes a block such as <table> up to a blank line. Insert
+// the separator for ATX headings immediately following a closed block.
+fn separate_html(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("</") || !text.contains("\n#") {
+        return text.into();
+    }
+    let mut fixed = String::new();
+    let mut from = 0;
+    for (event, span) in Parser::new(text).into_offset_iter() {
+        if !matches!(event, Event::Start(Tag::HtmlBlock)) {
+            continue;
+        }
+        let raw = &text[span.clone()];
+        let tag = raw
+            .trim_start()
+            .trim_start_matches('<')
+            .split([' ', '\t', '>', '\n'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(
+            tag.as_str(),
+            "table"
+                | "p"
+                | "div"
+                | "blockquote"
+                | "ul"
+                | "ol"
+                | "details"
+                | "section"
+                | "figure"
+                | "pre"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+        ) {
+            continue;
+        }
+        let end_tag = format!("</{tag}>");
+        for (n, _) in raw.match_indices("\n#") {
+            let rest = &raw[n + 1..];
+            let hashes = rest.bytes().take_while(|b| *b == b'#').take(7).count();
+            if hashes > 6 || !rest[hashes..].starts_with([' ', '\t']) {
+                continue;
+            }
+            let line = raw[..n].trim_end_matches([' ', '\t']);
+            if line
+                .get(line.len().saturating_sub(end_tag.len())..)
+                .is_some_and(|tail| tail.eq_ignore_ascii_case(&end_tag))
+            {
+                let at = span.start + n + 1;
+                fixed.push_str(&text[from..at]);
+                fixed.push('\n');
+                from = at;
+            }
+        }
+    }
+    if from == 0 {
+        return text.into();
+    }
+    fixed.push_str(&text[from..]);
+    fixed.into()
+}
+
 fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -> Result<()> {
+    let separated = separate_html(text);
+    let text = separated.as_ref();
     let mut path: Vec<(u8, String)> = Vec::new();
     let mut levels = Vec::new();
     let mut h1 = 0;

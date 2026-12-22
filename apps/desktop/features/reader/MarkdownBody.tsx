@@ -1,9 +1,9 @@
 import { PdfText } from "./PdfText";
 import { Icon } from "../../Art";
 import { Image, Text, View, colorScheme } from "nsh";
-import { TextView } from "nsh/base";
+import { NoteText } from "./NoteText";
 import { tr } from "../i18n";
-import { Button, inlineRow as row, small, safe, palette } from "../../Ui";
+import { Button, inlineRow as row, small, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: () => boolean; preview?: boolean }) {
@@ -69,7 +69,7 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
                 <Icon name={icon} color={color()} size={19}/>
                 <Text style={{ color: color(), fontSize: 16, fontWeight: "600" }}>{tr(label)}</Text>
               </View>
-              <TextView selectable markdown={p.preview ? (block.text ?? "").slice(0, 800) : block.text ?? ""} options={safe}
+              <NoteText selectable markdown={text()}
                 styles={{
                   root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
                   paragraph: { marginBottom: 5 },
@@ -82,7 +82,7 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
         return block.text !== undefined ? (
           p.r.current()?.rss ? <Text style={{...p.r.appearance.type(p.compact()),userSelect:"text",color:palette().ink}}>{text()}</Text> :
           pdf() ? <PdfText r={p.r} compact={p.compact} text={text} /> :
-          <TextView selectable markdown={text()} options={safe}
+          <NoteText selectable markdown={text()}
             styles={{
               root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
               codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
@@ -94,7 +94,9 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
               <View style={{gap:5}}>
               <View role="button" testID={"zoom-"+index} onPress={() => photos.openPicture(index)}>
               <Image testID={"picture-" + index} src={image()!.url}
-                style={{ alignSelf: "center", width: "100%", maxWidth: p.preview ? Math.min(image()!.width,200*image()!.width/image()!.height) : image()!.width,
+                style={{ alignSelf: "center", width: block.percent ? `${block.percent}%` as const : "100%",
+                  maxWidth: Math.min(p.preview ? 200*image()!.width/image()!.height : 8192,
+                    block.width || (block.percent ? 8192 : image()!.width*(block.zoom??100)/100)),
                   aspectRatio: image()!.width / image()!.height }}
                 onError={() => photos.failed(index, tr("图片格式不支持、尺寸过大或已损坏"))} />
               </View>
