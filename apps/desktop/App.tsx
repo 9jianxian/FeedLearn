@@ -131,7 +131,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const tightTools=()=>r.study.drawer()||windowSize().width-(sideVisible()?sideWidth()+5:0)<610;
   const toggleSidebar = () => {if(r.controls.focus())r.controls.focus.set(false);else void p.device.save({ collapsed: !p.device.value().collapsed });};
   const sidebarToggle = () => (
-    <View testID="toggle-sidebar" role="button" onPress={toggleSidebar}
+    <View testID="toggle-sidebar" tooltip={<Tip label={tr("切换侧栏")+" · "+r.controls.label("sidebar")}/>} role="button" onPress={toggleSidebar}
       accessibilityLabel={p.device.value().collapsed ? tr("展开侧栏") : tr("收起侧栏")}
       style={{ ...box, width: 30, height: 32, borderRadius: 6 }} hoverStyle={{ backgroundColor: palette().control }}>
       <Icon name="sidebar" color={palette().muted} size={18} />
@@ -152,31 +152,25 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const counts=computed(()=>countsFor(r.cards()));
   const shortcut = (run: () => void) => () => { if (!p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!importMenu()&&!r.study.tagging()) run(); };
   const score=(rating:number)=>shortcut(()=>{if(r.mode()==="smart"&&!r.overlay())r.rate(rating);});
-  effect(()=>
-    keymap.bind(
-      {
-        "mod+b": shortcut(toggleSidebar),
-        "1":score(0),"2":score(1),"3":score(2),
-        escape: shortcut(()=>r.study.drawer()?r.study.hideDrawer():r.actions.escape()),
-        down: shortcut(r.actions.down),
-        space: shortcut(r.actions.down),
-        up: shortcut(r.actions.up),
-        enter: shortcut(r.actions.enter),
-        [r.controls.keys().f]:shortcut(r.actions.f),
-        [r.controls.keys().l]:shortcut(r.actions.l),
-        [r.controls.keys().m]:shortcut(r.actions.m),
-        [r.controls.keys().h]:shortcut(r.actions.h),
-        left:shortcut(()=>r.chapter(-1)),
-        right:shortcut(()=>r.chapter(1)),
-        "mod+shift+k":shortcut(()=>{if(!r.overlay()||fullText())r.study.open("cards",true);}),
-        "mod+shift+t":shortcut(tasks.open),
-        "mod+k": shortcut(r.search),
-        "mod+,": shortcut(() => { if (!r.overlay()) r.openSettings(); }),
-        "mod+o": shortcut(() => {if(!r.overlay()||fullText())importFile();}),
-      },
-      { when: "notEditing" },
-    ),
-  );
+  effect(()=>{
+    const k=r.controls.keys();
+    return keymap.bind({
+      [k.sidebar]: shortcut(toggleSidebar),
+      [k.again]: score(0), [k.unsure]: score(1), [k.known]: score(2),
+      [k.escape]: shortcut(()=>r.study.drawer()?r.study.hideDrawer():r.actions.escape()),
+      [k.down]: shortcut(r.actions.down), [k.space]: shortcut(r.actions.down),
+      [k.up]: shortcut(r.actions.up), [k.enter]: shortcut(r.actions.enter),
+      [k.f]:shortcut(r.actions.f), [k.l]:shortcut(r.actions.l),
+      [k.m]:shortcut(r.actions.m), [k.h]:shortcut(r.actions.h),
+      [k.left]:shortcut(()=>r.chapter(-1)), [k.right]:shortcut(()=>r.chapter(1)),
+      [k.fullscreen]:shortcut(r.controls.fullscreen),
+      [k.manage]:shortcut(()=>{if(!r.overlay()||fullText())r.study.open("cards",true);}),
+      [k.tasks]:shortcut(tasks.open),
+      [k.search]: shortcut(r.search),
+      [k.settings]: shortcut(() => { if (!r.overlay()) r.openSettings(); }),
+      [k.importFile]: shortcut(() => {if(!r.overlay()||fullText())importFile();}),
+    },{when:"notEditing"});
+  });
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: palette().surface }}>
       {sideVisible() ? <View testID="sidebar" style={{ width:sideWidth(), backgroundColor: palette().side, borderRightWidth: 1,
@@ -275,7 +269,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         </View>
         <SourceTree r={r} outline={outline} compact={compact} />
         <View style={{ ...row, gap: 1, borderTopWidth: 1, borderColor: palette().line, paddingVertical: compact() ? 4 : 8 }}>
-          <ImportActions open={importMenu()} change={value=>importMenu.set(value)} file={importFile}
+          <ImportActions shortcut={r.controls.label("importFile")} open={importMenu()} change={value=>importMenu.set(value)} file={importFile}
             folder={()=>fromSidebar(r.folder.open)} feed={()=>fromSidebar(r.feeds.open)}/>
           {manage("library",tr("知识库"),"library",r.notes.open)}
           {manage("settings", tr("设置"), "settings", () => r.openSettings())}
@@ -322,14 +316,14 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               {tab("articles", tr("订阅文章"), tr("订阅"))}
               {tab("mixed", tr("混合阅读"), tr("混合"))}
           </View>
-          <View testID="search" tooltip={<Tip label={tr("搜索卡片")+" · Ctrl+K"}/>} role="button" onPress={r.search} accessibilityLabel={tr("搜索卡片")}
+          <View testID="search" tooltip={<Tip label={tr("搜索卡片")+" · "+r.controls.label("search")}/>} role="button" onPress={r.search} accessibilityLabel={tr("搜索卡片")}
             hoverStyle={{ backgroundColor: palette().control }}
             style={{ ...row, width: compact() ? 32 : 145, justifyContent: "center", gap: 8,
               cursor: "pointer", backgroundColor: palette().raised, paddingHorizontal: compact() ? 4 : 11,
               height: compact() ? 31 : 34, borderRadius: 7 }}>
             <Icon name="search" color={palette().muted} size={16} />
             {!compact() ? <Text style={{ ...small(), flex: 1 }}>{language() === "en" ? tr("搜索") : tr("搜索卡片")}</Text> : null}
-            {!compact() ? <Text style={{ color: palette().muted, fontSize: 12 }}>Ctrl K</Text> : null}
+            {!compact() && r.controls.label("search").length<=7 ? <Text style={{ color: palette().muted, fontSize: 12 }}>{r.controls.label("search")}</Text> : null}
           </View>
           <TaskButton tasks={tasks}/>
         </View>

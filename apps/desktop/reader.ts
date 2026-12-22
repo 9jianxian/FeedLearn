@@ -587,7 +587,7 @@ export function createReader(directory = process.dataDir ?? "") {
     const c=current(), detail=overlay()==="detail";
     if(!c || (overlay() && !detail) || pictures.viewer.photo())return;
     const item=(shortcut:keyof typeof actions,label:string,disabled=false):MenuItem=>({
-      shortcut:shortcut==="f"||shortcut==="l"||shortcut==="m"||shortcut==="h"?controls.keys()[shortcut]:shortcut,
+      shortcut:controls.keys()[shortcut],
       label,disabled,when:"notEditing",onSelect:actions[shortcut],
     });
     void Menu.popup([
@@ -630,7 +630,7 @@ export function createReader(directory = process.dataDir ?? "") {
       study.enter(c.id,resuming);
       remember(c.id);
       selected.set(c.id);
-      if (c.rss || /\.(md|markdown|pdf)$/i.test(c.name)) pictures.prepare(c.id, c.name, body());
+      if (c.rss || /\.(md|markdown|pdf)$/i.test(c.name)) pictures.prepare(c.id, c.name, body(),false,c.rss);
       overlay.set("detail");
       if (isPdf) void original.checkLink();
     });

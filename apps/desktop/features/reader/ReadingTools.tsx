@@ -1,9 +1,8 @@
-import { PanResponder,signal,Text,View,windowSize } from "nsh";
-import { Input } from "nsh/base";
+import { effect,PanResponder,signal,Text,View,windowSize } from "nsh";
 import { Button,IconButton,row,hint,palette,Tip } from "../../Ui";
 import type { createReader } from "../../reader";
 import { tr } from "../i18n";
-import { commands,type Controls } from "./controls";
+import { captureKey,commands,labels,type Command,type Controls } from "./controls";
 type Reader=ReturnType<typeof createReader>;
 
 export function SidebarGrip(p:{controls:Controls;size:()=>number}){
@@ -19,22 +18,40 @@ export function SidebarGrip(p:{controls:Controls;size:()=>number}){
 }
 
 export function KeyOptions(p:{controls:Controls}){
-  const c=p.controls,conflict=signal(false);
-  const labels=["收藏","稍后再看","掌握","隐藏"] as const;
-  return <View style={{gap:12}}>
-    <Text style={hint()}>{tr("输入单个英文字母更改快捷键。编辑文字时暂停阅读快捷键。")}</Text>
-    {commands.map((k,i)=><View style={row}>
-      <Text style={{flex:1,color:palette().ink}}>{tr(labels[i])}</Text>
-      <Input testID={"key-"+k} value={c.keys()[k].toUpperCase()} onChange={e=>{
-        const letter=e.value.slice(-1);conflict.set(!c.setKey(k,letter));
-      }} style={{width:58,height:32,paddingHorizontal:12,color:palette().ink,backgroundColor:palette().side,borderRadius:6}}/>
+  const c=p.controls, recording=signal<Command|null>(null), conflict=signal("");
+  effect(()=>{
+    const cmd=recording();
+    if(!cmd)return;
+    return captureKey(stroke=>{
+      const other=commands.find(k=>k!==cmd&&c.keys()[k]===stroke);
+      if(other){
+        conflict.set(tr("已用于「{0}」，请换一个组合",tr(labels[other])));
+        return;
+      }
+      if(c.setKey(cmd,stroke)){recording.set(null);conflict.set("");}
+    });
+  });
+  function select(cmd:Command|null){conflict.set("");recording.set(cmd);}
+  return <View style={{gap:10}}>
+    <View style={row}>
+      <Text style={{...hint(),flex:1}}>{tr("点击按键后按下新组合，自动保存。编辑文字时暂停快捷键。")}</Text>
+      <Button id="keys-default" label={tr("恢复默认")} press={()=>{select(null);c.reset();}}/>
+    </View>
+    <Text style={hint()}>{tr("F11 仍可全屏。系统保留的按键不能录制。")}</Text>
+    {commands.map(k=><View style={{gap:5}}>
+      <View style={{...row,minHeight:36}}>
+        <Text style={{flex:1,color:palette().ink,fontSize:14}}>{tr(labels[k])}</Text>
+        {recording()===k?<Button id="key-cancel" label={tr("取消")} press={()=>select(null)}/>:null}
+        <View testID={"key-"+k} role="button" accessibilityLabel={tr(labels[k])+" · "+c.label(k)}
+          onPress={()=>select(recording()===k?null:k)}
+          hoverStyle={{backgroundColor:palette().tint}}
+          style={{minWidth:122,alignItems:"center",paddingVertical:7,paddingHorizontal:12,borderWidth:1,
+            borderColor:recording()===k?palette().accent:palette().line,backgroundColor:palette().side,borderRadius:7,cursor:"pointer"}}>
+          <Text style={{fontSize:13,color:recording()===k?palette().accent:palette().ink}}>{recording()===k?tr("请按新快捷键"):c.label(k)}</Text>
+        </View>
+      </View>
+      {recording()===k&&conflict()?<Text style={{...hint(),color:palette().danger}}>{conflict()}</Text>:null}
     </View>)}
-    {conflict()?<Text style={{...hint(),color:palette().danger}}>{tr("请使用尚未分配的英文字母")}</Text>:null}
-    <Button id="keys-default" label={tr("恢复默认")} press={()=>{conflict.set(false);c.reset();}}/>
-    <Text style={hint()}>{tr("↑ ↓ 翻页 · Enter 全文 · Esc 返回 · ← → 切换章节 · F11 全屏")}</Text>
-    <Text style={hint()}>{tr("回顾时按 1、2、3 可快速反馈。")}</Text>
-    <Text style={hint()}>{tr("Ctrl+B 侧栏 · Ctrl+K 搜索 · Ctrl+O 导入 · Ctrl+, 设置")}</Text>
-    <Text style={hint()}>{tr("Ctrl+Shift+K 知识管理 · Ctrl+Shift+T 后台任务")}</Text>
   </View>;
 }
 
@@ -55,7 +72,7 @@ export function ReadingTools(p:{r:Reader;tight:()=>boolean}){
     </View>:null}
     {p.tight()?<IconButton id="focus" icon="focus" label={c.focus()?tr("退出专注"):tr("专注")} press={()=>c.focus.set(!c.focus())}/>:
       <Button id="focus" label={c.focus()?tr("退出专注"):tr("专注")} primary={c.focus()} press={()=>c.focus.set(!c.focus())}/>}
-    {p.tight()?<IconButton id="fullscreen" icon="fullScreen" label={tr("全屏")+" · F11"} press={c.fullscreen}/>:
-      <View tooltip={<Tip label="F11"/>}><Button id="fullscreen" label={tr("全屏")} press={c.fullscreen}/></View>}
+    {p.tight()?<IconButton id="fullscreen" icon="fullScreen" label={tr("全屏")+" · "+c.label("fullscreen")} press={c.fullscreen}/>:
+      <View tooltip={<Tip label={c.label("fullscreen")}/>}><Button id="fullscreen" label={tr("全屏")} press={c.fullscreen}/></View>}
   </View>;
 }

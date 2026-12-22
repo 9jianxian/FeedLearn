@@ -16,7 +16,7 @@ export function createDav(db: Notebook, report: (text: string) => void) {
   const preview = signal<Counts|null>(null);
   const http = () => /^http:/i.test(address().trim());
   let version = "";
-  const confirm = signal<DavTask | "save" | "forget" | "">("");
+  const confirm = signal<"upload" | "save" | "forget" | "">("");
   const ids = signal<string[]>([]);
   let generation = 0;
 
@@ -33,8 +33,8 @@ export function createDav(db: Notebook, report: (text: string) => void) {
     ({ address, user, password })[field].set(value);
     saved.set(false); ids.set([]); status.set(""); error.set(""); confirm.set("");
   }
-  const connection = (approved=false) => JSON.stringify({
-    address: address().trim(), user: user().trim(), password: password(), saved: saved(), http:approved,
+  const connection = () => JSON.stringify({
+    address: address().trim(), user: user().trim(), password: password(), saved: saved(), http:http(),
   });
   function account(action: DavAccount) {
     if (busy()) return;
@@ -68,15 +68,15 @@ export function createDav(db: Notebook, report: (text: string) => void) {
       return;
     }
     version=id;
-    if(action==="save"||action==="forget"||action==="upload"||http()) confirm.set(action);
+    if(action==="save"||action==="forget"||action==="upload") confirm.set(action);
     else start(action);
   }
   function proceed(){
     const action=confirm();
     if(action==="save"||action==="forget")account(action);
-    else if(action)start(action,true);
+    else if(action)start(action);
   }
-  function start(action: DavTask, approved=false) {
+  function start(action: DavTask) {
     if (busy()) return;
     const token = generation;
     busy.set(true); error.set(""); confirm.set("");
@@ -112,7 +112,7 @@ export function createDav(db: Notebook, report: (text: string) => void) {
       } catch (e) { failed(e); }
     }
     try {
-      read(db.startDav(action, connection(approved && http()), version));
+      read(db.startDav(action, connection(), version));
       setTimeout(poll, 120);
     } catch (e) { failed(e); }
   }

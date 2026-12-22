@@ -15,7 +15,7 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
       testID={p.id}
       role="button"
       accessibilityLabel={p.label}
-      tooltip={<Tip label={p.label+"  ·  "+p.keyHint.toUpperCase()}/>}
+      tooltip={<Tip label={p.label+"  ·  "+p.keyHint}/>}
       onPress={p.onPress}
       style={{
         ...row,
@@ -36,6 +36,17 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
 
 export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: () => boolean; heading: () => string; stream: () => boolean }) {
   const { r, compact, heading, stream } = p;
+  const file=()=>{
+    const c=r.current();
+    return c?.rss?c.name.replace(/^RSS\/\d+\s*·\s*/,""):c?.name.split(/[\\/]/).pop()??"";
+  };
+  const source=()=>{
+    const c=r.current();
+    if(!c)return "";
+    if(c.rss)return c.name+"\n"+c.title;
+    const page=/\.pdf$/i.test(c.name)?r.pdfRange(r.pdfSummary()):"";
+    return [c.name,page,c.trail?pdfTrail(c.trail):"",c.title].filter((v,i,a)=>v&&a.indexOf(v)===i).join("\n");
+  };
   return (
     <View
       style={{
@@ -55,7 +66,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             height: compact() ? 24 : 29,
           }}
         >
-          {r.mode()==="smart"?<ReviewScopePicker r={r}/>:!stream() && !compact() ? <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink, maxWidth: 190, numberOfLines: 1 }}>{heading()}</Text> : null}
+          {r.mode()==="smart"?<ReviewScopePicker r={r}/>:r.mode()!=="file" && !stream() && !compact() ? <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink, maxWidth: 190, numberOfLines: 1 }}>{heading()}</Text> : null}
           {r.mode()==="smart"?<Text style={small()}>{tr("已评 {0}",r.study.learning.answered().size)}</Text>:null}
           <View style={{flex:1}}/>
           {r.mode() === "mixed" ? (
@@ -103,12 +114,12 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           >
             <View style={{ flex: 1, gap: compact() ? 6 : 12 }}>
               <View style={{ ...row, gap: compact() ? 5 : 7 }}>
-                <Icon name="book" color={palette().accent} size={compact() ? 15 : 17} />
-                <Text
-                  style={{ fontSize: 13, fontWeight: "500", flex: 1, numberOfLines: 1, color: palette().accent }}
-                >
-                  {/\.pdf$/i.test(r.current()?.name ?? "") ? (r.pdfRange(r.pdfSummary()) || pdfTrail(r.current()?.trail)) + "   /   " + r.current()?.name : r.current()?.trail || r.current()?.name}
-                </Text>
+                <View testID="card-source" tooltip={<Tip label={source()}/>} accessibilityLabel={source()}
+                  style={{...row,flexShrink:1,gap:6}}>
+                  <Icon name="book" color={palette().accent} size={compact()?15:17}/>
+                  <Text style={{fontSize:13,fontWeight:"500",flexShrink:1,numberOfLines:1,color:palette().accent}}>{file()}</Text>
+                </View>
+                <View style={{flex:1}}/>
                 <CardTags s={r.study}/>
                 {r.current()?.rss ? <Tag label="RSS" color={palette().warning} background={palette().warningBg} /> : null}
                 {r.mode() === "smart" ? (
@@ -193,28 +204,28 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             }}
           >
             <Action
-              id="favorite" keyHint={r.controls.keys().f}
+              id="favorite" keyHint={r.controls.label("f")}
               icon="bookmark"
               active={!!r.current()?.favorite}
               label={r.current()?.favorite ? tr("已收藏") : tr("收藏")}
               onPress={() => r.toggle("favorite")}
             />
             <Action
-              id="later" keyHint={r.controls.keys().l}
+              id="later" keyHint={r.controls.label("l")}
               icon="clock"
               active={!!r.current()?.later}
               label={r.current()?.later ? tr("已加入稍后") : tr("稍后")}
               onPress={() => r.toggle("later")}
             />
             {r.mode()!=="smart"?<Action
-              id="mastered" keyHint={r.controls.keys().m}
+              id="mastered" keyHint={r.controls.label("m")}
               icon="check"
               active={!!r.current()?.mastered}
               label={r.current()?.mastered ? tr("已掌握") : tr("掌握")}
               onPress={() => r.toggle("mastered")}
             />:null}
             <Action
-              id="dismissed" keyHint={r.controls.keys().h}
+              id="dismissed" keyHint={r.controls.label("h")}
               icon={r.current()?.dismissed ? "restore" : "hide"}
               active={!!r.current()?.dismissed}
               label={r.current()?.dismissed ? tr("恢复显示") : tr("不感兴趣")}

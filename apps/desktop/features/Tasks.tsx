@@ -37,7 +37,7 @@ export function createTasks(r:ReturnType<typeof createReader>){
   const kinds=computed(()=>background().map(task=>task.name).join("|"));
   const hidden=linkedSignal(()=>{kinds();return false;});
   const inPanel=()=>r.study.opened()||!!r.overlay()&&r.overlay()!=="detail";
-  return {inPanel,list,running,background,hidden,opened,open:()=>opened.set(true),close:()=>opened.set(false)};
+  return {shortcut:()=>r.controls.label("tasks"),inPanel,list,running,background,hidden,opened,open:()=>opened.set(true),close:()=>opened.set(false)};
 }
 export type Tasks=ReturnType<typeof createTasks>;
 
@@ -47,7 +47,7 @@ export function TaskButton(p:{tasks:Tasks;workspace?:boolean}){
   return <Popover open={t.opened()&&!!p.workspace===t.inPanel()} onOpenChange={e=>e.open?t.open():t.close()}
     placement="bottom" align="end" offset={6} popupStyle={popupSurface()}
     trigger={<View testID={p.workspace?"dialog-tasks":"tasks"} role="button"
-    accessibilityLabel={tr("后台任务")} tooltip={<Tip label={tr("后台任务")+" · Ctrl+Shift+T"}/>}
+    accessibilityLabel={tr("后台任务")} tooltip={<Tip label={tr("后台任务")+" · "+t.shortcut()}/>}
     hoverStyle={{backgroundColor:palette().hover}} style={{...row,...box,gap:4,height:34,paddingHorizontal:8,borderRadius:6}}>
     <Icon name="tasks" color={n()?palette().accent:palette().body} size={18}/>
     {n()?<Text style={{fontSize:13,color:palette().accent,fontWeight:"700"}}>{n()}</Text>:null}

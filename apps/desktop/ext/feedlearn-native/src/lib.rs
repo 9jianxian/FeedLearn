@@ -485,10 +485,30 @@ impl Notebook {
     }
 
     /// Split Markdown into static text, alerts, diagrams and authorized image spans.
-    pub fn picture_blocks(&self, id: i32) -> String {
+    pub fn picture_blocks(&self, id: i32, article_preview: bool) -> String {
         self.read(|db| {
             let store = db.store().ok();
-            let mut blocks = json!(db.media_blocks(id.into())?);
+            let mut parts = db.media_blocks(id.into())?;
+            if article_preview {
+                // Retain the original indices for the image authorization checks.
+                parts.truncate(3);
+                let mut remaining = 800;
+                let mut count = 0;
+                for part in &mut parts {
+                    if let feedlearn_core::pictures::Block::Text { text } = part {
+                        if let Some((end, _)) = text.char_indices().nth(remaining) {
+                            text.truncate(end);
+                        }
+                        remaining -= text.chars().count();
+                    }
+                    count += 1;
+                    if remaining == 0 {
+                        break;
+                    }
+                }
+                parts.truncate(count);
+            }
+            let mut blocks = json!(parts);
             for b in blocks.as_array_mut().unwrap() {
                 if let Some(src) = b["src"].as_str().map(str::to_owned) {
                     b["saved"] = json!(

@@ -22,17 +22,18 @@ export function ReviewScopePicker(p:{r:Reader}){
 }
 export function ReviewButtons(p:{r:Reader}){
   const r=p.r,l=r.study.learning;
+  const key=(i:number)=>r.controls.label(i===0?"again":i===1?"unsure":"known");
   const chosen=()=>l.answered().get(r.current()?.id??-1);
   const tight=()=>windowSize().width<800;
   return <View style={{...row,flex:1,gap:tight()?4:7}}>
     {(["忘记了","有印象","已掌握"] as const).map((label,i)=>
       <View role="button" testID={"rate-"+i} accessibilityLabel={tr(label)} onPress={()=>r.rate(i)}
-        tooltip={<Tip label={i===0?tr("10 分钟后复习"):i===1?tr("明天复习"):tr("3 至 30 天后复习")}/>}
+        tooltip={<Tip label={key(i)+" · "+(i===0?tr("10 分钟后复习"):i===1?tr("明天复习"):tr("3 至 30 天后复习"))}/>}
         style={{...box,flex:1,...row,gap:8,borderWidth:1,borderColor:chosen()===i?palette().fill:palette().border,backgroundColor:chosen()===i?palette().fill:palette().surface,height:tight()?35:48,borderRadius:6}}
         hoverStyle={{backgroundColor:chosen()===i?palette().fillHover:palette().hover}}>
-        <View style={{...box,width:21,height:21,borderRadius:4,borderWidth:1,borderColor:chosen()===i?"#ffffff":palette().border}}>
-          <Text style={{fontSize:12,color:chosen()===i?"#ffffff":palette().muted}}>{i+1}</Text>
-        </View>
+        {key(i).length<=2?<View style={{...box,width:21,height:21,borderRadius:4,borderWidth:1,borderColor:chosen()===i?"#ffffff":palette().border}}>
+          <Text style={{fontSize:12,color:chosen()===i?"#ffffff":palette().muted}}>{key(i)}</Text>
+        </View>:null}
         <Text style={{color:chosen()===i?"#fff":palette().ink,fontSize:tight()?12:13}}>{tr(label)}</Text>
       </View>)}
   </View>;

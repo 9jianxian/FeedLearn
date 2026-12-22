@@ -20,7 +20,6 @@ export function MarkdownBody(p: BodyProps) {
       ) : null}
       {!p.preview && photos.status() ? <Text style={{...small(),userSelect:"text"}}>{photos.status()}</Text> : null}
       <BlockGroup r={p.r} compact={p.compact} preview={p.preview} start={0} end={photos.blocks().length}/>
-      {p.preview && p.r.current()?.rss?<Text style={{...p.r.appearance.type(p.compact()),color:palette().body}}>{p.r.current()?.summary}</Text>:null}
     </View>
   );
 }
@@ -31,7 +30,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
   return (
     <View style={{gap:12}}>
       {photos.children(!!p.preview,p.start,p.end).map(({block, index}) => {
-        const text = () => p.preview ? (block.text ?? "").slice(0,800) : block.text ?? "";
+        const text = () => p.preview && !p.r.current()?.rss ? (block.text ?? "").slice(0,800) : block.text ?? "";
         const image = () => photos.images().get(index);
         const failed = () => photos.error()?.index === index;
         if (block.until) {

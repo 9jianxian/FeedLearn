@@ -11,7 +11,6 @@ export function DavPanel(p: { transfer: Transfer }) {
   const input = { flex: 1, height: 36, borderRadius: 7, borderWidth: 1, borderColor: palette().line,
     paddingHorizontal: 10, fontSize: 14, color: palette().ink } as const;
   const blocked = () => p.transfer.busy();
-  const risk=()=>d.http()&&d.confirm()!=="save"&&d.confirm()!=="forget";
   return <View style={{flex:1}}>{d.preview()?<View style={{gap:16}}>
     <Text style={{fontSize:16,color:palette().ink}}>{tr("完整备份已通过校验")}</Text>
     <Text style={hint()}>{tr("{0} 份笔记 · {1} 张卡片",d.preview()?.[0]??0,d.preview()?.[1]??0)}</Text>
@@ -28,7 +27,7 @@ export function DavPanel(p: { transfer: Transfer }) {
         {d.confirm() ? (
           <View style={{ gap: 14 }}>
             <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>
-              {d.confirm() === "upload" ? tr("上传当前知识库？") : d.confirm() === "save" ? tr("在本机保存此连接？") : d.confirm()==="forget"?tr("删除本机保存的连接？"):tr("使用 HTTP 连接？")}
+              {d.confirm() === "upload" ? tr("上传当前知识库？") : d.confirm() === "save" ? tr("在本机保存此连接？") : tr("删除本机保存的连接？")}
             </Text>
             {d.confirm() !== "forget" ? <Text style={{ ...hint(), userSelect: "text" }}>{d.user().trim() + "  ·  " + d.address().trim()}</Text> : null}
             <Text style={{ ...hint(), fontSize: 14, lineHeight: 22 }}>
@@ -36,13 +35,15 @@ export function DavPanel(p: { transfer: Transfer }) {
                 : d.confirm() === "save" ? tr("连接信息通过当前 Windows 用户加密后写入本机数据库，替换之前的连接，不随备份上传。")
                   : d.confirm()==="forget"?tr("只删除此设备上 FeedLearn 保存的 WebDAV 连接。不会删除服务器中的备份。"):""}
             </Text>
-            {risk()?<Text style={{...hint(),color:palette().danger}}>{tr("HTTP 不加密传输，账号、密码和备份可能被截获或篡改。仅在可信网络中继续。")}</Text>:null}
           </View>
         ) : d.busy() ? (
           <Text style={hint()}>{tr("可以关闭面板继续阅读。上传会继续执行，关闭面板会放弃本次下载预览。")}</Text>
         ) : (
           <View style={{ gap: 12 }}>
             <Text style={hint()}>{tr("填写已有的 WebDAV 文件夹地址，推荐 HTTPS 和专用应用密码。同步先比较两端，再由你选择方向。")}</Text>
+            {d.http()?<View testID="dav-http-warning" style={{backgroundColor:palette().warningBg,borderRadius:8,padding:10}}>
+              <Text style={{...hint(),color:palette().warning}}>{tr("HTTP 不加密传输，账号、密码和备份可能被截获或篡改。仅在可信网络中继续。")}</Text>
+            </View>:null}
             <View style={row}>
               <Text style={{ ...hint(), width: 60 }}>{tr("目录")}</Text>
               <Input testID="dav-address" value={d.address()} onChange={e => d.edit("address", e.value)}
@@ -80,7 +81,7 @@ export function DavPanel(p: { transfer: Transfer }) {
         <View style={row}>
           <Button id="dav-cancel" label={tr("取消")} press={() => d.confirm.set("")} />
           <View style={{ flex: 1 }} />
-          <Button id="dav-confirm" label={d.confirm() === "upload" ? tr("确认上传") : d.confirm() === "save" ? tr("确认保存") : d.confirm()==="forget"?tr("确认删除"):tr("继续连接")}
+          <Button id="dav-confirm" label={d.confirm() === "upload" ? tr("确认上传") : d.confirm() === "save" ? tr("确认保存") : tr("确认删除")}
             primary danger={d.confirm() === "forget"} press={d.proceed} />
         </View>
       ) : (

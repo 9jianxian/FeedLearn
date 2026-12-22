@@ -29,7 +29,6 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   }
   function visible(preview:boolean) {
     const list=blocks(), shown=[];
-    if(preview && cover>=0)return [{block:list[cover],index:cover}];
     for(let i=0;i<list.length && (!preview || shown.length<previewBlocks);i++) {
       const block=list[i];
       shown.push({block,index:i});
@@ -63,7 +62,6 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   let generation = 0, card = 0, name = "";
   let queue: number[] = [];
   let preview=false, automatic=false;
-  let cover=-1;
   const attempted=new Set<number>();
   let failedCount = 0;
   let timer: number | undefined;
@@ -87,16 +85,13 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   }
   function prepare(id: number, doc: string, text: string, summary = false, rss = false) {
     clear();
-    if (rss ? !db.hasFigures(id) : !richMarkdown(doc, text) && !text.includes("![") && !db.hasFigures(id)) {
+    if (!rss && !richMarkdown(doc, text) && !text.includes("![") && !db.hasFigures(id)) {
       if (!summary) blocks.set([{text}]);
       return;
     }
-    const items = read<Block[]>(db.pictureBlocks(id));
-    if (!items.some(b => b.src || b.mermaid || b.alert || b.until || b.text?.startsWith("$$"))) { if (!summary) blocks.set([{text}]); return; }
+    const items = read<Block[]>(db.pictureBlocks(id, rss && summary));
+    if (!rss && !items.some(b => b.src || b.mermaid || b.alert || b.until || b.text?.startsWith("$$"))) { if (!summary) blocks.set([{text}]); return; }
     automatic=read<boolean>(db.autoImages(summary?-2:-1));
-    // Feed positions are relative to the full body. Keep original indices for access checks.
-    cover=summary && rss ? items.findIndex(b=>b.host && (automatic || b.saved || b.cached)) : -1;
-    if(summary && rss && cover<0)return;
     card = id;
     name = doc;
     closed.set(new Set(items.flatMap((b,i)=>b.until && !b.open ? [i] : [])));

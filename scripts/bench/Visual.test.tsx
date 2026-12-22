@@ -252,7 +252,9 @@ test("visual stress screenshots", async () => {
   await app.press("id:next");
   await app.press("id:next");
   await app.waitFor("离线阅读的实践");
-  expect(app.texts()).toContain("用本地缓存保留阅读进度。");
+  expect(app.texts()).toContain("缓存正文第一段。");
+  expect(app.texts()).toContain("断网后仍可继续阅读。");
+  expect(app.texts()).not.toContain("用本地缓存保留阅读进度。");
   await app.screenshot(shots + "windows-mixed.png");
   await app.press("id:detail");
   await app.waitFor("id:open-article");
@@ -269,7 +271,9 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-article.png");
   await app.press("id:close");
   await app.waitFor("id:reading-card");
-  expect(app.texts()).toContain("用本地缓存保留阅读进度。");
+  expect(app.texts()).toContain("缓存正文第一段。");
+  expect(app.texts()).toContain("断网后仍可继续阅读。");
+  expect(app.texts()).not.toContain("用本地缓存保留阅读进度。");
   await app.wait(350);
   await app.press("id:library");
   await app.press("id:library-feeds");
@@ -320,7 +324,7 @@ test("visual stress screenshots", async () => {
   await app.press("id:next");
   await app.wait(350);
   expect(app.texts()).toContain("3. Practice");
-  expect(app.texts().some(s => s.includes("PDF · 第 1–2 页"))).toBe(true);
+  expect(app.accessibility("id:card-source")?.label??"").toContain("PDF · 第 1–2 页");
   await app.screenshot(shots + "windows-pdf-card-styled.png");
   await app.press("id:detail");
   await app.wait(350);

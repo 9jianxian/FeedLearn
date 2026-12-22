@@ -4,7 +4,7 @@ import { Icon,type Glyph } from "../../Art";
 import { box,row,palette,Tip,popupSurface } from "../../Ui";
 import { tr } from "../i18n";
 
-export function ImportActions(p:{open:boolean;change:(value:boolean)=>void;file:()=>void;folder:()=>void;feed:()=>void}){
+export function ImportActions(p:{shortcut:string;open:boolean;change:(value:boolean)=>void;file:()=>void;folder:()=>void;feed:()=>void}){
   const option=(id:string,icon:Glyph,title:string,run:()=>void,key="")=>
     <View testID={id} role="button" accessibilityLabel={title} onPress={()=>{p.change(false);run();}}
       hoverStyle={{backgroundColor:palette().hover}} style={{...row,cursor:"pointer",gap:10,padding:11,borderRadius:6}}>
@@ -20,8 +20,8 @@ export function ImportActions(p:{open:boolean;change:(value:boolean)=>void;file:
       <Icon name="import" color={palette().muted} size={17}/>
       <Text style={{color:palette().body,fontSize:12}}>{tr("导入")}</Text>
     </View>}>
-    <View testID="import-options" style={{width:220,padding:6}}>
-      {option("import","file",tr("导入文件"),p.file,"Ctrl+O")}
+    <View testID="import-options" style={{width:Math.max(220,140+p.shortcut.length*8),padding:6}}>
+      {option("import","file",tr("导入文件"),p.file,p.shortcut)}
       {option("import-folder","folder",tr("导入文件夹"),p.folder)}
       {option("import-feed","rss",tr("订阅网站"),p.feed)}
     </View>

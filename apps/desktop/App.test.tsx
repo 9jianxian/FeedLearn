@@ -1,5 +1,6 @@
 import { createTasks } from "./features/Tasks";
 import { signal } from "nsh";
+import { readingControls } from "./features/reader/controls";
 import { createPictures } from "./features/reader/pictures";
 import { calendar } from "./features/study/learning";
 import { cacheSummary,summaryLimit } from "./features/reader/queue";
@@ -8,6 +9,30 @@ import { noteDocument, webTarget } from "./features/reader/NoteText";
 import { sourceTree } from "./features/notes/outline";
 import { expect, open, test } from "nsh/test";
 import { quoteRange } from "./features/reader/AnnotatedText";
+
+test("shortcut preferences migrate, persist and reset without losing reader width",async()=>{
+  let raw=JSON.stringify({keys:{f:"z",l:"l",m:"m",h:"h"},width:800});
+  const prefs={restricted:false,getItem:async()=>raw,setItem:async(_:string,value:string)=>{raw=value;},removeItem:async()=>{}};
+  async function load(){
+    const controls=readingControls(prefs,()=>{});
+    await Promise.resolve();
+    return controls;
+  }
+  const first=await load();
+  expect(first.keys().f).toBe("z");
+  expect(first.keys().down).toBe("down");
+  expect(first.setKey("search","z")).toBe(false);
+  expect(first.setKey("search","mod+shift+p")).toBe(true);
+  await Promise.resolve();
+  const second=await load();
+  expect(second.label("search")).toBe("Ctrl+Shift+P");
+  second.reset();
+  await Promise.resolve();
+  const restored=await load();
+  expect(restored.keys().f).toBe("f");
+  expect(restored.keys().search).toBe("mod+k");
+  expect(restored.width()).toBe(800);
+});
 
 test("calendar fills inactive days across the year and summary cache remains bounded",()=>{
   const series=calendar([{day:"2025-12-31",cards:1,opens:2,seconds:12,ratings:[1,0,0]}],7,new Date(2026,0,2));
@@ -297,11 +322,22 @@ test("outline filtering, background tasks and personal shortcuts",async()=>{
   await app.press("id:settings");
   await app.waitFor("id:settings-keys");
   await app.press("id:settings-keys");
-  await app.type("id:key-f","z");
+  await app.press("id:key-f");
+  await app.keyboard.press("l");
+  await app.waitFor("已用于「稍后再看」，请换一个组合");
+  await app.keyboard.press("z");
+  await app.waitFor("Z");
+  await app.press("id:key-down");
+  await app.keyboard.press("mod+shift+j");
+  await app.waitFor("Ctrl+Shift+J");
   await app.press("id:close");
   await app.wait(350);
   await app.keyboard.press("z");
   await app.waitFor("已收藏");
+  await app.keyboard.press("down");
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+  await app.keyboard.press("mod+shift+j");
+  await app.waitFor("给未来的自己留一点上下文");
 });
 test("reader navigation and marks", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
@@ -484,7 +520,11 @@ test("PDF preview, cancel and import keep physical page numbers", async () => {
   expect(app.texts()).toContain("First page\n# Literal");
   await app.press("下一张");
   expect(app.texts()).toContain("Final page");
-  expect(app.texts().some(t => t.includes("PDF · 第 3 页") && t.includes("讲义.PDF"))).toBe(true);
+  expect(app.texts()).toContain("讲义.PDF");
+  expect(app.texts().some(t=>t.includes("PDF · 第 3 页"))).toBe(false);
+  const origin=app.accessibility("id:card-source")?.label??"";
+  expect(origin).toContain("PDF · 第 3 页");
+  expect(origin).toContain("讲义.PDF");
 });
 
 test("PDF chapters, original page, saved range and sequential navigation", async () => {
@@ -558,7 +598,10 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   await app.waitFor("General");
   await app.press("id:close");
   await app.wait(350);
-  expect(app.texts().some(t => t.includes("PDF · Page 3") && t.includes("Guide.pdf"))).toBe(true);
+  expect(app.texts().some(t=>t.includes("PDF · Page 3"))).toBe(false);
+  const source=app.accessibility("id:card-source")?.label??"";
+  expect(source).toContain("Guide.pdf");
+  expect(source).toContain("PDF · Page 3");
   await app.press("id:detail");
   expect(app.texts().some(t => t.includes("Guide.pdf") && t.includes("PDF · Page 3"))).toBe(true);
 });
@@ -924,7 +967,7 @@ test("manage imports, cancel a deletion and remove a filtered batch", async () =
   await app.waitFor("这里还没有卡片");
 }, 30000);
 
-test("WebDAV confirms HTTP and rejects embedded credentials before sending", async () => {
+test("WebDAV shows an inline HTTP warning and rejects embedded credentials before sending", async () => {
   const app = await open("./App.tsx", { width: 890, height: 660 });
   await app.press("id:settings");
   await app.wait(350);
@@ -933,20 +976,23 @@ test("WebDAV confirms HTTP and rejects embedded credentials before sending", asy
   await app.press("id:webdav");
   await app.press("id:dav-upload");
   await app.waitFor("请先填写目录、账号和应用密码，或载入已保存的连接");
-  await app.type("id:dav-address", "http://example.invalid/dav/");
+  await app.type("id:dav-address", "http://demo@example.invalid/dav/");
   await app.type("id:dav-user", "fixture");
   await app.type("id:dav-password", "fake-only");
   await app.press("id:dav-upload");
   await app.waitFor("上传当前知识库？");
   await app.press("id:dav-cancel");
+  expect(app.shows("id:dav-http-warning")).toBe(true);
+  expect(app.layout("id:dav-http-warning")!.y<app.layout("id:dav-address")!.y).toBe(true);
   for(const id of ["dav-test","dav-sync","dav-list"]){
     await app.press("id:"+id);
-    await app.waitFor("使用 HTTP 连接？");
-    await app.press("id:dav-cancel");
+    await app.waitFor("请输入已有的 HTTP 或 HTTPS WebDAV 文件夹地址，不含账号、查询参数或片段");
+    expect(app.shows("id:dav-confirm")).toBe(false);
   }
   await app.press("id:dav-back");
   await app.press("id:webdav");
   await app.type("id:dav-address","https://demo@example.invalid/dav/");
+  expect(app.shows("id:dav-http-warning")).toBe(false);
   await app.type("id:dav-user","demo");
   await app.type("id:dav-password","fake-only");
   await app.press("id:dav-test");
@@ -1066,11 +1112,12 @@ test("RSS previews request the cover by original block index and respect card co
   const pics=createPictures(db as unknown as Parameters<typeof createPictures>[0],async()=>undefined,async()=>false);
   pics.prepare(5,"Feed","Summary",true,true);
   expect(calls).toEqual([]);
-  expect(pics.active(5)).toBe(false);
+  expect(pics.active(5)).toBe(true);
+  expect(pics.blocks()[0].text).toBe("Full text different from the summary");
   enabled=true;
   pics.prepare(5,"Feed","Summary",true,true);
   expect(calls).toEqual([1]);
-  expect(pics.children(true,0,4).map(b=>b.index)).toEqual([1]);
+  expect(pics.children(true,0,4).map(b=>b.index)).toEqual([0,1,2]);
   pics.prepare(5,"Feed","Full text",false,true);
   expect(calls).toEqual([1]);
   pics.clear();
