@@ -126,17 +126,18 @@ function NoteImages(p:{notes:Notes}) {
       <Text style={{flex:1,color:palette().ink,fontWeight:"600"}}>{n.managed()?.name}</Text>
     </View>
     <Text style={hint()}>{info().count?tr("已保存 {0} / {1} 张",info().saved??0,info().count):tr("当前没有可用插图")}</Text>
-    {info().count ? <View style={{gap:12}}>
+    {info().pdf ? <Text style={hint()}>{info().original?tr("使用知识库中的 PDF 副本"):tr("可保存完整 PDF，替换旧版插图副本。")}</Text>:null}
+    {info().count || info().pdf ? <View style={{gap:12}}>
       {info().hosts?.length ? <View style={row}>
         <Button id="images-network" label={images.network()?tr("允许联网下载"):tr("仅本地和缓存")}
           primary={images.network()} disabled={busy()} press={()=>images.change(true,!images.network())}/>
         <Text style={{...hint(),flex:1}}>{info().hosts?.join(", ")}</Text></View>:null}
       <View style={row}>
-        <Button id="images-copy" primary disabled={busy()} label={busy()?tr("加载中…"):tr("保存插图副本")} press={()=>void n.switchImages(true)}/>
+        <Button id="images-copy" primary disabled={busy()} label={busy()?tr("加载中…"):info().pdf?tr("保存 PDF 副本"):tr("保存插图副本")} press={()=>void n.switchImages(true)}/>
         <Button id="images-link" disabled={busy()||(!info().saved&&!info().save)} danger={n.linking()}
           label={n.linking()?tr("确认改用原件"):tr("仅使用原件")} press={()=>void n.switchImages(false)}/>
       </View>
-      <Text style={hint()}>{n.linking()?tr("改用原件会移除本笔记的离线副本关联。"): /\.pdf$/i.test(n.managed()?.name??"")?tr("图片随库保存，查看原页仍需 PDF。"):tr("保存时选择笔记所在目录。网络来源需单独授权。")}</Text>
+      <Text style={hint()}>{n.linking()?tr("改用原件会移除本笔记的离线副本关联。"): info().pdf?tr("请选同一版本的完整 PDF。若原件已修改，请返回笔记列表点「更新」。"):tr("保存时选择笔记所在目录。网络来源需单独授权。")}</Text>
       {images.error()?<Text style={{...hint(),color:palette().warning}}>{images.incomplete()?tr("插图来源不完整，未更改原设置"):images.error()}</Text>:null}
       <ImageProgress images={images}/>
     </View>:null}

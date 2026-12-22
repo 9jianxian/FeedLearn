@@ -33,10 +33,10 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
               <Button id="pdf-continue" label={r.showContinuation() ? tr("仅看本卡") : tr("显示续文")}
                 press={() => r.showContinuation.set(!r.showContinuation())} />
             ) : null}
-            {r.original.linked()
+            {r.original.stored() ? <Text testID="pdf-copy-status" style={small()}>{tr("使用知识库中的 PDF 副本")}</Text> : r.original.linked()
               ? <Button id="pdf-unlink" label={tr("取消关联")} press={() => void r.original.unlink()} disabled={r.original.busy()} />
               : <Button id="pdf-locate" label={tr("关联原件")} press={() => void r.original.open(true)} disabled={r.original.busy()} />}
-            <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : tr("关联后将在本机记住原件路径")}</Text>
+            {!r.original.stored() ? <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : tr("关联后将在本机记住原件路径")}</Text> : null}
           </View>
           {r.original.url() && r.original.span() ? (
             <View style={{ ...row, gap: 10 }}>

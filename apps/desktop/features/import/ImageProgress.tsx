@@ -23,7 +23,7 @@ export function ImageProgress(p:{images:Images}) {
   return <View style={{gap:10}}>
     {m.busy()?<View testID="image-progress" style={{gap:8}}>
       <View style={row}>
-        <Text style={{...hint(),flex:1}}>{tr("正在保存插图…")} {m.progress()?.total?
+        <Text style={{...hint(),flex:1}}>{m.info().pdf?tr("正在保存 PDF 副本…"):tr("正在保存插图…")} {m.progress()?.total?
           m.progress()!.done+" / "+m.progress()!.total+"  ·  "+percent()+"%":""}</Text>
         <Text style={hint()}>{((m.progress()?.bytes??0)/1048576).toFixed(1)} MiB</Text>
         {m.progress()?.failed?<Text style={{...hint(),color:palette().warning}}>{tr("失败 {0}",m.progress()!.failed)}</Text>:null}

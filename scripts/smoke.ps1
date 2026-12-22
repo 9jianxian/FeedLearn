@@ -90,6 +90,11 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
         $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         $restricted = $false
         try {
+            if ($CheckMinimize -and $scenario -eq 'fresh') {
+                $null = New-Item -ItemType Directory -Path $legacy
+                @{ 'feedlearn.desktop.v1' = '{"close":"tray"}' } | ConvertTo-Json -Compress |
+                    Set-Content -LiteralPath (Join-Path $legacy 'storage.json') -Encoding utf8NoBOM
+            }
             if ($scenario -eq 'migrated') {
                 $null = New-Item -ItemType Directory -Path $legacy
                 cargo run --quiet --locked -p feedlearn-core --example check_smoke -- $old --seed-legacy

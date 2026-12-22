@@ -41,6 +41,30 @@ pub(super) fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub(super) fn stored(
+    store: feedlearn_core::media::Store,
+    hash: String,
+    trail: String,
+    offset: i32,
+) -> Result<Render, String> {
+    let (first, last) = feedlearn_core::pdf::page_span(&trail).ok_or("缺少原始页码")?;
+    let page = first + usize::try_from(offset).map_err(|_| "缺少原始页码")?;
+    if page > last {
+        return Err("缺少原始页码".into());
+    }
+    std::thread::Builder::new()
+        .name("stored-pdf".into())
+        .spawn(move || {
+            let bytes = store
+                .read(&hash)
+                .map_err(|_| "PDF 副本缺失或损坏，请重新保存")?;
+            render(&bytes, (page - 1) as u32, None)
+                .map(|png| (png, None))
+                .map_err(|_| "无法显示原页".into())
+        })
+        .map_err(|_| "无法启动原页预览".into())
+}
+
 pub(super) fn start(
     bytes: Vec<u8>,
     link: Option<String>,

@@ -7,7 +7,7 @@ import { createTask } from "../task";
 
 type Rules = { pages: string; length: number; sentences: boolean };
 export type PdfReport = {
-  pages: number; grouped?: boolean; rules: Rules; warning: string; retained: number; contents?:number[];
+  pages: number; grouped?: boolean; lopdf?:boolean; rules: Rules; warning: string; retained: number; contents?:number[];
   chapters: [number, number, string][]; empty: number[]; failed: number[]; columns: number[] };
 type Result = { preview: Review | null; pdf: PdfReport };
 type Progress = { done: number; total: number };
@@ -21,6 +21,7 @@ export function createPdf(db: Notebook, guard: (action: () => void) => void,
   const pages = signal("");
   const length = signal("1100");
   const sentences = signal(true);
+  const lopdf = signal(false);
   const warning = signal("");
   const selected = computed(() => {
     const items = new Set<number>();
@@ -62,6 +63,7 @@ export function createPdf(db: Notebook, guard: (action: () => void) => void,
     warning.set("");
   }
   function reset(rules: Rules = { pages: "", length: 1100, sentences: true }) {
+    lopdf.set(rules===info()?.rules && !!info()?.lopdf);
     pages.set(rules.pages);
     length.set(String(rules.length));
     sentences.set(rules.sentences);
@@ -96,12 +98,12 @@ export function createPdf(db: Notebook, guard: (action: () => void) => void,
     const rules: Rules = { pages: pages().trim(), length: size, sentences: sentences() };
     progress.set({ done: 0, total: 0 });
     running();
-    task.run(() => read(db.configurePdf(JSON.stringify(rules))));
+    task.run(() => read(db.configurePdf(JSON.stringify(rules),lopdf())));
   }
   function clear() {
     task.cancel();
     info.set(null);
   }
-  return { start, clear, filename, progress, info, pages, length, sentences, selected,
+  return { start, clear, filename, progress, info, pages, length, sentences, selected, lopdf,
     warning, toggle, excludeSkipped, reset, apply };
 }

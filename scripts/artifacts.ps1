@@ -40,6 +40,7 @@ function Get-RunFileKind([string]$Group, [string]$Name) {
         $inside = $Matches[1]
         if ($inside -match '^(FeedLearn/)?(FeedLearn\.exe|dxcompiler\.(dll|LICENSE-(LLVM|MIT|MS)\.txt)|nsh/(app\.json|capabilities\.json|bundle\.nshc|icon\.ico|assets/icon\.svg))$') { return 'copy' }
         # Strictly the synthetic profiles and location written by smoke.ps1.
+        if ($inside -match '^fresh/roaming/io\.github\.9jianxian\.feedlearn\.test[0-9a-f]{32}/storage\.json$') { return 'fixture' }
         if ($inside -match '^(before-(migrated|selected)/(feedlearn\.db(-wal|-shm)?|\.feedlearn\.lock)|用户选择/library/\.feedlearn\.lock)$') { return 'fixture' }
         if ($inside -match '^(FeedLearn/)?FeedLearn-[0-9a-f]{16}\.local$' -or
             $inside -match '^((fresh|migrated|portable)/local/io\.github\.9jianxian\.feedlearn(\.test[0-9a-f]{32})?/library|migrated/roaming/io\.github\.9jianxian\.feedlearn(\.test[0-9a-f]{32})?|用户选择/library)/feedlearn\.db(-wal|-shm)?$') { return 'fixture' }

@@ -24,6 +24,7 @@ export function PdfProgress(p: { r: Reader }) {
 export function PdfSummary(p: { info: PdfReport }) {
   const info = p.info;
   const notes = [
+    info.lopdf ? tr("lopdf 原生") : "",
     info.rules.pages ? tr("选取第 {0} 页", info.rules.pages) : "",
     info.retained ? tr("保留范围外 ") + info.retained + tr(" 张旧卡") : "",
     info.contents?.length ? tr("已跳过目录页 {0}",info.contents.join(tr("、"))) : "",

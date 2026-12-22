@@ -77,15 +77,15 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
       {r.draft()?.pdf && !r.reviewDetail() ? <PdfSummary info={r.draft()!.pdf!} /> : null}
       {r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() && /\.(md|markdown)$/i.test(r.draft()?.name ?? "") ?
         <HeadingLevel markdownLevel={r.folder.markdownLevel} selectLevel={r.folder.selectLevel}/> : null}
-      {r.imports.info().count && r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() ? (
+      {(r.imports.info().count || r.imports.info().pdf) && r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() ? (
         <View style={{gap:6}}>
           <View style={{...row, gap:8, flexWrap:"wrap"}}>
             <Text style={small()}>{tr("插图 {0}",r.imports.info().count)}</Text>
             <Button id="image-link" label={tr("关联原件")} primary={!r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(false)} />
-            <Button id="image-copy" label={tr("保存插图副本")} primary={r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(true)} />
+            <Button id="image-copy" label={r.draft()?.pdf?tr("保存 PDF 副本")+" · "+((r.imports.info().size??0)/1048576).toFixed(1)+" MiB":tr("保存插图副本")} primary={r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(true)} />
             {r.imports.copy() && r.imports.info().hosts?.length ? <Button id="image-remote" label={r.imports.network() ? tr("允许联网下载") : tr("仅本地和缓存")} primary={r.imports.network()} disabled={r.imports.busy()} press={() => r.imports.change(true,!r.imports.network())} /> : null}
           </View>
-          <Text style={{...small(),numberOfLines:2}}>{r.imports.copy() ? (r.draft()?.pdf ? tr("图片随库保存，查看原页仍需 PDF。") : tr("保存时选择笔记所在目录。网络来源需单独授权。")) : tr("按需读取，移走原件后可能无法显示图片。")}{(r.imports.info().hosts ?? []).join(", ")}</Text>
+          <Text style={{...small(),numberOfLines:2}}>{r.imports.copy() ? (r.draft()?.pdf ? tr("保存完整 PDF，插图和原页从副本读取。仅选部分页也会保存整个文件。") : tr("保存时选择笔记所在目录。网络来源需单独授权。")) : tr("按需读取，移走原件后可能无法显示图片。")}{(r.imports.info().hosts ?? []).join(", ")}</Text>
           {r.imports.error() ? <Text style={{...small(),color:palette().warning}}>{r.imports.error()}</Text> : null}
         </View>
       ) : null}

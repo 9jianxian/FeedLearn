@@ -765,7 +765,7 @@ test("printed contents skip the page and bookmark until fixed mode is selected",
   expect(app.texts().some(t => t.includes("已跳过目录页"))).toBe(false);
 });
 
-test("multiple PDF workers can save repeated pictures in a new library", async () => {
+test("a full PDF copy covers repeated pictures in a new library", async () => {
   const app = await open("./App.tsx", {width:1120, height:800});
   const data = samplePdf(Array.from({length:12}, () => "q 540 0 0 710 30 40 cm /Fig Do Q"));
   app.onPick(() => [{name:"Repeated.pdf",data}]);
@@ -791,7 +791,11 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.waitFor("id:picture-0");
   await app.press("id:detail");
   await app.waitFor("id:zoom-0");
-  expect(app.shows("id:pdf-locate")).toBe(true);
+  expect(app.shows("id:pdf-copy-status")).toBe(true);
+  expect(app.shows("id:pdf-locate")).toBe(false);
+  await app.press("id:pdf-original");
+  await app.waitFor("id:pdf-image");
+  await app.press("id:pdf-text");
   await app.press("id:close");
   await app.press("id:notes");
   await app.waitFor("id:note-images-0");
@@ -801,8 +805,38 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.waitFor("确认改用原件");
   await app.press("id:images-link");
   await app.waitFor("已保存 0 / 1 张");
+  await app.press("id:images-back");
+  await app.press("id:close");
+  await app.press("id:detail");
+  await app.waitFor("id:pdf-locate");
+  expect(app.shows("id:pdf-locate")).toBe(true);
+  await app.press("id:close");
+  await app.press("id:notes");
+  await app.waitFor("id:note-images-0");
+  await app.press("id:note-images-0");
   await app.press("id:images-copy");
   await app.waitFor("已保存 1 / 1 张");
+});
+
+test("lopdf preview and offline pages work even without figures",async()=>{
+  const app=await open("./App.tsx",{width:1120,height:800});
+  const data=samplePdf(["BT /F 12 Tf 30 700 Td (Only text) Tj ET"]);
+  app.onPick(()=>[{name:"NoFigures.pdf",data}]);
+  await app.press("id:import");
+  await app.waitFor("id:pdf-options");
+  await app.press("id:pdf-options");
+  await app.waitFor("id:pdf-lopdf");
+  await app.press("id:pdf-lopdf");
+  await app.press("id:pdf-apply");
+  await app.waitFor("id:pdf-card-0");
+  expect(app.texts().some(t=>t.includes("lopdf 原生"))).toBe(true);
+  await app.press("id:image-copy");
+  await app.press("id:save");
+  await app.waitFor("Only text");
+  await app.press("id:detail");
+  await app.waitFor("id:pdf-copy-status");
+  await app.press("id:pdf-original");
+  await app.waitFor("id:pdf-image");
 });
 
 test("PDF link preferences are isolated and forget removed files", async () => {

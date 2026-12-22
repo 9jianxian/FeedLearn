@@ -22,6 +22,12 @@ export function PdfOptions(p: { r: ReturnType<typeof createReader> }) {
         {f.filename() + tr("   /   共 ") + info.pages + tr(" 页")}
       </Text>
       <View style={row}>
+        <Text style={{ color: palette().ink, width:68 }}>{tr("文字解析")}</Text>
+        <Button id="pdf-layout" label={tr("原有排版")} primary={!f.lopdf()} press={()=>f.lopdf.set(false)}/>
+        <Button id="pdf-lopdf" label={tr("lopdf 原生")} primary={f.lopdf()} press={()=>f.lopdf.set(true)}/>
+        <Text style={{...hint(),flex:1}}>{f.lopdf()?tr("按绘制顺序提取文字，仅本次导入生效。"):tr("按位置还原段落、列表与表格。")}</Text>
+      </View>
+      <View style={row}>
         <Text style={{ color: palette().ink, width: 68 }}>{tr("导入页码")}</Text>
         <Input testID="pdf-range" value={f.pages()} placeholder={tr("留空导入全部，例 1-5,8,12-20")}
           onChange={e => { f.pages.set(e.value); f.warning.set(""); }} style={{ ...field(), flex: 1 }} />

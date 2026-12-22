@@ -1,7 +1,7 @@
 use super::{page, pdf::Session, pictures::metadata};
 use feedlearn_core::{
     Library,
-    media::{Figure, Plan, Store, digest},
+    media::{Figure, PDF_ORIGINAL, Plan, Store, digest},
     pictures,
 };
 use serde_json::{Value, json};
@@ -83,6 +83,7 @@ pub(super) struct Import {
     progress: Arc<Progress>,
     staged: Option<tempfile::TempDir>,
     sources: BTreeSet<String>,
+    pdf: bool,
     cancel: Arc<AtomicBool>,
     worker: Option<Batch>,
 }
@@ -111,7 +112,8 @@ impl Import {
                     .map(str::to_owned)
             })
             .collect();
-        let info = json!({"count":self.sources.len(),"hosts":hosts,"saved":note.saved.len(),"save":db.saves_images(&note.name).map_err(|e|e.to_string())?});
+        self.pdf = note.name.to_ascii_lowercase().ends_with(".pdf");
+        let info = json!({"pdf":self.pdf,"original":!note.originals.is_empty(),"count":self.sources.len(),"hosts":hosts,"saved":note.saved.len(),"save":db.saves_images(&note.name).map_err(|e|e.to_string())?});
         self.managed = Some(note);
         Ok(info)
     }
@@ -119,6 +121,7 @@ impl Import {
         *self = Self::default();
         let name_lower = name.to_ascii_lowercase();
         if name_lower.ends_with(".pdf") {
+            self.pdf = true;
             for pic in &pdf.regions {
                 let src = format!("pdf:{}:{}:{}", pdf.fingerprint, pic.page, json!(pic.rect));
                 self.sources.insert(src.clone());
@@ -149,10 +152,13 @@ impl Import {
             })
             .collect();
         Ok(
-            json!({"count":self.sources.len(),"hosts":hosts,"save":db.saves_images(name).map_err(|e|e.to_string())?}),
+            json!({"pdf":self.pdf,"size":pdf.bytes.len(),"count":self.sources.len(),"hosts":hosts,"save":db.saves_images(name).map_err(|e|e.to_string())?}),
         )
     }
     pub fn start(&mut self, db: &Library, pdf: &Session, remote: bool) -> Result<(), String> {
+        if self.pdf {
+            return self.stage_pdf(db, pdf);
+        }
         let folder = self
             .managed
             .as_ref()
@@ -161,9 +167,88 @@ impl Import {
             .transpose()
             .map_err(|e| e.to_string())?
             .flatten();
-        let bytes = self.original.take().unwrap_or_else(|| pdf.bytes.clone());
-        self.spawn(db, bytes, folder, remote, None)
+        self.spawn(db, folder, remote, None)
     }
+
+    fn stage_pdf(&mut self, db: &Library, pdf: &Session) -> Result<(), String> {
+        if self.worker.is_some() {
+            return Err("图片正在保存".into());
+        }
+        let store = db.store().map_err(|e| e.to_string())?;
+        let mut expected = BTreeSet::new();
+        let mut checks = Vec::new();
+        let bytes = if let Some(note) = &self.managed {
+            for (id, keys) in &note.entries {
+                if let Some(hash) = note.originals.get(id) {
+                    expected.insert(hash.clone());
+                } else if keys.is_empty() {
+                    checks.push(db.pdf_card(*id).map_err(|e| e.to_string())?);
+                }
+                for key in keys {
+                    expected.insert(crop(key).ok_or("插图信息无效")?.0.to_owned());
+                }
+            }
+            self.original.take().ok_or("请重新选择 PDF")?
+        } else {
+            expected.insert(pdf.fingerprint.clone());
+            pdf.bytes.clone()
+        };
+        self.staged = None;
+        self.progress = Default::default();
+        self.progress.total.store(1, Ordering::Relaxed);
+        let progress = self.progress.clone();
+        let cancel = self.cancel.clone();
+        self.worker = Some(
+            std::thread::Builder::new()
+                .name("pdf-copy".into())
+                .stack_size(8 * 1024 * 1024)
+                .spawn(move || {
+                    const MISMATCH: &str = "原件版本不符，请重新关联或更新笔记";
+                    if !bytes.starts_with(b"%PDF-") || bytes.len() > feedlearn_pdf::MAX_BYTES {
+                        return Err(MISMATCH.into());
+                    }
+                    let hash = digest(&bytes);
+                    if expected.iter().any(|v| *v != hash) {
+                        return Err(MISMATCH.into());
+                    }
+                    if !checks.is_empty() {
+                        let source = feedlearn_pdf::Source::load(&bytes)?;
+                        for (trail, body) in checks {
+                            if cancel.load(Ordering::Relaxed) {
+                                return Ok(None);
+                            }
+                            let (a, b) = feedlearn_core::pdf::page_span(&trail).ok_or(MISMATCH)?;
+                            if !source.contains_span(a, b, &body) {
+                                return Err(MISMATCH.into());
+                            }
+                        }
+                    }
+                    if cancel.load(Ordering::Relaxed) {
+                        return Ok(None);
+                    }
+                    let temp = tempfile::Builder::new()
+                        .prefix(".pictures-")
+                        .tempdir_in(&store.0)
+                        .map_err(|e| e.to_string())?;
+                    if store.read(&hash).is_err() {
+                        Store(temp.path().to_owned())
+                            .save(&bytes)
+                            .map_err(|e| e.to_string())?;
+                        progress.bytes.store(bytes.len(), Ordering::Relaxed);
+                    }
+                    progress.done.store(1, Ordering::Relaxed);
+                    Ok(Some(Finished {
+                        temp,
+                        copies: HashMap::from([(PDF_ORIGINAL.into(), hash)]),
+                        folders: HashMap::new(),
+                        failures: vec![],
+                    }))
+                })
+                .map_err(|e| e.to_string())?,
+        );
+        Ok(())
+    }
+
     pub fn start_folder(
         &mut self,
         db: &Library,
@@ -171,18 +256,11 @@ impl Import {
         indices: Vec<usize>,
     ) -> Result<(), String> {
         *self = Self::default();
-        self.spawn(
-            db,
-            Default::default(),
-            None,
-            false,
-            Some((scan.clone(), indices)),
-        )
+        self.spawn(db, None, false, Some((scan.clone(), indices)))
     }
     fn spawn(
         &mut self,
         db: &Library,
-        bytes: Arc<Vec<u8>>,
         folder: Option<(std::path::PathBuf, std::path::PathBuf)>,
         remote: bool,
         scan: Option<(feedlearn_core::FolderScan, Vec<usize>)>,
@@ -233,16 +311,7 @@ impl Import {
                         }));
                     }
                     progress.total.store(jobs.len(), Ordering::Relaxed);
-                    let pdf = jobs.iter().any(|j| j.src.starts_with("pdf:"));
-                    if pdf {
-                        let hash = digest(&bytes);
-                        if jobs
-                            .iter()
-                            .any(|j| crop(&j.src).is_none_or(|v| v.0 != hash))
-                        {
-                            return Err("原件版本不符，请重新关联或更新笔记".into());
-                        }
-                    } else if root.is_none()
+                    if root.is_none()
                         && jobs.iter().any(|j| {
                             !existing.contains_key(&j.src)
                                 && feedlearn_core::feeds::feed_url(&j.src).is_err()
@@ -264,7 +333,7 @@ impl Import {
                     let next = AtomicUsize::new(0);
                     let results = std::sync::Mutex::new(Vec::new());
                     let reserved = AtomicUsize::new(0);
-                    let work = |render: &dyn Fn(&str) -> Result<Vec<u8>, &'static str>| {
+                    let work = || {
                         while !cancel.load(Ordering::Relaxed) {
                             let index = next.fetch_add(1, Ordering::Relaxed);
                             let Some(job) = jobs.get(index) else { break };
@@ -275,9 +344,7 @@ impl Import {
                                 {
                                     return Ok(key.clone());
                                 }
-                                let data = if pdf {
-                                    render(src)?
-                                } else if feedlearn_core::feeds::feed_url(src).is_ok() {
+                                let data = if feedlearn_core::feeds::feed_url(src).is_ok() {
                                     if let Some(data) = store.cached(src) {
                                         data
                                     } else if remote {
@@ -320,41 +387,19 @@ impl Import {
                             progress.done.fetch_add(1, Ordering::Relaxed);
                         }
                     };
-                    // Each Windows PDF worker owns a separate WinRT apartment and document.
-                    // Bound the duplicate PDF streams as well as the in-flight image bytes.
-                    let workers = jobs.len().min(if pdf {
-                        if bytes.len() > 64 * 1024 * 1024 { 1 } else { 2 }
-                    } else {
-                        4
-                    });
+                    let workers = jobs.len().min(4);
                     std::thread::scope(|scope| -> Result<(), String> {
                         let mut threads = Vec::new();
                         for _ in 0..workers {
                             threads.push(
                                 std::thread::Builder::new()
                                     .name("picture-worker".into())
-                                    .spawn_scoped(scope, || {
-                                        #[cfg(windows)]
-                                        if pdf {
-                                            return page::render_many(&bytes, |doc| {
-                                                work(&|src| {
-                                                    let (_, page, rect) =
-                                                        crop(src).ok_or("render")?;
-                                                    page::render_page(doc, page, Some(rect))
-                                                        .map_err(|_| "render")
-                                                });
-                                                Ok(())
-                                            })
-                                            .map_err(|_| "无法呈现 PDF 插图");
-                                        }
-                                        work(&|_| Err("render"));
-                                        Ok(())
-                                    })
+                                    .spawn_scoped(scope, work)
                                     .map_err(|e| e.to_string())?,
                             );
                         }
                         for thread in threads {
-                            thread.join().map_err(|_| "图片任务中断")??;
+                            thread.join().map_err(|_| "图片任务中断")?;
                         }
                         Ok(())
                     })?;

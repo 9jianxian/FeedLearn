@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const MAX_BYTES: usize = 128 * 1024 * 1024;
+pub const MAX_BYTES: usize = feedlearn_core::media::PDF_LIMIT;
 const STREAM_LIMIT: usize = 8 * 1024 * 1024;
 const TEXT_LIMIT: usize = MAX_TEXT;
 const BAD: &str = "无法读取 PDF，请检查文件是否完整";
@@ -137,7 +137,7 @@ impl Source {
                 .any(|layout| {
                     text::page(&self.doc, *id, &AtomicBool::new(false), layout)
                         .is_ok_and(|(text, _)| text.contains(body))
-                })
+                }) || self.lopdf_text(page).is_ok_and(|text| text.contains(body))
             })
     }
 
@@ -151,16 +151,32 @@ impl Source {
         }
         [Layout::Reading, Layout::Spaced, Layout::Compact]
             .into_iter()
-            .any(|layout| self.matches_span(first, last, body, layout))
+            .any(|layout| self.matches_span(first, last, body, Some(layout)))
+            || self.matches_span(first, last, body, None)
     }
 
-    fn matches_span(&self, first: usize, last: usize, body: &str, layout: Layout) -> bool {
+    fn lopdf_text(&self, number: usize) -> Result<String, ()> {
+        let raw = self
+            .doc
+            .extract_text_with_limit(&[number as u32], STREAM_LIMIT)
+            .map_err(|_| ())?;
+        if raw.len() > TEXT_LIMIT || raw.contains('\0') {
+            return Err(());
+        }
+        Ok(raw.trim().to_owned())
+    }
+
+    fn matches_span(&self, first: usize, last: usize, body: &str, layout: Option<Layout>) -> bool {
         let mut joined = String::new();
         let mut first_end = 0;
         let mut last_start = 0;
         let cancel = AtomicBool::new(false);
-        for id in &self.ids[first - 1..last] {
-            let Ok((part, _)) = text::page(&self.doc, *id, &cancel, layout) else {
+        for (n, id) in self.ids[first - 1..last].iter().enumerate() {
+            let res = match layout {
+                Some(l) => text::page(&self.doc, *id, &cancel, l).map(|v| v.0),
+                None => self.lopdf_text(first + n),
+            };
+            let Ok(part) = res else {
                 return false;
             };
             if part.is_empty() || joined.len() + part.len() > TEXT_LIMIT + MAX_PAGES {
@@ -182,6 +198,16 @@ impl Source {
     pub fn extract(
         &self,
         rules: &PdfRules,
+        cancel: &AtomicBool,
+        report: impl FnMut(usize, usize),
+    ) -> Result<Extraction, &'static str> {
+        self.extract_using(rules, false, cancel, report)
+    }
+
+    pub fn extract_using(
+        &self,
+        rules: &PdfRules,
+        use_lopdf: bool,
         cancel: &AtomicBool,
         mut report: impl FnMut(usize, usize),
     ) -> Result<Extraction, &'static str> {
@@ -228,7 +254,25 @@ impl Source {
             check()?;
             let id = self.ids[number - 1];
             let mut images = vec![];
-            match text::inspect(&self.doc, id, cancel, Layout::Reading, Some(&mut images)) {
+            let layout = text::inspect(&self.doc, id, cancel, Layout::Reading, Some(&mut images));
+            let result_page = if use_lopdf {
+                // lopdf decodes text in content-stream order. Keep geometry only
+                // for locating figures, never reuse byte offsets in different text.
+                self.lopdf_text(number).and_then(|body| {
+                    if body.is_empty() && !layout.as_ref().is_ok_and(|v| v.0.is_empty()) {
+                        return Err(());
+                    }
+                    let len = layout.as_ref().map_or(0, |v| v.0.len());
+                    for (at, _) in &mut images {
+                        *at = at.saturating_mul(body.len()).checked_div(len).unwrap_or(0);
+                        *at = body.floor_char_boundary((*at).min(body.len()));
+                    }
+                    Ok((body, false))
+                })
+            } else {
+                layout
+            };
+            match result_page {
                 Ok((body, _)) if body.is_empty() && images.is_empty() => result.empty.push(number),
                 Ok((body, _))
                     if rules.sentences

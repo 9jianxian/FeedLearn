@@ -47,6 +47,74 @@ fn parse(pages: &[&str]) -> Extraction {
 }
 
 #[test]
+fn library_snapshot_deduplicates_text_and_figure_pages_and_travels_with_backup() {
+    use feedlearn_core::media::{PDF_ORIGINAL, Plan};
+    let root = tempfile::tempdir().unwrap();
+    let mut db = Library::open_profile(root.path(), &root.path().join("legacy")).unwrap();
+    let mut bytes = pdf(&[FIRST, "q 540 0 0 710 30 40 cm /Pic Do Q"]);
+    // Valid trailing whitespace, beyond the separate 8 MiB picture limit.
+    bytes.resize(feedlearn_core::pictures::MAX_BYTES + 1, b' ');
+    let data = extract(&bytes, &AtomicBool::new(false), |_, _| {}).unwrap();
+    db.preview_pdf_range(NAME, data.sections, false, PdfRules::default())
+        .unwrap();
+    let store = db.store().unwrap();
+    let hash = store.save(&bytes).unwrap();
+    let plan = Plan {
+        save: true,
+        configured: true,
+        copies: std::collections::HashMap::from([(PDF_ORIGINAL.to_owned(), hash.clone())]),
+        ..Default::default()
+    };
+    db.import_media(NAME, "", 0, &[], &[], &plan).unwrap();
+    let cards = db.shelf().unwrap().cards;
+    let note = db
+        .notes()
+        .unwrap()
+        .into_iter()
+        .find(|n| n.name == NAME)
+        .unwrap();
+    let before = db.note_images(note.id).unwrap();
+    assert_eq!(before.originals.len(), 2);
+    assert_eq!(store.usage().unwrap()[0], bytes.len() as u64);
+    let backup = root.path().join("backup");
+    db.complete_backup(&backup).unwrap();
+    let reopened = Library::open_selected(&backup).unwrap();
+    for card in cards.iter().filter(|c| c.name == NAME) {
+        assert_eq!(
+            reopened.copied(card.id, PDF_ORIGINAL).unwrap().as_ref(),
+            Some(&hash)
+        );
+    }
+    db.switch_note_images(&before, false, &Default::default())
+        .unwrap();
+    db.collect_assets().unwrap();
+    assert!(db.assets().unwrap().is_empty());
+    assert_eq!(reopened.store().unwrap().read(&hash).unwrap(), bytes);
+}
+
+#[test]
+fn lopdf_preserves_stream_order_and_can_switch_back_to_reading_order() {
+    let data = pdf(&["BT /F 12 Tf 40 300 Td (Lower) Tj ET BT /F 12 Tf 40 700 Td (Upper) Tj ET"]);
+    let doc = Source::load(&data).unwrap();
+    let run = |native| {
+        doc.extract_using(
+            &PdfRules::default(),
+            native,
+            &AtomicBool::new(false),
+            |_, _| {},
+        )
+        .unwrap()
+        .sections[0]
+            .body
+            .clone()
+    };
+    let native = run(true);
+    assert!(native.starts_with("Lower"));
+    assert!(run(false).starts_with("Upper"));
+    assert!(doc.contains(1, &native));
+}
+
+#[test]
 fn painted_regions_follow_text_and_keep_image_only_pages() {
     let result = parse(&[
         "BT /F 12 Tf 40 700 Td (Before) Tj ET q 200 0 0 100 30 500 cm /Pic Do Q BT /F 12 Tf 40 450 Td (After) Tj ET",

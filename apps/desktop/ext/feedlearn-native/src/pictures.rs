@@ -68,6 +68,12 @@ impl Pictures {
         let is_pdf = super::media::crop(&src).is_some();
         let store = db.store().ok();
         let saved = db.copied(id, &src).map_err(|e| e.to_string())?;
+        let original = if is_pdf {
+            db.copied(id, feedlearn_core::media::PDF_ORIGINAL)
+                .map_err(|e| e.to_string())?
+        } else {
+            None
+        };
         self.current = Some((id, src.clone()));
         self.last.clear();
         if !is_pdf && !remote && !local {
@@ -90,6 +96,19 @@ impl Pictures {
             std::thread::Builder::new()
                 .name("note-image".into())
                 .spawn(move || {
+                    if let Some(hash) = original {
+                        let (_, page, rect) = super::media::crop(&src)
+                            .filter(|c| c.0 == hash)
+                            .ok_or("原件版本不符，请重新关联或更新笔记")?;
+                        let bytes = store
+                            .as_ref()
+                            .ok_or(LOCAL)?
+                            .read(&hash)
+                            .map_err(|_| "PDF 副本缺失或损坏，请重新保存")?;
+                        let image = super::page::render(&bytes, page, Some(rect))
+                            .map_err(|_| "无法显示插图，请查看原页")?;
+                        return Ok((image, None));
+                    }
                     if !choose
                         && let (Some(store), Some(hash)) = (&store, &saved)
                         && let Ok(data) = store.read(hash)

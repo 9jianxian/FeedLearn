@@ -185,7 +185,7 @@ impl Notebook {
                 Win32::{
                     Foundation::{HWND, LPARAM},
                     UI::{
-                        Shell::{NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect},
+                        Shell::{NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
                         WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId},
                     },
                 },
@@ -198,15 +198,15 @@ impl Notebook {
                     GetWindowThreadProcessId(hwnd, Some(&mut pid));
                 }
                 if pid == std::process::id() {
-                    let icon = NOTIFYICONIDENTIFIER {
-                        cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
+                    // A no-field update checks registration even in the overflow
+                    // flyout, where querying a screen rectangle can fail.
+                    let icon = NOTIFYICONDATAW {
+                        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
                         hWnd: hwnd,
                         uID: 1,
                         ..Default::default()
                     };
-                    if unsafe { Shell_NotifyIconGetRect(&icon) }
-                        .is_ok_and(|rect| rect.right > rect.left && rect.bottom > rect.top)
-                    {
+                    if unsafe { Shell_NotifyIconW(NIM_MODIFY, &icon) }.as_bool() {
                         // EnumWindows calls synchronously while found is live.
                         unsafe {
                             *(param.0 as *mut bool) = true;
@@ -426,7 +426,13 @@ impl Notebook {
             let mut blocks = json!(db.media_blocks(id.into())?);
             for b in blocks.as_array_mut().unwrap() {
                 if let Some(src) = b["src"].as_str().map(str::to_owned) {
-                    b["saved"] = json!(db.copied(id.into(), &src)?.is_some());
+                    b["saved"] = json!(
+                        db.copied(id.into(), &src)?.is_some()
+                            || (media::crop(&src).is_some()
+                                && db
+                                    .copied(id.into(), feedlearn_core::media::PDF_ORIGINAL)?
+                                    .is_some())
+                    );
                     b["cached"] = json!(
                         b["host"].is_string() && store.as_ref().is_some_and(|s| s.has_cache(&src))
                     );
@@ -607,6 +613,30 @@ impl Notebook {
     /// Validate a manually chosen replacement image before displaying it.
     pub fn inspect_picture(&self, bytes: Vec<u8>) -> String {
         reply(pictures::metadata(&bytes))
+    }
+
+    /// Check whether the active card references an immutable library PDF.
+    pub fn has_pdf_copy(&self, id: i32) -> bool {
+        self.db.as_ref().is_ok_and(|db| {
+            db.copied(id.into(), feedlearn_core::media::PDF_ORIGINAL)
+                .is_ok_and(|v| v.is_some())
+        })
+    }
+
+    /// Read the library snapshot on a worker without sending PDF bytes to the UI.
+    pub fn stored_page(&mut self, id: i32, offset: i32) -> String {
+        self.cancel_page();
+        reply((|| -> Result<(), String> {
+            let db = self.db.as_ref().map_err(Clone::clone)?;
+            let (trail, _) = db.pdf_card(id.into()).map_err(|e| e.to_string())?;
+            let hash = db
+                .copied(id.into(), feedlearn_core::media::PDF_ORIGINAL)
+                .map_err(|e| e.to_string())?
+                .ok_or("未找到 PDF 副本")?;
+            let store = db.store().map_err(|e| e.to_string())?;
+            self.page = Some(page::stored(store, hash, trail, offset)?);
+            Ok(())
+        })())
     }
 
     /// Verify a source PDF against the selected card and render its original page.
@@ -834,10 +864,10 @@ impl Notebook {
     }
 
     /// Rebuild a preview with new page and splitting options.
-    pub fn configure_pdf(&mut self, rules: String) -> String {
+    pub fn configure_pdf(&mut self, rules: String, lopdf: bool) -> String {
         reply((|| -> Result<(), String> {
             let options = serde_json::from_str(&rules).map_err(|_| "切分设置无效")?;
-            self.pdf.configure(options)?;
+            self.pdf.configure(options, lopdf)?;
             if let Ok(db) = &self.db {
                 db.discard_preview()
             }

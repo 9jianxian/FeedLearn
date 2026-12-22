@@ -7,6 +7,10 @@ use super::{
 };
 use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
+/// Reserved source for a full PDF. Each selected card references the same
+/// content-addressed asset, including cards without any figures.
+pub const PDF_ORIGINAL: &str = "pdf:original";
+pub const PDF_LIMIT: usize = 128 * 1024 * 1024;
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -28,6 +32,7 @@ pub struct NoteImages {
     pub name: String,
     pub entries: Vec<(i64, Vec<String>)>,
     pub saved: HashMap<String, String>,
+    pub originals: HashMap<i64, String>,
 }
 
 #[derive(Default)]
@@ -109,7 +114,11 @@ impl Plan {
             idx += 1;
             let keys = if rules.is_some() {
                 replace_figures(tx, id, figures)?;
-                figures.iter().map(|v| v.src.clone()).collect()
+                if self.save && self.copies.contains_key(PDF_ORIGINAL) {
+                    vec![PDF_ORIGINAL.to_owned()]
+                } else {
+                    figures.iter().map(|v| v.src.clone()).collect()
+                }
             } else {
                 sources(&part.body)
             };
@@ -159,8 +168,13 @@ impl Library {
             .prepare("SELECT id FROM card WHERE document_id=? AND archived=0 ORDER BY position")?;
         let mut entries = Vec::new();
         let mut saved = HashMap::new();
+        let pdf = name.to_ascii_lowercase().ends_with(".pdf");
+        let mut originals = HashMap::new();
         for id in stmt.query_map([doc], |r| r.get::<_, i64>(0))? {
             let id = id?;
+            if pdf && let Some(key) = self.copied(id, PDF_ORIGINAL)? {
+                originals.insert(id, key);
+            }
             let mut keys = Vec::new();
             for block in self.media_blocks(id)? {
                 if let Block::Picture {
@@ -168,13 +182,13 @@ impl Library {
                 } = block
                     && (local || host.is_some() || src.starts_with("pdf:"))
                 {
-                    if let Some(hash) = self.copied(id, &src)? {
+                    if let Some(hash) = originals.get(&id).cloned().or(self.copied(id, &src)?) {
                         saved.insert(src.clone(), hash);
                     }
                     keys.push(src);
                 }
             }
-            if !keys.is_empty() {
+            if pdf || !keys.is_empty() {
                 entries.push((id, keys));
             }
         }
@@ -184,6 +198,7 @@ impl Library {
             name,
             entries,
             saved,
+            originals,
         })
     }
 
@@ -200,13 +215,22 @@ impl Library {
         if self.note_images(before.doc)? != *before {
             return Err(Error::Stale);
         }
+        let pdf = before.name.to_ascii_lowercase().ends_with(".pdf");
+        let marker = [PDF_ORIGINAL.to_owned()];
         if save {
             let store = self.store()?;
             let mut verified = HashSet::new();
-            for src in before.entries.iter().flat_map(|(_, keys)| keys) {
-                let key = copies.get(src).ok_or(Error::Incomplete)?;
-                if verified.insert(key) {
-                    store.read(key)?;
+            if pdf {
+                let key = copies.get(PDF_ORIGINAL).ok_or(Error::Incomplete)?;
+                if !store.read(key)?.starts_with(b"%PDF-") {
+                    return Err(Error::Incomplete);
+                }
+            } else {
+                for src in before.entries.iter().flat_map(|(_, keys)| keys) {
+                    let key = copies.get(src).ok_or(Error::Incomplete)?;
+                    if verified.insert(key) {
+                        store.read(key)?;
+                    }
                 }
             }
             tx.execute("INSERT OR IGNORE INTO picture_mode VALUES(?)", [before.doc])?;
@@ -214,7 +238,7 @@ impl Library {
             tx.execute("DELETE FROM picture_mode WHERE document_id=?", [before.doc])?;
         }
         for (id, keys) in &before.entries {
-            update_copies(&tx, *id, keys, save, copies)?;
+            update_copies(&tx, *id, if pdf { &marker } else { keys }, save, copies)?;
         }
         tx.commit()?;
         Ok(())
@@ -448,7 +472,12 @@ impl Store {
         Ok(path)
     }
     fn write(&self, folder: &str, key: &str, bytes: &[u8]) -> Result<()> {
-        if bytes.is_empty() || bytes.len() > pictures::MAX_BYTES {
+        let limit = if folder == "assets" && bytes.starts_with(b"%PDF-") {
+            PDF_LIMIT
+        } else {
+            pictures::MAX_BYTES
+        };
+        if bytes.is_empty() || bytes.len() > limit {
             return Err(Error::InvalidFile);
         }
         let file = self.path(folder, key, true)?;
@@ -476,8 +505,10 @@ impl Store {
         Ok(key)
     }
     pub fn read(&self, key: &str) -> Result<Vec<u8>> {
-        let bytes = read_file(&self.path("assets", key, false)?)?;
-        if digest(&bytes) != key {
+        let bytes = read_file(&self.path("assets", key, false)?, PDF_LIMIT)?;
+        if (bytes.len() > pictures::MAX_BYTES && !bytes.starts_with(b"%PDF-"))
+            || digest(&bytes) != key
+        {
             return Err(Error::Incomplete);
         }
         Ok(bytes)
@@ -491,7 +522,7 @@ impl Store {
     }
     pub fn cached(&self, src: &str) -> Option<Vec<u8>> {
         let path = self.path("cache", &digest(src.as_bytes()), false).ok()?;
-        let data = read_file(&path).ok()?;
+        let data = read_file(&path, pictures::MAX_BYTES).ok()?;
         if let Ok(f) = fs::File::options().write(true).open(&path) {
             let _ = f.set_modified(std::time::SystemTime::now());
         }
@@ -536,12 +567,12 @@ impl Store {
         Ok(())
     }
 }
-fn read_file(path: &Path) -> Result<Vec<u8>> {
+fn read_file(path: &Path, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     fs::File::open(path)?
-        .take(pictures::MAX_BYTES as u64 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut bytes)?;
-    if bytes.is_empty() || bytes.len() > pictures::MAX_BYTES {
+    if bytes.is_empty() || bytes.len() > limit {
         return Err(Error::Incomplete);
     }
     Ok(bytes)

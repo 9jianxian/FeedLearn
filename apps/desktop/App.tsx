@@ -453,7 +453,7 @@ mount(() => {
   if (windows) {
     Application.setQuitMode("lastWindowClosed");
     const register = () => Tray.set({
-      icon: logo,
+      // Use the embedded color ICO. NSH tints SVG tray templates monochrome.
       tooltip: tr("FeedLearn · 点击打开阅读器"),
       onClick: showReader,
       menu: [

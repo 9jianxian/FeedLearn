@@ -21,7 +21,7 @@ pub fn fetch(req: &Request) -> Result<Response, String> {
     exchange(&agent(), url.as_str(), req)
 }
 
-/// A single, user-requested image. No redirects, credentials, cookies or referrer.
+/// A single user-requested image. Every hop gets a fresh, credential-free GET.
 pub fn picture(src: &str) -> Result<Vec<u8>, String> {
     let url = feed_url(src).map_err(|_| "仅支持无凭据的 HTTPS 图片")?;
     use ureq::unversioned::transport::DefaultConnector;
@@ -48,11 +48,41 @@ impl Resolver for PublicResolver {
         timeout: ureq::unversioned::transport::NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let addresses = DefaultResolver::default().resolve(uri, config, timeout)?;
-        if addresses.iter().any(|a| !public(a.ip().to_canonical())) {
+        if addresses.iter().any(|a| {
+            let ip = a.ip().to_canonical();
+            !public(ip) && !virtual_dns_route(uri, ip)
+        }) {
             return Err(ureq::Error::HostNotFound);
         }
         Ok(addresses)
     }
+}
+// Fake-IP TUNs map DNS names to benchmark addresses. Only accept that mapping
+// when the OS selects a source on the virtual network. No UDP packet is sent.
+fn virtual_dns_route(uri: &ureq::http::Uri, ip: std::net::IpAddr) -> bool {
+    use std::net::{IpAddr, SocketAddr, UdpSocket};
+    let IpAddr::V4(dest) = ip else { return false };
+    let [198, second @ (18 | 19), _, _] = dest.octets() else {
+        return false;
+    };
+    let Some(host) = uri.host() else { return false };
+    if uri.scheme_str() != Some("https")
+        || uri.port_u16().unwrap_or(443) != 443
+        || !host.contains('.')
+        || host.parse::<IpAddr>().is_ok()
+        || host.ends_with(".local")
+    {
+        return false;
+    }
+    UdpSocket::bind("0.0.0.0:0")
+        .and_then(|socket| {
+            socket.connect(SocketAddr::new(ip, 443))?;
+            socket.local_addr()
+        })
+        .is_ok_and(|local| {
+            local.ip() != ip
+                && matches!(local.ip(),IpAddr::V4(src) if src.octets()[..2]==[198, second])
+        })
 }
 fn public(ip: std::net::IpAddr) -> bool {
     use std::net::IpAddr::*;
@@ -74,20 +104,55 @@ fn public(ip: std::net::IpAddr) -> bool {
     }
 }
 fn picture_request(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
-    let mut response = agent
-        .get(url)
-        .header("Accept", "image/png,image/jpeg,image/webp,image/gif")
-        .call()
-        .map_err(|_| "无法加载网络图片")?;
-    if response.status().as_u16() != 200 {
-        return Err("无法加载网络图片".into());
+    let mut current = url.to_owned();
+    let mut visited = std::collections::HashSet::new();
+    for _ in 0..=4 {
+        if !visited.insert(current.clone()) {
+            break;
+        }
+        let mut response = agent
+            .get(&current)
+            .header("Accept", "image/png,image/jpeg,image/webp,image/gif")
+            .call()
+            .map_err(|_| "无法加载网络图片")?;
+        if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            let next = response
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or("无效的图片跳转地址")?;
+            current = image_destination(&current, next)?;
+            continue;
+        }
+        if response.status().as_u16() != 200 {
+            return Err("无法加载网络图片".into());
+        }
+        return response
+            .body_mut()
+            .with_config()
+            .limit(feedlearn_core::pictures::MAX_BYTES as u64)
+            .read_to_vec()
+            .map_err(|_| "图片读取失败或超过 8 MiB".into());
     }
-    response
-        .body_mut()
-        .with_config()
-        .limit(feedlearn_core::pictures::MAX_BYTES as u64)
-        .read_to_vec()
-        .map_err(|_| "图片读取失败或超过 8 MiB".into())
+    Err("图片跳转过多或循环跳转".into())
+}
+
+fn image_destination(current: &str, next: &str) -> Result<String, String> {
+    let invalid = "无效的图片跳转地址";
+    let base = feed_url(current).map_err(|_| invalid)?;
+    let dest = base.join(next).map_err(|_| invalid)?;
+    let checked = feed_url(dest.as_str()).map_err(|_| invalid)?;
+    if let Some(url::Host::Ipv4(ip)) = checked.host()
+        && !public(ip.into())
+    {
+        return Err(invalid.into());
+    }
+    if let Some(url::Host::Ipv6(ip)) = checked.host()
+        && !public(ip.to_canonical())
+    {
+        return Err(invalid.into());
+    }
+    Ok(checked.into())
 }
 
 fn message(error: ureq::Error) -> String {
@@ -153,7 +218,30 @@ mod tests {
     };
 
     #[test]
-    fn image_load_is_independent_of_credentials_and_never_follows_redirects() {
+    fn image_redirects_revalidate_https_and_keep_signed_queries() {
+        let base = "https://example.org/a?private=yes";
+        assert_eq!(
+            image_destination(base, "//cdn.example.org/b.jpg?sig=v#x").unwrap(),
+            "https://cdn.example.org/b.jpg?sig=v"
+        );
+        assert_eq!(
+            image_destination(base, "../file").unwrap(),
+            "https://example.org/file"
+        );
+        for dest in [
+            "http://example.org/a",
+            "https://user:pass@example.org/",
+            "https://127.1/",
+            "https://[::1]/",
+            "https://198.18.0.35/a",
+            "file:///x",
+        ] {
+            assert!(image_destination(base, dest).is_err());
+        }
+    }
+
+    #[test]
+    fn image_load_is_independent_of_credentials_and_never_follows_http_redirects() {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/image.png", server.local_addr().unwrap());
         let handle = thread::spawn(move || {

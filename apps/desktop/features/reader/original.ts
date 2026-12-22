@@ -10,6 +10,7 @@ import { pdfLimit } from "../import/pdf";
 export function createOriginal(db: Notebook, current: () => Card | undefined) {
   const links = pdfLinks(db.storagePath());
   const linked = signal(false);
+  const stored = signal(false);
   const url = signal("");
   const error = signal("");
   const busy = signal(false);
@@ -58,6 +59,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
     if (!card) return;
     const token = generation;
     linked.set(false);
+    stored.set(db.hasPdfCopy(card.id));
     const path = await links.get(card.name);
     if (token !== generation || current()?.id !== card.id) return;
     linked.set(!!path);
@@ -75,10 +77,11 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       error.set(reason(e));
     }
     try {
-      let file = cached?.name === card.name ? cached.file : null;
-      const path = associate ? "" : file ? undefined : await links.get(name);
+      const useCopy = !associate && db.hasPdfCopy(card.id);
+      let file = !useCopy && cached?.name === card.name ? cached.file : null;
+      const path = associate ? "" : file || useCopy ? undefined : await links.get(name);
       if (token !== generation) return;
-      if (path === undefined && !file) {
+      if (!useCopy && path === undefined && !file) {
         const [picked] = await Picker.pickFiles({ multiple: false, maxSize: pdfLimit,
           filters: [{ name: tr("定位 PDF 原件"), extensions: ["pdf"] }] });
         if (token !== generation) return;
@@ -87,7 +90,8 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
         file = picked.file;
       }
       const original = file;
-      if (path !== undefined) read(db.linkedPage(card.id, path, pageOffset));
+      if (useCopy) read(db.storedPage(card.id, pageOffset));
+      else if (path !== undefined) read(db.linkedPage(card.id, path, pageOffset));
       else if (file) {
         const buffer = await file.arrayBuffer();
         if (token !== generation) return;
@@ -116,5 +120,5 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       poll();
     } catch (e) { failed(e); }
   }
-  return { link: links.get, span, offset, checkLink, linked, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
+  return { link: links.get, span, offset, checkLink, linked, stored, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
 }
