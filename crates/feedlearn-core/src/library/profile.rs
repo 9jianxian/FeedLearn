@@ -32,7 +32,7 @@ impl Library {
         let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         db.pragma_update(None, "trusted_schema", false)?;
         let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if !(1..=8).contains(&version) {
+        if !(1..=9).contains(&version) {
             return Err(Error::Incomplete);
         }
         Ok(db.query_row("SELECT count(DISTINCT d.id),count(c.id) FROM document d LEFT JOIN card c ON c.document_id=d.id AND c.archived=0 WHERE d.sample=0",[],|r|Ok([r.get(0)?,r.get(1)?]))?)

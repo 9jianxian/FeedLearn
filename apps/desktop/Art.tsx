@@ -1,6 +1,8 @@
 import { Image } from "nsh";
 
 const shapes = {
+  fullScreen: "M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6",
+  focus: "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5",
   Note: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M11 11h1v6m-1 0h2M12 7v.4",
   Tip: "M9 16c0-3-4-3-4-8a7 7 0 0 1 14 0c0 5-4 5-4 8M9 19h6M11 22h2",
   Important: "M4 3h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-8l-5 5v-5H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M12 7v3m0 3v.25",

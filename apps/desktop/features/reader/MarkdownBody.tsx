@@ -2,6 +2,7 @@ import { PdfText } from "./PdfText";
 import { Icon } from "../../Art";
 import { Image, Text, View, colorScheme } from "nsh";
 import { NoteText } from "./NoteText";
+import { PlainText } from "./AnnotatedText";
 import { tr } from "../i18n";
 import { Button, IconButton, Tip, inlineRow as row, small, palette } from "../../Ui";
 import type { createReader } from "../../reader";
@@ -83,7 +84,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
                 <Icon name={icon} color={color()} size={19}/>
                 <Text style={{ color: color(), fontSize: 16, fontWeight: "600" }}>{tr(label)}</Text>
               </View>
-              <NoteText openWeb={p.r.openWeb} selectable markdown={text()}
+              <NoteText openWeb={p.r.openWeb} study={p.preview?undefined:p.r.study} block={"md-"+index} selectable markdown={text()}
                 styles={{
                   root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
                   paragraph: { marginBottom: 5 },
@@ -94,9 +95,9 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
           );
         }
         return block.text !== undefined ? (
-          p.r.current()?.rss ? <Text style={{...p.r.appearance.type(p.compact()),userSelect:"text",color:palette().ink}}>{text()}</Text> :
-          pdf() ? <PdfText r={p.r} compact={p.compact} text={text} /> :
-          <NoteText openWeb={p.r.openWeb} selectable markdown={text()}
+          p.r.current()?.rss ? <PlainText study={p.r.study} block={"rss-"+index} text={text()} style={{...p.r.appearance.type(p.compact()),color:palette().ink}}/> :
+          pdf() ? <PdfText r={p.r} compact={p.compact} text={text} block={"pdf-"+index}/> :
+          <NoteText openWeb={p.r.openWeb} selectable markdown={text()} study={p.preview?undefined:p.r.study} block={"md-"+index}
             styles={{
               root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
               codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },

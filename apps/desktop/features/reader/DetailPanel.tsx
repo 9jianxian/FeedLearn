@@ -2,6 +2,7 @@ import { displayTrail, tr } from "../i18n";
 import { Image, Text, View, Scroll } from "nsh";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
+import { PlainText } from "./AnnotatedText";
 import { Button, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
@@ -73,11 +74,11 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         {r.pictures.active(r.current()?.id) ? (
           <View style={{gap:12}}>
             <MarkdownBody r={r} compact={compact} />
-            {showJoined() && pdfText().startsWith(r.body()) ? <PdfText r={r} compact={compact} text={() => pdfText().slice(r.body().length)} /> : null}
+            {showJoined() && pdfText().startsWith(r.body()) ? <PdfText r={r} compact={compact} block="continued" text={() => pdfText().slice(r.body().length)} /> : null}
           </View>
         ) :
         r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
-          <Text style={{ userSelect: "text", ...r.appearance.type(compact()), color: palette().ink }}>{r.body()}</Text>
+          <PlainText study={r.study} block="plain" text={r.body()} style={{...r.appearance.type(compact()), color: palette().ink}}/>
         ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
           <PdfText r={r} compact={compact} text={pdfText} />
         ) : (

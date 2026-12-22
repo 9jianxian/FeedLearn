@@ -44,6 +44,77 @@ pub(super) fn metadata(bytes: &[u8]) -> Result<Value, String> {
     Ok(json!({"mime":mime,"width":size.width,"height":size.height}))
 }
 
+// Decode in the background, never in the reader's synchronous cache lookup.
+pub(super) fn decodable(bytes: &[u8]) -> bool {
+    use image::{
+        AnimationDecoder, DynamicImage, ImageDecoder,
+        codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder},
+    };
+    use std::io::Cursor;
+    fn frames<'a>(decoder: impl AnimationDecoder<'a>) -> image::ImageResult<bool> {
+        let mut pixels = 0u64;
+        for frame in decoder.into_frames() {
+            let frame = frame?;
+            pixels += u64::from(frame.buffer().width()) * u64::from(frame.buffer().height());
+            // Retain very long animations when the inspection budget is exhausted.
+            if pixels >= 256_000_000 {
+                return Ok(true);
+            }
+        }
+        Ok(pixels > 0)
+    }
+    fn check(bytes: &[u8]) -> image::ImageResult<bool> {
+        let cursor = Cursor::new(bytes);
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(8192);
+        limits.max_image_height = Some(8192);
+        limits.max_alloc = Some(192 * 1024 * 1024);
+        match image::guess_format(bytes)? {
+            image::ImageFormat::Gif => {
+                let mut gif = GifDecoder::new(cursor)?;
+                gif.set_limits(limits)?;
+                frames(gif)
+            }
+            image::ImageFormat::WebP => {
+                let mut web = WebPDecoder::new(cursor)?;
+                web.set_limits(limits)?;
+                if web.has_animation() {
+                    frames(web)
+                } else {
+                    DynamicImage::from_decoder(web).map(|_| true)
+                }
+            }
+            image::ImageFormat::Png => {
+                let png = PngDecoder::with_limits(cursor, limits)?;
+                if png.is_apng()? {
+                    frames(png.apng()?)
+                } else {
+                    DynamicImage::from_decoder(png).map(|_| true)
+                }
+            }
+            _ => {
+                let mut reader = image::ImageReader::new(cursor).with_guessed_format()?;
+                reader.limits(limits);
+                reader.decode().map(|_| true)
+            }
+        }
+    }
+    metadata(bytes).is_ok() && check(bytes).unwrap_or(false)
+}
+
+#[cfg(test)]
+#[test]
+fn truncated_pixels_fail_even_with_correct_dimensions() {
+    let mut data = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(4, 4)
+        .write_to(&mut data, image::ImageFormat::Png)
+        .unwrap();
+    let bytes = data.into_inner();
+    assert!(decodable(&bytes));
+    assert!(metadata(&bytes[..33]).is_ok());
+    assert!(!decodable(&bytes[..33]));
+}
+
 impl Pictures {
     pub fn start(
         &mut self,

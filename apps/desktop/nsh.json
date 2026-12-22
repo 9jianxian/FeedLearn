@@ -1,13 +1,14 @@
 {
   "name": "FeedLearn",
   "id": "io.github.9jianxian.feedlearn",
-  "version": "0.10.0",
-  "build": 40,
+  "version": "0.11.0",
+  "build": 41,
   "icon": "icon.svg",
   "singleInstance": true,
   "capabilities": {
     "windows": { "kinds": ["normal"], "max": 1 },
     "picker": true,
+    "clipboard": true,
     "application": true,
     "openUrl": { "schemes": ["https", "http"] }
   },

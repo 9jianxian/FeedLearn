@@ -7,13 +7,13 @@ import { Icon, type Glyph } from "../../Art";
 import { Tag, inlineRow as row, small, box, palette, Tip } from "../../Ui";
 import type { createReader } from "../../reader";
 
-function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () => void; id: string }) {
+function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () => void; id: string;keyHint:string }) {
   return (
     <View
       testID={p.id}
       role="button"
       accessibilityLabel={p.label}
-      tooltip={<Tip label={p.label+"  ·  "+({favorite:"F",later:"L",mastered:"M",dismissed:"H"}[p.id]??"")}/>}
+      tooltip={<Tip label={p.label+"  ·  "+p.keyHint.toUpperCase()}/>}
       onPress={p.onPress}
       style={{
         ...row,
@@ -175,6 +175,8 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                   }}
                 />
               )}
+              <View style={{pointerEvents:"none",position:"absolute",bottom:0,left:0,right:0,height:22,
+                backgroundImage:"linear-gradient(to bottom, "+r.appearance.background()+"00, "+r.appearance.background()+")"}}/>
             </View>
             <View
               style={{
@@ -203,21 +205,21 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             }}
           >
             <Action
-              id="favorite"
+              id="favorite" keyHint={r.controls.keys().f}
               icon="bookmark"
               active={!!r.current()?.favorite}
               label={r.current()?.favorite ? tr("已收藏") : tr("收藏")}
               onPress={() => r.toggle("favorite")}
             />
             <Action
-              id="later"
+              id="later" keyHint={r.controls.keys().l}
               icon="clock"
               active={!!r.current()?.later}
               label={r.current()?.later ? tr("已加入稍后") : tr("稍后")}
               onPress={() => r.toggle("later")}
             />
             <Action
-              id="mastered"
+              id="mastered" keyHint={r.controls.keys().m}
               icon="check"
               active={!!r.current()?.mastered}
               label={r.current()?.mastered ? tr("已掌握") : tr("掌握")}
@@ -225,7 +227,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             />
             <View style={{ flex: 1 }} />
             <Action
-              id="dismissed"
+              id="dismissed" keyHint={r.controls.keys().h}
               icon={r.current()?.dismissed ? "restore" : "hide"}
               active={!!r.current()?.dismissed}
               label={r.current()?.dismissed ? tr("恢复显示") : tr("不感兴趣")}
@@ -234,8 +236,13 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         </View>
         <View style={{ ...row, marginTop: compact() ? 8 : 18, gap: compact() ? 6 : 10 }}>
-          <Text style={{ ...small(), flex: 1, numberOfLines: compact() ? 1 : 2 }}>
-            {tr("↑ ↓ 翻页 · 右键查看更多")}</Text>
+          {r.mode()==="smart"?<View style={{...row,flex:1,gap:5}}>
+            {(["忘记了","有印象","已掌握"] as const).map((label,i)=>
+              <View role="button" testID={"rate-"+i} onPress={()=>r.study.rate(i)} style={{...box,backgroundColor:palette().control,paddingHorizontal:10,height:34,borderRadius:6}}>
+                <Text style={{color:palette().ink,fontSize:13}}>{tr(label)}</Text>
+              </View>)}
+          </View>:<Text style={{ ...small(), flex: 1, numberOfLines: compact() ? 1 : 2 }}>
+            {tr("↑ ↓ 翻页 · 右键查看更多")}</Text>}
           <View
             onPress={() => r.move(-1)}
             testID="prev" role="button"

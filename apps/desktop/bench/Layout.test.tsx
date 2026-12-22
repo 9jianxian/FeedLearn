@@ -189,6 +189,8 @@ test("English controls fit the minimum window and expanded full text", async () 
       storage: { "feedlearn.desktop.v1": '{"lang":"en"}' },
     });
     await app.waitFor("Settings");
+    assertInside(app,["brand","study","tasks"],890,660);
+    expect(app.layout("id:brand")!.height<35).toBe(true);
     assertInside(app, [...controls, "toggle-sidebar"], 890, 660);
     await app.press("id:settings");
     await app.wait(350);
@@ -199,6 +201,7 @@ test("English controls fit the minimum window and expanded full text", async () 
     await app.press("id:close");
     await app.wait(350);
     await app.press("id:detail");
+    assertInside(app,["toggle-sidebar","close","add-memo","next-chapter","focus","fullscreen","detail-actions"],890,660);
     await app.press("id:toggle-sidebar");
     await app.waitUntil(() => !app.shows("id:sidebar"));
     assertInside(app, ["toggle-sidebar", "close", "detail-scroll"], 890, 660);

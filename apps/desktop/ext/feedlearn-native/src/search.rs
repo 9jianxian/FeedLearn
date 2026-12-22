@@ -11,14 +11,14 @@ pub(super) struct Search {
 }
 
 impl Search {
-    pub fn start(reader: Library, query: String) -> Result<Self, String> {
+    pub fn start(reader: Library, query: String, scope: String) -> Result<Self, String> {
         let interrupt = Box::new(reader.interrupt_handle());
         let (pages, requests) = mpsc::channel();
         let (send, answers) = mpsc::channel();
         std::thread::Builder::new()
             .name("card-search".into())
             .spawn(move || {
-                let hits = match reader.search(&query) {
+                let hits = match reader.search_in(&query, &scope) {
                     Ok(hits) => hits,
                     Err(error) => {
                         let _ = send.send(Err(error.to_string()));

@@ -1,0 +1,150 @@
+import { computed,List,Scroll,signal,Text,View,windowSize } from "nsh";
+import { Dialog,Input } from "nsh/base";
+import { Menu } from "nsh/desktop";
+import { Button,SelectBox,box,hint,row,palette } from "../../Ui";
+import { tr } from "../i18n";
+import type { Study } from "./study";
+import type { createReader } from "../../reader";
+
+const colors=["#168470","#2563eb","#9157cd","#d88a26","#c55163","#64748b"];
+const field=()=>({height:36,flex:1,backgroundColor:palette().side,borderRadius:6,paddingHorizontal:10,fontSize:14,color:palette().ink});
+function Labels(p:{s:Study}){
+  const s=p.s;
+  return <View style={{flex:1,gap:12}}>
+    <View style={row}>
+      <Button id="label-tag" label={tr("标签")} primary={s.kind()==="tag"} press={()=>s.resetLabel()}/>
+      <Button id="label-folder" label={tr("收藏夹")} primary={s.kind()==="folder"} press={()=>{s.resetLabel();s.kind.set("folder");}}/>
+      <Input testID="label-name" value={s.name()} onChange={e=>s.name.set(e.value)} placeholder={s.kind()==="tag"?tr("标签名称"):tr("用 / 分级，例如 技术/Linux")} style={field()}/>
+      <Button id="label-save" label={s.id()?tr("保存"):tr("新建")} primary disabled={!s.name().trim()} press={s.saveLabel}/>
+      {s.id()?<Button id="label-cancel" label={tr("取消")} press={()=>s.resetLabel()}/>:null}
+    </View>
+    <View style={row}>{colors.map((color,i)=><View testID={"tone-"+i} role="button" accessibilityLabel={tr("颜色 {0}",i+1)}
+      style={{...box,width:24,height:24,borderRadius:12,backgroundColor:color}} onPress={()=>s.color.set(i)}>
+      <Text style={{color:"#ffffff",fontWeight:"700"}}>{s.color()===i?"✓":""}</Text>
+    </View>)}
+    <Text style={{...hint(),flex:1}}>{tr("删除分类会解除关联，保留卡片、子分类与收藏。")}</Text></View>
+    <Scroll style={{flex:1}}>
+      {s.data().labels.map(l=><View style={{...row,paddingVertical:7,borderBottomWidth:1,borderColor:palette().line}}>
+        <View style={{backgroundColor:colors[l[3]],width:10,height:10,borderRadius:5}}/>
+        <Text style={hint()}>{l[1]==="tag"?tr("标签"):tr("收藏夹")}</Text>
+        <View role="button" onPress={()=>{s.filters.set(new Set([l[0]]));s.show("cards");}} style={{flex:1,cursor:"pointer"}}>
+          <Text style={{color:palette().ink,fontSize:14,numberOfLines:2}}>{l[2]}</Text></View>
+        <Button id={"label-edit-"+l[0]} label={tr("编辑")} press={()=>s.resetLabel(l)}/>
+        <Button id={"label-del-"+l[0]} danger={s.remove()==="l"+l[0]} label={s.remove()==="l"+l[0]?tr("确认删除"):tr("删除")}
+          press={()=>s.erase("l"+l[0],{op:"deleteLabel",id:l[0]})}/>
+      </View>)}
+    </Scroll>
+  </View>;
+}
+
+function Cards(p:{s:Study}){
+  const s=p.s;
+  function flags(){
+    const entries=[["favorite",tr("收藏"),tr("取消收藏")],["later",tr("稍后再看"),tr("移出稍后再看")],["mastered",tr("掌握"),tr("取消掌握")],["dismissed",tr("隐藏"),tr("恢复显示")]];
+    void Menu.popup(entries.flatMap(([field,yes,no])=>[
+      {label:yes,onSelect:()=>s.flag(field,true)},{label:no,onSelect:()=>s.flag(field,false)}]));
+  }
+  function assign(add:boolean){
+    if(!s.data().labels.length){s.show("labels");return;}
+    void Menu.popup(s.data().labels.map(l=>({label:(l[1]==="tag"?"# ":"▸ ")+l[2],onSelect:()=>s.assign(l[0],add)})));
+  }
+  return <View style={{flex:1,gap:9}}>
+    <View style={row}>
+      <Input testID="study-find" value={s.query()} onChange={e=>s.query.set(e.value)} placeholder={tr("按标题、章节或来源筛选")} style={field()}/>
+      <Button id="study-favorites" label={tr("我的收藏")} primary={s.onlyFavorite()} press={()=>s.onlyFavorite.set(!s.onlyFavorite())}/>
+      <Button id="study-reset" label={tr("清除筛选")} press={()=>{s.query.set("");s.filters.set(new Set());s.onlyFavorite.set(false);}}/>
+    </View>
+    {s.data().labels.length?<Scroll horizontal style={{height:34,flexShrink:0}}>
+      <View style={row}>
+        {s.data().labels.map(l=><View role="button" testID={"filter-label-"+l[0]} onPress={()=>s.toggle(s.filters,l[0])}
+          style={{...row,cursor:"pointer",backgroundColor:s.filters().has(l[0])?palette().tint:palette().side,paddingHorizontal:10,height:30,borderRadius:6}}>
+          <View style={{width:9,height:9,borderRadius:5,backgroundColor:colors[l[3]]}}/>
+          <Text style={{color:palette().ink,fontSize:13}}>{(s.filters().has(l[0])?"✓ ":"")+(l[1]==="tag"?"# ":"▸ ")+l[2]}</Text>
+        </View>)}
+      </View>
+    </Scroll>:null}
+    <View style={row}>
+      <Button id="study-all" label={tr("全选结果")} press={()=>s.picked.set(new Set(s.rows().map(c=>c.id)))}/>
+      <Button id="study-none" label={tr("清空选择")} disabled={!s.picked().size} press={()=>s.picked.set(new Set())}/>
+      <Text style={{...hint(),flex:1}}>{tr("匹配 {0} · 已选 {1}（含筛选外）",s.rows().length,s.picked().size)}</Text>
+    </View>
+    <List style={{flex:1}} each={s.rows()} estimatedItemSize={61}>
+      {c=><View style={{...row,height:61,borderBottomWidth:1,borderColor:palette().line}}>
+        <SelectBox id={"study-select-"+c().id} title={c().title} checked={s.picked().has(c().id)} press={()=>s.toggle(s.picked,c().id)}/>
+        <View role="button" testID={"study-card-"+c().id} style={{flex:1,gap:4,cursor:"pointer"}} onPress={()=>s.locate(c().id)}>
+          <Text style={{color:palette().ink,fontSize:15,fontWeight:"600",numberOfLines:1}}>{c().title}</Text>
+          <Text style={{...hint(),numberOfLines:1}}>{c().name+"   "+(c().favorite?"★ ":"")+(c().later?tr("稍后")+" ":"")+(c().mastered?tr("已掌握")+" ":"")+(c().dismissed?tr("已隐藏"):"")}</Text>
+        </View>
+        {s.selectedLabels().get(c().id)?.size?<Text style={{...hint(),color:palette().accent,maxWidth:190,numberOfLines:2}}>
+          {s.data().labels.filter(l=>s.selectedLabels().get(c().id)?.has(l[0])).map(l=>l[2]).join(" · ")}</Text>:null}
+      </View>}
+    </List>
+    <View style={{...row,flexWrap:"wrap"}}>
+      <Button id="batch-flag" primary label={tr("批量标记")} disabled={!s.picked().size} press={flags}/>
+      <Button id="batch-add" label={tr("添加标签或收藏夹")} disabled={!s.picked().size} press={()=>assign(true)}/>
+      <Button id="batch-remove" label={tr("移出分类")} disabled={!s.picked().size} press={()=>assign(false)}/>
+    </View>
+  </View>;
+}
+function Editor(p:{s:Study}){
+  const s=p.s,mark=s.editing()!,draft=signal(mark.memo);
+  return <View style={{flex:1,gap:14}}>
+    <Text style={hint()}>{s.byId().get(mark.card)?.title??""}</Text>
+    {mark.quote?<Scroll style={{maxHeight:125}}><Text style={{color:palette().ink,lineHeight:22,userSelect:"text"}}>{mark.quote}</Text></Scroll>:null}
+    <Input testID="memo-input" autoFocus multiline placeholder={tr("写下批注")} value={draft()}
+      onChange={e=>draft.set(e.value)} style={{...field(),paddingVertical:12}}/>
+    <View style={row}>
+      <Button id="memo-save" primary label={tr("保存")} disabled={!draft().trim()&&!mark.quote || draft().length>4096} press={()=>s.saveMark(draft())}/>
+      <Button id="memo-back" label={tr("取消")} press={()=>s.editing.set(null)}/>
+    </View>
+  </View>;
+}
+function Marks(p:{s:Study}){
+  const s=p.s;
+  return <View style={{flex:1,gap:10}}>
+    <View style={row}>
+      <Input testID="memo-find" placeholder={tr("搜索摘录、批注或来源")} value={s.query()} onChange={e=>s.query.set(e.value)} style={field()}/>
+      <Button id="memo-only" label={tr("仅看批注")} primary={s.onlyNotes()} press={()=>s.onlyNotes.set(!s.onlyNotes())}/>
+    </View>
+    {!s.results().length?<Text style={hint()}>{tr("在全文中选中文字即可高亮或批注。")}</Text>:null}
+    <List each={s.results()} estimatedItemSize={102} style={{flex:1}}>
+      {m=><View style={{...row,height:102,borderBottomWidth:1,borderColor:palette().line}}>
+        <View role="button" testID={"memo-jump-"+m().id} style={{flex:1,cursor:"pointer",gap:4}} onPress={()=>s.locate(m().card,m())}>
+          <Text style={{...hint(),numberOfLines:1}}>{s.byId().get(m().card)?.title+" · "+s.byId().get(m().card)?.name}</Text>
+          {m().quote?<Text style={{color:palette().accent,fontSize:14,numberOfLines:1}}>{m().quote}</Text>:null}
+          <Text style={{color:palette().ink,fontSize:14,numberOfLines:2}}>{m().memo||tr("高亮")}</Text>
+        </View>
+        <Button id={"memo-edit-"+m().id} label={tr("编辑")} press={()=>s.editing.set(m())}/>
+        <Button id={"memo-delete-"+m().id} label={s.remove()==="m"+m().id?tr("确认删除"):tr("删除")} danger={s.remove()==="m"+m().id}
+          press={()=>s.erase("m"+m().id,{op:"remove",id:m().id,card:m().card})}/>
+      </View>}
+    </List>
+  </View>;
+}
+
+export function StudyPanel(p:{r:ReturnType<typeof createReader>}){
+  const s=p.r.study;
+  const tabs=[["cards","卡片管理"],["labels","标签与收藏夹"],["marks","高亮与批注"],["stats","阅读统计"]] as const;
+  const totals=computed(()=>{
+    const all=p.r.cards().filter(c=>!c.dismissed);
+    return [all.filter(c=>c.lastRead!==null).length,all.filter(c=>c.mastered).length,all.length];
+  });
+  return <Dialog open={s.opened()} onOpenChange={e=>{if(!e.open)s.close();}} style={box} backdropStyle={{backgroundColor:palette().dim}}>
+    {s.opened()?<View style={{width:Math.min(806,windowSize().width-48),height:Math.min(670,windowSize().height-56),padding:22,borderRadius:14,backgroundColor:palette().surface,gap:14,cursor:"default"}}>
+      <View style={row}>
+        {tabs.map(([key,label])=><Button id={"study-"+key} primary={s.tab()===key} label={tr(label)} press={()=>s.show(key)}/>)}
+        <View style={{flex:1}}/>
+        <Button id="study-close" label={tr("关闭")} press={s.close}/>
+      </View>
+      {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
+      {s.tab()==="labels"?<Labels s={s}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s}/>:
+        <View style={{gap:18,padding:16}}>
+          <Text style={{fontSize:21,fontWeight:"700",color:palette().ink}}>{tr("今日阅读")}</Text>
+          <Text style={{fontSize:18,color:palette().accent}}>{tr("{0} 张卡片 · 打开 {1} 次 · {2} 分 {3} 秒",...s.data().today.slice(0,2),Math.floor(s.data().today[2]/60),s.data().today[2]%60)}</Text>
+          <Text style={{color:palette().ink,fontSize:16}}>{tr("已读 {0} · 已掌握 {1} · 共 {2} 张",...totals())}</Text>
+          <Text style={hint()}>{tr("累计打开 {0} 次 · {1} 分钟",s.data().total[0],Math.floor(s.data().total[1]/60))}</Text>
+          <Text style={hint()}>{tr("按本地日期统计，时长仅计入前台全文阅读。进度不含隐藏和归档卡片。")}</Text>
+        </View>}
+    </View>:null}
+  </Dialog>;
+}

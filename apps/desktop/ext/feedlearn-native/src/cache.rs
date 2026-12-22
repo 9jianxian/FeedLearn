@@ -82,6 +82,7 @@ impl Catalog {
     ) -> Result<Job, String> {
         let target = self.targets.get(index).ok_or("请重新选择缓存范围")?;
         let audit = mode == "audit";
+        let mode_retry = mode == "retry";
         let purge = mode == "purge";
         let urls = match mode {
             "audit" | "download" => target.urls.iter().cloned().collect::<Vec<_>>(),
@@ -113,7 +114,7 @@ impl Catalog {
             .spawn(move || {
                 let queue = Mutex::new(urls.into_iter());
                 thread::scope(|scope| {
-                    for _ in 0..3 {
+                    for _ in 0..if audit || purge { 1 } else { 3 } {
                         scope.spawn(|| {
                             loop {
                                 let Some(src) = queue.lock().unwrap().next() else {
@@ -123,16 +124,23 @@ impl Catalog {
                                     break;
                                 }
                                 let missing = (audit || purge) && !store.has_cache(&src);
-                                let hit = if audit || purge {
+                                let hit = if audit || purge || mode_retry {
                                     !missing
-                                        && store.inspect_cache(&src).is_some_and(|bytes| {
-                                            super::pictures::metadata(&bytes).is_ok()
-                                        })
+                                        && store
+                                            .inspect_cache(&src)
+                                            .is_some_and(|bytes| super::pictures::decodable(&bytes))
                                 } else {
                                     media::cached(&store, &src).is_some()
                                 };
-                                let data =
-                                    (!hit && !audit && !purge).then(|| media::download(&src));
+                                let data = (!hit && !audit && !purge).then(|| {
+                                    media::download(&src).and_then(|bytes| {
+                                        if super::pictures::decodable(&bytes) {
+                                            Ok(bytes)
+                                        } else {
+                                            Err("图片解码失败".into())
+                                        }
+                                    })
+                                });
                                 let mut p = shared.lock().unwrap();
                                 if p.cancelled {
                                     break;

@@ -38,6 +38,9 @@ impl Library {
     /// Use an exact phrase, never FTS query syntax supplied by a user.
     /// One/two-character searches cannot use a trigram index.
     pub fn search(&self, query: &str) -> Result<SearchHits> {
+        self.search_in(query, "")
+    }
+    pub fn search_in(&self, query: &str, scope: &str) -> Result<SearchHits> {
         let q = query.trim();
         if q.contains('\0') || q.chars().count() > 512 {
             return Err(Error::InvalidQuery);
@@ -60,11 +63,15 @@ impl Library {
         };
         let sql = format!(
             "SELECT c.id FROM card c JOIN document d ON d.id=c.document_id
-            WHERE c.archived=0 AND {filter}
+            WHERE c.archived=0 AND {filter} AND (
+              ?3='' OR (?3='rss' AND EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id))
+              OR (?3='notes' AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id))
+              OR (?3='favorite' AND EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND favorite=1))
+              OR (substr(?3,1,5)='file:' AND d.name=substr(?3,6)))
             ORDER BY d.sample,d.id DESC,c.position,c.id"
         );
         let mut stmt = self.0.prepare(&sql)?;
-        let values = [term.as_str(), q];
+        let values = [term.as_str(), q, scope];
         let args = &values[..stmt.parameter_count()];
         let ids = stmt
             .query_map(rusqlite::params_from_iter(args), |r| r.get(0))?
@@ -121,8 +128,9 @@ impl Library {
     /// One weighted permutation per session. Reading a card does not reorder that session.
     pub fn recommendations(&self, now: i64, seed: u64) -> Result<Vec<Recommendation>> {
         let mut stmt = self.0.prepare(
-            "SELECT c.id,s.later,s.favorite,s.mastered,s.last_read,d.sample
+            "SELECT c.id,s.later,s.favorite,s.mastered,s.last_read,d.sample,f.rating
             FROM card c JOIN card_state s ON s.card_id=c.id JOIN document d ON d.id=c.document_id
+            LEFT JOIN recall f ON f.card_id=c.id
             WHERE c.archived=0 AND s.dismissed=0",
         )?;
         let mut ranked = stmt
@@ -146,6 +154,15 @@ impl Library {
                 } else {
                     (1.0, "再次回顾")
                 };
+                let rating: Option<u8> = r.get(6)?;
+                if rating == Some(0) {
+                    weight *= 5.0;
+                    reason = "忘记了 · 优先回顾";
+                }
+                if rating == Some(1) {
+                    weight *= 1.6;
+                    reason = "有印象 · 再巩固";
+                }
                 if sample && !later && !favorite {
                     weight *= 0.25;
                 }

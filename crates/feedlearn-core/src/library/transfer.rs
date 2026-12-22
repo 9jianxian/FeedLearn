@@ -39,6 +39,16 @@ struct Data {
     pdf: Vec<PdfRule>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     articles_per_ten: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    labels: Vec<Label>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    members: Vec<Member>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    annotations: Vec<Annotation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    feedback: Vec<Rating>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reading_days: Vec<Day>,
 }
 
 // Column names and SQL are fixed at compile time. Bind values only, never package identifiers.
@@ -74,6 +84,11 @@ rows!(Rule,rss_rules,source_id:i32,title_field:String,summary_field:String,conte
 rows!(Card,card,id:i32,document_id:i32,position:i32,title:String,trail:String,body:String,archived:bool);
 rows!(State,card_state,card_id:i32,favorite:bool,mastered:bool,dismissed:bool,last_read:Option<i64>,later:bool);
 
+rows!(Label,study_label,id:i64,kind:String,name:String,color:u8);
+rows!(Member,study_member,card_id:i64,label_id:i64);
+rows!(Annotation,annotation,id:i64,card_id:i64,quote:String,memo:String,anchor:String,start:u32);
+rows!(Rating,recall,card_id:i64,rating:u8);
+rows!(Day,study_day,card_id:i64,day:String,opens:u32,seconds:u32);
 impl Data {
     fn read(db: &Connection) -> Result<Self> {
         Ok(Self {
@@ -88,6 +103,11 @@ impl Data {
                 .optional()?,
             cards: Card::collect(db)?,
             states: State::collect(db)?,
+            labels: Label::collect(db)?,
+            members: Member::collect(db)?,
+            annotations: Annotation::collect(db)?,
+            feedback: Rating::collect(db)?,
+            reading_days: Day::collect(db)?,
             roots: Root::collect(db)?,
             files: FileSource::collect(db)?,
             subscriptions: Subscription::collect(db)?,
@@ -170,6 +190,11 @@ impl Data {
         Rule::write(&tx, &self.rules)?;
         Card::write(&tx, &self.cards)?;
         State::write(&tx, &self.states)?;
+        Label::write(&tx, &self.labels)?;
+        Member::write(&tx, &self.members)?;
+        Annotation::write(&tx, &self.annotations)?;
+        Rating::write(&tx, &self.feedback)?;
+        Day::write(&tx, &self.reading_days)?;
         Article::write(&tx, &self.articles)?;
         if let Some(id) = self.current {
             tx.execute("INSERT INTO resume VALUES(1,?1)", [id])?;

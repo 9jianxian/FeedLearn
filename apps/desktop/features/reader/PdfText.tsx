@@ -1,9 +1,10 @@
 import { pdfCodeSpans, pdfRuns } from "./pdfFlow";
 import { colorScheme, Text, View } from "nsh";
 import { palette } from "../../Ui";
+import { PlainText } from "./AnnotatedText";
 import type { createReader } from "../../reader";
 
-export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => boolean; text: () => string }) {
+export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => boolean; text: () => string;block?:string }) {
   const type = (code = false) => p.r.appearance.type(p.compact(), code);
   return (
     <View style={{ gap: 12 }}>
@@ -29,9 +30,10 @@ export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => 
       ) : run.kind === "item" ? (
         <View testID={"pdf-item-"+index} style={{flexDirection:"row",gap:10,paddingLeft:8}}>
           <Text style={{...type(),color:palette().accent,fontWeight:"600"}}>{run.bullet}</Text>
-          <Text style={{...type(),flex:1,userSelect:"text",color:palette().ink}}>{run.text}</Text>
+          <View style={{flex:1}}><PlainText study={p.r.study} block={(p.block??"pdf")+"-"+index} style={{...type(),color:palette().ink}} text={run.text}/></View>
         </View>
       ) : run.kind === "body" ? (
+        p.r.overlay()==="detail"?<PlainText study={p.r.study} block={(p.block??"pdf")+"-"+index} style={{...type(),color:palette().ink}} text={run.text}/>:
         <Text style={{ ...type(), userSelect: "text", color: palette().ink }}>{run.text}</Text>
       ) : (
         <Text style={{ fontSize: type().fontSize + (run.kind === "title" ? 9 : 4),

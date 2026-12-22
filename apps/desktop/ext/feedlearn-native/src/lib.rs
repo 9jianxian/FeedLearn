@@ -841,14 +841,14 @@ impl Notebook {
     }
 
     /// Start a new literal search, replacing any prior worker.
-    pub fn begin_search(&mut self, query: String) -> String {
+    pub fn begin_search(&mut self, query: String, scope: String) -> String {
         self.search = None;
         reply(
             self.db
                 .as_ref()
                 .map_err(Clone::clone)
                 .and_then(|db| db.scan_reader().map_err(|e| e.to_string()))
-                .and_then(|reader| search::Search::start(reader, query))
+                .and_then(|reader| search::Search::start(reader, query, scope))
                 .map(|worker| {
                     self.search = Some(worker);
                     true
@@ -887,6 +887,18 @@ impl Notebook {
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default();
         self.read(|db| db.recommendations(now.as_secs() as i64, now.as_nanos() as u64))
+    }
+
+    /// Read card annotations, or the complete study index if card is zero.
+    pub fn study_index(&self, day: String, card: i32) -> String {
+        self.read(|db| db.study_index(&day, i64::from(card)))
+    }
+    /// Apply one validated study operation in a transaction.
+    pub fn study_change(&mut self, command: String) -> String {
+        reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
+            let change = serde_json::from_str(&command).map_err(|_| "无效的学习操作".to_owned())?;
+            db.study_change(change).map_err(|e| e.to_string())
+        }))
     }
 
     /// List device-authorized roots still linked in this library.

@@ -5,8 +5,27 @@ import { Icon } from "../../Art";
 import { Button, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
+function Match(p:{text:string;term:string;titleSize?:number;source?:boolean}){
+  const start=()=>p.text.toLowerCase().indexOf(p.term.toLowerCase());
+  const offset=()=>Math.max(0,start()-12);
+  const end=()=>start()+p.term.length;
+  return <Text style={{...small(),numberOfLines:1,
+    ...(p.titleSize?{fontSize:p.titleSize,fontWeight:"600" as const,color:palette().ink}:
+      p.source?{fontSize:12,color:palette().accent}:{})}}>
+    {start()<0||!p.term?p.text:(offset()?"…":"")+p.text.slice(offset(),start())}
+    {start()>=0&&p.term?<Text style={{color:palette().accent,backgroundColor:palette().tint,fontWeight:"700"}}>{p.text.slice(start(),end())}</Text>:null}
+    {start()>=0&&p.term?p.text.slice(end()):""}
+  </Text>;
+}
+
 export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
   const { r, compact } = p;
+  function source(id:number,name:string){
+    const term=r.query().trim().toLowerCase();
+    if(!term||name.toLowerCase().includes(term))return name;
+    const trail=r.study.byId().get(id)?.trail;
+    return trail?.toLowerCase().includes(term)?name+" / "+trail:name;
+  }
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 12 }}>
       <Input
@@ -26,6 +45,11 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           color: palette().ink,
         }}
       />
+      <View style={{...row,gap:5}}>
+        {[["",tr("全部")],["notes",tr("本地笔记")],["rss",tr("订阅文章")],["favorite",tr("我的收藏")],
+          ...(r.current()?[["file:"+r.current()!.name,tr("当前来源")]]:[])].map(([key,label])=>
+          <Button id={"scope-search-"+key.split(":")[0]} label={label} primary={r.scope()===key} press={()=>r.filterSource(key)}/>)}
+      </View>
       <View style={{ ...row, gap: 12, height: 32 }}>
         <Text style={{ ...small(), flex: 1 }}>
           {r.searching() ? tr("正在搜索…") : (r.page()?.total ?? 0) + tr(" 张匹配的卡片")}
@@ -67,9 +91,9 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
               hoverStyle={{ backgroundColor: palette().control }}
               onPress={() => r.choose("file", item().name, item().id)}
             >
-              <Text style={{ fontSize: compact() ? 13 : 15, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>{item().title}</Text>
-              <Text style={{ ...small(), numberOfLines: 1 }}>{item().summary.replace(/\s+/g, " ")}</Text>
-              <Text style={{ fontSize: 12, color: palette().accent, numberOfLines: 1 }}>{item().name}</Text>
+              <Match text={item().title} term={r.query().trim()} titleSize={compact()?13:15}/>
+              <Match text={item().summary.replace(/\s+/g, " ")} term={r.query().trim()}/>
+              <Match text={source(item().id,item().name)} term={r.query().trim()} source/>
             </View>
           )}
         </List>

@@ -2,6 +2,8 @@ import { signal, Text, View } from "nsh";
 import { TextView, type TextViewInline, type TextViewBlock, type TextViewStyles } from "nsh/base";
 import { palette, small } from "../../Ui";
 import { tr } from "../i18n";
+import { AnnotatedText } from "./AnnotatedText";
+import type { Study } from "../study/study";
 
 // TextView reads static HTML into native text nodes. Images are always
 // resolved separately by card and index. No WebView or automatic URL opens.
@@ -63,7 +65,7 @@ export function noteDocument(text:string) {
   return doc;
 }
 
-export function NoteText(p:{markdown:string; selectable?:boolean; styles:TextViewStyles; openWeb:(url:string)=>Promise<boolean>}) {
+export function NoteText(p:{markdown:string; selectable?:boolean; styles:TextViewStyles; openWeb:(url:string)=>Promise<boolean>;study?:Study;block?:string}) {
   const failed=signal("");
   async function follow(raw:string) {
     const url=webTarget(raw);
@@ -72,9 +74,10 @@ export function NoteText(p:{markdown:string; selectable?:boolean; styles:TextVie
   }
   const extended=()=>/[<^~]|==/.test(p.markdown);
   return <View>
+    {p.study?<AnnotatedText study={p.study} block={p.block??"md"} styles={p.styles} document={noteDocument(p.markdown)} link={url=>void follow(url)}/>:
     <TextView selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
       markdown={extended()?undefined:p.markdown} options={options} styles={p.styles}
-      links="report" onLinkPress={event=>void follow(event.url)} />
+      links="report" onLinkPress={event=>void follow(event.url)} />}
     {failed()?<Text style={{...small(),color:palette().warning,userSelect:"text"}}>{tr("无法打开链接")+" · "+failed()}</Text>:null}
   </View>;
 }

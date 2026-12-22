@@ -58,7 +58,7 @@ fn v7_snapshot_reopen_and_failed_upgrade() {
         let id = db.import("old.txt", "original", 0).unwrap();
         drop(db);
         let sql = Connection::open(&path).unwrap();
-        sql.execute_batch("DROP TABLE figure; DROP TABLE picture_mode; DROP TABLE picture_copy; PRAGMA user_version=7;").unwrap();
+        sql.execute_batch("DROP TRIGGER clear_rating; DROP TRIGGER unfile; DROP TABLE study_day; DROP TABLE annotation; DROP TABLE recall; DROP TABLE study_member; DROP TABLE study_label; DROP TABLE figure; DROP TABLE picture_mode; DROP TABLE picture_copy; PRAGMA user_version=7;").unwrap();
         if fail {
             sql.execute_batch("CREATE TABLE picture_mode(dummy INT)")
                 .unwrap();
@@ -84,7 +84,7 @@ fn v7_snapshot_reopen_and_failed_upgrade() {
         let snapshots = fs::read_dir(tmp.path())
             .unwrap()
             .flatten()
-            .filter(|v| v.file_name().to_string_lossy().contains("pre-v8"))
+            .filter(|v| v.file_name().to_string_lossy().contains("pre-v9"))
             .collect::<Vec<_>>();
         assert_eq!(snapshots.len(), 1);
         let old = Connection::open(snapshots[0].path()).unwrap();

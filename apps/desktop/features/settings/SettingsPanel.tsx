@@ -5,6 +5,7 @@ import { SchedulePanel } from "../../FeedPanel";
 import { Button, box, hint, palette, row } from "../../Ui";
 import { Icon, type Glyph } from "../../Art";
 import { GeneralOptions } from "./GeneralOptions";
+import { KeyOptions } from "../reader/ReadingTools";
 import { ImageSettings } from "./ImageSettings";
 import { NearbyLibraries } from "../backup/NearbyLibraries";
 import type { DeviceSettings } from "./device";
@@ -17,6 +18,7 @@ type SettingsPage = ReturnType<Reader["settingsPage"]>;
 const pages = (): { id: SettingsPage; label: string; icon: Glyph }[] => [
   { id: "general", label: tr("通用"), icon: "settings" },
   { id: "reading", label: tr("阅读排版"), icon: "book" },
+  { id: "keys", label: tr("快捷键"), icon: "check" },
   { id: "mix", label: tr("混合阅读"), icon: "shuffle" },
   { id: "refresh", label: tr("自动刷新"), icon: "rss" },
   { id: "images", label: tr("图片与缓存"), icon: "photos" },
@@ -47,6 +49,10 @@ function ReadingOptions(p: { r: Reader }) {
   return (
     <Scroll testID="reading-options" style={{ flex: 1 }}>
       <View style={{ gap: 18, paddingVertical: 3 }}>
+        <View style={{...row,flexWrap:"wrap"}}>
+          <Text style={label()}>{tr("正文宽度")}</Text>
+          {[680,800,960,1200].map(n=><Button id={"width-"+n} label={n+" px"} primary={p.r.controls.width()===n} press={()=>p.r.controls.setWidth(n)}/>)}
+        </View>
         <View style={{ backgroundColor: a.background(), padding: 19, gap: 8, borderRadius: 10, borderWidth: 1, borderColor: palette().line }}>
           <Text style={{ ...hint(), color: palette().accent }}>{tr("排版预览")}</Text>
           <Text testID="reading-preview" style={{ ...a.type(false), color: palette().ink }}>
@@ -157,6 +163,7 @@ export function SettingsPanel(p: { r: Reader; device: DeviceSettings }) {
         </View>
         {r.settingsPage() === "general" ? <GeneralOptions device={p.device} /> : null}
         {r.settingsPage() === "reading" ? <ReadingOptions r={r} /> : null}
+        {r.settingsPage() === "keys" ? <Scroll style={{flex:1}}><KeyOptions controls={r.controls}/></Scroll> : null}
         {r.settingsPage() === "mix" ? <Scroll style={{ flex: 1 }}><QuotaPanel r={r} /></Scroll> : null}
         {r.settingsPage() === "refresh" ? <SchedulePanel feeds={r.feeds} settings /> : null}
         {r.settingsPage() === "images" ? <ImageSettings r={r} /> : null}

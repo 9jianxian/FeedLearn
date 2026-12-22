@@ -3,12 +3,14 @@ import { Icon } from "../../Art";
 import { inlineRow as row, palette, small, Tip } from "../../Ui";
 import type { createReader } from "../../reader";
 import { tr } from "../i18n";
+import { Input } from "nsh/base";
+import { Menu } from "nsh/desktop";
 import { noteTree, sourceTree, supportsOutline, type Folder, type Node } from "./outline";
 
 type Reader = ReturnType<typeof createReader>;
 type Row = {
   key: string; title: string; depth: number; branch: boolean; open: boolean;
-  id?: number; count?: number; folder?: string; file?: string;
+  id?: number; count?: number; folder?: string; file?: string; source?:string;
 };
 
 export function createOutline(r: Reader) {
@@ -17,34 +19,67 @@ export function createOutline(r: Reader) {
   const expanded = signal("");
   const folded = signal(new Set<string>());
   const folders = signal(new Set<string>());
+  const filtering=signal(false),query=signal(""),all=signal(false),closed=signal(new Set<string>());
+  const progress=computed(()=>{
+    const counts=new Map<string,[number,number]>();
+    for(const c of r.cards()){
+      if(c.rss||c.dismissed)continue;
+      const parts=c.name.split("/");
+      let path="";
+      for(const part of parts){
+        path=path?path+"/"+part:part;
+        const count=counts.get(path)??[0,0];
+        count[1]++;if(c.lastRead!==null)count[0]++;
+        counts.set(path,count);
+      }
+    }
+    return counts;
+  });
   const root = computed(() => sourceTree(r.sources()));
   const name = computed(() => r.sources().some(s => s.name === expanded()) ? expanded() : "");
   const tree = computed(() => name() ? noteTree(r.cards(), name(), reveal()) : []);
   const rows = computed(() => {
     const result: Row[] = [];
-    const visit = (nodes: Node[], depth: number) => {
+    const q=query().trim().toLowerCase();
+    const groups=new Map<string,ReturnType<typeof r.cards>>();
+    if(all()||q) for(const card of r.cards()){
+      if(card.rss)continue;
+      if(!groups.has(card.name))groups.set(card.name,[]);
+      groups.get(card.name)!.push(card);
+    }
+    const visit = (nodes: Node[], depth: number,source:string) => {
       for (const node of nodes) {
         const branch = node.children.length > 0;
         const open = branch && !folded().has(node.key);
-        result.push({ key: node.key, id: node.id, title: node.title, depth, branch, open });
-        if (open) visit(node.children, depth + 1);
+        result.push({ key: node.key, id: node.id, title: node.title, depth, branch, open,source });
+        if (open) visit(node.children, depth + 1,source);
       }
     };
     const visitFolder = (parent: Folder, depth: number) => {
       for (const folder of parent.children.values()) {
-        const open = folders().has(folder.path);
+        const open = !!q || folders().has(folder.path);
         result.push({ key: "dir-" + folder.path, folder: folder.path, title: folder.title, depth, branch: true, open });
         if (open) visitFolder(folder, depth + 1);
       }
       for (const source of parent.files) {
-        const open = name() === source.name;
+        const open = q?true:all()?!closed().has(source.name):name() === source.name;
         result.push({ key: "doc-" + source.name, file: source.name,
           title: parent.path ? source.name.slice(parent.path.length + 1) : source.name, depth,
           count: source.count, branch: open || supportsOutline(source.name), open });
-        if (open) visit(tree(), depth + 1);
+        if (open){
+          if(q){
+            for(const c of groups.get(source.name)??[])if(!c.dismissed && (c.title+" "+c.trail).toLowerCase().includes(q))
+              result.push({key:"card-"+c.id,title:c.title,source:c.name,id:c.id,depth:depth+1,branch:false,open:false});
+          }else visit(all()?noteTree(groups.get(source.name)??[],source.name,reveal()):tree(),depth+1,source.name);
+        }
       }
     };
     visitFolder(root(), 0);
+    if(q){
+      const keep=new Set<string>();
+      for(const item of result)if(item.source)keep.add(item.source);
+      return result.filter(item=>item.source || (item.file&&(keep.has(item.file)||item.file.toLowerCase().includes(q))) || (item.folder&&item.folder.toLowerCase().includes(q)));
+    }
     return result;
   });
 
@@ -57,6 +92,11 @@ export function createOutline(r: Reader) {
       return;
     }
     if (item.file) {
+      if(all()){
+        const next=new Set(closed());
+        if(item.open)next.add(item.file);else next.delete(item.file);
+        closed.set(next);
+      }
       reveal.set(undefined);
       const selected = r.mode() === "file" && r.source() === item.file;
       expanded.set(item.branch && (!item.open || !selected) ? item.file : "");
@@ -77,10 +117,12 @@ export function createOutline(r: Reader) {
   function jump(item: Row) {
     if (item.id === undefined) return toggle(item);
     const detail = r.overlay() === "detail";
-    r.choose("file", name(), item.id, r.source() === name() && r.sequential());
+    const source=item.source??name();
+    r.choose("file", source, item.id, r.source() === source && r.sequential());
     if (detail && r.current()?.id === item.id) r.openDetail();
   }
   function locate() {
+    query.set("");all.set(false);
     const card = r.current();
     if (!card || card.rss) return;
     reveal.set(card.dismissed ? card.id : undefined);
@@ -113,8 +155,27 @@ export function createOutline(r: Reader) {
     }, 0);
   }
   const hasOpen = computed(() => rows().some(row => row.open));
-  return { name, hasOpen, rows, jump, toggle, locate, bind: (node: ListRef | undefined) => { list = node; },
-    collapse: () => { expanded.set(""); reveal.set(undefined); folders.set(new Set()); } };
+  function expand(){
+    const paths=new Set<string>();
+    function visit(node:Folder){for(const child of node.children.values()){paths.add(child.path);visit(child);}}
+    visit(root());query.set("");folders.set(paths);closed.set(new Set());folded.set(new Set());all.set(true);
+  }
+  function collapse(){query.set("");all.set(false);expanded.set("");reveal.set(undefined);folders.set(new Set());}
+  function percent(path?:string){
+    const pair=path&&progress().get(path);
+    return pair?Math.floor(pair[0]*100/pair[1])+"%":"";
+  }
+  function menu(item:Row|undefined,at?:{x:number;y:number}){
+    const source=item?.file??item?.folder;
+    void Menu.popup([
+      !!item && {label:tr("打开"),onSelect:()=>jump(item)},
+      !!source && {label:tr("管理这些卡片"),onSelect:()=>r.study.open("cards",false,source+(item?.folder?"/":""))},
+      {label:tr("筛选目录"),onSelect:()=>filtering.set(true)},
+      {label:tr("全部展开"),onSelect:expand},{label:tr("全部收起"),onSelect:collapse},
+      {label:tr("定位当前卡片"),onSelect:locate},
+    ],at);
+  }
+  return { name, hasOpen, rows, jump, toggle, locate,percent,collapse,menu,query,filtering,bind: (node: ListRef | undefined) => { list = node; }};
 }
 
 export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutline>; compact: () => boolean }) {
@@ -127,6 +188,12 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
     outline.jump(entry);
   }
   return (
+    <View style={{flex:1}}>
+    {outline.filtering()?<View style={{...row,gap:3}}>
+      <Input autoFocus testID="tree-filter" value={outline.query()} placeholder={tr("筛选目录")} onChange={e=>outline.query.set(e.value)}
+        style={{flex:1,height:32,paddingHorizontal:6,backgroundColor:palette().surface,color:palette().ink,borderRadius:5}}/>
+      <View role="button" testID="tree-clear" onPress={()=>{outline.query.set("");outline.filtering.set(false);}} style={{padding:5,cursor:"pointer"}}><Icon name="close" color={palette().body} size={15}/></View>
+    </View>:null}
     <List testID="source-list" ref={node => outline.bind(node)} style={{ flex: 1 }}
       each={outline.rows()} estimatedItemSize={compact() ? 32 : 36}>
       {(item, i) => (
@@ -141,6 +208,7 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
             </View>
           ) : null}
           <View testID={(item().folder ? "dir-" : item().file ? "source-" : "toc-") + i()} role="button"
+            onContextMenu={e=>outline.menu(item(),e.pagePosition)}
             accessibilityLabel={item().file || item().folder || item().title} onPress={() => press(item())}
             tooltip={<Tip label={item().file || item().folder || item().title}/>}
             style={{ ...row, flex: 1, height: "100%", cursor: "pointer", gap: 5, borderRadius: 5 }}
@@ -159,10 +227,11 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
             </Text>
             {current(item()) ? <View testID="toc-current-item" style={{ width: 6, height: 6, borderRadius: 3,
               backgroundColor: palette().accent }} /> : null}
-            {item().file ? <Text style={small()}>{String(item().count)}</Text> : null}
+            {item().file||item().folder?<Text style={{...small(),fontSize:11}}>{outline.percent(item().file||item().folder)}</Text>:null}
           </View>
         </View>
       )}
     </List>
+    </View>
   );
 }
