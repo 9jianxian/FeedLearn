@@ -18,7 +18,7 @@ export function MarkdownBody(p: BodyProps) {
           <Text style={{...small(),flex:1,numberOfLines:2}}>{Array.from(new Set(remote().map(b=>b.host))).join(", ")}</Text>
         </View>
       ) : null}
-      {!p.preview && photos.status() ? <Text style={small()}>{photos.status()}</Text> : null}
+      {!p.preview && photos.status() ? <Text style={{...small(),userSelect:"text"}}>{photos.status()}</Text> : null}
       <BlockGroup r={p.r} compact={p.compact} preview={p.preview} start={0} end={photos.blocks().length}/>
     </View>
   );
@@ -83,7 +83,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
                 <Icon name={icon} color={color()} size={19}/>
                 <Text style={{ color: color(), fontSize: 16, fontWeight: "600" }}>{tr(label)}</Text>
               </View>
-              <NoteText selectable markdown={text()}
+              <NoteText openWeb={p.r.openWeb} selectable markdown={text()}
                 styles={{
                   root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
                   paragraph: { marginBottom: 5 },
@@ -96,7 +96,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
         return block.text !== undefined ? (
           p.r.current()?.rss ? <Text style={{...p.r.appearance.type(p.compact()),userSelect:"text",color:palette().ink}}>{text()}</Text> :
           pdf() ? <PdfText r={p.r} compact={p.compact} text={text} /> :
-          <NoteText selectable markdown={text()}
+          <NoteText openWeb={p.r.openWeb} selectable markdown={text()}
             styles={{
               root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
               codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
@@ -105,10 +105,10 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
         ) : (
           <View testID={"picture-block-" + index} style={{ gap: 4, paddingVertical: 4 }}>
             {image() ? (
-              <View role="button" testID={(block.link?"picture-link-":"zoom-")+index}
-                accessibilityLabel={block.link?tr("打开图片链接"):tr("放大")}
-                tooltip={<Tip label={block.link || tr("放大")}/>}
-                onPress={() => block.link ? void photos.follow(index) : photos.openPicture(index)}
+              <View role="button" testID={"zoom-"+index}
+                accessibilityLabel={tr("放大")}
+                tooltip={<Tip label={tr("放大")}/>}
+                onPress={() => photos.openPicture(index)}
                 style={{ alignSelf: "center",cursor:"pointer", width: block.percent ? `${block.percent}%` as const : "100%",
                   maxWidth: Math.min(p.preview ? 200*image()!.width/image()!.height : 8192,
                     block.width || (block.percent ? 8192 : image()!.width*(block.zoom??100)/100)) }}>
@@ -137,13 +137,13 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
             )}
             <View style={{...row,alignSelf:"center",maxWidth:"100%",gap:5}}>
               {block.alt && (!block.pdf || image()) ? <Text style={{ ...small(), flexShrink:1,numberOfLines:2 }}>{block.alt}</Text> : null}
-              {!p.preview && block.link ? <View role="button" testID={(image()?"picture-site-":"picture-link-")+index}
+              {block.link ? <View role="button" testID={"picture-link-"+index}
                 tooltip={<Tip label={block.link}/>} accessibilityLabel={tr("打开图片链接")} onPress={()=>void photos.follow(index)}
-                style={{...row,gap:4,flexShrink:1,cursor:"pointer",paddingVertical:5}}>
+                hoverStyle={{backgroundColor:palette().hover}}
+                style={{...row,gap:5,flexShrink:1,cursor:"pointer",paddingVertical:6,paddingHorizontal:9,borderRadius:6,backgroundColor:palette().control}}>
                 <Icon name="external" color={palette().accent} size={15}/>
                 <Text style={{color:palette().accent,fontSize:13,flexShrink:1,numberOfLines:1}}>{image()?new URL(block.link).hostname:block.link}</Text>
               </View> : null}
-              {!p.preview && image() && block.link ? <IconButton id={"zoom-"+index} label={tr("放大")} icon="zoomIn" press={()=>photos.openPicture(index)}/> : null}
               {!p.preview && image() && block.host && !block.saved ? <IconButton id={"pin-"+index} label={tr("保存到知识库")} icon="bookmark" press={()=>photos.pin(index)} /> : null}
             </View>
           </View>

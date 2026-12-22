@@ -796,12 +796,13 @@ test("Markdown disclosure keeps linked images, math and alert icons in one card"
   app.onPick(()=>[{name:"photo.png",data:png}]);
   await app.press("id:picture-file-3");
   await app.waitFor("id:picture-3");
+  await app.press("id:picture-3");
+  await app.waitFor("id:zoom-close");
+  expect(app.openedUrls()).toEqual([]);
+  await app.press("id:zoom-close");
   await app.press("id:picture-link-3");
   expect(app.openedUrls()).toEqual(["https://example.org/learn"]);
   expect(app.shows("id:picture-viewer")).toBe(false);
-  await app.press("id:zoom-3");
-  await app.waitFor("id:zoom-close");
-  await app.press("id:zoom-close");
   await app.press("id:fold-1");
   await app.waitUntil(()=>!app.shows("id:picture-link-3"));
   for(const name of ["Tip","Important","Caution"]) expect(app.shows("id:alert-icon-"+name)).toBe(true);

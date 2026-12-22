@@ -2,11 +2,13 @@
 param(
     [ValidateSet('quick','core','ui','full','release')]
     [string] $Mode = 'quick',
-    [string] $Filter
+    [string] $Filter,
+    [switch] $IsolatedId
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 if ($Filter -and $Mode -notin 'core','ui') { throw '-Filter requires core or ui' }
+if ($IsolatedId -and $Mode -ne 'release') { throw '-IsolatedId requires release' }
 $logs = '.tools/verify/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff')
 $null = New-Item -ItemType Directory -Path $logs
 Write-Host "VERIFY $Mode | $logs"
@@ -124,7 +126,7 @@ if ($complete) {
 }
 if ($Mode -eq 'release') {
     Invoke-VerificationStep 'package' { & ./scripts/desktop.ps1 compact }
-    Invoke-VerificationStep 'smoke' { & ./scripts/smoke.ps1 }
+    Invoke-VerificationStep 'smoke' { & ./scripts/smoke.ps1 -IsolatedId:$IsolatedId }
     Get-Content "$logs/smoke.log" | Select-String '^ZIP ' | ForEach-Object { Write-Host $_.Line }
 }
 Complete-Verification

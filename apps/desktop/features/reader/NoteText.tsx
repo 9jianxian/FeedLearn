@@ -1,4 +1,4 @@
-import { openUrl, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { TextView, type TextViewInline, type TextViewBlock, type TextViewStyles } from "nsh/base";
 import { palette, small } from "../../Ui";
 import { tr } from "../i18n";
@@ -63,18 +63,18 @@ export function noteDocument(text:string) {
   return doc;
 }
 
-export function NoteText(p:{markdown:string; selectable?:boolean; styles:TextViewStyles}) {
-  const failed=signal(false);
+export function NoteText(p:{markdown:string; selectable?:boolean; styles:TextViewStyles; openWeb:(url:string)=>Promise<boolean>}) {
+  const failed=signal("");
   async function follow(raw:string) {
     const url=webTarget(raw);
     if(!url) return;
-    try { failed.set(!(await openUrl(url)).opened); } catch { failed.set(true); }
+    failed.set(await p.openWeb(url)?"":url);
   }
   const extended=()=>/[<^~]|==/.test(p.markdown);
   return <View>
     <TextView selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
       markdown={extended()?undefined:p.markdown} options={options} styles={p.styles}
       links="report" onLinkPress={event=>void follow(event.url)} />
-    {failed()?<Text style={{...small(),color:palette().warning}}>{tr("无法打开链接")}</Text>:null}
+    {failed()?<Text style={{...small(),color:palette().warning,userSelect:"text"}}>{tr("无法打开链接")+" · "+failed()}</Text>:null}
   </View>;
 }

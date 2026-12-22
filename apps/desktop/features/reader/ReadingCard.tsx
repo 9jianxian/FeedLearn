@@ -153,7 +153,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
                 <PdfText r={r} compact={compact} text={() => r.pdfSummary()?.text ?? ""} />
               ) : (
-                <NoteText
+                <NoteText openWeb={r.openWeb}
                   markdown={r.current()?.summary ?? ""}
                   styles={{
                     root: { ...r.appearance.type(compact()), color: palette().body },

@@ -4,6 +4,7 @@ import { createAppearance } from "./features/settings/appearance";
 import { createImageCache } from "./features/settings/imageCache";
 import { imageImport } from "./features/import/images";
 import { createPictures, richMarkdown } from "./features/reader/pictures";
+import { webTarget } from "./features/reader/NoteText";
 import { pdfReadingTitle, pdfSection } from "./features/reader/pdfFlow";
 import { createOriginal } from "./features/reader/original";
 import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
@@ -280,7 +281,15 @@ export function createReader(directory = process.dataDir ?? "") {
     return pdfSection(cards(), card, card.summary, id => read<string>(db.summary(id)), 800);
   });
   const original = createOriginal(db, current);
-  const pictures = createPictures(db, original.link);
+  async function openWeb(raw:string) {
+    const url=webTarget(raw);
+    if (!url) return false;
+    try {
+      const activated=await db.activateWebLink(url);
+      return activated ?? (await openUrl(url)).opened;
+    } catch { return false; }
+  }
+  const pictures = createPictures(db, original.link, openWeb);
   const imports = imageImport(db);
   const cacheFeed = signal(false);
   function previewPictures(card: Card) {
@@ -1060,11 +1069,7 @@ export function createReader(directory = process.dataDir ?? "") {
   async function openArticle() {
     const url = article();
     if (!url || overlay() !== "detail") return;
-    try {
-      if (!(await openUrl(url)).opened) notify(tr("未能打开原文，可在详情中复制链接"));
-    } catch {
-      notify(tr("未能打开原文，可在详情中复制链接"));
-    }
+    if (!(await openWeb(url))) notify(tr("未能打开原文，可在详情中复制链接"));
   }
   const feeds = {
     startSchedule, interval, scheduleOpen, changeInterval, removing, removeFeed,
@@ -1192,7 +1197,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   return {
     failure,
-    appearance, settingsPage, openSettings, imageCache,
+    appearance, settingsPage, openSettings, imageCache, openWeb,
     storage,
     notes,
     feeds,

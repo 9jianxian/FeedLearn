@@ -1,7 +1,9 @@
 //! Local feed identities, refresh transactions and repeatable mixed reading.
 pub(super) mod parse;
 use super::{Error, Library, Result};
-pub use parse::{Feed, Item, MAX_BYTES, ParseRules, feed_url, parse_feed, parse_with_rules};
+pub use parse::{
+    Feed, Item, MAX_BYTES, ParseRules, feed_url, parse_feed, parse_with_rules, valid_link,
+};
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use std::collections::VecDeque;

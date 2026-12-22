@@ -25,7 +25,7 @@ export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: 
             {r.archiveBody()}
           </Text>
         ) : (
-          <NoteText
+          <NoteText openWeb={r.openWeb}
             selectable
             markdown={r.archiveBody()}
             styles={{

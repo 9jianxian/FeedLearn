@@ -1,5 +1,7 @@
 mod cache;
 mod dav;
+#[cfg(windows)]
+mod device;
 mod folders;
 mod media;
 mod page;
@@ -9,6 +11,8 @@ mod policy;
 mod refresh;
 mod search;
 mod storage;
+#[cfg(windows)]
+mod web;
 use feedlearn_core::{Action, Decision, Library};
 use nsh_core::prelude::*;
 use serde::Serialize;
@@ -176,6 +180,22 @@ impl Notebook {
     /// List imported notes, their origins and the counts shown before removal.
     pub fn notes(&self) -> String {
         self.read(Library::notes)
+    }
+
+    /// Use Windows URI activation for a low-integrity desktop profile.
+    /// Other hosts (including in-memory tests) use the framework's URL handler.
+    pub async fn activate_web_link(this: Instance<Self>, url: String) -> Option<bool> {
+        #[cfg(windows)]
+        if this.with(|db| db._lock.is_some()) && device::low_integrity() {
+            return Some(
+                blocking(move || web::launch(url).unwrap_or(false))
+                    .await
+                    .unwrap_or(false),
+            );
+        }
+        #[cfg(not(windows))]
+        let _ = (this, url);
+        None
     }
 
     /// Check our own notification icon before taking away the taskbar fallback.

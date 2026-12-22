@@ -419,7 +419,7 @@ test("visual stress screenshots", async () => {
   expect(app.shows("id:picture-1")).toBe(true);
   expect(app.shows("id:picture-link-1")).toBe(true);
   expect(app.layout("id:picture-1").width<=301).toBe(true);
-  const image=app.layout("id:picture-1")!, controls=app.layout("id:zoom-1")!;
+  const image=app.layout("id:picture-1")!, controls=app.layout("id:picture-link-1")!;
   expect(controls.y-image.y-image.height<12 && image.height<260).toBe(true);
   expect(app.texts()).toContain("example.org");
   await app.screenshot(shots + "windows-illustrated.png");

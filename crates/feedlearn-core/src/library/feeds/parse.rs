@@ -89,7 +89,7 @@ pub(crate) fn web_url(s: &str) -> Option<Url> {
     .then_some(u)
 }
 
-pub(crate) fn valid_link(link: String) -> Option<String> {
+pub fn valid_link(link: String) -> Option<String> {
     web_url(&link).map(Into::into)
 }
 

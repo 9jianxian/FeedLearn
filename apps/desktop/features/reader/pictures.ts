@@ -1,9 +1,8 @@
-import { Picker, signal, openUrl } from "nsh";
+import { Picker, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 import { tr } from "../i18n";
 import { createViewer } from "./PictureViewer";
-import { webTarget } from "./NoteText";
 
 type Block = { saved?: boolean; cached?: boolean; pdf?: boolean; text?: string; alt?: string; src?: string; host?: string; local?: boolean;
   width?:number; percent?:number; zoom?:number;
@@ -19,7 +18,7 @@ export function richMarkdown(doc: string, text: string) {
       || />[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
 }
 
-export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>) {
+export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>, openWeb:(url:string)=>Promise<boolean>) {
   const blocks = signal<Block[]>([]);
   const closed = signal(new Set<number>());
   function toggle(index:number) {
@@ -46,10 +45,10 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
     });
   }
   async function follow(index:number) {
-    const target=webTarget(blocks()[index]?.link??""), token=generation;
+    const target=blocks()[index]?.link, token=generation;
     if (!target) return;
-    try { if ((await openUrl(target)).opened) return; } catch {}
-    if (token===generation) status.set(tr("无法打开图片链接"));
+    const opened=await openWeb(target);
+    if (token===generation) status.set(opened?"":tr("无法打开图片链接")+" · "+target);
   }
   const images = signal(new Map<number, Photo>());
   const busy = signal(-1);
