@@ -4,7 +4,39 @@ use std::fs;
 
 const DATABASE: &str = "feedlearn.db";
 
+#[cfg(test)]
+#[test]
+fn counts_ignore_samples_and_never_create_or_upgrade_a_library() {
+    let root = tempfile::tempdir().unwrap();
+    assert!(Library::profile_counts(root.path()).is_err());
+    assert!(!root.path().join("library").exists());
+    let mut db = Library::open_profile(root.path(), &root.path().join("legacy")).unwrap();
+    assert_eq!(Library::profile_counts(root.path()).unwrap(), [0, 0]);
+    db.import("note.md", "# One\nhello\n# Two\nworld", 0)
+        .unwrap();
+    assert_eq!(Library::profile_counts(root.path()).unwrap(), [1, 2]);
+    db.0.pragma_update(None, "user_version", 1).unwrap();
+    assert_eq!(Library::profile_counts(root.path()).unwrap(), [1, 2]);
+    assert_eq!(
+        db.0.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}
+
 impl Library {
+    /// Inspect counts without running migrations or creating a new database.
+    pub fn profile_counts(root: &Path) -> Result<[i64; 2]> {
+        let path = root.join("library").join(DATABASE);
+        super::folder::check_path(&path)?;
+        let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        db.pragma_update(None, "trusted_schema", false)?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if !(1..=8).contains(&version) {
+            return Err(Error::Incomplete);
+        }
+        Ok(db.query_row("SELECT count(DISTINCT d.id),count(c.id) FROM document d LEFT JOIN card c ON c.document_id=d.id AND c.archived=0 WHERE d.sample=0",[],|r|Ok([r.get(0)?,r.get(1)?]))?)
+    }
     /// A user-selected profile must remain available. Never initialize a replacement
     /// when a removable drive is missing or a configured directory is incomplete.
     pub fn open_selected(root: &Path) -> Result<Self> {

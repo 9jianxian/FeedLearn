@@ -1,5 +1,6 @@
 import { tr } from "../i18n";
-import { computed, signal, Storage } from "nsh";
+import { computed, signal } from "nsh";
+import type { PreferencesStore } from "./preferences";
 import { palette } from "./theme";
 
 // These display choices belong to this installation, independently of the open library.
@@ -21,13 +22,13 @@ function validated(value: Partial<Appearance> | null): Appearance {
   };
 }
 
-export function createAppearance() {
+export function createAppearance(storage:PreferencesStore) {
   const value = signal(defaults);
   const busy = signal(true);
   const error = signal("");
   async function load() {
     try {
-      const saved = await Storage.getItem(key);
+      const saved = await storage.getItem(key);
       if (saved) value.set(validated(JSON.parse(saved)));
     } catch {
       error.set(tr("无法读取本机排版，已使用默认值。"));
@@ -42,7 +43,7 @@ export function createAppearance() {
     const next = validated({ ...value(), ...patch });
     busy.set(true);
     try {
-      await Storage.setItem(key, JSON.stringify(next));
+      await storage.setItem(key, JSON.stringify(next));
       value.set(next);
       error.set("");
     } catch {

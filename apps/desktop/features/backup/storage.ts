@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
+type Choice={path:string;existing:boolean;counts?:[number,number]};
 
 export function createStorage(db: Notebook) {
   let generation = 0;
@@ -10,7 +11,18 @@ export function createStorage(db: Notebook) {
       storage.choice.set(null);
       storage.error.set("");
     },
-    choice: signal<{path: string; existing: boolean} | null>(null),
+    choice: signal<Choice | null>(null),
+    nearby: signal<string[]>([]),
+    discover() {
+      try { storage.nearby.set(read<string[]>(db.nearbyLibraries())); }
+      catch(e){storage.error.set(reason(e));}
+    },
+    inspect(index:number) {
+      if(storage.busy())return;
+      storage.reset();
+      try {storage.choice.set(read<Choice>(db.inspectLibrary(index)));}
+      catch(e){storage.error.set(reason(e));}
+    },
     busy: signal(false),
     error: signal(""),
     preset(portable: boolean) {

@@ -6,6 +6,7 @@ import { Button, box, hint, palette, row } from "../../Ui";
 import { Icon, type Glyph } from "../../Art";
 import { GeneralOptions } from "./GeneralOptions";
 import { ImageSettings } from "./ImageSettings";
+import { NearbyLibraries } from "../backup/NearbyLibraries";
 import type { DeviceSettings } from "./device";
 import type { createReader } from "../../reader";
 import { QuotaPanel } from "../reader/QuotaPanel";
@@ -74,7 +75,7 @@ function ReadingOptions(p: { r: Reader }) {
 function LibraryOptions(p: { r: Reader }) {
   const r = p.r;
   const storage = r.storage;
-  const blocked = () => storage.busy() || r.transfer.busy();
+  const blocked = () => storage.busy() || r.transfer.busy() || r.imageCache.busy();
   function jump(open: () => void) {
     r.close();
     open();
@@ -88,6 +89,8 @@ function LibraryOptions(p: { r: Reader }) {
           <Button id="change-storage" label={storage.busy() ? tr("正在处理…") : tr("更改位置")} disabled={blocked()} press={storage.choose} />
         </View>
         <Text style={{ ...hint(), userSelect: "text" }}>{r.transfer.directory || tr("临时知识库")}</Text>
+        <NearbyLibraries storage={storage} disabled={blocked()}/>
+        {r.imageCache.busy()?<Text style={hint()}>{tr("请先完成或取消图片缓存任务")}</Text>:null}
         <View style={{ height: 1, backgroundColor: palette().line }} />
         {r.transfer.busy() ? <Text style={hint()}>{tr("请等待刷新和备份完成")}</Text> : null}
         {storage.choice() ? (

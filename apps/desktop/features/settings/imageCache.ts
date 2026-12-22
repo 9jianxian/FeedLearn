@@ -4,7 +4,7 @@ import { read, reason } from "../native";
 
 export type Scope = "all" | "folder" | "note" | "article";
 type Target = {kind:Scope;label:string;count:number};
-type Progress = {total:number;done:number;reused:number;failed:number;examples:string[];finished:boolean;cancelled:boolean};
+type Progress = {total:number;done:number;reused:number;failed:number;examples:string[];finished:boolean;cancelled:boolean;audit:boolean;purge:boolean;missing:number;removed:number};
 const pageSize=5;
 
 export function createImageCache(db:Notebook,inspect:()=>void) {
@@ -61,18 +61,22 @@ export function createImageCache(db:Notebook,inspect:()=>void) {
     busy.set(false);
     if(opened) inspect();
   }
-  function start(index:number){
+  function start(index:number,action:"download"|"audit"|"purge"|"retry"="download"){
     if(busy() || !targets()[index])return;
     try {
       error.set("");
-      read(db.startCache(index));
-      active.set(targets()[index].label);
+      read(db.startCache(index,action));
+      if(action!=="retry")active.set(targets()[index].label);
       busy.set(true);
       pollJob();
     } catch(e){error.set(reason(e));}
   }
   function cancel(){clearTimeout(jobTimer);db.cancelCache();if(busy())pollJob();}
   function dispose(){close();clearTimeout(jobTimer);db.cancelCache();}
-  return {automatic,change,open,close,dispose,scanning,error,scope,mode,query,page,pages,shown,
+  function manage(action:"audit"|"purge"|"retry"){
+    const index=targets().findIndex(t=>t.kind==="all");
+    if(index>=0)start(index,action);
+  }
+  return {automatic,change,open,close,dispose,scanning,error,scope,mode,query,page,pages,shown,manage,available:()=>targets().length>0,
     progress,active,busy,start,cancel,reset:()=>progress.set(null)};
 }

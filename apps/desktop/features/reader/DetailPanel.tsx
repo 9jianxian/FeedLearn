@@ -68,7 +68,8 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         </Scroll>
       ) : (
       r.original.busy() ? <View style={{ flex: 1 }} /> :
-      <Scroll testID="detail-scroll" style={{ flex: 1 }}>
+      <Scroll testID="detail-scroll" style={{ flex: 1 }} contentOffset={{y:r.position.y()}}
+        scrollEventThrottle={100} onScroll={e=>r.position.scroll(e.offset.y)}>
         {r.pictures.active(r.current()?.id) ? (
           <View style={{gap:12}}>
             <MarkdownBody r={r} compact={compact} />

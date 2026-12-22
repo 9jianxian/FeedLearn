@@ -1,5 +1,6 @@
 import { language, tr } from "../i18n";
-import { setColorScheme, signal, Storage } from "nsh";
+import { setColorScheme, signal } from "nsh";
+import type { PreferencesStore } from "./preferences";
 
 export type Scheme = "light" | "dark" | "system";
 export type CloseAction = "ask" | "tray" | "quit";
@@ -17,7 +18,7 @@ function decode(text: string | null): Preferences {
   };
 }
 
-export function createDeviceSettings(host: { tray: () => void; quit: () => void }) {
+export function createDeviceSettings(host: { tray: () => void; quit: () => void }, storage:PreferencesStore) {
   const value = signal(defaults);
   const prompt = signal(false);
   const remember = signal(false);
@@ -34,7 +35,7 @@ export function createDeviceSettings(host: { tray: () => void; quit: () => void 
   }
   async function load() {
     try {
-      const saved = decode(await Storage.getItem(key));
+      const saved = decode(await storage.getItem(key));
       setColorScheme(saved.scheme);
       language.set(saved.lang ?? "zh");
       value.set(saved);
@@ -50,7 +51,7 @@ export function createDeviceSettings(host: { tray: () => void; quit: () => void 
     const next = { ...value(), ...change };
     busy.set(true);
     try {
-      await Storage.setItem(key, JSON.stringify(next));
+      await storage.setItem(key, JSON.stringify(next));
       if (next.scheme !== value().scheme) setColorScheme(next.scheme);
       language.set(next.lang ?? "zh");
       value.set(next);

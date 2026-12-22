@@ -534,6 +534,16 @@ impl Store {
         }
         Some(data)
     }
+    /// Inspect without renewing the eviction time. Only temporary files are reachable here.
+    pub fn inspect_cache(&self, src: &str) -> Option<Vec<u8>> {
+        let path = self.path("cache", &digest(src.as_bytes()), false).ok()?;
+        read_file(&path, pictures::MAX_BYTES).ok()
+    }
+    pub fn forget_cache(&self, src: &str) -> Result<()> {
+        let path = self.path("cache", &digest(src.as_bytes()), false)?;
+        fs::remove_file(path)?;
+        Ok(())
+    }
     pub fn has_cache(&self, src: &str) -> bool {
         self.path("cache", &digest(src.as_bytes()), false)
             .is_ok_and(|p| p.is_file())

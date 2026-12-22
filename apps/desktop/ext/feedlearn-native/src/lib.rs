@@ -11,6 +11,7 @@ mod policy;
 mod refresh;
 mod search;
 mod storage;
+mod watch;
 #[cfg(windows)]
 mod web;
 use feedlearn_core::{Action, Decision, Library};
@@ -37,6 +38,7 @@ pub struct Notebook {
     directory: PathBuf,
     recovery: storage::Recovery,
     folder: folders::Worker,
+    watcher: Option<watch::Watch>,
     pdf: pdf::Session,
     page: Option<page::Render>,
     image: Vec<u8>,
@@ -126,6 +128,9 @@ impl Notebook {
         }
         let policy = policy::Policy::load(&legacy, &directory);
         let recovery = storage::Recovery::new(&legacy);
+        if db.is_ok() {
+            recovery.remember(&policy, &directory);
+        }
         Self {
             db,
             policy,
@@ -137,6 +142,7 @@ impl Notebook {
             directory,
             recovery,
             folder: Default::default(),
+            watcher: None,
             pdf: Default::default(),
             page: None,
             image: vec![],
@@ -149,6 +155,14 @@ impl Notebook {
         }
     }
 
+    /// Offer existing versioned siblings and the last known local library.
+    pub fn nearby_libraries(&mut self) -> String {
+        reply(Ok(self.recovery.discover(&self.directory)))
+    }
+    /// Inspect a discovered library by index before confirmation.
+    pub fn inspect_library(&mut self, index: u32) -> String {
+        reply(self.recovery.candidate(index as usize))
+    }
     /// Choose a destination for an active library or startup recovery.
     pub fn choose_storage(&mut self) -> String {
         reply(self.recovery.choose())
@@ -182,6 +196,24 @@ impl Notebook {
         self.read(Library::notes)
     }
 
+    /// Restricted installations cannot write the framework's roaming store.
+    pub fn restricted_storage(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.recovery.is_profile() && device::low_integrity()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+    /// Read or atomically replace an app preference in the current device profile.
+    pub fn device_setting(&self, key: String, write: bool, value: String) -> String {
+        reply(
+            self.policy
+                .preference(&key, write.then_some(value.as_str())),
+        )
+    }
     /// Use Windows URI activation for a low-integrity desktop profile.
     /// Other hosts (including in-memory tests) use the framework's URL handler.
     pub async fn activate_web_link(this: Instance<Self>, url: String) -> Option<bool> {
@@ -318,8 +350,7 @@ impl Notebook {
 
     /// Persist the chosen automatic check interval.
     pub fn set_refresh_interval(&mut self, minutes: u32) -> String {
-        self.policy.auto = minutes > 0;
-        if let Err(e) = self.policy.persist() {
+        if let Err(e) = self.policy.change(|p| p.auto = minutes > 0) {
             return reply::<()>(Err(e));
         }
         reply(
@@ -603,12 +634,13 @@ impl Notebook {
                 .feed_token(id.into())
                 .map_err(|e| e.to_string())?;
             if change >= 0 {
-                if change == 1 {
-                    self.policy.hosts.insert(key.clone());
-                } else {
-                    self.policy.hosts.remove(&key);
-                }
-                self.policy.persist()?;
+                self.policy.change(|p| {
+                    if change == 1 {
+                        p.hosts.insert(key.clone());
+                    } else {
+                        p.hosts.remove(&key);
+                    }
+                })?;
             }
             Ok(self.policy.hosts.contains(&key))
         })())
@@ -616,10 +648,7 @@ impl Notebook {
     /// Permission for visible images in full articles, local to this library on this device.
     pub fn auto_images(&mut self, change: i32) -> String {
         if matches!(change, 0 | 1) {
-            let old = self.policy.load_images;
-            self.policy.load_images = change == 1;
-            if let Err(e) = self.policy.persist() {
-                self.policy.load_images = old;
+            if let Err(e) = self.policy.change(|p| p.load_images = change == 1) {
                 return reply::<bool>(Err(e));
             }
         }
@@ -643,7 +672,7 @@ impl Notebook {
         self.catalog = Default::default();
     }
     /// Cache the selected scope from the current catalog.
-    pub fn start_cache(&mut self, index: u32) -> String {
+    pub fn start_cache(&mut self, index: u32, mode: String) -> String {
         reply((|| -> Result<bool, String> {
             if let Some(job) = &self.image_job {
                 job.cancel();
@@ -654,10 +683,13 @@ impl Notebook {
                 .map_err(Clone::clone)?
                 .store()
                 .map_err(|e| e.to_string())?;
-            self.image_job = Some(
-                self.catalog
-                    .run(index as usize, store, self.policy.bytes())?,
-            );
+            self.image_job = Some(self.catalog.run(
+                index as usize,
+                store,
+                self.policy.bytes(),
+                &mode,
+                self.image_job.as_ref(),
+            )?);
             Ok(true)
         })())
     }
@@ -688,8 +720,7 @@ impl Notebook {
                 store.trim(0).map_err(|e| e.to_string())?;
             }
             if matches!(limit, 64 | 256 | 512 | 1024) {
-                self.policy.limit = limit as u32;
-                self.policy.persist()?;
+                self.policy.change(|p| p.limit = limit as u32)?;
                 store.trim(self.policy.bytes()).map_err(|e| e.to_string())?;
             }
             let [saved, cached] = store.usage().map_err(|e| e.to_string())?;
@@ -858,6 +889,58 @@ impl Notebook {
         self.read(|db| db.recommendations(now.as_secs() as i64, now.as_nanos() as u64))
     }
 
+    /// List device-authorized roots still linked in this library.
+    pub fn watched_roots(&self) -> String {
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| watch::allowed(db, &self.policy.watched)),
+        )
+    }
+    /// Toggle background read-only checks for an existing imported root.
+    pub fn watch_root(&mut self, root: String, enabled: bool) -> String {
+        reply((|| -> Result<(), String> {
+            let db = self.db.as_ref().map_err(Clone::clone)?;
+            if !db.folders().map_err(|e| e.to_string())?.contains(&root) {
+                return Err("请重新扫描".into());
+            }
+            let key = feedlearn_core::media::digest(root.as_bytes());
+            self.policy.change(|p| {
+                if enabled {
+                    p.watched.insert(key);
+                } else {
+                    p.watched.remove(&key);
+                }
+            })?;
+            self.cancel_watch();
+            Ok(())
+        })())
+    }
+    /// Scan the authorized set in the background without staging an import.
+    pub fn start_watch(&mut self) -> String {
+        self.cancel_watch();
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| watch::Watch::start(db, &self.policy.watched))
+                .map(|job| {
+                    self.watcher = job;
+                    self.watcher.is_some()
+                }),
+        )
+    }
+    /// Retrieve changed counts once the worker completes.
+    pub fn poll_watch(&mut self) -> String {
+        reply(watch::Watch::poll(&mut self.watcher))
+    }
+    /// Stop a pending check before a manual scan or library change.
+    pub fn cancel_watch(&mut self) {
+        if let Some(job) = self.watcher.take() {
+            job.cancel();
+        }
+    }
     /// List previously confirmed folder roots.
     pub fn folders(&self) -> String {
         self.read(Library::folders)

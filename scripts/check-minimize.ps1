@@ -91,4 +91,14 @@ public static class FeedLearnWindowProbe {
     $hidden = [FeedLearnWindowProbe]::Hidden($handle)
     if ($hidden -ne ($tray -ne 'unavailable')) { throw "Unexpected window state after closing. Tray: $tray, hidden: $hidden" }
     Write-Host "PASS close to tray hidden: $hidden"
+    # After the ten-second tray check, NSH can have two windows with the same
+    # title. The first matching handle may now belong to a hidden helper.
+    Start-Sleep -Seconds 11
+    $Child.Refresh()
+    if ($Child.HasExited) { throw 'FeedLearn exited while minimized' }
+    $main = $Child.MainWindowHandle
+    $tray = [FeedLearnWindowProbe]::Inspect($Child.Id)
+    $taskbar = $main -ne [IntPtr]::Zero -and [FeedLearnWindowProbe]::OnTaskbar($main)
+    if (!$taskbar -and $tray -eq 'unavailable') { throw 'No taskbar or tray entry after tray check' }
+    Write-Host "PASS after tray check. Taskbar: $taskbar. Tray: $tray"
 }

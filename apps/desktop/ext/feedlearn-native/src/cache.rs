@@ -19,6 +19,37 @@ pub struct Catalog {
     targets: Vec<CacheTarget>,
 }
 
+#[cfg(test)]
+#[test]
+fn offline_audit_distinguishes_missing_and_purges_only_invalid_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store(dir.path().to_owned());
+    let key = store.save(b"permanent").unwrap();
+    let bad = "https://example.org/bad.jpg?private=yes";
+    store.cache(bad, b"broken", 1024).unwrap();
+    let mut catalog = Catalog::default();
+    catalog.targets.push(CacheTarget {
+        kind: "all",
+        label: String::new(),
+        count: 2,
+        urls: [Arc::from(bad), Arc::from("https://example.org/missing")].into(),
+    });
+    let mut audit = catalog.run(0, store.clone(), 1024, "audit", None).unwrap();
+    audit.handle.take().unwrap().join().unwrap();
+    let p = audit.poll().unwrap();
+    assert_eq!((p.done, p.failed, p.missing), (2, 1, 1));
+    assert_eq!(p.examples, ["https://example.org/bad.jpg"]);
+    assert!(store.has_cache(bad));
+    let mut purge = catalog
+        .run(0, store.clone(), 1024, "purge", Some(&audit))
+        .unwrap();
+    purge.handle.take().unwrap().join().unwrap();
+    let p = purge.poll().unwrap();
+    assert_eq!((p.done, p.removed), (1, 1));
+    assert!(!store.has_cache(bad));
+    assert_eq!(store.read(&key).unwrap(), b"permanent");
+}
+
 impl Catalog {
     pub fn start(&mut self, db: &Library) -> Result<bool, String> {
         *self = Self::default();
@@ -41,11 +72,39 @@ impl Catalog {
         }
         Ok(Some(&self.targets))
     }
-    pub fn run(&self, index: usize, store: Store, limit: u64) -> Result<Job, String> {
+    pub fn run(
+        &self,
+        index: usize,
+        store: Store,
+        limit: u64,
+        mode: &str,
+        previous: Option<&Job>,
+    ) -> Result<Job, String> {
         let target = self.targets.get(index).ok_or("请重新选择缓存范围")?;
-        let urls = target.urls.iter().cloned().collect::<Vec<_>>();
+        let audit = mode == "audit";
+        let purge = mode == "purge";
+        let urls = match mode {
+            "audit" | "download" => target.urls.iter().cloned().collect::<Vec<_>>(),
+            "retry" | "purge" => {
+                let job = previous.ok_or("请重新选择缓存范围")?;
+                let failed = job.failed.lock().map_err(|_| "图片缓存中断")?;
+                failed
+                    .iter()
+                    .filter(|s| target.urls.contains(*s))
+                    .cloned()
+                    .collect()
+            }
+            _ => return Err("请重新选择缓存范围".into()),
+        };
+        if urls.is_empty() {
+            return Err("请重新选择缓存范围".into());
+        }
+        let failed = Arc::new(Mutex::new(Vec::new()));
+        let failures = failed.clone();
         let state = Arc::new(Mutex::new(Progress {
             total: urls.len(),
+            audit,
+            purge,
             ..Default::default()
         }));
         let shared = state.clone();
@@ -63,20 +122,34 @@ impl Catalog {
                                 if shared.lock().unwrap().cancelled {
                                     break;
                                 }
-                                let hit = media::cached(&store, &src).is_some();
-                                let data = (!hit).then(|| media::download(&src));
+                                let missing = (audit || purge) && !store.has_cache(&src);
+                                let hit = if audit || purge {
+                                    !missing
+                                        && store.inspect_cache(&src).is_some_and(|bytes| {
+                                            super::pictures::metadata(&bytes).is_ok()
+                                        })
+                                } else {
+                                    media::cached(&store, &src).is_some()
+                                };
+                                let data =
+                                    (!hit && !audit && !purge).then(|| media::download(&src));
                                 let mut p = shared.lock().unwrap();
                                 if p.cancelled {
                                     break;
                                 }
                                 // Serialize commits and trimming so a cancelled task cannot refill a cleared cache.
                                 match data {
-                                    None => p.reused += 1,
+                                    None if missing => p.missing += 1,
+                                    None if hit => p.reused += 1,
+                                    None if purge && store.forget_cache(&src).is_ok() => {
+                                        p.removed += 1
+                                    }
                                     Some(Ok(bytes))
                                         if store.cache(&src, &bytes, limit).is_ok()
                                             && store.has_cache(&src) => {}
                                     _ => {
                                         p.failed += 1;
+                                        failures.lock().unwrap().push(src.clone());
                                         if p.examples.len() < 10 {
                                             p.examples.push(
                                                 src.split(['?', '#'])
@@ -98,6 +171,7 @@ impl Catalog {
             .map_err(|e| e.to_string())?;
         Ok(Job {
             state,
+            failed,
             handle: Some(handle),
         })
     }
@@ -111,6 +185,10 @@ impl Drop for Catalog {
 
 #[derive(Default, Clone, serde::Serialize)]
 pub struct Progress {
+    audit: bool,
+    purge: bool,
+    missing: usize,
+    removed: usize,
     total: usize,
     done: usize,
     reused: usize,
@@ -121,6 +199,7 @@ pub struct Progress {
 }
 pub struct Job {
     state: Arc<Mutex<Progress>>,
+    failed: Arc<Mutex<Vec<Arc<str>>>>,
     handle: Option<JoinHandle<()>>,
 }
 impl Job {

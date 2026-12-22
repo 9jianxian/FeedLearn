@@ -24,6 +24,45 @@ test("reader navigation and marks", async () => {
   await app.press("恢复显示");
   expect(app.texts()).toContain("这里还没有卡片");
 });
+test("reader menu and keyboard share card and full text actions",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.rightClick("id:reading-card");
+  await app.chooseMenuItem("收藏");
+  expect(app.texts()).toContain("已收藏");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:detail-actions");
+  await app.press("id:detail-actions");
+  await app.chooseMenuItem("取消收藏");
+  await app.keyboard.press("l");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:reading-card");
+  expect(app.texts()).toContain("已加入稍后");
+  expect(app.texts()).toContain("收藏");
+});
+test("full text retains scroll position on return without storing the body",async()=>{
+  const app=await open("./App.tsx",{width:900,height:650});
+  app.onPick(()=>[{name:"Scroll.txt",data:new TextEncoder().encode("Long private line. ".repeat(90))}]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.waitFor("id:reading-card");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:detail-scroll");
+  await app.scroll("id:detail-scroll",300);
+  await app.wait(500);
+  const key="feedlearn.reading.v1:";
+  const raw=app.storage()[key];
+  expect(raw.includes("private")).toBe(false);
+  const saved=JSON.parse(raw);
+  expect(saved.open).toBe(true);
+  expect(saved.entries[0].y>0).toBe(true);
+  await app.press("id:close");
+  await app.wait(300);
+  expect(JSON.parse(app.storage()[key]).open).toBe(false);
+  await app.keyboard.press("enter");
+  await app.wait(350);
+  expect(JSON.parse(app.storage()[key]).entries[0].y).toBe(saved.entries[0].y);
+});
 test("reader keyboard and search", async () => {
   const app = await open("./App.tsx", { width: 890, height: 660 });
   await app.keyboard.press("Down");
@@ -671,6 +710,10 @@ test("image settings discover individual articles and notes without going online
   await app.waitFor("已处理 1/1 · 复用 0 · 失败 1");
   expect(app.texts()).toContain("https://127.0.0.1/blocked.jpg");
   expect(app.texts().some(t=>t.includes("private=1"))).toBe(false);
+  await app.press("id:cache-retry");
+  await app.waitFor("已处理 1/1 · 复用 0 · 失败 1");
+  await app.press("id:cache-audit");
+  await app.waitFor("有效 0 · 未缓存 1 · 失效 0");
   await app.press("id:scope-note");
   await app.waitFor("Travel.md");
   await app.press("id:scope-article");

@@ -26,13 +26,20 @@ export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
         <Text style={hint()}>{tr("包含子文件夹、折叠内容和订阅文章。仅缓存 HTTPS 图片，已有缓存直接复用。")}</Text>
         {progress()?<View testID="cache-result" style={{backgroundColor:palette().side,borderRadius:8,padding:12,gap:7}}>
           <View style={row}>
-            <Text style={{...hint(),flex:1,numberOfLines:1}}>{(progress()!.cancelled?tr("已停止"):c.busy()?tr("加载中…"):tr("缓存完成"))+" · "+(c.active()||tr("全部"))}</Text>
+            <Text style={{...hint(),flex:1,numberOfLines:1}}>{(progress()!.cancelled?tr("已停止"):c.busy()?tr("处理中…"):progress()!.audit?tr("检查完成"):progress()!.purge?tr("清理完成"):tr("缓存完成"))+" · "+(c.active()||tr("全部"))}</Text>
             {c.busy()?<Button id="cancel-cache" label={tr("取消")} press={c.cancel}/>:null}
           </View>
           <View style={{height:4,borderRadius:2,backgroundColor:palette().border}}>
             <View style={{height:4,borderRadius:2,backgroundColor:palette().accent,width:`${100*progress()!.done/Math.max(1,progress()!.total)}%` as const}}/>
           </View>
-          <Text style={hint()}>{tr("已处理 {0}/{1} · 复用 {2} · 失败 {3}",progress()!.done,progress()!.total,progress()!.reused,progress()!.failed)}</Text>
+          <Text style={hint()}>{progress()!.audit?tr("有效 {0} · 未缓存 {1} · 失效 {2}",progress()!.reused,progress()!.missing,progress()!.failed):
+            progress()!.purge?tr("清理 {0} · 失败 {1}",progress()!.removed,progress()!.failed):
+            tr("已处理 {0}/{1} · 复用 {2} · 失败 {3}",progress()!.done,progress()!.total,progress()!.reused,progress()!.failed)}</Text>
+          {!c.busy() && progress()!.failed>0 && c.available()?<View style={{...row,flexWrap:"wrap"}}>
+            <Button id="cache-retry" primary label={progress()!.audit?tr("重新下载失效图片"):tr("仅重试失败项")} press={()=>c.manage("retry")}/>
+            {progress()!.audit?<Button id="cache-purge" label={tr("清理失效缓存")} press={()=>c.manage("purge")}/>:null}
+          </View>:null}
+          {progress()!.failed>10?<Text style={hint()}>{tr("仅列前 10 项，重试包含全部失败项")}</Text>:null}
           {progress()!.examples.map(url=><Text style={{...hint(),color:palette().warning,userSelect:"text"}}>{url}</Text>)}
         </View>:null}
         {c.scope()!=="all"?<Input testID="cache-query" placeholder={tr("搜索标题或路径")} value={c.query()}
@@ -52,7 +59,10 @@ export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
         </View>:null}
       </View>
       <View style={{borderTopWidth:1,borderColor:palette().line,paddingTop:14,gap:9}}>
-        <Text style={heading()}>{tr("图片存储")}</Text>
+        <View style={row}>
+          <Text style={{...heading(),flex:1}}>{tr("图片存储")}</Text>
+          <Button id="cache-audit" disabled={c.busy()||!c.available()} label={tr("离线检查缓存")} press={()=>c.manage("audit")}/>
+        </View>
         <Text style={hint()}>{tr("副本 {0} MiB · 缓存 {1} MiB · 缓存上限",(store.usage().saved/1048576).toFixed(1),(store.usage().cached/1048576).toFixed(1))}</Text>
         <View style={{...row, flexWrap:"wrap"}}>
           {[64,256,512,1024].map(v => <Button id={"cache-"+v} disabled={c.busy()} label={v+" MiB"} primary={store.usage().limit===v} press={() => store.inspect(v)} />)}

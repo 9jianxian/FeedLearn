@@ -1,12 +1,12 @@
-import { Storage } from "nsh";
+import type { PreferencesStore } from "../settings/preferences";
 
 // Device preference only. No path from a note, imported backup or PDF metadata
 // is allowed to drive the local file reader.
-export function pdfLinks(directory: string) {
+export function pdfLinks(directory: string,storage:PreferencesStore) {
   const key = "feedlearn.pdfLinks.v1:" + directory;
   const links = new Map<string, string>();
   let writable = true;
-  const ready = Storage.getItem(key).then(raw => {
+  const ready = storage.getItem(key).then(raw => {
     if (raw) for (const row of JSON.parse(raw)) {
       if (Array.isArray(row) && typeof row[0] === "string" && typeof row[1] === "string" && row[1]) {
         links.set(row[0], row[1]);
@@ -21,8 +21,8 @@ export function pdfLinks(directory: string) {
       const before = new Map(links);
       action();
       try {
-        if (links.size) await Storage.setItem(key, JSON.stringify([...links]));
-        else if (before.size) await Storage.removeItem(key);
+        if (links.size) await storage.setItem(key, JSON.stringify([...links]));
+        else if (before.size) await storage.removeItem(key);
       } catch (e) {
         links.clear();
         for (const [name, path] of before) links.set(name, path);

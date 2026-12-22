@@ -1,4 +1,6 @@
 import { PictureViewer } from "./features/reader/PictureViewer";
+import { NearbyLibraries } from "./features/backup/NearbyLibraries";
+import { untracked } from "nsh";
 import { language, tr, nativeMessage } from "./features/i18n";
 import { ClosePrompt } from "./features/settings/ClosePrompt";
 import { createDeviceSettings, type DeviceSettings } from "./features/settings/device";
@@ -34,9 +36,8 @@ const nav = (): { mode: Mode; icon: Glyph; label: string }[] => [
   { mode: "dismissed", icon: "hide", label: tr("已隐藏") },
 ];
 
-function Reader(p: { device: DeviceSettings; registerTray: (check:()=>boolean)=>void }) {
-  const r = createReader();
-  p.registerTray(r.trayAvailable);
+function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createReader> }) {
+  const r = p.reader;
   if (r.failure) {
     const storage = r.storage;
     return (
@@ -44,11 +45,12 @@ function Reader(p: { device: DeviceSettings; registerTray: (check:()=>boolean)=>
         <View style={{ width: 660, height: Math.min(450, windowSize().height - 80), gap: 18 }}>
           <View style={{ ...row, gap: 12 }}>
             <Image src={logo} style={{ width: 32, height: 32 }} />
-            <Text style={{ fontSize: 23, fontWeight: "600", color: palette().ink }}>{tr("无法打开知识库")}</Text>
+            <Text style={{ fontSize: 23, fontWeight: "600", color: palette().ink }}>{storage.nearby().length?tr("确认知识库位置"):tr("无法打开知识库")}</Text>
           </View>
           <Scroll style={{ flex: 1 }}>
             <View style={{ gap: 15 }}>
               <Text style={{ ...hint(), userSelect: "text", lineHeight: 22 }}>{nativeMessage(r.failure)}</Text>
+              <NearbyLibraries storage={storage}/>
               <View style={{ height: 1, backgroundColor: palette().line }} />
               <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>
                 {storage.choice() ? tr("确认知识库位置") : tr("选择一个可读写的本地文件夹")}
@@ -148,13 +150,15 @@ function Reader(p: { device: DeviceSettings; registerTray: (check:()=>boolean)=>
     keymap.bind(
       {
         "mod+b": shortcut(toggleSidebar),
-        escape: shortcut(() => { if (fullText()) r.close(); }),
-        down: shortcut(() => r.move(1)),
-        space: shortcut(() => r.move(1)),
-        up: shortcut(() => r.move(-1)),
-        enter: shortcut(r.openDetail),
-        f: shortcut(() => r.toggle("favorite")),
-        m: shortcut(() => r.toggle("mastered")),
+        escape: shortcut(r.actions.escape),
+        down: shortcut(r.actions.down),
+        space: shortcut(r.actions.down),
+        up: shortcut(r.actions.up),
+        enter: shortcut(r.actions.enter),
+        f: shortcut(r.actions.f),
+        l: shortcut(r.actions.l),
+        m: shortcut(r.actions.m),
+        h: shortcut(r.actions.h),
         "mod+k": shortcut(r.search),
         "mod+,": shortcut(() => { if (!r.overlay()) r.openSettings(); }),
         "mod+o": shortcut(() => void r.pick()),
@@ -257,7 +261,7 @@ function Reader(p: { device: DeviceSettings; registerTray: (check:()=>boolean)=>
         </View>
       </View> : null}
       {fullText() ? (
-        <View testID="detail-page" style={{ flex: 1, backgroundColor: r.appearance.background() }}>
+        <View testID="detail-page" onContextMenu={e=>r.readingMenu(e.pagePosition)} style={{ flex: 1, backgroundColor: r.appearance.background() }}>
           <View style={{ ...row, height: compact() ? 50 : 64, paddingHorizontal: compact() ? 12 : 24,
             borderBottomWidth: 1, borderColor: palette().line }}>
             {sidebarToggle()}
@@ -267,7 +271,11 @@ function Reader(p: { device: DeviceSettings; registerTray: (check:()=>boolean)=>
               <Text style={{ color: palette().accent, fontSize: 14 }}>{tr("返回卡片")}</Text>
             </View>
             <View style={{ flex: 1 }} />
-            <Text style={small()}>Esc</Text>
+            <View testID="detail-actions" role="button" accessibilityLabel={tr("阅读操作")} tooltip={<Tip label={tr("阅读操作")}/>}
+              onPress={()=>r.readingMenu()} style={{...box,width:36,height:32,cursor:"pointer",borderRadius:6}}
+              hoverStyle={{backgroundColor:palette().hover}}>
+              <Text style={{color:palette().body,fontSize:18,fontWeight:"700"}}>···</Text>
+            </View>
           </View>
           <View style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: 960,
             paddingHorizontal: compact() ? 18 : 38, paddingVertical: compact() ? 14 : 26, gap: 12 }}>
@@ -304,6 +312,12 @@ function Reader(p: { device: DeviceSettings; registerTray: (check:()=>boolean)=>
             <Text style={{ color: palette().ink, fontSize: 13, fontWeight: "500" }}>{tr("导入笔记")}</Text>
           </View>
         </View>
+        {r.folder.watch.pending().length?<View testID="watch-notice" role="button" onPress={r.folder.open}
+          style={{...row,backgroundColor:palette().tint,paddingHorizontal:20,paddingVertical:8,cursor:"pointer"}}>
+          <Icon name="folder" size={16} color={palette().accent}/>
+          <Text style={{...small(),flex:1,color:palette().accent}}>{tr("{0} 个文件夹有变化或不可用，点击查看",r.folder.watch.pending().length)}</Text>
+          <Icon name="right" size={16} color={palette().accent}/>
+        </View>:null}
         {r.notice() ? (
           <View
             testID="notice"
@@ -439,27 +453,31 @@ function showReader() {
 
 mount(() => {
   const windows = process.platform === "windows";
-  let trayAvailable = () => false;
+  const reader=untracked(()=>createReader());
+  const trayAvailable=reader.trayAvailable;
+  const quit=()=>{reader.position.flush();Application.quit();};
+  let hidden=false;
+  const restore=()=>{hidden=false;showReader();};
   const device = createDeviceSettings({
     tray: () => {
       const main=Window.get("main");
       try {
-        if (trayAvailable()) { main?.hide(); return; }
+        if (main && trayAvailable()) { main.hide(); hidden=true; return; }
       } catch { /* Explorer may be restarting. */ }
       main?.minimize();
     },
-    quit: () => Application.quit(),
-  });
+    quit,
+  },reader.prefs);
   if (windows) {
     Application.setQuitMode("lastWindowClosed");
     const register = () => Tray.set({
       // Use the embedded color ICO. NSH tints SVG tray templates monochrome.
       tooltip: tr("FeedLearn · 点击打开阅读器"),
-      onClick: showReader,
+      onClick: restore,
       menu: [
-        { label: tr("打开 FeedLearn"), onSelect: showReader },
+        { label: tr("打开 FeedLearn"), onSelect: restore },
         { type: "separator" },
-        { label: tr("退出 FeedLearn"), onSelect: () => Application.quit() },
+        { label: tr("退出 FeedLearn"), onSelect: quit },
       ],
     });
     effect(register);
@@ -468,7 +486,15 @@ mount(() => {
       if (!trayAvailable()) register();
     }, 750);
     cleanup(() => clearTimeout(retry));
-    cleanup(Application.on("reopen", showReader));
+    const monitor=setInterval(()=>{
+      if(!hidden)return;
+      try { if(trayAvailable())return; register(); } catch {}
+      // If Explorer drops the icon, leave the user a taskbar entry.
+      const main=Window.get("main");
+      main?.show();main?.minimize();hidden=false;
+    },10000);
+    cleanup(()=>clearInterval(monitor));
+    cleanup(Application.on("reopen", restore));
     cleanup(() => Tray.set(null));
   }
   return (
@@ -480,13 +506,13 @@ mount(() => {
       closeOnPress={!windows}
       onClosePress={({ reason }) => {
         if (!windows) return;
-        if (reason === "system") Application.quit();
+        if (reason === "system") quit();
         else device.requestClose();
       }}
     >
       {() => (
         <View style={{ flex: 1 }}>
-          <Reader device={device} registerTray={check=>{trayAvailable=check;}} />
+          <Reader device={device} reader={reader} />
           {windows ? <ClosePrompt device={device} /> : null}
         </View>
       )}

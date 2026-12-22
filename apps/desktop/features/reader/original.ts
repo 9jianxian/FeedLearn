@@ -1,4 +1,5 @@
 import { pdfLinks } from "./linked";
+import type { PreferencesStore } from "../settings/preferences";
 import { tr } from "../i18n";
 import { Picker, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
@@ -7,8 +8,9 @@ import { read, reason } from "../native";
 import { pdfLimit } from "../import/pdf";
 
 // Keep a transient File for the most recent import. Only explicit links persist.
-export function createOriginal(db: Notebook, current: () => Card | undefined) {
-  const links = pdfLinks(db.storagePath());
+export function createOriginal(db: Notebook, current: () => Card | undefined,storage:PreferencesStore,
+  position:{page:(n:number)=>void;lastPage:()=>number}) {
+  const links = pdfLinks(db.storagePath(),storage);
   const linked = signal(false);
   const stored = signal(false);
   const url = signal("");
@@ -64,7 +66,9 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
     if (token !== generation || current()?.id !== card.id) return;
     linked.set(!!path);
   }
-  async function open(associate = false, pageOffset = 0) {
+  async function open(associate = false, pageOffset = position.lastPage()) {
+    const range=span();
+    if(!range || pageOffset>range.last-range.first)pageOffset=0;
     const card = current();
     if (!card || card.rss || !/\.pdf$/i.test(card.name) || busy()) return;
     clear();
@@ -112,6 +116,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
           const png = db.takePage();
           const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
           offset.set(pageOffset);
+          position.page(pageOffset);
           aspectRatio.set(view.getUint32(16) / view.getUint32(20));
           url.set(URL.createObjectURL(new Blob([png], { type: "image/png" })));
           busy.set(false);

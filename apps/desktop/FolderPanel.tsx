@@ -47,14 +47,24 @@ export function FolderPanel(p: { folder: Folder }) {
               <Text style={{ color: f.path().trim() ? palette().accent : palette().muted }}>{tr("扫描")}</Text>
             </View>
           </View>
-          <Text style={{ color: palette().ink, fontWeight: "600", marginTop: 6 }}>{tr("已添加的文件夹")}</Text>
+          <View style={row}>
+            <Text style={{ color: palette().ink, fontWeight: "600", flex:1 }}>{tr("已添加的文件夹")}</Text>
+            {f.watch.enabled().size?<Button id="watch-now" label={f.watch.busy()?tr("检查中…"):tr("立即检查")} disabled={f.watch.busy()} press={()=>f.watch.check()}/>:null}
+          </View>
+          {f.roots().length?<Text style={hint()}>{tr("开启监测后，每 5 分钟检查一次。只提醒变化，确认后才更新。")}</Text>:null}
+          {f.watch.error()?<Text style={{...hint(),color:palette().danger}}>{f.watch.error()}</Text>:null}
           {!f.roots().length ? <Text style={hint()}>{tr("首次确认导入后，可在这里手动重新扫描。")}</Text> : (
-            <List each={f.roots()} style={{ flex: 1 }} estimatedItemSize={54}>
+            <List each={f.roots()} style={{ flex: 1 }} estimatedItemSize={66}>
               {(root, i) => (
-                <View testID={"rescan-" + i()} role="button" onPress={() => f.start(root())}
-                  style={{ ...row, height: 54, cursor: "pointer", borderBottomWidth: 1, borderColor: palette().border }}>
-                  <Text style={{ ...hint(), color: palette().ink, flex: 1, numberOfLines: 2 }}>{root()}</Text>
-                  <Text style={{ fontSize: 13, color: palette().accent }}>{tr("重新扫描 ›")}</Text>
+                <View style={{ ...row, height:66,borderBottomWidth:1,borderColor:palette().border }}>
+                  <View testID={"rescan-"+i()} role="button" onPress={()=>f.start(root())} style={{flex:1,gap:3,cursor:"pointer"}}>
+                    <Text style={{...hint(),color:palette().ink,numberOfLines:1}}>{root()}</Text>
+                    <View style={row}>
+                      <Text style={{fontSize:13,color:palette().accent}}>{tr("重新扫描 ›")}</Text>
+                      {f.watch.reports().filter(v=>v.root===root()).map(v=><Text style={hint()}>{v.unavailable?tr("目录不可用"):tr("{0} 个文件变化",v.changes)}</Text>)}
+                    </View>
+                  </View>
+                  <Button id={"watch-"+i()} primary={f.watch.enabled().has(root())} label={f.watch.enabled().has(root())?tr("监测中"):tr("开启监测")} press={()=>f.watch.toggle(root())}/>
                 </View>
               )}
             </List>

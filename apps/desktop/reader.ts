@@ -7,17 +7,21 @@ import { createPictures, richMarkdown } from "./features/reader/pictures";
 import { webTarget } from "./features/reader/NoteText";
 import { pdfReadingTitle, pdfSection } from "./features/reader/pdfFlow";
 import { createOriginal } from "./features/reader/original";
+import { createPosition, fingerprint } from "./features/reader/position";
 import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
 import { createTask } from "./features/task";
 import { createNotes } from "./features/notes/notes";
 import { createSearch } from "./features/search/search";
 import { createTransfer } from "./features/backup/transfer";
 import { createStorage } from "./features/backup/storage";
+import { createWatch } from "./features/notes/watch";
 import { readShelf, type Shelf } from "./features/reader/shelf";
 import { read, reason } from "./features/native";
-import { batch, computed, signal, Picker, openUrl, Storage } from "nsh";
+import { batch, computed, signal, Picker, openUrl } from "nsh";
+import { preferences } from "./features/settings/preferences";
 import process from "process";
 import { Notebook } from "feedlearn-native";
+import { Menu, type MenuItem } from "nsh/desktop";
 
 export type Card = {
   id: number;
@@ -97,10 +101,11 @@ type Flag = "later" | "favorite" | "mastered" | "dismissed";
 
 export function createReader(directory = process.dataDir ?? "") {
   const db = new Notebook(directory);
+  const prefs=preferences(db);
   const markdownLevel = signal(0);
   const levelKey = "feedlearn.markdown.level";
   let levelChosen = false;
-  void Storage.getItem(levelKey).then(value => {
+  void prefs.getItem(levelKey).then(value => {
     if (!levelChosen && value && /^[0-6]$/.test(value)) markdownLevel.set(Number(value));
   }).catch(() => {});
   function selectLevel(value:number) {
@@ -113,7 +118,7 @@ export function createReader(directory = process.dataDir ?? "") {
         showPreview(data.name,data.text,read<Review>(db.preview(data.name,data.text)));
       }
       markdownLevel.set(value);
-      void Storage.setItem(levelKey,String(value)).catch(e => flash(reason(e)));
+      void prefs.setItem(levelKey,String(value)).catch(e => flash(reason(e)));
     });
   }
   const readIndex = () => readShelf(db);
@@ -143,7 +148,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const selected = signal<number | null>(initial.current);
   const message = signal("");
   const sequential = signal(false);
-  const appearance = createAppearance();
+  const appearance = createAppearance(prefs);
   const settingsPage = signal<"general" | "reading" | "mix" | "refresh" | "images" | "data">("general");
   const quota = signal(3);
   const overlay = signal<
@@ -280,7 +285,8 @@ export function createReader(directory = process.dataDir ?? "") {
     if (!card?.summary || card.rss || !/\.pdf$/i.test(card.name)) return null;
     return pdfSection(cards(), card, card.summary, id => read<string>(db.summary(id)), 800);
   });
-  const original = createOriginal(db, current);
+  const position=createPosition(prefs,db.storagePath(),()=>flash(tr("未能保存阅读位置")));
+  const original = createOriginal(db, current,prefs,position);
   async function openWeb(raw:string) {
     const url=webTarget(raw);
     if (!url) return false;
@@ -345,7 +351,7 @@ export function createReader(directory = process.dataDir ?? "") {
         if(c) previewPictures(c);
       }
     }
-    if (overlay() === "detail") { original.clear(); pictures.clear(); const c = current(); if (c) previewPictures(c); }
+    if (overlay() === "detail") { position.leave(); original.clear(); pictures.clear(); const c = current(); if (c) previewPictures(c); }
     imports.reset();
     if (overlay() === "pdf" || overlay() === "pdfOptions" || draft()?.pdf) {
       pdf.clear();
@@ -438,6 +444,7 @@ export function createReader(directory = process.dataDir ?? "") {
       notice.set("");
       if (settingsPage() === "images") imageCache.close();
       if (page === "images") imageCache.open();
+      if (page === "data") storage.discover();
       settingsPage.set(page);
       overlay.set("settings");
     });
@@ -453,6 +460,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function choose(which: Mode, name = "", id: number | null = null, ordered = false) {
+    position.interrupt();
     let ranked = new Map<number, { rank: number; reason: string }>();
     if (which === "mixed" || which === "articles") {
       try {
@@ -500,6 +508,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function move(step: number) {
     if (overlay()) return;
+    position.interrupt();
     const n = visible().length;
     if (sequential() && (index() + step < 0 || index() + step >= n)) {
       flash(step > 0 ? tr("已读到本篇末尾") : tr("已到本篇开头"));
@@ -517,7 +526,8 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   function toggle(key: Flag) {
     const c = current();
-    if (!c || overlay()) return;
+    if (!c || (overlay() && overlay()!=="detail")) return;
+    position.interrupt();
     guard(() => {
       const pos = index();
       read(db.mark(c.id, key, !c[key]));
@@ -528,12 +538,44 @@ export function createReader(directory = process.dataDir ?? "") {
         const replacement = left[Math.min(pos, left.length - 1)];
         if (replacement) ensureSummary(replacement);
         selected.set(replacement?.id ?? null);
+        if(overlay()==="detail")close();
         const id = replacement?.id ?? null;
         if (id !== null) read(db.mark(id, "resume", true));
       }
     });
   }
+  const actions={
+    f:()=>toggle("favorite"),
+    l:()=>toggle("later"),
+    m:()=>toggle("mastered"),
+    h:()=>toggle("dismissed"),
+    down:()=>move(1),
+    up:()=>move(-1),
+    enter:openDetail,
+    escape:()=>{if(overlay()==="detail")close();},
+  };
+  function readingMenu(at?:{x:number;y:number}) {
+    const c=current(), detail=overlay()==="detail";
+    if(!c || (overlay() && !detail) || pictures.viewer.photo())return;
+    const item=(shortcut:keyof typeof actions,label:string,disabled=false):MenuItem=>({
+      shortcut,label,disabled,when:"notEditing",onSelect:actions[shortcut],
+    });
+    void Menu.popup([
+      detail?item("escape",tr("返回卡片")):item("enter",c.rss?tr("查看详情与出处"):tr("阅读全文")),
+      {type:"separator"},
+      item("f",c.favorite?tr("取消收藏"):tr("收藏")),
+      item("l",c.later?tr("移出稍后再看"):tr("稍后再看")),
+      item("m",c.mastered?tr("取消掌握"):tr("掌握")),
+      item("h",c.dismissed?tr("恢复显示"):tr("不感兴趣")),
+      !detail && {type:"separator"},
+      !detail && item("up",tr("上一张"),visible().length<2 || (sequential() && index()===0)),
+      !detail && item("down",tr("下一张"),visible().length<2 || (sequential() && index()===visible().length-1)),
+    ],at);
+  }
   function openDetail() {
+    showDetail(false);
+  }
+  function showDetail(resuming:boolean) {
     const c = current();
     if (!c || overlay()) return;
     guard(() => {
@@ -546,10 +588,12 @@ export function createReader(directory = process.dataDir ?? "") {
         pdfDetail.set(section.text === text ? null : section);
       }
       article.set(c.rss ? read<string | null>(db.articleLink(c.id)) : null);
-      read(db.mark(c.id, "read", true));
-      cards.set(
-        cards().map((item) => (item.id === c.id ? { ...c, lastRead: Math.floor(Date.now() / 1000) } : item)),
-      );
+      if(!resuming) {
+        read(db.mark(c.id, "resume", true));
+        read(db.mark(c.id, "read", true));
+        cards.set(cards().map((item) => (item.id === c.id ? { ...c, lastRead: Math.floor(Date.now() / 1000) } : item)));
+      }
+      position.enter(c,text,mode()==="file",sequential());
       selected.set(c.id);
       if (c.rss || /\.(md|markdown|pdf)$/i.test(c.name)) pictures.prepare(c.id, c.name, body());
       overlay.set("detail");
@@ -741,10 +785,12 @@ export function createReader(directory = process.dataDir ?? "") {
     selectedFiles.set(new Set());
     links.set(new Set());
   }
+  const watch=createWatch(db,()=>!overlay()&&!refreshing()&&!scanning()&&!imageCache.busy(),markdownLevel);
   function openFolders() {
     if (overlay()) return;
     guard(() => {
       roots.set(read<string[]>(db.folders()));
+      watch.refresh();
       folderPath.set("");
       overlay.set("folder");
     });
@@ -794,6 +840,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const scanning = scanTask.busy;
   function scanFolder(path: string) {
     if (overlay() !== "folder") return;
+    watch.pause();
     resetFolder();
     scanTask.run(() => {
       read(db.markdownLevel(markdownLevel()));
@@ -857,6 +904,7 @@ export function createReader(directory = process.dataDir ?? "") {
       }));
       const commitFiles=()=>{
         const id = read<number>(db.applyFolder(JSON.stringify(selected)));
+        watch.invalidate();
         const shelf = readIndex();
         resetCards(shelf.cards);
         archiveCount.set(read<number>(db.archiveCount()));
@@ -869,6 +917,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   const folder = {
+    watch,
     imports,
     open: openFolders, path: folderPath, roots, scanning, progress, scan, start: scanFolder, markdownLevel, selectLevel,
     reset: resetFolder, available, changeTotal, selected: selectedFiles, links, reviewed,
@@ -950,6 +999,7 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function afterRemoval(names: Set<string>) {
+    watch.invalidate();
     original.forget(names);
     const previous = current()?.id;
     const shelf = readIndex();
@@ -991,6 +1041,14 @@ export function createReader(directory = process.dataDir ?? "") {
     }, delay);
   }
   function startSchedule() {
+    const stopWatch=watch.start();
+    void position.load((entry,file,ordered)=>{
+      if(overlay() || initial.current!==entry.id)return;
+      const c=initial.cards.find(item=>item.id===entry.id);
+      if(!c || c.dismissed || fingerprint(c,read<string>(db.detail(c.id)))!==entry.fingerprint)return;
+      if(file)choose("file",c.name,c.id,ordered);
+      if(current()?.id===c.id)showDetail(true);
+    });
     // Do not subscribe the Reader component to the timer's reactive settings.
     // Do not read or mutate the reactive card list while mounting a reader.
     const firstImage = setTimeout(() => {
@@ -1000,6 +1058,9 @@ export function createReader(directory = process.dataDir ?? "") {
     if (initialInterval) schedule(1500, initialInterval);
     return () => {
       clearTimeout(firstImage);
+      position.interrupt();
+      position.flush();
+      stopWatch();
       imageCache.dispose();
       clearTimeout(autoTimer);
       clearTimeout(refreshTimer);
@@ -1153,6 +1214,8 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function restored(path: string) {
+    position.reset();
+    watch.invalidate();
     sequential.set(false);
     original.forget();
     interval.set(0);
@@ -1178,6 +1241,7 @@ export function createReader(directory = process.dataDir ?? "") {
     notify(tr("恢复完成，自动刷新已关闭。原知识库快照已保存至\n\n") + path);
   }
   const storage = createStorage(db);
+  if(failure)storage.discover();
   const transfer = createTransfer(db, {
     open: () => { if (!overlay()) overlay.set("transfer"); },
     active: () => overlay() === "transfer", refreshing, notify, flash, guard, restored,
@@ -1197,7 +1261,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   return {
     failure,
-    appearance, settingsPage, openSettings, imageCache, openWeb,
+    appearance, settingsPage, openSettings, imageCache, openWeb, prefs, position,
     storage,
     notes,
     feeds,
@@ -1239,7 +1303,7 @@ export function createReader(directory = process.dataDir ?? "") {
     choose,
     move,
     wheel,
-    toggle,
+    toggle, actions, readingMenu,
     openDetail,
     close,
     pick,

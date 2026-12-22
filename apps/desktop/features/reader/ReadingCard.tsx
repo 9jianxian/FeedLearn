@@ -4,7 +4,7 @@ import { pdfTrail, tr } from "../i18n";
 import { Text, View, windowSize } from "nsh";
 import { NoteText } from "./NoteText";
 import { Icon, type Glyph } from "../../Art";
-import { Tag, inlineRow as row, small, box, palette } from "../../Ui";
+import { Tag, inlineRow as row, small, box, palette, Tip } from "../../Ui";
 import type { createReader } from "../../reader";
 
 function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () => void; id: string }) {
@@ -13,6 +13,7 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
       testID={p.id}
       role="button"
       accessibilityLabel={p.label}
+      tooltip={<Tip label={p.label+"  ·  "+({favorite:"F",later:"L",mastered:"M",dismissed:"H"}[p.id]??"")}/>}
       onPress={p.onPress}
       style={{
         ...row,
@@ -93,6 +94,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
         </View>
         <View
           testID="reading-card"
+          onContextMenu={e=>r.readingMenu(e.pagePosition)}
           style={{
             flex: 1,
             backgroundColor: r.appearance.background(),
@@ -233,7 +235,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
         </View>
         <View style={{ ...row, marginTop: compact() ? 8 : 18, gap: compact() ? 6 : 10 }}>
           <Text style={{ ...small(), flex: 1, numberOfLines: compact() ? 1 : 2 }}>
-            {tr("滚轮或 ↑ ↓ 翻页 · F 收藏 · M 掌握")}</Text>
+            {tr("↑ ↓ 翻页 · 右键查看更多")}</Text>
           <View
             onPress={() => r.move(-1)}
             testID="prev" role="button"

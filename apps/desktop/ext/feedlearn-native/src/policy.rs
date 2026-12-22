@@ -4,12 +4,14 @@ use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
 };
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Policy {
     pub auto: bool,
     #[serde(default)]
     pub load_images: bool,
     pub hosts: BTreeSet<String>,
+    #[serde(default)]
+    pub watched: BTreeSet<String>,
     pub limit: u32,
     #[serde(skip)]
     file: Option<PathBuf>,
@@ -35,30 +37,81 @@ impl Policy {
                 auto: false,
                 load_images: false,
                 hosts: Default::default(),
+                watched: Default::default(),
                 limit: 256,
                 file: None,
             });
         value.file = file;
         value
     }
+    pub fn change(&mut self, apply: impl FnOnce(&mut Self)) -> Result<(), String> {
+        let mut next = self.clone();
+        apply(&mut next);
+        next.persist()?;
+        *self = next;
+        Ok(())
+    }
+    pub fn preference(&self, key: &str, value: Option<&str>) -> Result<Option<String>, String> {
+        if !key.starts_with("feedlearn.") || key.len() > 32768 {
+            return Err("无效的设置项".into());
+        }
+        let file = self
+            .file
+            .as_ref()
+            .ok_or("无法确定本机设置目录")?
+            .with_file_name(format!("pref-{}.json", digest(key.as_bytes())));
+        if let Some(data) = value {
+            if data.len() > 8 * 1024 * 1024 {
+                return Err("设置文件过大".into());
+            }
+            atomic_save(&file, data.as_bytes()).map_err(|e| e.to_string())?;
+            return Ok(None);
+        }
+        match std::fs::read_to_string(file) {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
     pub fn persist(&self) -> Result<(), String> {
         let Some(file) = self.file.as_ref() else {
             return Ok(());
         };
-        let write = || -> std::io::Result<()> {
-            use std::io::Write;
-            let parent = file.parent().unwrap();
-            std::fs::create_dir_all(parent)?;
-            let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-            tmp.write_all(&serde_json::to_vec(self)?)?;
-            tmp.persist(file)?;
-            Ok(())
-        };
-        write().map_err(|e| e.to_string())
+        atomic_save(file, &serde_json::to_vec(self).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())
     }
     pub fn bytes(&self) -> u64 {
         self.limit as u64 * 1024 * 1024
     }
+}
+
+#[cfg(test)]
+#[test]
+fn failed_permission_write_does_not_enable_downloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut policy = Policy::load(dir.path(), dir.path());
+    let blocked = dir.path().join("blocked");
+    std::fs::write(&blocked, b"file").unwrap();
+    policy.file = Some(blocked.join("policy.json"));
+    assert!(policy.change(|p| p.load_images = true).is_err());
+    assert!(!policy.load_images);
+    policy.file = Some(dir.path().join("ok.json"));
+    let key = "feedlearn.desktop.v1";
+    policy.preference(key, Some("dark")).unwrap();
+    assert_eq!(
+        policy.preference(key, None).unwrap().as_deref(),
+        Some("dark")
+    );
+}
+
+fn atomic_save(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let parent = file.parent().unwrap();
+    std::fs::create_dir_all(parent)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(bytes)?;
+    tmp.persist(file)?;
+    Ok(())
 }
 
 #[cfg(all(test, windows))]

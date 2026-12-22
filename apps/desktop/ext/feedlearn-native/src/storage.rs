@@ -1,9 +1,95 @@
 use feedlearn_core::Library;
 use serde_json::{Value, json};
 use std::{
+    fs,
     path::{Path, PathBuf},
     thread::JoinHandle,
 };
+const LAST: &str = "feedlearn.library.last.v1";
+
+// Never follow a junction into another tree during automatic discovery.
+fn local_entry(path: &Path, dir: bool) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    if dir {
+        meta.is_dir()
+    } else {
+        meta.is_file() && meta.len() > 0
+    }
+}
+
+fn sibling_libraries(portable: &Path, recent: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let accept = |root: &Path| {
+        root != portable
+            && root.is_absolute()
+            && !root.to_string_lossy().starts_with(r"\\")
+            && local_entry(root, true)
+            && local_entry(&root.join("library"), true)
+            && local_entry(&root.join("library/feedlearn.db"), false)
+    };
+    if let Some(root) = recent
+        && accept(&root)
+    {
+        roots.push(root);
+    }
+    if let Some(parent) = portable.parent()
+        && let Ok(entries) = fs::read_dir(parent)
+    {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(v) = name
+                .to_str()
+                .and_then(|s| s.strip_prefix("FeedLearn-"))
+                .and_then(|s| {
+                    s.strip_suffix("-windows-compact")
+                        .or_else(|| s.strip_suffix("-windows"))
+                })
+            else {
+                continue;
+            };
+            if v.split('.').count() != 3 || !v.split('.').all(|s| s.parse::<u32>().is_ok()) {
+                continue;
+            }
+            let root = entry.path();
+            if accept(&root) && !roots.contains(&root) {
+                roots.push(root);
+            }
+            if roots.len() >= 24 {
+                break;
+            }
+        }
+    }
+    roots
+}
+
+#[cfg(test)]
+#[test]
+fn discover_only_previous_distributions_and_explicit_recent_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let create = |name: &str| {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.join("library")).unwrap();
+        fs::write(path.join("library/feedlearn.db"), b"placeholder").unwrap();
+        path
+    };
+    let current = create("FeedLearn-0.10.0-windows-compact");
+    let old = create("FeedLearn-0.9.11-windows");
+    let recent = create("MyLibrary");
+    create("FeedLearn-test-windows");
+    assert_eq!(
+        sibling_libraries(&current, Some(recent.clone())),
+        vec![recent, old]
+    );
+}
 
 pub(super) struct Profile {
     id: String,
@@ -11,6 +97,21 @@ pub(super) struct Profile {
 }
 
 impl Profile {
+    fn candidates(&self) -> Vec<PathBuf> {
+        if cfg!(debug_assertions) || self.id != "io.github.9jianxian.feedlearn" {
+            return vec![];
+        }
+        let Ok(portable) = self.portable() else {
+            return vec![];
+        };
+        let policy = super::policy::Policy::load(&self.legacy, &portable);
+        let recent = policy
+            .preference(LAST, None)
+            .ok()
+            .flatten()
+            .map(PathBuf::from);
+        sibling_libraries(&portable, recent)
+    }
     pub fn from_host(legacy: &Path) -> Option<Self> {
         let id = legacy.file_name()?.to_str()?;
         if cfg!(windows)
@@ -83,6 +184,9 @@ impl Profile {
             ));
         }
         // Retain automatic migration of pre-0.5.2 closed databases.
+        if !self.legacy.join("feedlearn.db").is_file() && !self.candidates().is_empty() {
+            return Err("发现旧版知识库，请确认要继续使用的位置。".into());
+        }
         Ok((portable, false))
     }
     pub fn open(&self) -> (PathBuf, Result<Library, String>) {
@@ -120,14 +224,51 @@ struct Choice {
 
 #[derive(Default)]
 pub(super) struct Recovery {
+    candidates: Vec<PathBuf>,
     profile: Option<Profile>,
     picker: Option<JoinHandle<Result<Option<PathBuf>, String>>>,
     choice: Option<Choice>,
 }
 
 impl Recovery {
+    pub fn remember(&self, policy: &super::policy::Policy, dir: &Path) {
+        if self
+            .profile
+            .as_ref()
+            .is_some_and(|p| p.id == "io.github.9jianxian.feedlearn")
+            && !cfg!(debug_assertions)
+            && let Some(root) = dir.parent().and_then(Path::to_str)
+            && policy.preference(LAST, None).ok().flatten().as_deref() != Some(root)
+        {
+            let _ = policy.preference(LAST, Some(root));
+        }
+    }
+    pub fn discover(&mut self, current: &Path) -> Vec<PathBuf> {
+        self.candidates = self
+            .profile
+            .as_ref()
+            .map(Profile::candidates)
+            .unwrap_or_default();
+        self.candidates
+            .retain(|root| root.join("library") != current);
+        self.candidates
+            .iter()
+            .map(|root| root.join("library"))
+            .collect()
+    }
+    pub fn candidate(&mut self, index: usize) -> Result<Value, String> {
+        let root = self.candidates.get(index).ok_or("请重新选择目录")?.clone();
+        if !root.join("library/feedlearn.db").is_file() {
+            return Err("知识库已不可用，请重新选择目录".into());
+        }
+        self.select(root)
+    }
+    pub fn is_profile(&self) -> bool {
+        self.profile.is_some()
+    }
     pub fn new(legacy: &Path) -> Self {
         Self {
+            candidates: Vec::new(),
             profile: Profile::from_host(legacy),
             ..Self::default()
         }
@@ -188,8 +329,13 @@ impl Recovery {
                 "所选目录已有 library 文件夹，但其中没有可用的知识库。请另选专用目录。".into(),
             );
         }
+        let counts = if existing {
+            Some(Library::profile_counts(&root).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
         self.choice = Some(Choice { root, existing });
-        Ok(json!({"path":path,"existing":existing}))
+        Ok(json!({"path":path,"existing":existing,"counts":counts}))
     }
 
     pub fn confirm(&mut self, active: Option<&Library>) -> Result<(), String> {
