@@ -43,7 +43,7 @@ export function createTransfer(db: Notebook, host: {
   }
   const usage = signal({saved:0,cached:0,count:0,limit:256});
   function inspect(limit = -1) {
-    if (db.storagePath()) guard(() => usage.set(read<ReturnType<typeof usage>>(db.imageUsage(limit))));
+    guard(() => usage.set(read<ReturnType<typeof usage>>(db.imageUsage(limit))));
   }
   function complete() {
     guard(() => notify(tr("已创建含插图的独立知识库，可通过更改位置打开。") + "\n\n" + read<string>(db.completeBackup())));

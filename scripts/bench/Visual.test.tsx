@@ -328,6 +328,10 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-settings-reading.png");
   await app.press("id:settings-data");
   await app.screenshot(shots + "windows-settings-data.png");
+  await app.press("id:settings-images");
+  await app.waitFor("id:clear-images");
+  await app.wait(350);
+  await app.screenshot(shots + "windows-settings-images.png");
   await app.press("id:close");
   await app.wait(350);
   await app.screenshot(shots + "windows-reading-warm.png");
@@ -415,6 +419,8 @@ test("visual stress screenshots", async () => {
   expect(app.shows("id:picture-1")).toBe(true);
   expect(app.shows("id:picture-link-1")).toBe(true);
   expect(app.layout("id:picture-1").width<=301).toBe(true);
+  const image=app.layout("id:picture-1")!, controls=app.layout("id:zoom-1")!;
+  expect(controls.y-image.y-image.height<12 && image.height<260).toBe(true);
   expect(app.texts()).toContain("example.org");
   await app.screenshot(shots + "windows-illustrated.png");
   await app.setViewport(1120, 800);
@@ -440,5 +446,5 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:zoom-image");
   await app.wait(500);
   await app.screenshot(shots + "windows-mermaid-viewer.png");
-  console.log("BENCH_OK visual 60");
+  console.log("BENCH_OK visual 61");
 }, 120000);

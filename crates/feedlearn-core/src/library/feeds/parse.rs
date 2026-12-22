@@ -155,6 +155,11 @@ impl TokenSink for TextOnly {
                                     .unwrap_or("")
                             };
                             let src = attr("src");
+                            let src = if src.is_empty() || src.starts_with("data:") {
+                                attr("data-src")
+                            } else {
+                                src
+                            };
                             if !src.is_empty() && src.len() <= 4096 {
                                 self.pictures.push((
                                     self.text.len(),
@@ -204,6 +209,31 @@ fn plain(s: &str, max: usize) -> String {
 }
 
 const CONTENT_NS: &str = "http://purl.org/rss/1.0/modules/content/";
+
+fn attachment<'a>(node: Node<'a, '_>, entry: Node<'a, '_>, atom: bool) -> Option<&'a str> {
+    let tag = node.tag_name();
+    let image = node
+        .attribute("type")
+        .is_some_and(|s| s.to_ascii_lowercase().starts_with("image/"));
+    if tag
+        .namespace()
+        .is_some_and(|s| s.trim_end_matches('/') == "http://search.yahoo.com/mrss")
+    {
+        if tag.name() == "thumbnail"
+            || (tag.name() == "content" && (image || node.attribute("medium") == Some("image")))
+        {
+            return node.attribute("url");
+        }
+    } else if image && tag.namespace() == entry.tag_name().namespace() {
+        if atom && tag.name() == "link" && node.attribute("rel") == Some("enclosure") {
+            return node.attribute("href");
+        }
+        if !atom && tag.name() == "enclosure" {
+            return node.attribute("url");
+        }
+    }
+    None
+}
 
 fn field<'a, 'b>(entry: Node<'a, 'b>, name: &str) -> Option<Node<'a, 'b>> {
     if name.is_empty() {
@@ -505,6 +535,28 @@ pub fn parse_with_rules(bytes: &[u8], base: &str, rules: &ParseRules) -> Result<
                     alt,
                     anchor,
                 });
+            }
+        }
+        // Prefer the inline anchor if the same image also occurs as a cover.
+        for el in n.children().filter(Node::is_element) {
+            let group = el.has_tag_name(("http://search.yahoo.com/mrss/", "group"));
+            for image in
+                std::iter::once(el).chain(el.children().filter(|v| group && v.is_element()))
+            {
+                if figures.len() >= 64 {
+                    break;
+                }
+                if let Some(src) = attachment(image, n, atom)
+                    && let Ok(url) = origin.join(src)
+                    && let Ok(url) = feed_url(url.as_str())
+                    && seen_images.insert(url.clone())
+                {
+                    figures.push(crate::media::Figure {
+                        src: url.into(),
+                        alt: String::new(),
+                        anchor: 0,
+                    });
+                }
             }
         }
         figures.sort_by_key(|f| f.anchor);

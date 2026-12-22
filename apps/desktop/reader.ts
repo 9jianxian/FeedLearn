@@ -1,6 +1,7 @@
 import { createSelection } from "./features/selection";
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
+import { createImageCache } from "./features/settings/imageCache";
 import { imageImport } from "./features/import/images";
 import { createPictures, richMarkdown } from "./features/reader/pictures";
 import { pdfReadingTitle, pdfSection } from "./features/reader/pdfFlow";
@@ -142,7 +143,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const message = signal("");
   const sequential = signal(false);
   const appearance = createAppearance();
-  const settingsPage = signal<"general" | "reading" | "mix" | "refresh" | "data">("general");
+  const settingsPage = signal<"general" | "reading" | "mix" | "refresh" | "images" | "data">("general");
   const quota = signal(3);
   const overlay = signal<
     "notes" | "transfer" | "feeds" | "folder" | "pdf" | "pdfOptions" | "settings" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
@@ -327,7 +328,14 @@ export function createReader(directory = process.dataDir ?? "") {
     });
   }
   function close() {
-    if (overlay() === "settings") storage.reset();
+    if (overlay() === "settings") {
+      storage.reset();
+      if(settingsPage()==="images") {
+        imageCache.close();
+        const c=current();
+        if(c) previewPictures(c);
+      }
+    }
     if (overlay() === "detail") { original.clear(); pictures.clear(); const c = current(); if (c) previewPictures(c); }
     imports.reset();
     if (overlay() === "pdf" || overlay() === "pdfOptions" || draft()?.pdf) {
@@ -419,7 +427,8 @@ export function createReader(directory = process.dataDir ?? "") {
       if (page === "mix") quota.set(read<number>(db.articleQuota()));
       if (page === "refresh" && !refreshing()) refreshStatus.set("");
       notice.set("");
-      if (page === "data") transfer.inspect();
+      if (settingsPage() === "images") imageCache.close();
+      if (page === "images") imageCache.open();
       settingsPage.set(page);
       overlay.set("settings");
     });
@@ -982,6 +991,7 @@ export function createReader(directory = process.dataDir ?? "") {
     if (initialInterval) schedule(1500, initialInterval);
     return () => {
       clearTimeout(firstImage);
+      imageCache.dispose();
       clearTimeout(autoTimer);
       clearTimeout(refreshTimer);
       db.stopRefresh();
@@ -1167,6 +1177,7 @@ export function createReader(directory = process.dataDir ?? "") {
     open: () => { if (!overlay()) overlay.set("transfer"); },
     active: () => overlay() === "transfer", refreshing, notify, flash, guard, restored,
   });
+  const imageCache = createImageCache(db, transfer.inspect);
   function shuffle() {
     if (sequential()) return choose("file", source(), null, true);
     if (mode() === "smart" || mode() === "mixed" || mode() === "articles") return choose(mode());
@@ -1181,7 +1192,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   return {
     failure,
-    appearance, settingsPage, openSettings,
+    appearance, settingsPage, openSettings, imageCache,
     storage,
     notes,
     feeds,

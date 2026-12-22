@@ -167,6 +167,34 @@ fn markdown_reference_definition_in_next_chapter() {
     );
 }
 #[test]
+fn feed_attachments_and_lazy_images_are_safe_and_unique() {
+    let rss = br#"<rss xmlns:m="http://search.yahoo.com/mrss/"><channel><title>A</title><item>
+      <guid>one</guid><title>Photos</title>
+      <description><![CDATA[<p>Text<img data-src="inline.jpg"></p>]]></description>
+      <enclosure type="image/png" url="cover.png"/>
+      <enclosure type="audio/mp3" url="sound.mp3"/>
+      <m:group><m:thumbnail url="cover.png"/><m:thumbnail url="thumb.jpg"/>
+      <m:content medium="image" url="photo.jpg"/><m:content type="image/png" url="http://example.org/plain.png"/></m:group>
+    </item></channel></rss>"#;
+    let feed = parse_feed(rss, "https://example.org/feed").unwrap();
+    let pics = &feed.items[0].figures;
+    assert_eq!(
+        pics.iter().map(|p| p.src.as_str()).collect::<Vec<_>>(),
+        [
+            "https://example.org/cover.png",
+            "https://example.org/thumb.jpg",
+            "https://example.org/photo.jpg",
+            "https://example.org/inline.jpg"
+        ]
+    );
+    assert_eq!(pics[3].anchor, 4);
+    let atom=br#"<feed xmlns="http://www.w3.org/2005/Atom"><title>News</title><entry><id>item</id><title>A</title>
+      <link rel="enclosure" type="image/jpeg" href="a.jpg"/><link rel="alternate" href="https://example.org/post"/>
+    </entry></feed>"#;
+    let feed = parse_feed(atom, "https://example.org/feed").unwrap();
+    assert_eq!(feed.items[0].figures[0].src, "https://example.org/a.jpg");
+}
+#[test]
 fn feed_image_is_anchored_and_never_executed() {
     let mut db = Library::open(":memory:").unwrap();
     let url = "https://example.org/blog/feed";
@@ -191,6 +219,12 @@ fn feed_image_is_anchored_and_never_executed() {
         .unwrap();
     let blocks = db.media_blocks(card.id).unwrap();
     assert_eq!(blocks.len(), 3);
+    let scopes = db.cache_targets(&AtomicBool::new(false)).unwrap();
+    assert!(
+        scopes
+            .iter()
+            .any(|v| v.kind == "article" && v.label.contains("Media") && v.count == 1)
+    );
     assert!(
         matches!(&blocks[1],Block::Picture{src,alt,..} if src=="https://example.org/blog/a.jpg" && alt=="Fig")
     );
@@ -203,6 +237,69 @@ fn feed_image_is_anchored_and_never_executed() {
     db.unsubscribe(source).unwrap();
     db.collect_cache().unwrap();
     assert!(!store.has_cache(src));
+}
+#[test]
+fn html_only_images_survive_cache_collection() {
+    let mut db = Library::open(":memory:").unwrap();
+    let url = "https://example.org/static.jpg";
+    db.import("picture.md", &format!("# Cover\n<img src='{url}'>"), 0)
+        .unwrap();
+    let store = db.store().unwrap();
+    store.cache(url, b"fixture", 256).unwrap();
+    db.collect_cache().unwrap();
+    assert!(store.has_cache(url));
+    db.remove_notes(&db.notes().unwrap()).unwrap();
+    db.collect_cache().unwrap();
+    assert!(!store.has_cache(url));
+}
+
+#[test]
+fn cache_scope_deduplicates_folder_and_skips_copies() {
+    let folder = tempdir().unwrap();
+    fs::create_dir(folder.path().join("inner")).unwrap();
+    let url = "https://example.org/cover.jpg";
+    fs::write(
+        folder.path().join("inner/page.md"),
+        format!("# One\n<img src='{url}'>"),
+    )
+    .unwrap();
+    fs::write(
+        folder.path().join("intro.md"),
+        format!("# Intro\n![web]({url}) ![local](file.png) ![plain](http://example.org/a)"),
+    )
+    .unwrap();
+    let mut db = Library::open(":memory:").unwrap();
+    let stop = AtomicBool::new(false);
+    let scan = db.scan_folder(folder.path(), &stop).unwrap();
+    let choices: Vec<_> = (0..scan.items.len())
+        .map(|index| feedlearn_core::FolderChoice {
+            index,
+            link: false,
+            decisions: vec![],
+            retained: vec![],
+        })
+        .collect();
+    db.apply_folder_images(&scan, &choices, &Default::default(), |_| true)
+        .unwrap();
+    let targets = db.scan_reader().unwrap().cache_targets(&stop).unwrap();
+    assert_eq!(targets.iter().filter(|s| s.kind == "folder").count(), 2);
+    assert!(
+        targets
+            .iter()
+            .any(|s| s.kind == "folder" && s.label.ends_with("/inner"))
+    );
+    assert_eq!(targets.iter().filter(|s| s.kind == "note").count(), 2);
+    assert!(targets.iter().all(|s| s.count == 1 && s.urls.contains(url)));
+    for c in db
+        .shelf()
+        .unwrap()
+        .cards
+        .into_iter()
+        .filter(|c| c.title == "Intro" || c.title == "One")
+    {
+        db.pin(c.id, url, b"fixture").unwrap();
+    }
+    assert!(db.cache_targets(&stop).unwrap().is_empty());
 }
 #[test]
 fn folder_only_image_change_retains_card() {

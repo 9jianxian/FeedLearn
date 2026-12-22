@@ -1,3 +1,4 @@
+mod cache;
 mod dav;
 mod folders;
 mod media;
@@ -25,6 +26,8 @@ pub struct Notebook {
     db: Result<Library, String>,
     _lock: Option<std::fs::File>,
     policy: policy::Policy,
+    catalog: cache::Catalog,
+    image_job: Option<cache::Job>,
     media: media::Import,
     recent: std::sync::Arc<Vec<u8>>,
     directory: PathBuf,
@@ -122,6 +125,8 @@ impl Notebook {
         Self {
             db,
             policy,
+            catalog: Default::default(),
+            image_job: None,
             _lock: lock,
             media: Default::default(),
             recent: Default::default(),
@@ -226,6 +231,7 @@ impl Notebook {
 
     /// Remove the confirmed imports from the library only.
     pub fn remove_notes(&mut self, selection: String) -> String {
+        self.cancel_cache();
         reply((|| -> Result<(), String> {
             let notes: Vec<feedlearn_core::NoteInfo> = serde_json::from_str(&selection)
                 .map_err(|_| feedlearn_core::Error::InvalidDecision.to_string())?;
@@ -306,6 +312,7 @@ impl Notebook {
 
     /// Delete one confirmed subscription and all its local articles.
     pub fn unsubscribe(&mut self, id: i32) -> String {
+        self.cancel_cache();
         if self.refresh.is_some() {
             return reply::<()>(Err("请先停止刷新".into()));
         }
@@ -586,8 +593,74 @@ impl Notebook {
             Ok(self.policy.hosts.contains(&key))
         })())
     }
+    /// Permission for visible images in full articles, local to this library on this device.
+    pub fn auto_images(&mut self, change: i32) -> String {
+        if matches!(change, 0 | 1) {
+            let old = self.policy.load_images;
+            self.policy.load_images = change == 1;
+            if let Err(e) = self.policy.persist() {
+                self.policy.load_images = old;
+                return reply::<bool>(Err(e));
+            }
+        }
+        reply(Ok(self.policy.load_images))
+    }
+    /// Enumerate active articles, notes and folders on a read-only connection.
+    pub fn scan_cache(&mut self) -> String {
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| self.catalog.start(db)),
+        )
+    }
+    /// Return scope labels and unique image counts, or null while scanning.
+    pub fn cache_targets(&mut self) -> String {
+        reply(self.catalog.poll())
+    }
+    /// Release the catalog without interrupting a running download.
+    pub fn release_targets(&mut self) {
+        self.catalog = Default::default();
+    }
+    /// Cache the selected scope from the current catalog.
+    pub fn start_cache(&mut self, index: u32) -> String {
+        reply((|| -> Result<bool, String> {
+            if let Some(job) = &self.image_job {
+                job.cancel();
+            }
+            let store = self
+                .db
+                .as_ref()
+                .map_err(Clone::clone)?
+                .store()
+                .map_err(|e| e.to_string())?;
+            self.image_job = Some(
+                self.catalog
+                    .run(index as usize, store, self.policy.bytes())?,
+            );
+            Ok(true)
+        })())
+    }
+    /// Progress and up to ten failed locations with query parameters removed.
+    pub fn poll_cache(&mut self) -> String {
+        reply(
+            self.image_job
+                .as_mut()
+                .ok_or_else(|| "图片缓存已停止".to_owned())
+                .and_then(cache::Job::poll),
+        )
+    }
+    /// Stop queueing downloads and discard unfinished results.
+    pub fn cancel_cache(&self) {
+        if let Some(job) = &self.image_job {
+            job.cancel();
+        }
+    }
     /// Read disk usage, trim cache or update its budget.
     pub fn image_usage(&mut self, limit: i32) -> String {
+        if limit >= 0 {
+            self.cancel_cache();
+        }
         reply((|| -> Result<_, String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
             let store = db.store().map_err(|e| e.to_string())?;
@@ -1139,6 +1212,7 @@ impl Notebook {
 
     /// Back up the open library before installing the previewed database.
     pub fn restore_json(&mut self) -> String {
+        self.cancel_cache();
         reply((|| -> Result<String, String> {
             if self.refresh.is_some() {
                 return Err("请先停止刷新".into());

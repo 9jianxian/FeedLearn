@@ -3,14 +3,13 @@ import { Icon } from "../../Art";
 import { Image, Text, View, colorScheme } from "nsh";
 import { NoteText } from "./NoteText";
 import { tr } from "../i18n";
-import { Button, inlineRow as row, small, palette } from "../../Ui";
+import { Button, IconButton, Tip, inlineRow as row, small, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
-export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: () => boolean; preview?: boolean }) {
+type BodyProps = { r: ReturnType<typeof createReader>; compact: () => boolean; preview?: boolean };
+export function MarkdownBody(p: BodyProps) {
   const photos = p.r.pictures;
   const remote = () => photos.blocks().filter(b => b.host && !b.cached && !b.saved);
-  const pdf = () => !p.r.current()?.rss && /\.pdf$/i.test(p.r.current()?.name ?? "");
-  const shown = () => photos.visible(!!p.preview);
   return (
     <View style={{ gap: 12 }}>
       {!p.preview && remote().length ? (
@@ -20,15 +19,30 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
         </View>
       ) : null}
       {!p.preview && photos.status() ? <Text style={small()}>{photos.status()}</Text> : null}
-      {shown().map(({block, index}) => {
+      <BlockGroup r={p.r} compact={p.compact} preview={p.preview} start={0} end={photos.blocks().length}/>
+    </View>
+  );
+}
+
+function BlockGroup(p: BodyProps & { start:number;end:number }) {
+  const photos=p.r.pictures;
+  const pdf = () => !p.r.current()?.rss && /\.pdf$/i.test(p.r.current()?.name ?? "");
+  return (
+    <View style={{gap:12}}>
+      {photos.children(!!p.preview,p.start,p.end).map(({block, index}) => {
         const text = () => p.preview ? (block.text ?? "").slice(0,800) : block.text ?? "";
         const image = () => photos.images().get(index);
         const failed = () => photos.error()?.index === index;
         if (block.until) {
-          return <View testID={"fold-"+index} role="button" onPress={()=>photos.toggle(index)}
-            style={{...row,gap:8,padding:10,backgroundColor:palette().control,borderRadius:6}} hoverStyle={{backgroundColor:palette().hover}}>
-            <Icon name={photos.closed().has(index)?"right":"down"} size={16} color={palette().muted}/>
-            <Text style={{flex:1,color:palette().ink,fontSize:16,fontWeight:"600"}}>{block.details || tr("详细内容")}</Text>
+          return <View testID={"fold-frame-"+index} style={{borderRadius:8,borderWidth:1,borderColor:palette().border,overflow:"hidden"}}>
+            <View testID={"fold-"+index} role="button" onPress={()=>photos.toggle(index)}
+              style={{...row,gap:8,padding:11,cursor:"pointer",backgroundColor:palette().control}} hoverStyle={{backgroundColor:palette().hover}}>
+              <Icon name={photos.closed().has(index)?"right":"down"} size={16} color={palette().muted}/>
+              <Text style={{flex:1,color:palette().ink,fontSize:16,fontWeight:"600"}}>{block.details || tr("详细内容")}</Text>
+            </View>
+            {!photos.closed().has(index) ? <View style={{padding:p.preview?7:14,borderTopWidth:1,borderColor:palette().line}}>
+              <BlockGroup r={p.r} compact={p.compact} preview={p.preview} start={index+1} end={block.until}/>
+            </View>:null}
           </View>;
         }
         if (block.mermaid !== undefined) {
@@ -89,18 +103,18 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
               codeBlockCode: { color: "#eef0fb", ...p.r.appearance.type(p.compact(), true) },
             }} />
         ) : (
-          <View testID={"picture-block-" + index} style={{ gap: 7, paddingVertical: 5 }}>
+          <View testID={"picture-block-" + index} style={{ gap: 4, paddingVertical: 4 }}>
             {image() ? (
-              <View style={{gap:5}}>
-              <View role="button" testID={"zoom-"+index} onPress={() => photos.openPicture(index)}>
-              <Image testID={"picture-" + index} src={image()!.url}
-                style={{ alignSelf: "center", width: block.percent ? `${block.percent}%` as const : "100%",
+              <View role="button" testID={(block.link?"picture-link-":"zoom-")+index}
+                accessibilityLabel={block.link?tr("打开图片链接"):tr("放大")}
+                tooltip={<Tip label={block.link || tr("放大")}/>}
+                onPress={() => block.link ? void photos.follow(index) : photos.openPicture(index)}
+                style={{ alignSelf: "center",cursor:"pointer", width: block.percent ? `${block.percent}%` as const : "100%",
                   maxWidth: Math.min(p.preview ? 200*image()!.width/image()!.height : 8192,
-                    block.width || (block.percent ? 8192 : image()!.width*(block.zoom??100)/100)),
-                  aspectRatio: image()!.width / image()!.height }}
-                onError={() => photos.failed(index, tr("图片格式不支持、尺寸过大或已损坏"))} />
-              </View>
-              {!p.preview && block.host && !block.saved ? <Button id={"pin-"+index} label={tr("保存到知识库")} press={() => photos.pin(index)} /> : null}
+                    block.width || (block.percent ? 8192 : image()!.width*(block.zoom??100)/100)) }}>
+                <Image testID={"picture-" + index} src={image()!.url}
+                  style={{ width:"100%", aspectRatio: image()!.width / image()!.height }}
+                  onError={() => photos.failed(index, tr("图片格式不支持、尺寸过大或已损坏"))} />
               </View>
             ) : p.preview ? (
               <Text style={small()}>{block.pdf ? block.alt : block.host || block.alt || tr("显示图片")}</Text>
@@ -121,12 +135,17 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
                 {failed() ? <Text style={{ ...small(), color: palette().warning }}>{photos.error()?.text}</Text> : null}
               </View>
             )}
-            {!p.preview && block.link ? <View role="button" testID={"picture-link-"+index} onPress={()=>void photos.follow(index)}
-              style={{...row,gap:6,alignSelf:"center",maxWidth:"100%",padding:5}}>
-              <Icon name="arrow" color={palette().accent} size={16}/>
-              <Text style={{color:palette().accent,fontSize:14,flexShrink:1,numberOfLines:1}}>{tr("打开图片链接") + " · " + block.link}</Text>
-            </View> : null}
-            {block.alt && (!block.pdf || image()) ? <Text style={{ ...small(), alignSelf: "center" }}>{block.alt}</Text> : null}
+            <View style={{...row,alignSelf:"center",maxWidth:"100%",gap:5}}>
+              {block.alt && (!block.pdf || image()) ? <Text style={{ ...small(), flexShrink:1,numberOfLines:2 }}>{block.alt}</Text> : null}
+              {!p.preview && block.link ? <View role="button" testID={(image()?"picture-site-":"picture-link-")+index}
+                tooltip={<Tip label={block.link}/>} accessibilityLabel={tr("打开图片链接")} onPress={()=>void photos.follow(index)}
+                style={{...row,gap:4,flexShrink:1,cursor:"pointer",paddingVertical:5}}>
+                <Icon name="external" color={palette().accent} size={15}/>
+                <Text style={{color:palette().accent,fontSize:13,flexShrink:1,numberOfLines:1}}>{image()?new URL(block.link).hostname:block.link}</Text>
+              </View> : null}
+              {!p.preview && image() && block.link ? <IconButton id={"zoom-"+index} label={tr("放大")} icon="zoomIn" press={()=>photos.openPicture(index)}/> : null}
+              {!p.preview && image() && block.host && !block.saved ? <IconButton id={"pin-"+index} label={tr("保存到知识库")} icon="bookmark" press={()=>photos.pin(index)} /> : null}
+            </View>
           </View>
         );
       })}

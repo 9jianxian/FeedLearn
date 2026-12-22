@@ -7,6 +7,8 @@ use std::{
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Policy {
     pub auto: bool,
+    #[serde(default)]
+    pub load_images: bool,
     pub hosts: BTreeSet<String>,
     pub limit: u32,
     #[serde(skip)]
@@ -26,6 +28,7 @@ impl Policy {
             .and_then(|v| serde_json::from_slice(&v).ok())
             .unwrap_or(Self {
                 auto: false,
+                load_images: false,
                 hosts: Default::default(),
                 limit: 256,
                 file: None,

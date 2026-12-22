@@ -5,6 +5,7 @@ import { SchedulePanel } from "../../FeedPanel";
 import { Button, box, hint, palette, row } from "../../Ui";
 import { Icon, type Glyph } from "../../Art";
 import { GeneralOptions } from "./GeneralOptions";
+import { ImageSettings } from "./ImageSettings";
 import type { DeviceSettings } from "./device";
 import type { createReader } from "../../reader";
 import { QuotaPanel } from "../reader/QuotaPanel";
@@ -17,6 +18,7 @@ const pages = (): { id: SettingsPage; label: string; icon: Glyph }[] => [
   { id: "reading", label: tr("阅读排版"), icon: "book" },
   { id: "mix", label: tr("混合阅读"), icon: "shuffle" },
   { id: "refresh", label: tr("自动刷新"), icon: "rss" },
+  { id: "images", label: tr("图片与缓存"), icon: "photos" },
   { id: "data", label: tr("数据管理"), icon: "backup" },
 ];
 const label = () => ({ color: palette().ink, fontSize: 14, fontWeight: "600" } as const);
@@ -107,12 +109,6 @@ function LibraryOptions(p: { r: Reader }) {
         <Text style={label()}>{tr("备份与迁移")}</Text>
         <Text style={hint()}>{tr("创建本地快照、导出或恢复迁移包，管理 WebDAV 连接。恢复后自动刷新会关闭，本机排版保持不变。")}</Text>
         <Button id="settings-backup" label={tr("打开备份与迁移")} press={() => jump(r.transfer.open)} />
-        <Text style={label()}>{tr("图片存储")}</Text>
-        <Text style={hint()}>{tr("副本 {0} MiB · 缓存 {1} MiB · 缓存上限",(r.transfer.usage().saved/1048576).toFixed(1),(r.transfer.usage().cached/1048576).toFixed(1))}</Text>
-        <View style={{...row, flexWrap:"wrap",gap:8}}>
-          {[64,256,512,1024].map(v => <Button id={"cache-"+v} label={v+" MiB"} primary={r.transfer.usage().limit===v} press={() => r.transfer.inspect(v)} />)}
-          <Button id="clear-images" label={tr("清除图片缓存")} press={() => r.transfer.inspect(0)} />
-        </View>
         <Text style={label()}>{tr("按来源管理")}</Text>
         <Text style={hint()}>{tr("每个订阅可单独设置解析规则。重新导入 PDF 时可以调整该文件的页码与切分方式。")}</Text>
         <View style={row}>
@@ -160,6 +156,7 @@ export function SettingsPanel(p: { r: Reader; device: DeviceSettings }) {
         {r.settingsPage() === "reading" ? <ReadingOptions r={r} /> : null}
         {r.settingsPage() === "mix" ? <Scroll style={{ flex: 1 }}><QuotaPanel r={r} /></Scroll> : null}
         {r.settingsPage() === "refresh" ? <SchedulePanel feeds={r.feeds} settings /> : null}
+        {r.settingsPage() === "images" ? <ImageSettings r={r} /> : null}
         {r.settingsPage() === "data" ? <LibraryOptions r={r} /> : null}
       </View>
     </View>

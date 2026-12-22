@@ -1,0 +1,65 @@
+import { Scroll, Text, View } from "nsh";
+import { Input } from "nsh/base";
+import { Button, Tip, hint, palette, row } from "../../Ui";
+import { tr } from "../i18n";
+import type { createReader } from "../../reader";
+import type { Scope } from "./imageCache";
+
+const heading=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
+export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
+  const c=p.r.imageCache, store=p.r.transfer, progress=c.progress;
+  const tab=(id:Scope,label:string)=><Button id={"scope-"+id} label={label} primary={c.scope()===id} press={()=>c.mode(id)}/>;
+  return <Scroll testID="image-settings" style={{flex:1}}>
+    <View style={{gap:12,paddingVertical:3}}>
+      <Text style={heading()}>{tr("在线图片")}</Text>
+      <View style={row}>
+        <Button id="images-manual" label={tr("手动加载")} primary={!c.automatic()} press={()=>c.change(false)}/>
+        <Button id="images-auto" label={tr("打开全文时自动加载")} primary={c.automatic()} press={()=>c.change(true)}/>
+      </View>
+      <Text style={hint()}>{tr("仅本机生效。自动加载和批量缓存会访问图片网站，对方可看到你的 IP 地址。")}</Text>
+      {c.error()?<Text style={{...hint(),color:palette().danger}}>{c.error()}</Text>:null}
+      <View style={{borderTopWidth:1,borderColor:palette().line,paddingTop:14,gap:10}}>
+        <Text style={heading()}>{tr("批量缓存")}</Text>
+        <View style={{...row,flexWrap:"wrap"}}>
+          {tab("all",tr("全部"))}{tab("folder",tr("文件夹"))}{tab("note",tr("笔记"))}{tab("article",tr("文章与章节"))}
+        </View>
+        <Text style={hint()}>{tr("包含子文件夹、折叠内容和订阅文章。仅缓存 HTTPS 图片，已有缓存直接复用。")}</Text>
+        {progress()?<View testID="cache-result" style={{backgroundColor:palette().side,borderRadius:8,padding:12,gap:7}}>
+          <View style={row}>
+            <Text style={{...hint(),flex:1,numberOfLines:1}}>{(progress()!.cancelled?tr("已停止"):c.busy()?tr("加载中…"):tr("缓存完成"))+" · "+(c.active()||tr("全部"))}</Text>
+            {c.busy()?<Button id="cancel-cache" label={tr("取消")} press={c.cancel}/>:null}
+          </View>
+          <View style={{height:4,borderRadius:2,backgroundColor:palette().border}}>
+            <View style={{height:4,borderRadius:2,backgroundColor:palette().accent,width:`${100*progress()!.done/Math.max(1,progress()!.total)}%` as const}}/>
+          </View>
+          <Text style={hint()}>{tr("已处理 {0}/{1} · 复用 {2} · 失败 {3}",progress()!.done,progress()!.total,progress()!.reused,progress()!.failed)}</Text>
+          {progress()!.examples.map(url=><Text style={{...hint(),color:palette().warning,userSelect:"text"}}>{url}</Text>)}
+        </View>:null}
+        {c.scope()!=="all"?<Input testID="cache-query" placeholder={tr("搜索标题或路径")} value={c.query()}
+          onChange={e=>{c.page.set(0);c.query.set(e.value);}} style={{height:36,fontSize:14,color:palette().ink,backgroundColor:palette().control,paddingHorizontal:10,borderRadius:6}}/>:null}
+        {c.scanning()?<Text style={hint()}>{tr("正在查找图片…")}</Text>:!c.shown().length?
+          <Text testID="cache-empty" style={hint()}>{tr("未找到可缓存的网络图片")}</Text>:null}
+        {c.shown().map(item=><View style={row}>
+          {item.label?<View tooltip={<Tip label={item.label}/>} style={{flex:1}}>
+            <Text style={{color:palette().ink,fontSize:14,numberOfLines:2}}>{item.label}</Text>
+          </View>:null}
+          <Button id={"run-cache-"+item.index} primary disabled={c.busy()} label={item.kind==="all"?tr("缓存全部图片 ({0})",item.count):tr("缓存 ({0})",item.count)} press={()=>c.start(item.index)}/>
+        </View>)}
+        {c.pages()>1?<View style={row}>
+          <Button id="cache-prev" label={tr("上一页")} disabled={!c.page()} press={()=>c.page.set(c.page()-1)}/>
+          <Text style={hint()}>{(c.page()+1)+" / "+c.pages()}</Text>
+          <Button id="cache-next" label={tr("下一页")} disabled={c.page()+1>=c.pages()} press={()=>c.page.set(c.page()+1)}/>
+        </View>:null}
+      </View>
+      <View style={{borderTopWidth:1,borderColor:palette().line,paddingTop:14,gap:9}}>
+        <Text style={heading()}>{tr("图片存储")}</Text>
+        <Text style={hint()}>{tr("副本 {0} MiB · 缓存 {1} MiB · 缓存上限",(store.usage().saved/1048576).toFixed(1),(store.usage().cached/1048576).toFixed(1))}</Text>
+        <View style={{...row, flexWrap:"wrap"}}>
+          {[64,256,512,1024].map(v => <Button id={"cache-"+v} disabled={c.busy()} label={v+" MiB"} primary={store.usage().limit===v} press={() => store.inspect(v)} />)}
+          <Button id="clear-images" disabled={c.busy()} label={tr("清除图片缓存")} press={() => {store.inspect(0);c.reset();}} />
+        </View>
+        <Text style={hint()}>{tr("超出上限会淘汰较早的缓存。清理缓存会保留永久副本。")}</Text>
+      </View>
+    </View>
+  </Scroll>;
+}

@@ -1,10 +1,12 @@
 //! Card-relative image anchors. A source is never a filesystem destination.
+mod catalog;
 use super::{
     Connection, Error, Library, Result, Section,
     folder::check_path,
     pdf,
     pictures::{self, Block},
 };
+pub use catalog::CacheTarget;
 use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
 /// Reserved source for a full PDF. Each selected card references the same
@@ -386,7 +388,7 @@ impl Library {
         for src in stmt.query_map([], |r| r.get::<_, String>(0))? {
             keep.insert(digest(src?.as_bytes()));
         }
-        let mut stmt=self.0.prepare("SELECT body FROM card c JOIN document d ON d.id=c.document_id WHERE (lower(d.name) LIKE '%.md' OR lower(d.name) LIKE '%.markdown') AND instr(c.body,'![')>0")?;
+        let mut stmt=self.0.prepare("SELECT body FROM card c JOIN document d ON d.id=c.document_id WHERE (lower(d.name) LIKE '%.md' OR lower(d.name) LIKE '%.markdown') AND (instr(c.body,'![')>0 OR instr(c.body,'<')>0)")?;
         for body in stmt.query_map([], |r| r.get::<_, String>(0))? {
             for src in sources(&body?) {
                 keep.insert(digest(src.as_bytes()));

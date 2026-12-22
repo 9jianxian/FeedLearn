@@ -19,6 +19,8 @@ const shapes = {
   trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
   stream: "M4 6h16v12H4z M7 3h10 M7 21h10 M9 10h6 M9 14h3",
   bookmark: "M6 4Q6 3 7 3H17Q18 3 18 4V21L12 17L6 21Z",
+  external: "M14 4h6v6M20 4L10 14M10 5H5v14h14v-5",
+  photos: "M3 4h18v16H3zM3 17l6-6 5 5 3-3 4 4M17 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0",
   check: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M8 12l3 3 5-6",
   hide: "M3 3l18 18M10 5Q17 4 22 12L19 16M5 8L2 12Q8 22 16 18 M10 10a3 3 0 0 0 4 4",
   history: "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2",

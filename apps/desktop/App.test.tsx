@@ -629,6 +629,7 @@ test("HTML and Typora text styles do not turn code into live markup",async()=>{
   expect(webTarget("https://example.org/test")).toBe("https://example.org/test");
 });
 
+const png = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,4,0,0,0,181,28,12,2,0,0,0,11,73,68,65,84,120,218,99,100,248,15,0,1,5,1,1,39,24,227,102,0,0,0,0,73,69,78,68,174,66,96,130]);
 test("Markdown images are opt-in, local image selection and code are independent", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
   const content = "# 图片测试\n正文\n\n![说明](photos/1.png)\n\n![外链](https://example.org/photo.png)\n\n~~~\n![样例](skip.png)\n~~~";
@@ -645,7 +646,6 @@ test("Markdown images are opt-in, local image selection and code are independent
   expect(app.texts()).toContain("example.org");
   expect(app.shows("id:picture-1")).toBe(false);
   expect(app.shows("id:load-picture-4")).toBe(false);
-  const png = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,4,0,0,0,181,28,12,2,0,0,0,11,73,68,65,84,120,218,99,100,248,15,0,1,5,1,1,39,24,227,102,0,0,0,0,73,69,78,68,174,66,96,130]);
   app.onPick(() => [{ name: "photo.png", data: png }]);
   await app.press("id:picture-file-1");
   await app.waitFor("id:picture-1");
@@ -653,6 +653,65 @@ test("Markdown images are opt-in, local image selection and code are independent
   await app.press("id:close");
   await app.press("id:detail");
   expect(app.shows("id:picture-1")).toBe(false);
+});
+
+test("image settings discover individual articles and notes without going online",async()=>{
+  const app=await open("./App.tsx",{width:1120,height:800});
+  const local="https://127.0.0.1/blocked.jpg?private=1";
+  app.onPick(()=>[{name:"Travel.md",data:new TextEncoder().encode("# Lake\n![lake]("+local+")\n![same]("+local+")")}]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.waitFor("Lake");
+  await app.press("id:settings");
+  await app.press("id:settings-images");
+  await app.waitFor("缓存全部图片 (1)");
+  const primary=app.viewStyle("id:images-manual")?.backgroundColor;
+  await app.press("id:run-cache-0");
+  await app.waitFor("已处理 1/1 · 复用 0 · 失败 1");
+  expect(app.texts()).toContain("https://127.0.0.1/blocked.jpg");
+  expect(app.texts().some(t=>t.includes("private=1"))).toBe(false);
+  await app.press("id:scope-note");
+  await app.waitFor("Travel.md");
+  await app.press("id:scope-article");
+  await app.waitFor("Lake · Travel.md");
+  await app.press("id:scope-folder");
+  await app.waitFor("id:cache-empty");
+  await app.press("id:images-auto");
+  await app.press("id:settings-data");
+  await app.press("id:settings-images");
+  expect(app.viewStyle("id:images-auto")?.backgroundColor).toBe(primary);
+  expect(app.viewStyle("id:images-manual")?.backgroundColor!==primary).toBe(true);
+  await app.press("id:close");
+  await app.waitFor("id:detail");
+  expect(app.shows("无法加载网络图片")).toBe(false);
+  await app.press("id:detail");
+  await app.waitFor("无法加载网络图片");
+  await app.press("id:close");
+  await app.press("id:settings");
+  await app.press("id:settings-images");
+  await app.press("id:images-manual");
+  await app.press("id:clear-images");
+  await app.press("id:close");
+  await app.press("id:detail");
+  await app.waitFor("加载网络图片");
+  await app.wait(400);
+  expect(app.shows("无法加载网络图片")).toBe(false);
+  expect(app.openedUrls()).toEqual([]);
+});
+
+test("Markdown text links open the browser on explicit press", async()=>{
+  const app=await open("./App.tsx",{width:1120,height:800});
+  app.onPick(()=>[{name:"Guide.md",data:new TextEncoder().encode("# Guide\n[Documentation](https://example.org/guide)")}]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.waitFor("Guide");
+  await app.press("id:detail");
+  await app.waitFor("Documentation");
+  expect(app.openedUrls()).toEqual([]);
+  await app.press("Documentation",{position:{x:12,y:10}});
+  expect(app.openedUrls()).toEqual(["https://example.org/guide"]);
 });
 
 test("copy failures list their sources without URL parameters and allow retry",async()=>{
@@ -732,6 +791,17 @@ test("Markdown disclosure keeps linked images, math and alert icons in one card"
   await app.press("id:fold-1");
   await app.waitFor("id:picture-link-3");
   expect(app.texts().some(t=>t.includes("https://example.org/learn"))).toBe(true);
+  const frame=app.layout("id:fold-frame-1")!, inside=app.layout("id:picture-block-3")!;
+  expect(inside.y>frame.y && inside.y+inside.height<frame.y+frame.height).toBe(true);
+  app.onPick(()=>[{name:"photo.png",data:png}]);
+  await app.press("id:picture-file-3");
+  await app.waitFor("id:picture-3");
+  await app.press("id:picture-link-3");
+  expect(app.openedUrls()).toEqual(["https://example.org/learn"]);
+  expect(app.shows("id:picture-viewer")).toBe(false);
+  await app.press("id:zoom-3");
+  await app.waitFor("id:zoom-close");
+  await app.press("id:zoom-close");
   await app.press("id:fold-1");
   await app.waitUntil(()=>!app.shows("id:picture-link-3"));
   for(const name of ["Tip","Important","Caution"]) expect(app.shows("id:alert-icon-"+name)).toBe(true);

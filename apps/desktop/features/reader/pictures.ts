@@ -3,6 +3,7 @@ import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 import { tr } from "../i18n";
 import { createViewer } from "./PictureViewer";
+import { webTarget } from "./NoteText";
 
 type Block = { saved?: boolean; cached?: boolean; pdf?: boolean; text?: string; alt?: string; src?: string; host?: string; local?: boolean;
   width?:number; percent?:number; zoom?:number;
@@ -25,6 +26,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
     const next = new Set(closed());
     if (next.has(index)) next.delete(index); else next.add(index);
     closed.set(next);
+    if(!caching()) scheduleImages();
   }
   function visible(preview:boolean) {
     const list=blocks(), shown=[];
@@ -35,9 +37,17 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
     }
     return shown;
   }
+  function children(preview:boolean,start:number,end:number) {
+    let next=start;
+    return visible(preview).filter(({block,index})=>{
+      if(index<next || index>=end) return false;
+      next=block.until ?? index+1;
+      return true;
+    });
+  }
   async function follow(index:number) {
-    const target=blocks()[index]?.link, token=generation;
-    if (!target || !/^https?:\/\//i.test(target)) return;
+    const target=webTarget(blocks()[index]?.link??""), token=generation;
+    if (!target) return;
     try { if ((await openUrl(target)).opened) return; } catch {}
     if (token===generation) status.set(tr("无法打开图片链接"));
   }
@@ -52,6 +62,8 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   const status = signal("");
   let generation = 0, card = 0, name = "";
   let queue: number[] = [];
+  let preview=false, automatic=false;
+  const attempted=new Set<number>();
   let failedCount = 0;
   let timer: number | undefined;
   let diagramTimer: number | undefined;
@@ -59,6 +71,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
 
   function clear() {
     generation++;
+    attempted.clear();
     caching.set(false); status.set(""); queue = []; card = 0;
     diagrams.set(new Map()); diagramBusy.set(-1); diagramFailed.set(new Set()); viewer.close();
     clearTimeout(timer);
@@ -83,9 +96,16 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
     name = doc;
     closed.set(new Set(items.flatMap((b,i)=>b.until && !b.open ? [i] : [])));
     blocks.set(items);
-    queue = items.map((b,i) => b.saved || b.cached || b.pdf ? i : -1).filter(i => i >= 0).slice(0, summary ? 1 : 8);
-    if (queue.length) advance();
+    preview=summary;
+    automatic=!preview && read<boolean>(db.autoImages(-1));
+    scheduleImages();
     nextDiagram(generation, 0, summary ? Math.min(items.length, previewBlocks) : items.length);
+  }
+  function scheduleImages() {
+    queue=visible(preview).filter(({block:b,index:i})=>
+      !attempted.has(i) && !images().has(i) && (b.saved || b.cached || b.pdf || (automatic && b.host)))
+      .map(({index})=>index).slice(0,preview?1:automatic?64:8);
+    if(busy()===-1) advance();
   }
   function rejectDiagram(index: number, url?: string) {
     if (url && diagrams().get(index)?.url !== url) return;
@@ -140,7 +160,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   }
   function advance() {
     const next = queue.shift();
-    if (next !== undefined) void load(next, caching() ? "load" : "offline");
+    if (next !== undefined) void load(next, caching() || (automatic && blocks()[next]?.host) ? "load" : "offline");
     else if (caching()) {
       caching.set(false);
       status.set(failedCount ? tr("有 {0} 张未能缓存", failedCount) : tr("本篇图片已缓存"));
@@ -168,6 +188,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   }
   async function load(index: number, mode: "load" | "folder" | "file" | "offline") {
     if (busy() !== -1) return;
+    attempted.add(index);
     const token = generation;
     busy.set(index);
     error.set(null);
@@ -177,7 +198,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       let pixels = size.width * size.height;
       for (const photo of next.values()) pixels += photo.width * photo.height;
       for (const [key, photo] of next) {
-        if (next.size < 8 && pixels <= 32_000_000) break;
+        if (next.size < (automatic ? 64 : 8) && pixels <= 32_000_000) break;
         pixels -= photo.width * photo.height;
         URL.revokeObjectURL(photo.url);
         next.delete(key);
@@ -220,7 +241,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       }
     } catch (e) { if (token === generation) fail(e); }
   }
-  return { clear, prepare, blocks, visible, closed, toggle, follow, images, load, busy, error, failed, pin, cache, caching, status,
+  return { clear, prepare, blocks, children, closed, toggle, follow, images, load, busy, error, failed, pin, cache, caching, status,
     viewer, openPicture, openDiagram, diagrams, diagramBusy, diagramFailed, rejectDiagram,
     active: (id?: number) => blocks().length > 0 && id === card };
 }
