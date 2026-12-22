@@ -120,5 +120,9 @@ export function createOriginal(db: Notebook, current: () => Card | undefined) {
       poll();
     } catch (e) { failed(e); }
   }
-  return { link: links.get, span, offset, checkLink, linked, stored, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
+  async function supply(name: string) {
+    const path = await links.get(name);
+    return {path, file: cached?.name === name ? cached.file : null};
+  }
+  return { supply, link: links.get, span, offset, checkLink, linked, stored, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
 }

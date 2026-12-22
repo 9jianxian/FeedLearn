@@ -8,6 +8,7 @@ use std::{
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Layout {
     Reading,
+    Previous,
     DrawingOrder,
     Compact,
     Spaced,
@@ -57,6 +58,7 @@ pub(super) fn inspect(
     layout: Layout,
     regions: Option<&mut Vec<(usize, [f32; 4])>>,
 ) -> Result<(String, bool), ()> {
+    let reading = matches!(layout, Layout::Reading | Layout::Previous);
     let legacy = layout == Layout::DrawingOrder;
     let mut advances = 0usize;
     let bytes = doc
@@ -94,9 +96,9 @@ pub(super) fn inspect(
         }
         let new_line = match operator {
             "Tm" if !legacy => true,
-            "Td" | "TD" => point(0).is_some_and(|(dx, dy)| {
-                dy.abs() > 0.5 || (layout == Layout::Reading && dx.abs() > 0.5)
-            }),
+            "Td" | "TD" => {
+                point(0).is_some_and(|(dx, dy)| dy.abs() > 0.5 || (reading && dx.abs() > 0.5))
+            }
             "Tm" => match (line.point, point(4)) {
                 (Some((x, y)), Some((a, b))) => (y - b).abs() > 0.5 || (a - x).abs() > 140.,
                 _ => true,
@@ -218,14 +220,14 @@ pub(super) fn inspect(
         lines.push(line);
     }
     if !legacy {
-        lines = visual_rows(lines, layout == Layout::Reading);
-        if layout == Layout::Reading {
+        lines = visual_rows(lines, reading, layout == Layout::Reading);
+        if reading {
             lines = table_rows(lines);
         }
     }
     let columns = order_columns(&mut lines);
     if !legacy {
-        style_rows(&mut lines, layout == Layout::Reading && !columns);
+        style_rows(&mut lines, reading && !columns);
     }
     let mut text = String::new();
     let mut anchors = Vec::new();
@@ -233,7 +235,7 @@ pub(super) fn inspect(
         if i > 0 {
             let blanks = if line.text.contains('\t') && lines[i - 1].text.contains('\t') {
                 0
-            } else if matches!(layout, Layout::Spaced | Layout::Reading) {
+            } else if matches!(layout, Layout::Spaced | Layout::Reading | Layout::Previous) {
                 line.blank_before
                     .max(if columns { 0 } else { geometric_gap(&lines, i) })
             } else {
@@ -344,9 +346,38 @@ fn advance(point: Option<(f32, f32)>, distance: f32) -> Option<(f32, f32)> {
     }
 }
 
+fn display_cells(s: &str) -> usize {
+    s.chars().map(|ch| if ch.is_ascii() { 1 } else { 2 }).sum()
+}
+
+fn code_row(runs: &[Line], start: usize, end: usize, previous: Option<&Line>) -> bool {
+    let row = &runs[start..end];
+    let unit = row[0].height;
+    let (x, y) = row[0].point.unwrap();
+    // Preserve the wide gutter between independent columns. Ignore ordinary
+    // adjacent glyph runs without a substantial gap.
+    if (row.len() == 2 && row[1].point.unwrap().0 - x >= 140.)
+        || !row.windows(2).any(|pair| {
+            let gap = pair[1].point.unwrap().0 - pair[0].point.unwrap().0;
+            gap > unit * (display_cells(&pair[0].text) as f32 * 0.6 + 1.1)
+        })
+    {
+        return false;
+    }
+    if row.iter().any(|l| l.mono) {
+        return true;
+    }
+    let near = &runs[end..(end + 16).min(runs.len())];
+    row.len() >= 3
+        && near.iter().chain(previous).any(|l| {
+            let (a, b) = l.point.unwrap();
+            l.mono && (b - y).abs() <= 2.2 * unit && (a - x).abs() <= unit
+        })
+}
+
 // Several fonts often draw on one baseline. Keep unpositioned or rotated
 // pages in drawing order rather than guessing a horizontal reading order.
-fn visual_rows(mut runs: Vec<Line>, reading: bool) -> Vec<Line> {
+fn visual_rows(mut runs: Vec<Line>, reading: bool, code_grid: bool) -> Vec<Line> {
     if runs.iter().any(|r| r.point.is_none()) {
         return runs;
     }
@@ -361,6 +392,25 @@ fn visual_rows(mut runs: Vec<Line>, reading: bool) -> Vec<Line> {
             end += 1;
         }
         runs[start..end].sort_by(|a, b| a.point.unwrap().0.total_cmp(&b.point.unwrap().0));
+        // A tab stop in a code sample often produces a separate text object.
+        // Keep CJK fallback headers if adjacent code shares their column starts.
+        if code_grid && end - start >= 2 && code_row(&runs, start, end, rows.last()) {
+            let mut row = std::mem::take(&mut runs[start]);
+            row.mono = true;
+            let origin = row.point.unwrap().0;
+            let mut cells = display_cells(&row.text);
+            for part in &runs[start + 1..end] {
+                let column =
+                    ((part.point.unwrap().0 - origin) / (row.height * 0.6)).round() as usize;
+                let padding = column.saturating_sub(cells).min(64);
+                row.text.extend(std::iter::repeat_n(' ', padding));
+                row.text.push_str(&part.text);
+                cells += padding + display_cells(&part.text);
+            }
+            rows.push(row);
+            start = end;
+            continue;
+        }
         let mut right = f32::NEG_INFINITY;
         for part in &mut runs[start..end] {
             let x = part.point.unwrap().0;

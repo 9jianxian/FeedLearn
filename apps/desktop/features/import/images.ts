@@ -3,7 +3,7 @@ import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 import { tr } from "../i18n";
 
-type Preview = { count: number; hosts?: string[]; save?: boolean; saved?:number; pdf?:boolean; size?:number; original?:boolean };
+type Preview = { count: number; hosts?: string[]; save?: boolean; saved?:number; pdf?:boolean; size?:number; original?:boolean; partial?:boolean };
 type Progress = {running:true; done:number; total:number; failed:number; bytes:number};
 type Failure = {number:number;location:string;reason:string};
 type Result = Progress | {running?:false;missing:number;failures:Failure[]};

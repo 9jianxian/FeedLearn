@@ -31,7 +31,6 @@ struct Output {
     result: Result<Option<Extraction>, &'static str>,
 }
 struct Job {
-    lopdf: bool,
     name: String,
     rules: PdfRules,
     initial: bool,
@@ -55,13 +54,13 @@ impl Session {
         self.opened = None;
         self.bytes = Arc::new(bytes);
         self.fingerprint = feedlearn_core::media::digest(&self.bytes);
-        self.run(name, rules, Some(self.bytes.clone()), false)
+        self.run(name, rules, Some(self.bytes.clone()))
     }
 
-    pub fn configure(&mut self, rules: PdfRules, lopdf: bool) -> Result<(), String> {
+    pub fn configure(&mut self, rules: PdfRules) -> Result<(), String> {
         let (name, source) = self.opened.as_ref().ok_or("请重新选择 PDF")?;
         rules.selection(source.pages()).map_err(|e| e.to_string())?;
-        self.run(name.clone(), rules, None, lopdf)
+        self.run(name.clone(), rules, None)
     }
 
     fn run(
@@ -69,7 +68,6 @@ impl Session {
         name: String,
         rules: PdfRules,
         bytes: Option<Arc<Vec<u8>>>,
-        lopdf: bool,
     ) -> Result<(), String> {
         let initial = bytes.is_some();
         let opened = self.opened.take();
@@ -89,7 +87,7 @@ impl Session {
                     Ok(None)
                 } else {
                     source
-                        .extract_using(&options, lopdf, &worker.cancelled, |done, total| {
+                        .extract(&options, &worker.cancelled, |done, total| {
                             worker.total.store(total, Ordering::Relaxed);
                             worker.done.store(done, Ordering::Release);
                         })
@@ -108,7 +106,6 @@ impl Session {
             })
             .map_err(|_| "无法开始 PDF 解析")?;
         self.job = Some(Job {
-            lopdf,
             name,
             rules,
             initial,
@@ -134,7 +131,6 @@ impl Session {
         self.opened = Some((job.name.clone(), output.source));
         let mut info = json!({"pages":pages,"rules":job.rules,"chapters":chapters,"empty":[],"failed":[],"columns":[],"retained":0,"warning":""});
         self.regions.clear();
-        info["lopdf"] = json!(job.lopdf);
         let preview = match output.result {
             Ok(Some(data)) => {
                 let partial = data.incomplete();

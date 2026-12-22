@@ -1,6 +1,11 @@
 import { Image } from "nsh";
 
 const shapes = {
+  Note: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M11 11h1v6m-1 0h2M12 7v.4",
+  Tip: "M9 16c0-3-4-3-4-8a7 7 0 0 1 14 0c0 5-4 5-4 8M9 19h6M11 22h2",
+  Important: "M4 3h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-8l-5 5v-5H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M12 7v3m0 3v.25",
+  Warning: "M11 3a1.2 1.2 0 0 1 2 0l9 16a1.2 1.2 0 0 1-1 2H3a1.2 1.2 0 0 1-1-2ZM12 9v4m0 4v.2",
+  Caution: "M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 4v.25",
   locate: "M12 2v4m0 12v4M2 12h4m12 0h4M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
   sidebar: "M3 4h18v16H3zM9 4v16M5 8h2M5 12h2",
   back: "M20 12H4M11 5l-7 7 7 7",

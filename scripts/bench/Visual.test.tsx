@@ -410,6 +410,7 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:picture-1");
   await app.wait(500);
   expect(app.shows("id:picture-1")).toBe(true);
+  expect(app.shows("id:picture-link-1")).toBe(true);
   expect(app.texts()).toContain("example.org");
   await app.screenshot(shots + "windows-illustrated.png");
   await app.setViewport(1120, 800);
@@ -426,6 +427,8 @@ test("visual stress screenshots", async () => {
   expect(app.texts()).toContain("gallery.md");
   await app.press("Reading flow");
   await app.waitFor("id:mermaid-0");
+  await app.waitFor("id:alert-icon-Note");
+  await app.waitFor("id:fold-2");
   await app.wait(500);
   await app.screenshot(shots + "windows-mermaid-tree.png");
   await app.press("id:mermaid-0");

@@ -120,24 +120,31 @@ function LibraryList(p: { notes: Notes }) {
 function NoteImages(p:{notes:Notes}) {
   const n=p.notes, images=n.images, info=images.info;
   const busy=()=>images.busy()||n.picking();
+  const mode=()=>info().pdf && info().original ? tr("当前使用知识库 PDF 副本")
+    : info().partial || (info().saved && info().saved!==info().count) ? tr("当前部分使用副本")
+    : info().saved ? info().pdf ? tr("当前使用旧版插图副本") : tr("当前使用插图副本") : tr("当前使用原件");
   return <View style={{gap:16}}>
     <View style={row}>
       <Button id="images-back" label={tr("返回笔记")} press={n.back}/>
       <Text style={{flex:1,color:palette().ink,fontWeight:"600"}}>{n.managed()?.name}</Text>
     </View>
     <Text style={hint()}>{info().count?tr("已保存 {0} / {1} 张",info().saved??0,info().count):tr("当前没有可用插图")}</Text>
-    {info().pdf ? <Text style={hint()}>{info().original?tr("使用知识库中的 PDF 副本"):tr("可保存完整 PDF，替换旧版插图副本。")}</Text>:null}
+    {info().pdf || info().count ? <View testID="images-mode" style={{...row,alignSelf:"flex-start",backgroundColor:palette().tint,borderRadius:6,padding:10,gap:7}}>
+      <Icon name="check" size={18} color={palette().accent}/>
+      <Text style={{color:palette().accent,fontWeight:"600"}}>{mode()}</Text>
+    </View> : null}
     {info().count || info().pdf ? <View style={{gap:12}}>
       {info().hosts?.length ? <View style={row}>
         <Button id="images-network" label={images.network()?tr("允许联网下载"):tr("仅本地和缓存")}
           primary={images.network()} disabled={busy()} press={()=>images.change(true,!images.network())}/>
         <Text style={{...hint(),flex:1}}>{info().hosts?.join(", ")}</Text></View>:null}
       <View style={row}>
-        <Button id="images-copy" primary disabled={busy()} label={busy()?tr("加载中…"):info().pdf?tr("保存 PDF 副本"):tr("保存插图副本")} press={()=>void n.switchImages(true)}/>
-        <Button id="images-link" disabled={busy()||(!info().saved&&!info().save)} danger={n.linking()}
-          label={n.linking()?tr("确认改用原件"):tr("仅使用原件")} press={()=>void n.switchImages(false)}/>
+        {!info().original ? <Button id="images-copy" primary disabled={busy()} label={busy()?tr("加载中…"):info().pdf?tr("保存 PDF 副本"):tr("保存插图副本")} press={()=>void n.switchImages(true)}/>:null}
+        {info().pdf && images.error() ? <Button id="images-choose" disabled={busy()} label={tr("重新选择原件")} press={()=>void n.switchImages(true,true)}/>:null}
+        {info().saved || info().save || info().original || info().partial ? <Button id="images-link" disabled={busy()} danger={n.linking()}
+          label={n.linking()?tr("确认改用原件"):tr("仅使用原件")} press={()=>void n.switchImages(false)}/>:null}
       </View>
-      <Text style={hint()}>{n.linking()?tr("改用原件会移除本笔记的离线副本关联。"): info().pdf?tr("请选同一版本的完整 PDF。若原件已修改，请返回笔记列表点「更新」。"):tr("保存时选择笔记所在目录。网络来源需单独授权。")}</Text>
+      <Text style={hint()}>{n.linking()?tr("改用原件会移除本笔记的离线副本关联。"): info().pdf?info().original?tr("插图和原页均从副本读取。更新笔记时可替换副本。"):tr("优先使用已关联或最近打开的同版本 PDF。原件已修改时请更新笔记。"):tr("保存时选择笔记所在目录。网络来源需单独授权。")}</Text>
       {images.error()?<Text style={{...hint(),color:palette().warning}}>{images.incomplete()?tr("插图来源不完整，未更改原设置"):images.error()}</Text>:null}
       <ImageProgress images={images}/>
     </View>:null}

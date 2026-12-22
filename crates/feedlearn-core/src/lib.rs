@@ -1,4 +1,5 @@
 //! Offline library for FeedLearn. No desktop or network dependencies.
+mod folds;
 mod library;
 mod parse;
 pub use library::discovery::{Recommendation, SearchHits, SearchPage};

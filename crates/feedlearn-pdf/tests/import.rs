@@ -93,25 +93,45 @@ fn library_snapshot_deduplicates_text_and_figure_pages_and_travels_with_backup()
 }
 
 #[test]
-fn lopdf_preserves_stream_order_and_can_switch_back_to_reading_order() {
+fn legacy_stream_order_still_verifies_after_switching_to_reading_order() {
     let data = pdf(&["BT /F 12 Tf 40 300 Td (Lower) Tj ET BT /F 12 Tf 40 700 Td (Upper) Tj ET"]);
     let doc = Source::load(&data).unwrap();
-    let run = |native| {
-        doc.extract_using(
-            &PdfRules::default(),
-            native,
-            &AtomicBool::new(false),
-            |_, _| {},
-        )
+    let native = Document::load_mem(&data)
         .unwrap()
-        .sections[0]
-            .body
-            .clone()
-    };
-    let native = run(true);
+        .extract_text(&[1])
+        .unwrap()
+        .trim()
+        .to_string();
     assert!(native.starts_with("Lower"));
-    assert!(run(false).starts_with("Upper"));
+    let result = doc
+        .extract(&PdfRules::default(), &AtomicBool::new(false), |_, _| {})
+        .unwrap();
+    assert!(result.sections[0].body.starts_with("Upper"));
     assert!(doc.contains(1, &native));
+}
+
+#[test]
+fn command_columns_keep_cjk_headers_and_inline_comments_in_one_code_block() {
+    let page = "BT /M 12 Tf 40 700 Td (## flags:) Tj
+        /C 12 Tf 18 -16 Td <547D4EE4> Tj 60 0 Td <53C26570> Tj 84 0 Td <76EE6807> Tj
+        /M 12 Tf -144 -16 Td (ls) Tj 60 0 Td (-a -l -h) Tj 84 0 Td (/opt) Tj 60 0 Td (# flags) Tj
+        -204 -16 Td (mv) Tj /C 12 Tf 60 0 Td <6E908DEF5F84> Tj 84 0 Td <76EE68078DEF5F84> Tj
+        /M 12 Tf -144 -16 Td (cp) Tj ET";
+    let result = parse(&[page]);
+    let body = &result.sections[0].body;
+    let rows: Vec<_> = body.lines().collect();
+    assert_eq!(rows.len(), 5, "{body}");
+    assert!(rows.iter().skip(1).all(|s| s.starts_with("    ")));
+    assert_eq!(
+        rows[1].split_whitespace().collect::<Vec<_>>(),
+        ["命令", "参数", "目标"]
+    );
+    assert_eq!(
+        rows[2].split_whitespace().collect::<Vec<_>>(),
+        ["ls", "-a", "-l", "-h", "/opt", "#", "flags"]
+    );
+    assert_eq!(rows[3].find("源路径"), rows[2].find("-a"));
+    assert_eq!(rows[4].trim(), "cp");
 }
 
 #[test]

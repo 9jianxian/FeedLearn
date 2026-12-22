@@ -2,9 +2,10 @@
 use std::thread::JoinHandle;
 pub(super) type Render = JoinHandle<Result<(Vec<u8>, Option<String>), String>>;
 
-pub(super) fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
-    use std::{fs, io::Read, path::Component};
-    const ERROR: &str = "无法读取关联的 PDF，请重新关联原件";
+const ERROR: &str = "无法读取关联的 PDF，请重新关联原件";
+
+pub(super) fn check_local(path: &std::path::Path) -> Result<(), String> {
+    use std::{fs, path::Component};
     if !path.is_absolute()
         || !path
             .extension()
@@ -31,6 +32,12 @@ pub(super) fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
     if !path.is_file() {
         return Err(ERROR.into());
     }
+    Ok(())
+}
+
+pub(super) fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::{fs, io::Read};
+    check_local(path)?;
     let mut bytes = vec![];
     fs::File::open(path)
         .and_then(|f| {

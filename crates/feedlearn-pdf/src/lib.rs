@@ -129,6 +129,7 @@ impl Source {
                 // Existing cards may still have the original drawing order.
                 [
                     Layout::Reading,
+                    Layout::Previous,
                     Layout::Spaced,
                     Layout::Compact,
                     Layout::DrawingOrder,
@@ -149,9 +150,14 @@ impl Source {
         if first == 0 || last < first || last > self.pages() || body.trim().is_empty() {
             return false;
         }
-        [Layout::Reading, Layout::Spaced, Layout::Compact]
-            .into_iter()
-            .any(|layout| self.matches_span(first, last, body, Some(layout)))
+        [
+            Layout::Reading,
+            Layout::Previous,
+            Layout::Spaced,
+            Layout::Compact,
+        ]
+        .into_iter()
+        .any(|layout| self.matches_span(first, last, body, Some(layout)))
             || self.matches_span(first, last, body, None)
     }
 
@@ -199,16 +205,6 @@ impl Source {
         &self,
         rules: &PdfRules,
         cancel: &AtomicBool,
-        report: impl FnMut(usize, usize),
-    ) -> Result<Extraction, &'static str> {
-        self.extract_using(rules, false, cancel, report)
-    }
-
-    pub fn extract_using(
-        &self,
-        rules: &PdfRules,
-        use_lopdf: bool,
-        cancel: &AtomicBool,
         mut report: impl FnMut(usize, usize),
     ) -> Result<Extraction, &'static str> {
         let pages = self.pages();
@@ -254,24 +250,8 @@ impl Source {
             check()?;
             let id = self.ids[number - 1];
             let mut images = vec![];
-            let layout = text::inspect(&self.doc, id, cancel, Layout::Reading, Some(&mut images));
-            let result_page = if use_lopdf {
-                // lopdf decodes text in content-stream order. Keep geometry only
-                // for locating figures, never reuse byte offsets in different text.
-                self.lopdf_text(number).and_then(|body| {
-                    if body.is_empty() && !layout.as_ref().is_ok_and(|v| v.0.is_empty()) {
-                        return Err(());
-                    }
-                    let len = layout.as_ref().map_or(0, |v| v.0.len());
-                    for (at, _) in &mut images {
-                        *at = at.saturating_mul(body.len()).checked_div(len).unwrap_or(0);
-                        *at = body.floor_char_boundary((*at).min(body.len()));
-                    }
-                    Ok((body, false))
-                })
-            } else {
-                layout
-            };
+            let result_page =
+                text::inspect(&self.doc, id, cancel, Layout::Reading, Some(&mut images));
             match result_page {
                 Ok((body, _)) if body.is_empty() && images.is_empty() => result.empty.push(number),
                 Ok((body, _))

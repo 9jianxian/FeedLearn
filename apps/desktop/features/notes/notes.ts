@@ -12,6 +12,7 @@ type NoteInfo = {
 };
 
 export function createNotes(db: Notebook, host: {
+  originalFor: (name:string) => Promise<{path?:string; file:File|null}>;
   refreshImages: () => void;
   overlay: () => string; show: () => void; guard: (run: () => void) => void;
   afterRemoval: (names: Set<string>) => void; choose: (mode: "file", name: string) => void;
@@ -40,7 +41,7 @@ export function createNotes(db: Notebook, host: {
       managed.set(note);
     });
   }
-  async function switchImages(save:boolean) {
+  async function switchImages(save:boolean, chooseFile=false) {
     const note=managed(), token=generation;
     if(!note || images.busy() || picking()) return;
     if(!save && !linking()){linking.set(true);return;}
@@ -49,12 +50,20 @@ export function createNotes(db: Notebook, host: {
     try {
       if(save && /\.pdf$/i.test(note.name)){
         picking.set(true);
-        const [picked]=await Picker.pickFiles({multiple:false,maxSize:pdfLimit,filters:[{name:"PDF",extensions:["pdf"]}]});
-        if(token!==generation || !picked) return;
-        if(!picked.file || picked.size>pdfLimit) throw new Error(tr("原件不能超过 128 MiB"));
-        const bytes=new Uint8Array(await picked.file.arrayBuffer());
+        const source = chooseFile ? null : await host.originalFor(note.name);
         if(token!==generation) return;
-        db.imageOriginal(bytes);
+        if(!source?.path || !db.imageLinked(source.path)) {
+          let file=source?.file;
+          if(!file) {
+            const [picked]=await Picker.pickFiles({multiple:false,maxSize:pdfLimit,filters:[{name:"PDF",extensions:["pdf"]}]});
+            if(token!==generation || !picked) return;
+            if(!picked.file || picked.size>pdfLimit) throw new Error(tr("原件不能超过 128 MiB"));
+            file=picked.file;
+          }
+          const bytes=new Uint8Array(await file.arrayBuffer());
+          if(token!==generation) return;
+          db.imageOriginal(bytes);
+        }
       }
       images.prepare(() => {
         read(db.commitImages());

@@ -1,11 +1,11 @@
-import { Picker, signal } from "nsh";
+import { Picker, signal, openUrl } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 import { tr } from "../i18n";
 import { createViewer } from "./PictureViewer";
 
 type Block = { saved?: boolean; cached?: boolean; pdf?: boolean; text?: string; alt?: string; src?: string; host?: string; local?: boolean;
-  mermaid?: string; alert?: string };
+  details?: string; open?:boolean; until?:number; link?:string; mermaid?: string; alert?: "Note"|"Tip"|"Important"|"Warning"|"Caution" };
 type Size = { width: number; height: number; mime: string };
 type Photo = Size & { url: string };
 type Diagram = Size & { svg: string };
@@ -13,12 +13,33 @@ const limit = 8 * 1024 * 1024;
 export const previewBlocks = 3;
 export function richMarkdown(doc: string, text: string) {
   return /\.(md|markdown)$/i.test(doc) &&
-    (text.includes("![") || /(?:`{3,}|~{3,})[ \t]*mermaid\b/i.test(text)
+    (text.includes("![") || /<details\b/i.test(text) || /(?:`{3,}|~{3,})[ \t]*(?:mermaid|math)\b/i.test(text)
       || />[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
 }
 
 export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>) {
   const blocks = signal<Block[]>([]);
+  const closed = signal(new Set<number>());
+  function toggle(index:number) {
+    const next = new Set(closed());
+    if (next.has(index)) next.delete(index); else next.add(index);
+    closed.set(next);
+  }
+  function visible(preview:boolean) {
+    const list=blocks(), shown=[];
+    for(let i=0;i<list.length && (!preview || shown.length<previewBlocks);i++) {
+      const block=list[i];
+      shown.push({block,index:i});
+      if(block.until && closed().has(i)) i=block.until-1;
+    }
+    return shown;
+  }
+  async function follow(index:number) {
+    const target=blocks()[index]?.link, token=generation;
+    if (!target || !/^https?:\/\//i.test(target)) return;
+    try { if ((await openUrl(target)).opened) return; } catch {}
+    if (token===generation) status.set(tr("无法打开图片链接"));
+  }
   const images = signal(new Map<number, Photo>());
   const busy = signal(-1);
   const error = signal<{ index: number; text: string } | null>(null);
@@ -56,9 +77,10 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       return;
     }
     const items = read<Block[]>(db.pictureBlocks(id));
-    if (!items.some(b => b.src || b.mermaid || b.alert)) { if (!summary) blocks.set([{text}]); return; }
+    if (!items.some(b => b.src || b.mermaid || b.alert || b.until || b.text?.startsWith("$$"))) { if (!summary) blocks.set([{text}]); return; }
     card = id;
     name = doc;
+    closed.set(new Set(items.flatMap((b,i)=>b.until && !b.open ? [i] : [])));
     blocks.set(items);
     queue = items.map((b,i) => b.saved || b.cached || b.pdf ? i : -1).filter(i => i >= 0).slice(0, summary ? 1 : 8);
     if (queue.length) advance();
@@ -197,7 +219,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       }
     } catch (e) { if (token === generation) fail(e); }
   }
-  return { clear, prepare, blocks, images, load, busy, error, failed, pin, cache, caching, status,
+  return { clear, prepare, blocks, visible, closed, toggle, follow, images, load, busy, error, failed, pin, cache, caching, status,
     viewer, openPicture, openDiagram, diagrams, diagramBusy, diagramFailed, rejectDiagram,
     active: (id?: number) => blocks().length > 0 && id === card };
 }

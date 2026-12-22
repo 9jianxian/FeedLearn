@@ -63,7 +63,7 @@ $picker = if ($scenario -eq 'Visual') {
 ## Illustrated notes
 Local screenshot
 
-![FeedLearn](reader.png)
+[![FeedLearn](reader.png)](https://example.org/manual)
 
 ![Online](https://example.org/photo.png)
 ### Captions
@@ -75,6 +75,17 @@ Keep a list.
 flowchart LR
   A[Collect] --> B[Read] --> C[Review]
 ~~~~
+
+> [!NOTE]
+> Offline math $E=mc^2$
+
+<details open><summary>Example</summary>
+
+$$
+\frac{1}{2} + \sqrt{x}
+$$
+
+</details>
 '@ | Set-Content "$dir/data/illustrated/handbook/gallery.md" -Encoding utf8
     Copy-Item "$source/pdfFixture.ts" $dir
     $fixtureImport = 'import { samplePdf } from "./pdfFixture";'

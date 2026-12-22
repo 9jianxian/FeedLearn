@@ -506,8 +506,16 @@ impl Notebook {
     /// Supply a user-selected PDF to check against the saved fingerprint.
     pub fn image_original(&mut self, bytes: Vec<u8>) {
         if self.media.managed.is_some() {
-            self.media.original = Some(std::sync::Arc::new(bytes));
+            self.media.original = Some(media::Original::File(std::sync::Arc::new(bytes)));
         }
+    }
+    /// A device-only path, validated by the same reader as the original page.
+    pub fn image_linked(&mut self, path: String) -> bool {
+        if self.media.managed.is_none() || page::check_local(std::path::Path::new(&path)).is_err() {
+            return false;
+        }
+        self.media.original = Some(media::Original::Linked(path.into()));
+        true
     }
     /// Update image associations only if the active note is still unchanged.
     pub fn commit_images(&mut self) -> String {
@@ -864,10 +872,10 @@ impl Notebook {
     }
 
     /// Rebuild a preview with new page and splitting options.
-    pub fn configure_pdf(&mut self, rules: String, lopdf: bool) -> String {
+    pub fn configure_pdf(&mut self, rules: String) -> String {
         reply((|| -> Result<(), String> {
             let options = serde_json::from_str(&rules).map_err(|_| "切分设置无效")?;
-            self.pdf.configure(options, lopdf)?;
+            self.pdf.configure(options)?;
             if let Ok(db) = &self.db {
                 db.discard_preview()
             }

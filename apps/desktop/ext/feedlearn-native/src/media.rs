@@ -77,7 +77,7 @@ type Batch = JoinHandle<Result<Option<Finished>, String>>;
 #[derive(Default)]
 pub(super) struct Import {
     pub managed: Option<feedlearn_core::media::NoteImages>,
-    pub original: Option<Arc<Vec<u8>>>,
+    pub original: Option<Original>,
     pub plan: Plan,
     pub folders: FolderCopies,
     progress: Arc<Progress>,
@@ -91,6 +91,11 @@ impl Drop for Import {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
+}
+
+pub enum Original {
+    File(Arc<Vec<u8>>),
+    Linked(std::path::PathBuf),
 }
 
 impl Import {
@@ -113,7 +118,7 @@ impl Import {
             })
             .collect();
         self.pdf = note.name.to_ascii_lowercase().ends_with(".pdf");
-        let info = json!({"pdf":self.pdf,"original":!note.originals.is_empty(),"count":self.sources.len(),"hosts":hosts,"saved":note.saved.len(),"save":db.saves_images(&note.name).map_err(|e|e.to_string())?});
+        let info = json!({"pdf":self.pdf,"original":!note.entries.is_empty() && note.originals.len()==note.entries.len(),"partial":!note.originals.is_empty() && note.originals.len()!=note.entries.len(),"count":self.sources.len(),"hosts":hosts,"saved":note.saved.len(),"save":db.saves_images(&note.name).map_err(|e|e.to_string())?});
         self.managed = Some(note);
         Ok(info)
     }
@@ -177,7 +182,7 @@ impl Import {
         let store = db.store().map_err(|e| e.to_string())?;
         let mut expected = BTreeSet::new();
         let mut checks = Vec::new();
-        let bytes = if let Some(note) = &self.managed {
+        let original = if let Some(note) = &self.managed {
             for (id, keys) in &note.entries {
                 if let Some(hash) = note.originals.get(id) {
                     expected.insert(hash.clone());
@@ -191,7 +196,7 @@ impl Import {
             self.original.take().ok_or("请重新选择 PDF")?
         } else {
             expected.insert(pdf.fingerprint.clone());
-            pdf.bytes.clone()
+            Original::File(pdf.bytes.clone())
         };
         self.staged = None;
         self.progress = Default::default();
@@ -203,6 +208,10 @@ impl Import {
                 .name("pdf-copy".into())
                 .stack_size(8 * 1024 * 1024)
                 .spawn(move || {
+                    let bytes = match original {
+                        Original::File(bytes) => bytes,
+                        Original::Linked(path) => Arc::new(super::page::read_local(&path)?),
+                    };
                     const MISMATCH: &str = "原件版本不符，请重新关联或更新笔记";
                     if !bytes.starts_with(b"%PDF-") || bytes.len() > feedlearn_pdf::MAX_BYTES {
                         return Err(MISMATCH.into());

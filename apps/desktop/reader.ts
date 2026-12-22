@@ -148,6 +148,7 @@ export function createReader(directory = process.dataDir ?? "") {
     "notes" | "transfer" | "feeds" | "folder" | "pdf" | "pdfOptions" | "settings" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >("");
   const notes = createNotes(db, {
+    originalFor: name => original.supply(name),
     refreshImages: () => { const c=current(); if(c) previewPictures(c); },
     overlay, guard, afterRemoval, choose, close, openArchives, openFolders, pick,
     show: () => { notice.set(""); overlay.set("notes"); },

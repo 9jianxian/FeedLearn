@@ -300,6 +300,7 @@ impl Library {
                 .and_then(|u| u.host_str().map(String::from));
             out.push(Block::Picture {
                 alt: r.get(2)?,
+                link: None,
                 src,
                 host,
                 local: false,

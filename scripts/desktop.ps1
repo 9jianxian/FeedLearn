@@ -46,7 +46,7 @@ switch ($Action) {
                 rc.exe /nologo "/fo$resource" $rc
             }
             if ($LASTEXITCODE) { throw 'Failed to compile Windows icon' }
-            cargo rustc --manifest-path $manifest --target-dir $target --locked --profile runner --no-default-features --features js,svg,highlight -- -C "link-arg=$resource"
+            cargo rustc --manifest-path $manifest --target-dir $target --locked --profile runner --no-default-features --features js,svg,highlight,math -- -C "link-arg=$resource"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         } finally {
             $env:CARGO_PROFILE_RUNNER_LTO = $oldLto

@@ -79,10 +79,18 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -
     let mut start = 0;
     let mut events = Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS)
         .into_offset_iter();
+    let folds = crate::folds::outer(text);
+    let mut fold = 0;
     let mut depth = 0;
     while let Some((event, range)) = events.next() {
+        while fold < folds.len() && folds[fold].span.end <= range.start {
+            fold += 1;
+        }
+        let folded = folds
+            .get(fold)
+            .is_some_and(|f| f.span.contains(&range.start));
         match event {
-            Event::Start(Tag::Heading { level, .. }) if depth == 0 => {
+            Event::Start(Tag::Heading { level, .. }) if depth == 0 && !folded => {
                 if level as u8 == 1 {
                     h1 += 1;
                 }
@@ -161,7 +169,7 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -
                     && card
                         .body
                         .get(link.span.start..)
-                        .is_some_and(|s| s.starts_with("!["))
+                        .is_some_and(|s| s.starts_with("![") || s.starts_with("[!["))
                     && used.insert(link.reference.to_string())
                 {
                     let d = &text[def.span.clone()];

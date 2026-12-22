@@ -1,6 +1,6 @@
 import { PdfText } from "./PdfText";
-import { previewBlocks } from "./pictures";
-import { Image, Text, View } from "nsh";
+import { Icon } from "../../Art";
+import { Image, Text, View, colorScheme } from "nsh";
 import { TextView } from "nsh/base";
 import { tr } from "../i18n";
 import { Button, inlineRow as row, small, safe, palette } from "../../Ui";
@@ -10,7 +10,7 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
   const photos = p.r.pictures;
   const remote = () => photos.blocks().filter(b => b.host && !b.cached && !b.saved);
   const pdf = () => !p.r.current()?.rss && /\.pdf$/i.test(p.r.current()?.name ?? "");
-  const shown = () => p.preview ? photos.blocks().slice(0,previewBlocks) : photos.blocks();
+  const shown = () => photos.visible(!!p.preview);
   return (
     <View style={{ gap: 12 }}>
       {!p.preview && remote().length ? (
@@ -20,10 +20,17 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
         </View>
       ) : null}
       {!p.preview && photos.status() ? <Text style={small()}>{photos.status()}</Text> : null}
-      {shown().map((block, index) => {
+      {shown().map(({block, index}) => {
         const text = () => p.preview ? (block.text ?? "").slice(0,800) : block.text ?? "";
         const image = () => photos.images().get(index);
         const failed = () => photos.error()?.index === index;
+        if (block.until) {
+          return <View testID={"fold-"+index} role="button" onPress={()=>photos.toggle(index)}
+            style={{...row,gap:8,padding:10,backgroundColor:palette().control,borderRadius:6}} hoverStyle={{backgroundColor:palette().hover}}>
+            <Icon name={photos.closed().has(index)?"right":"down"} size={16} color={palette().muted}/>
+            <Text style={{flex:1,color:palette().ink,fontSize:16,fontWeight:"600"}}>{block.details || tr("详细内容")}</Text>
+          </View>;
+        }
         if (block.mermaid !== undefined) {
           const diagram = () => photos.diagrams().get(index);
           if (diagram()) {
@@ -50,19 +57,18 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
           );
         }
         if (block.alert) {
-          const style = () => {
-            switch (block.alert) {
-              case "Tip": return { color: palette().success, bg: palette().successBg, label: tr("提示") };
-              case "Important": return { color: palette().archive, bg: palette().archiveBg, label: tr("重要") };
-              case "Warning": return { color: palette().warning, bg: palette().warningBg, label: tr("警告") };
-              case "Caution": return { color: palette().danger, bg: palette().dangerBg, label: tr("注意") };
-              default: return { color: palette().accent, bg: palette().tint, label: tr("说明") };
-            }
-          };
+          const icon=block.alert;
+          const tone={Note:["#0969da","#58a6ff"], Tip:["#1a7f37","#3fb950"], Important:["#8250df","#bc8cff"],
+            Warning:["#916100","#e3b341"], Caution:["#cf222e","#ff7b72"]}[icon];
+          const color=()=>tone[colorScheme()==="dark"?1:0];
+          const label=({Note:"说明",Tip:"提示",Important:"重要",Warning:"警告",Caution:"注意"} as const)[icon];
           return (
-            <View testID={"alert-" + index} style={{ gap: 7, paddingVertical: 10, paddingHorizontal: 12,
-              borderLeftWidth: 3, borderColor: style().color, borderRadius: 4, backgroundColor: style().bg }}>
-              <Text style={{ color: style().color, fontSize: 13, fontWeight: "600" }}>{style().label}</Text>
+            <View testID={"alert-" + index} style={{ gap: 9, paddingVertical: 8, paddingHorizontal: 16,
+              borderLeftWidth: 4, borderColor: color() }}>
+              <View testID={"alert-icon-"+icon} style={{...row,gap:8}}>
+                <Icon name={icon} color={color()} size={19}/>
+                <Text style={{ color: color(), fontSize: 16, fontWeight: "600" }}>{tr(label)}</Text>
+              </View>
               <TextView selectable markdown={p.preview ? (block.text ?? "").slice(0, 800) : block.text ?? ""} options={safe}
                 styles={{
                   root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
@@ -113,6 +119,11 @@ export function MarkdownBody(p: { r: ReturnType<typeof createReader>; compact: (
                 {failed() ? <Text style={{ ...small(), color: palette().warning }}>{photos.error()?.text}</Text> : null}
               </View>
             )}
+            {!p.preview && block.link ? <View role="button" testID={"picture-link-"+index} onPress={()=>void photos.follow(index)}
+              style={{...row,gap:6,alignSelf:"center",maxWidth:"100%",padding:5}}>
+              <Icon name="arrow" color={palette().accent} size={16}/>
+              <Text style={{color:palette().accent,fontSize:14,flexShrink:1,numberOfLines:1}}>{tr("打开图片链接") + " · " + block.link}</Text>
+            </View> : null}
             {block.alt && (!block.pdf || image()) ? <Text style={{ ...small(), alignSelf: "center" }}>{block.alt}</Text> : null}
           </View>
         );

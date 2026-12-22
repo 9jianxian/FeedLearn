@@ -63,7 +63,7 @@ export function HeadingLevel(p:{markdownLevel:()=>number; selectLevel:(level:num
       primary={p.markdownLevel()===level} press={()=>p.selectLevel(level)}/>)}
   </View>;
 }
-export const safe = { images: false, html: false, links: false, math: false };
+export const safe = { images: false, html: false, links: false, math: true };
 
 export function Tag(p: { label: string; color: string; background: string }) {
   return (

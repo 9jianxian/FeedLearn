@@ -679,6 +679,29 @@ test("PDF crops appear between paragraphs and open in the image viewer",async()=
   await app.waitFor("id:detail-scroll");
 });
 
+test("Markdown disclosure keeps linked images, math and alert icons in one card",async()=>{
+  const app=await open("./App.tsx",{ width:1120,height:800 });
+  const content=["# Formula","> [!NOTE]","> $E=mc^2$","","<details>","<summary>推导</summary>","",
+    "## 例子","","[![图示](image.png)](https://example.org/learn)","","$$","\\frac{1}{2}","$$","","</details>",
+    "","> [!TIP]","> Tip body","","> [!IMPORTANT]","> Important body","","> [!CAUTION]","> Careful"].join("\n");
+  app.onPick(()=>[{name:"Formula.md",data:new TextEncoder().encode(content)}]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.waitFor("id:alert-icon-Note");
+  await app.waitFor("id:fold-1");
+  expect(app.shows("id:picture-block-3")).toBe(false);
+  await app.press("id:detail");
+  await app.waitFor("推导");
+  expect(app.shows("id:picture-link-3")).toBe(false);
+  await app.press("id:fold-1");
+  await app.waitFor("id:picture-link-3");
+  expect(app.texts().some(t=>t.includes("https://example.org/learn"))).toBe(true);
+  await app.press("id:fold-1");
+  await app.waitUntil(()=>!app.shows("id:picture-link-3"));
+  for(const name of ["Tip","Important","Caution"]) expect(app.shows("id:alert-icon-"+name)).toBe(true);
+});
+
 test("Markdown renders offline Mermaid diagrams and GitHub alerts with source fallback", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
   const content = [
@@ -703,6 +726,7 @@ test("Markdown renders offline Mermaid diagrams and GitHub alerts with source fa
   await app.press("id:save");
   await app.waitFor("id:alert-0");
   expect(app.texts()).toContain("警告");
+  expect(app.shows("id:alert-icon-Warning")).toBe(true);
   expect(app.texts()).toContain("请先备份");
   expect(app.texts()).toContain("修改知识库目录前先备份。");
   await app.waitFor("id:mermaid-1");
@@ -814,22 +838,27 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.press("id:notes");
   await app.waitFor("id:note-images-0");
   await app.press("id:note-images-0");
+  await app.waitFor("当前使用原件");
+  let picks=0;
+  app.onPick(()=>{picks++;return [];});
   await app.press("id:images-copy");
   await app.waitFor("已保存 1 / 1 张");
+  await app.waitFor("当前使用知识库 PDF 副本");
+  expect(picks).toBe(0);
 });
 
-test("lopdf preview and offline pages work even without figures",async()=>{
+test("layout preview and offline pages work even without figures",async()=>{
   const app=await open("./App.tsx",{width:1120,height:800});
   const data=samplePdf(["BT /F 12 Tf 30 700 Td (Only text) Tj ET"]);
   app.onPick(()=>[{name:"NoFigures.pdf",data}]);
   await app.press("id:import");
   await app.waitFor("id:pdf-options");
   await app.press("id:pdf-options");
-  await app.waitFor("id:pdf-lopdf");
-  await app.press("id:pdf-lopdf");
+  await app.waitFor("id:pdf-range");
+  expect(app.shows("id:pdf-lopdf")).toBe(false);
   await app.press("id:pdf-apply");
   await app.waitFor("id:pdf-card-0");
-  expect(app.texts().some(t=>t.includes("lopdf 原生"))).toBe(true);
+  expect(app.texts().some(t=>t.includes("lopdf 原生"))).toBe(false);
   await app.press("id:image-copy");
   await app.press("id:save");
   await app.waitFor("Only text");

@@ -77,7 +77,7 @@ pub fn feed_url(s: &str) -> Result<Url> {
     Ok(parsed)
 }
 
-fn web_url(s: &str) -> Option<Url> {
+pub(crate) fn web_url(s: &str) -> Option<Url> {
     if s.len() > 4096 || s.chars().any(char::is_control) {
         return None;
     }

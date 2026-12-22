@@ -22,7 +22,13 @@ pub enum Block {
         alert: String,
         text: String,
     },
+    Disclosure {
+        details: String,
+        open: bool,
+        until: usize,
+    },
     Picture {
+        link: Option<String>,
         alt: String,
         src: String,
         host: Option<String>,
@@ -32,6 +38,41 @@ pub enum Block {
 
 pub fn blocks(body: &str) -> Vec<Block> {
     let mut out = Vec::new();
+    append(body, &mut out, 0);
+    out
+}
+
+fn append(body: &str, out: &mut Vec<Block>, depth: u8) {
+    let mut start = 0;
+    if depth < 8 {
+        for fold in crate::folds::outer(body) {
+            if out.len() >= 255 {
+                break;
+            }
+            plain(&body[start..fold.span.start], out);
+            if out.len() >= 255 {
+                start = fold.span.start;
+                break;
+            }
+            let index = out.len();
+            out.push(Block::Disclosure {
+                details: fold.title.into(),
+                open: fold.open,
+                until: 0,
+            });
+            append(fold.body, out, depth + 1);
+            let end = out.len();
+            if let Block::Disclosure { until, .. } = &mut out[index] {
+                *until = end;
+            }
+            start = fold.span.end;
+        }
+    }
+    plain(&body[start..], out);
+}
+
+fn plain(body: &str, out: &mut Vec<Block>) {
+    let mut link = None;
     let mut offset = 0;
     let mut alert = None;
     let emit = |out: &mut Vec<Block>, text: &str, alert: &Option<String>| {
@@ -58,15 +99,25 @@ pub fn blocks(body: &str) -> Vec<Block> {
             });
         }
     };
-    let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_GFM;
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_GFM
+        | Options::ENABLE_MATH;
     let mut events = Parser::new_ext(body, options).into_offset_iter();
     while let Some((event, span)) = events.next() {
         if out.len() >= 256 {
             break;
         }
         match &event {
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                link = Some((
+                    span.clone(),
+                    super::feeds::parse::web_url(dest_url).map(String::from),
+                ));
+            }
+            Event::End(TagEnd::Link) => link = None,
             Event::Start(Tag::BlockQuote(Some(kind))) if alert.is_none() => {
-                emit(&mut out, &body[offset..span.start], &alert);
+                emit(out, &body[offset..span.start], &alert);
                 alert = Some(format!("{kind:?}"));
                 offset = body[span.clone()]
                     .find('\n')
@@ -75,18 +126,16 @@ pub fn blocks(body: &str) -> Vec<Block> {
             }
             Event::End(TagEnd::BlockQuote(Some(_))) if alert.is_some() => {
                 if span.end >= offset {
-                    emit(&mut out, &body[offset..span.end], &alert);
+                    emit(out, &body[offset..span.end], &alert);
                     offset = span.end;
                 }
                 alert = None;
                 continue;
             }
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))
-                if info
-                    .split_whitespace()
-                    .next()
-                    .is_some_and(|lang| lang.eq_ignore_ascii_case("mermaid"))
-                    && span.start >= offset =>
+                if info.split_whitespace().next().is_some_and(|lang| {
+                    lang.eq_ignore_ascii_case("mermaid") || lang.eq_ignore_ascii_case("math")
+                }) && span.start >= offset =>
             {
                 let mut code = String::new();
                 for (e, _) in events.by_ref() {
@@ -96,8 +145,19 @@ pub fn blocks(body: &str) -> Vec<Block> {
                         _ => {}
                     }
                 }
-                emit(&mut out, &body[offset..span.start], &alert);
-                out.push(Block::Diagram { mermaid: code });
+                emit(out, &body[offset..span.start], &alert);
+                if info
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+                    .eq_ignore_ascii_case("math")
+                {
+                    out.push(Block::Text {
+                        text: format!("$$\n{}\n$$", code.trim()),
+                    });
+                } else {
+                    out.push(Block::Diagram { mermaid: code });
+                }
                 offset = span.end;
                 continue;
             }
@@ -105,6 +165,18 @@ pub fn blocks(body: &str) -> Vec<Block> {
         }
         let Event::Start(Tag::Image { dest_url, .. }) = event else {
             continue;
+        };
+        // Strip just the wrapper of an image-only link. Its destination
+        // is a user action, never a second image download.
+        let (span, target) = match &link {
+            Some((outer, target))
+                if outer.start + 1 == span.start
+                    && outer.end >= span.end
+                    && body[span.end..outer.end].starts_with(']') =>
+            {
+                (outer.clone(), target.clone())
+            }
+            _ => (span, None),
         };
         if span.start < offset {
             break;
@@ -117,13 +189,14 @@ pub fn blocks(body: &str) -> Vec<Block> {
                 _ => {}
             }
         }
-        emit(&mut out, &body[offset..span.start], &alert);
+        emit(out, &body[offset..span.start], &alert);
         let src = dest_url.into_string();
         let host = super::feeds::feed_url(&src)
             .ok()
             .and_then(|url| url.host_str().map(str::to_owned));
         let local = relative(&src).is_some();
         out.push(Block::Picture {
+            link: target,
             alt,
             src,
             host,
@@ -131,12 +204,11 @@ pub fn blocks(body: &str) -> Vec<Block> {
         });
         offset = span.end;
     }
-    if offset < body.len() {
+    if offset < body.len() && !body[offset..].trim().is_empty() {
         out.push(Block::Text {
             text: body[offset..].to_owned(),
         });
     }
-    out
 }
 
 fn relative(src: &str) -> Option<String> {
@@ -215,6 +287,44 @@ pub fn local_bytes(root: &Path, parent: &Path, src: &str) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn linked_pictures_disclosures_and_formulas_keep_original_indices() {
+        let md = "# A\n<details open><summary>提示</summary>\n\n## 内部标题\n\n[![图](asset.png)](https://example.org/docs#intro)\n\n<details><summary>更多</summary>\n![图](other.jpg)\n</details>\n</details>\n\n## B\n普通正文";
+        let cards = crate::parse("a.md", md).unwrap();
+        assert_eq!(cards.len(), 2);
+        let parts = blocks(&cards[0].body);
+        assert!(
+            matches!(&parts[0],Block::Disclosure{details,open:true,until:5} if details=="提示")
+        );
+        assert!(matches!(&parts[1],Block::Text{text} if text.trim()=="## 内部标题"));
+        assert!(
+            matches!(&parts[2],Block::Picture{src,link:Some(url),..} if src=="asset.png" && url=="https://example.org/docs#intro")
+        );
+        assert!(matches!(
+            &parts[3],
+            Block::Disclosure {
+                open: false,
+                until: 5,
+                ..
+            }
+        ));
+        assert!(matches!(&parts[4],Block::Picture{src,..} if src=="other.jpg"));
+        assert_eq!(
+            super::super::media::sources(&cards[0].body),
+            ["asset.png", "other.jpg"]
+        );
+        assert!(matches!(
+            blocks("[![a](a.png)](javascript:alert%281%29)").as_slice(),
+            [Block::Picture { link: None, .. }]
+        ));
+        assert!(matches!(
+            blocks("~~~html\n<details>hidden</details>\n~~~").as_slice(),
+            [Block::Text { .. }]
+        ));
+        assert!(
+            matches!(blocks("~~~math\n\\frac{1}{2}\n~~~").as_slice(),[Block::Text{text}] if text.trim()=="$$\n\\frac{1}{2}\n$$")
+        );
+    }
     #[test]
     fn markdown_spans_keep_text_and_ignore_code() {
         let parts = blocks(
