@@ -185,3 +185,41 @@ fn version_eight_rolls_back_and_reopens_with_its_prior_data() {
         );
     }
 }
+
+#[test]
+fn repeated_highlights_are_idempotent_and_memos_survive_unhighlight() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("study.db");
+    let mut db = Library::open(&path).unwrap();
+    let card = db.shelf().unwrap().cards[0].id;
+    let mark = |start, memo: &str| Change::Annotate {
+        id: 0,
+        card,
+        quote: "same".into(),
+        memo: memo.into(),
+        start,
+        anchor: "md-0".into(),
+    };
+    let id = db.study_change(mark(0, "")).unwrap();
+    assert_eq!(db.study_change(mark(0, "")).unwrap(), id);
+    assert_eq!(db.study_change(mark(0, "my note")).unwrap(), id);
+    let other = db.study_change(mark(20, "")).unwrap();
+    // Simulate a duplicate from a previous version.
+    Connection::open(&path).unwrap().execute(
+        "INSERT INTO annotation(card_id,anchor,start,quote,memo) VALUES (?1,'md-0',0,'same','')",[card]).unwrap();
+    assert_eq!(db.study_index(DAY, card).unwrap().marks.len(), 2);
+    db.study_change(Change::Unhighlight { id, card }).unwrap();
+    drop(db);
+    let mut db = Library::open(&path).unwrap();
+    let marks = db.study_index(DAY, 0).unwrap().marks;
+    assert_eq!(marks.len(), 2);
+    assert!(
+        marks
+            .iter()
+            .any(|m| m.id == id && m.anchor.is_empty() && m.memo == "my note" && m.quote == "same")
+    );
+    assert!(marks.iter().any(|m| m.id == other && m.anchor == "md-0"));
+    db.study_change(Change::Unhighlight { id: other, card })
+        .unwrap();
+    assert_eq!(db.study_index(DAY, card).unwrap().marks.len(), 1);
+}

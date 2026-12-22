@@ -21,6 +21,7 @@ export function MarkdownBody(p: BodyProps) {
       ) : null}
       {!p.preview && photos.status() ? <Text style={{...small(),userSelect:"text"}}>{photos.status()}</Text> : null}
       <BlockGroup r={p.r} compact={p.compact} preview={p.preview} start={0} end={photos.blocks().length}/>
+      {p.preview && p.r.current()?.rss?<Text style={{...p.r.appearance.type(p.compact()),color:palette().body}}>{p.r.current()?.summary}</Text>:null}
     </View>
   );
 }
@@ -111,14 +112,14 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
                 tooltip={<Tip label={tr("放大")}/>}
                 onPress={() => photos.openPicture(index)}
                 style={{ alignSelf: "center",cursor:"pointer", width: block.percent ? `${block.percent}%` as const : "100%",
-                  maxWidth: Math.min(p.preview ? 200*image()!.width/image()!.height : 8192,
+                  maxWidth: Math.min(p.preview ? 260*image()!.width/image()!.height : 8192,
                     block.width || (block.percent ? 8192 : image()!.width*(block.zoom??100)/100)) }}>
                 <Image testID={"picture-" + index} src={image()!.url}
                   style={{ width:"100%", aspectRatio: image()!.width / image()!.height }}
                   onError={() => photos.failed(index, tr("图片格式不支持、尺寸过大或已损坏"))} />
               </View>
             ) : p.preview ? (
-              <Text style={small()}>{block.pdf ? block.alt : block.host || block.alt || tr("显示图片")}</Text>
+              <Text testID={"preview-image-"+index} style={small()}>{failed()?photos.error()?.text:photos.busy()===index?tr("加载中…"):block.pdf ? block.alt : block.host || block.alt || tr("显示图片")}</Text>
             ) : (
               <View style={{ backgroundColor: palette().side, padding: 12, borderRadius: 8, gap: 9 }}>
                 <Text style={{ ...small(), numberOfLines: 2 }}>{block.pdf ? block.alt : block.host || (block.local || !/^https?:/i.test(block.src ?? "") ? block.src : tr("仅按需加载 HTTPS 图片"))}</Text>

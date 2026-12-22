@@ -1,3 +1,5 @@
+import { CardNotes } from "./features/study/CardNotes";
+import { libraryEntries, Workspace } from "./features/Workspace";
 import { dialogLayout } from "./features/dialogs";
 import { countsFor } from "./features/reader/queue";
 import { EmptyReview } from "./features/study/ReviewTools";
@@ -33,7 +35,7 @@ import { Icon, logo, type Glyph } from "./Art";
 import { createReader, type Mode } from "./reader";
 
 const nav = (): { mode: Mode; icon: Glyph; label: string }[] => [
-  { mode: "feed", icon: "stream", label: tr("全部卡片") },
+  { mode: "feed", icon: "book", label: tr("阅读") },
   { mode: "smart", icon: "review", label: tr("智能回顾") },
   { mode: "later", icon: "clock", label: tr("稍后再看") },
   { mode: "favorite", icon: "bookmark", label: tr("我的收藏") },
@@ -95,7 +97,9 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const compact = computed(
     () => windowSize().width < 845 || windowSize().height < 600 || fontScale() > 1.05,
   );
-  const {dialogPadding,dialogMax,dialogHeight,dialogTitle}=dialogLayout(r,compact);
+  const libraryPage=()=>["notes","folder","feeds","archive"].includes(r.overlay());
+  const framed=()=>libraryPage()||r.overlay()==="settings";
+  const {workspace,dialogPadding,dialogMax,dialogHeight,dialogTitle}=dialogLayout(r,compact);
   const heading = computed(() =>
     r.mode() === "file" ? r.source() : (nav().find((n) => n.mode === r.mode())?.label ?? ""),
   );
@@ -103,7 +107,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const active = (mode: Mode) => mode === "feed" ? stream() : r.mode() === mode;
   const tab = (mode: Mode, label: string, short: string) => (
     <View testID={"feed-" + mode} role="button" accessibilityLabel={label} onPress={() => r.choose(mode)}
-      style={{ height: compact() ? 49 : 63, justifyContent: "center", cursor: "pointer",
+      style={{ height: compact() ? 49 : 55, justifyContent: "center", cursor: "pointer",
         borderBottomWidth: 2, borderColor: r.mode() === mode ? palette().accent : palette().surface }}>
       <Text style={{ color: r.mode() === mode ? palette().accent : palette().muted, fontWeight: r.mode() === mode ? "600" : "400", fontSize: compact() ? 13 : 15 }}>
         {compact() ? short : label}
@@ -112,7 +116,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   );
   const outline = createOutline(r);
   const tasks=createTasks(r);
-  const sideVisible=()=>!p.device.value().collapsed&&!r.controls.focus();
+  const sideVisible=()=>!r.study.drawer()&&!p.device.value().collapsed&&!r.controls.focus();
   const sideWidth=()=>{
     const width=windowSize().width;
     const preferred=r.controls.sidebar()||(compact()?164:outline.hasOpen()&&width>=1000?264:214);
@@ -120,7 +124,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
     return Math.min(Math.max(164,width-(compact()?430:570)),preferred);
   };
   const fullText = () => r.overlay() === "detail";
-  const tightTools=()=>windowSize().width-(sideVisible()?sideWidth()+5:0)<610;
+  const tightTools=()=>r.study.drawer()||windowSize().width-(sideVisible()?sideWidth()+5:0)<610;
   const toggleSidebar = () => {if(r.controls.focus())r.controls.focus.set(false);else void p.device.save({ collapsed: !p.device.value().collapsed });};
   const sidebarToggle = () => (
     <View testID="toggle-sidebar" role="button" onPress={toggleSidebar}
@@ -149,7 +153,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
       {
         "mod+b": shortcut(toggleSidebar),
         "1":score(0),"2":score(1),"3":score(2),
-        escape: shortcut(r.actions.escape),
+        escape: shortcut(()=>r.study.drawer()?r.study.hideDrawer():r.actions.escape()),
         down: shortcut(r.actions.down),
         space: shortcut(r.actions.down),
         up: shortcut(r.actions.up),
@@ -181,15 +185,14 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             <Icon name="clock" size={16} color={tasks.list().length?palette().accent:palette().muted}/>
           </View>
         </View>
-        {!compact() ? <Text style={{ ...small(), fontSize: 12, marginTop: 13, marginLeft: 11, marginBottom: 8 }}>{tr("阅读")}</Text> : null}
-        {nav().map((n) => (
+        {nav().slice(0,4).map((n) => (
           <View
             testID={"nav-" + n.mode}
             onPress={() => { r.notice.set(""); r.choose(n.mode); }}
             style={{
               ...row,
               gap: compact() ? 9 : 12,
-              height: compact() ? 26 : windowSize().height < 730 ? 34 : 38,
+              height: compact() ? 25 : windowSize().height < 730 ? 34 : 38,
               cursor: "pointer",
               paddingHorizontal: compact() ? 8 : 12,
               marginBottom: compact() ? 0 : 2,
@@ -214,6 +217,19 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             </Text>
           </View>
         ))}
+        <View testID="nav-marks" role="button" onPress={()=>r.study.open("marks")}
+          hoverStyle={{backgroundColor:palette().hover}} style={{...row,cursor:"pointer",gap:compact()?9:12,height:compact()?26:36,paddingHorizontal:compact()?8:12,borderRadius:6}}>
+          <Icon name="edit" size={compact()?16:18} color={palette().muted}/>
+          <Text style={{color:palette().body,fontSize:compact()?13:14}}>{tr("批注")}</Text>
+        </View>
+        <View style={{...row,justifyContent:"space-between",paddingHorizontal:6}}>
+          {nav().slice(4).map(n=><View testID={"nav-"+n.mode} role="button" accessibilityLabel={n.label}
+            tooltip={<Tip label={n.label+"  "+(counts()[n.mode]??0)}/>} onPress={()=>r.choose(n.mode)}
+            hoverStyle={{backgroundColor:palette().hover}} style={{...box,height:compact()?28:36,flex:1,borderRadius:6,
+              backgroundColor:active(n.mode)?palette().tint:palette().side}}>
+            <Icon name={n.icon} color={active(n.mode)?palette().accent:palette().muted} size={17}/>
+          </View>)}
+        </View>
         <View
           style={{
             height: 1,
@@ -275,9 +291,9 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
       {sideVisible()?<SidebarGrip controls={r.controls} size={sideWidth}/>:null}
       {fullText() ? (
         <View testID="detail-page" onContextMenu={e=>r.readingMenu(e.pagePosition)} style={{ flex: 1, backgroundColor: r.appearance.background() }}>
-          <View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 50 : 64, paddingHorizontal: compact() ? 12 : 24,
+          <View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 50 : 56, paddingHorizontal: compact() ? 12 : 24,
             borderBottomWidth: 1, borderColor: palette().line }}>
-            {sidebarToggle()}
+            {!r.study.drawer()?sidebarToggle():null}
             <View testID="close" role="button" accessibilityLabel={tr("返回卡片")} onPress={r.close}
               tooltip={<Tip label={tr("返回卡片")}/>}
               style={{ ...row, cursor: "pointer", padding: 7, borderRadius: 7 }} hoverStyle={{ backgroundColor: palette().hover }}>
@@ -303,7 +319,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         </View>
       ) : (
       <View style={{ flex: 1 }}>
-        <View style={{ ...row, height: compact() ? 50 : 64, borderBottomWidth: 1, borderColor: palette().line,
+        <View style={{ ...row, height: compact() ? 50 : 56, borderBottomWidth: 1, borderColor: palette().line,
           paddingHorizontal: compact() ? 10 : 18, gap: compact() ? 6 : 10 }}>
           {sidebarToggle()}
           <View style={{ ...row, flex: 1, gap: compact() ? 10 : 16 }}>
@@ -314,8 +330,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           </View>
           <View testID="search" tooltip={<Tip label={tr("搜索卡片")+" · Ctrl+K"}/>} role="button" onPress={r.search} accessibilityLabel={tr("搜索卡片")}
             hoverStyle={{ backgroundColor: palette().control }}
-            style={{ ...row, width: compact() ? 32 : 148, justifyContent: "center", gap: 8,
-              cursor: "pointer", backgroundColor: palette().side, paddingHorizontal: compact() ? 4 : 11,
+            style={{ ...row, width: compact() ? 32 : 145, justifyContent: "center", gap: 8,
+              cursor: "pointer", backgroundColor: palette().raised, paddingHorizontal: compact() ? 4 : 11,
               height: compact() ? 31 : 34, borderRadius: 7 }}>
             <Icon name="search" color={palette().muted} size={16} />
             {!compact() ? <Text style={{ ...small(), flex: 1 }}>{language() === "en" ? tr("搜索") : tr("搜索卡片")}</Text> : null}
@@ -324,7 +340,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           <View testID="import" role="button" onPress={() => void r.pick()} accessibilityLabel={tr("导入笔记")}
             hoverStyle={{ backgroundColor: palette().hover }}
             style={{ ...row, ...box, height: compact() ? 31 : 34, paddingHorizontal: compact() ? 8 : 12,
-              gap: 6, borderRadius: 7, borderColor: palette().border, borderWidth: 1 }}>
+              gap: 7, borderRadius: 6 }}>
             <Icon name="import" color={palette().ink} size={15} />
             <Text style={{ color: palette().ink, fontSize: 13, fontWeight: "500" }}>{tr("导入笔记")}</Text>
           </View>
@@ -371,6 +387,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         )}
       </View>)}
 
+      {fullText() && r.study.drawer()?<CardNotes s={r.study}/>:null}
       <PictureViewer viewer={r.pictures.viewer} />
       <Dialog
         open={!!r.overlay() && !fullText()}
@@ -384,18 +401,19 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         <View
           testID="dialog-panel"
           style={{
-            width: r.overlay() === "settings" ? "100%" : "90%",
-            maxWidth: r.overlay() === "settings" ? 804 : 690,
+            width: workspace()?"100%":"90%",
+            maxWidth: workspace()?windowSize().width:690,
             height: dialogHeight(),
             maxHeight: dialogMax(),
             backgroundColor: palette().surface,
-            padding: r.overlay() === "settings" ? 0 : compact() ? 18 : 28,
+            padding: framed()?0:compact()?14:28,
+            paddingHorizontal:framed()?0:workspace()?Math.max(18,(windowSize().width-960)/2):compact()?18:28,
             overflow: "hidden",
-            borderRadius: compact() ? 10 : 14,
+            borderRadius:workspace()?0:10,
             gap: compact() ? 12 : 18,
           }}
         >
-          {r.overlay() !== "settings" ? <View style={{ ...row, gap: compact() ? 10 : 15 }}>
+          {!framed() ? <View style={{ ...row, gap: compact() ? 10 : 15 }}>
             <Text style={{ flex: 1, color: palette().ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
               {dialogTitle()}
             </Text>
@@ -415,10 +433,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               <Icon name="close" color={palette().muted} />
             </View>
           </View> : null}
-          {r.overlay() === "notes" ? <NotesPanel notes={r.notes} /> : null}
           {r.overlay() === "transfer" ? <TransferPanel transfer={r.transfer} /> : null}
-          {r.overlay() === "feeds" ? <FeedPanel feeds={r.feeds} /> : null}
-          {r.overlay() === "folder" ? <FolderPanel folder={r.folder} /> : null}
           {r.overlay() === "message" ? (
             <Text
               style={{
@@ -440,9 +455,15 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           {r.overlay() === "preview" ? (
             <ImportPreview r={r} compact={compact} dismiss={dismiss} />
           ) : null}
-          {r.overlay() === "archive" ? (
-            <ArchiveList r={r} compact={compact} dismiss={dismiss} />
-          ) : null}
+          {libraryPage()?<Workspace group={tr("知识库")} title={dialogTitle()} entries={libraryEntries(r)} back={dismiss}>
+            <View style={{flex:1,gap:8}}>
+              {tasks.list().length?<View style={{alignSelf:"flex-end"}}><Button id="dialog-tasks" label={tr("后台任务")} press={tasks.open}/></View>:null}
+              {r.overlay()==="notes"?<NotesPanel notes={r.notes} cards={r.cards}/>:null}
+              {r.overlay()==="feeds"?<FeedPanel feeds={r.feeds}/>:null}
+              {r.overlay()==="folder"?<FolderPanel folder={r.folder}/>:null}
+              {r.overlay()==="archive"?<ArchiveList r={r} compact={compact} dismiss={dismiss}/>:null}
+            </View>
+          </Workspace>:null}
           {r.overlay() === "archiveDetail" && r.archiveSelected() ? (
             <ArchiveDetail r={r} compact={compact} />
           ) : null}

@@ -16,6 +16,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   const learning=createLearning(db);
   const opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
   const data=signal<Index>(empty), marks=signal<Mark[]>([]),picked=signal(new Set<number>()),filters=signal(new Set<number>());
+  const drawer=signal(false),revision=signal(0);
   const focus=signal<Mark|null>(null),editing=signal<Mark|null>(null),selection=signal<Mark|null>(null);
   const id=signal(0),kind=signal<"tag"|"folder">("tag"),name=signal(""),color=signal(0),remove=signal("");
   const onlyNotes=signal(false),onlyFavorite=signal(false);
@@ -45,7 +46,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   function resume(){if(foreground && active && !opened())since=Date.now();}
   function windowFocus(value:boolean){foreground=value;if(!value)pause();else resume();}
   function leave(){
-    pause();active=0;selection.set(null);focus.set(null);marks.set([]);
+    hideDrawer();pause();active=0;selection.set(null);focus.set(null);marks.set([]);
   }
   function enter(card:number,resuming:boolean){
     leave();active=card;
@@ -84,7 +85,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     else if(data()===empty)run(reload);
   }
   function open(page:Tab="cards",preselect=false,source=""){
-    pause();data.set(empty);show(page);filters.set(new Set());onlyFavorite.set(false);onlyNotes.set(false);
+    hideDrawer();pause();data.set(empty);show(page);filters.set(new Set());onlyFavorite.set(false);onlyNotes.set(false);
     picked.set(new Set(preselect && current()?[current()!.id]:[]));
     query.set(source);opened.set(true);
   }
@@ -116,33 +117,71 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   }
   function erase(key:string,command:object){
     if(remove()!==key){remove.set(key);return;}
-    run(()=>{change(command);remove.set("");reload();filters.set(new Set());resetLabel();});
+    run(()=>{change(command);remove.set("");revision.set(revision()+1);reload();filters.set(new Set());resetLabel();});
   }
   function select(quote:string,start:number,anchor:string){
     if(!active || opened())return;
     selection.set(quote.trim()?{id:0,card:active,quote,start,anchor,memo:""}:null);
   }
-  function annotate(highlight=false){
+  function readMarks(card:number){return read<Index>(db.studyIndex(day(),card)).marks;}
+  const count=computed(()=>{
+    revision();
+    const card=current()?.id;
+    if(!card)return 0;
+    try{return readMarks(card).length;}catch{return 0;}
+  });
+  const match=computed(()=>{
+    const m=selection();
+    if(m)return marks().find(a=>a.anchor===m.anchor && a.start===m.start && a.quote===m.quote);
+  });
+  function hideDrawer(){
+    drawer.set(false);editing.set(null);remove.set("");error.set("");
+  }
+  function newMemo(){
     if(!active)return;
-    const mark=selection()??{id:0,card:active,quote:"",memo:"",start:0,anchor:""};
+    const m=selection();
+    if(m && m.quote.length>4096){flash(tr("请选择不超过 4096 字的内容"));return;}
+    editing.set(m??{id:0,card:active,quote:"",memo:"",start:0,anchor:""});
+    drawer.set(true);
+  }
+  function showDrawer(){
+    if(!active)return;
+    drawer.set(true);
+    if(!marks().length)newMemo();
+  }
+  function edit(m:Mark){
+    if(m.card!==active)return;
+    editing.set(m);drawer.set(true);
+  }
+  function changed(){
+    revision.set(revision()+1);
+    selection.set(null);editing.set(null);remove.set("");focus.set(null);
+    if(opened())reload();
+    else if(active)marks.set(readMarks(active));
+  }
+  function unhighlight(m:Mark){
+    if(!active||active!==m.card||!m.anchor)return;
+    run(()=>{change({op:"unhighlight",card:m.card,id:m.id});changed();flash(tr("已取消高亮"));});
+    if(error())flash(error());
+  }
+  function annotate(highlight=false){
+    const mark=selection();
+    if(!active)return;
+    if(!highlight){if(match())edit(match()!);else newMemo();return;}
+    if(!mark?.quote){flash(tr("请先选择文字"));return;}
     if(mark.quote.length>4096){flash(tr("请选择不超过 4096 字的内容"));return;}
-    if(highlight && mark.quote){
-      try{
-        const newId=change({op:"annotate",...mark});
-        marks.set([{...mark,id:newId},...marks()]);selection.set(null);
-        flash(tr("已高亮"));
-      }catch(e){flash(reason(e));}
-    }else{open("marks");editing.set(mark);}
+    run(()=>{change({op:"annotate",...mark});changed();flash(tr("已高亮"));});
+    if(error())flash(error());
   }
   function saveMark(memo:string){
     const m=editing();if(!m)return;
     run(()=>{
       change({op:"annotate",...m,memo:memo.trim()});
-      selection.set(null);editing.set(null);reload();
+      changed();
     });
   }
 
-  return {open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  return {count,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }

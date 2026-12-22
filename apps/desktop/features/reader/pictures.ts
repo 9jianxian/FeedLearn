@@ -29,6 +29,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   }
   function visible(preview:boolean) {
     const list=blocks(), shown=[];
+    if(preview && cover>=0)return [{block:list[cover],index:cover}];
     for(let i=0;i<list.length && (!preview || shown.length<previewBlocks);i++) {
       const block=list[i];
       shown.push({block,index:i});
@@ -62,6 +63,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   let generation = 0, card = 0, name = "";
   let queue: number[] = [];
   let preview=false, automatic=false;
+  let cover=-1;
   const attempted=new Set<number>();
   let failedCount = 0;
   let timer: number | undefined;
@@ -83,27 +85,30 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
     busy.set(-1);
     error.set(null);
   }
-  function prepare(id: number, doc: string, text: string, summary = false) {
+  function prepare(id: number, doc: string, text: string, summary = false, rss = false) {
     clear();
-    if (!richMarkdown(doc, text) && !text.includes("![") && !db.hasFigures(id)) {
+    if (rss ? !db.hasFigures(id) : !richMarkdown(doc, text) && !text.includes("![") && !db.hasFigures(id)) {
       if (!summary) blocks.set([{text}]);
       return;
     }
     const items = read<Block[]>(db.pictureBlocks(id));
     if (!items.some(b => b.src || b.mermaid || b.alert || b.until || b.text?.startsWith("$$"))) { if (!summary) blocks.set([{text}]); return; }
+    automatic=read<boolean>(db.autoImages(summary?-2:-1));
+    // Feed positions are relative to the full body. Keep original indices for access checks.
+    cover=summary && rss ? items.findIndex(b=>b.host && (automatic || b.saved || b.cached)) : -1;
+    if(summary && rss && cover<0)return;
     card = id;
     name = doc;
     closed.set(new Set(items.flatMap((b,i)=>b.until && !b.open ? [i] : [])));
     blocks.set(items);
     preview=summary;
-    automatic=!preview && read<boolean>(db.autoImages(-1));
     scheduleImages();
     nextDiagram(generation, 0, summary ? Math.min(items.length, previewBlocks) : items.length);
   }
   function scheduleImages() {
     queue=visible(preview).filter(({block:b,index:i})=>
       !attempted.has(i) && !images().has(i) && (b.saved || b.cached || b.pdf || (automatic && b.host)))
-      .map(({index})=>index).slice(0,preview?1:automatic?64:8);
+      .map(({index})=>index).slice(0,preview?previewBlocks:automatic?64:8);
     if(busy()===-1) advance();
   }
   function rejectDiagram(index: number, url?: string) {

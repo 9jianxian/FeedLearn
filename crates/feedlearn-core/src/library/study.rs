@@ -24,6 +24,10 @@ pub enum Change {
         field: String,
         value: bool,
     },
+    Unhighlight {
+        id: i64,
+        card: i64,
+    },
     Annotate {
         id: i64,
         card: i64,
@@ -87,7 +91,12 @@ fn affected(n: usize) -> Result<()> {
 impl Library {
     pub fn study_index(&self, day: &str, card: i64) -> Result<Index> {
         let db = &self.0;
-        let mut marks=db.prepare("SELECT a.id,a.card_id,a.quote,a.memo,a.anchor,a.start FROM annotation a JOIN card c ON c.id=a.card_id WHERE c.archived=0 AND (?1=0 OR a.card_id=?1) ORDER BY a.id DESC")?;
+        // A card read uses the card_id index even in a large library.
+        let mut marks = db.prepare_cached(if card==0 {
+            "SELECT a.id,a.card_id,a.quote,a.memo,a.anchor,a.start FROM annotation a JOIN card c ON c.id=a.card_id WHERE c.archived=0 AND ?1=0 ORDER BY a.id DESC"
+        }else{
+            "SELECT a.id,a.card_id,a.quote,a.memo,a.anchor,a.start FROM annotation a JOIN card c ON c.id=a.card_id WHERE c.archived=0 AND a.card_id=?1 ORDER BY a.id DESC"
+        })?;
         let mut index = Index {
             marks: marks
                 .query_map([card], |r| {
@@ -106,6 +115,18 @@ impl Library {
             today: (0, 0, 0),
             total: (0, 0),
         };
+        // Old builds could save several highlights at one range. Keep every written
+        // memo but present the bare highlight only once, if there is no memo.
+        let mut seen = std::collections::HashSet::new();
+        let key = |m: &Mark| (m.card, m.anchor.clone(), m.start, m.quote.clone());
+        for m in &index.marks {
+            if !m.memo.is_empty() {
+                seen.insert(key(m));
+            }
+        }
+        index
+            .marks
+            .retain(|m| m.anchor.is_empty() || !m.memo.is_empty() || seen.insert(key(m)));
         if card != 0 {
             return Ok(index);
         }
@@ -224,8 +245,29 @@ impl Library {
                     return Err(Error::InvalidDecision);
                 }
                 if id == 0 {
-                    tx.execute("INSERT INTO annotation(card_id,quote,memo,anchor,start) VALUES(?1,?2,?3,?4,?5)",params![card,quote,memo,anchor,start])?;
-                    result = tx.last_insert_rowid();
+                    let existing: Option<(i64, String)> = if quote.is_empty() || anchor.is_empty() {
+                        None
+                    } else {
+                        use rusqlite::OptionalExtension;
+                        tx.query_row("SELECT id,memo FROM annotation WHERE card_id=?1 AND anchor=?2 AND start=?3 AND quote=?4 ORDER BY id DESC LIMIT 1",
+                            params![card,anchor,start,quote], |r|Ok((r.get(0)?,r.get(1)?))).optional()?
+                    };
+                    match existing {
+                        Some((old, previous)) if memo.is_empty() || previous == memo => {
+                            result = old
+                        }
+                        Some((old, previous)) if previous.is_empty() => {
+                            tx.execute(
+                                "UPDATE annotation SET memo=?1 WHERE id=?2",
+                                params![memo, old],
+                            )?;
+                            result = old;
+                        }
+                        _ => {
+                            tx.execute("INSERT INTO annotation(card_id,quote,memo,anchor,start) VALUES(?1,?2,?3,?4,?5)",params![card,quote,memo,anchor,start])?;
+                            result = tx.last_insert_rowid();
+                        }
+                    }
                 } else {
                     affected(tx.execute(
                         "UPDATE annotation SET memo=?1 WHERE id=?2 AND card_id=?3",
@@ -234,10 +276,26 @@ impl Library {
                     result = id;
                 }
             }
-            Change::Remove { id, card } => affected(tx.execute(
-                "DELETE FROM annotation WHERE id=?1 AND card_id=?2",
-                params![id, card],
-            )?)?,
+            Change::Unhighlight { id, card } => {
+                check(card)?;
+                // Empty anchor is a card note. Preserve its extract for search and export.
+                tx.execute("DELETE FROM annotation WHERE card_id=?1 AND memo='' AND id<>?2 AND (anchor,start,quote) IN
+                    (SELECT anchor,start,quote FROM annotation WHERE id=?2 AND card_id=?1 AND anchor<>'')",params![card,id])?;
+                tx.execute("UPDATE annotation SET anchor='' WHERE card_id=?1 AND memo<>'' AND (anchor,start,quote) IN
+                    (SELECT anchor,start,quote FROM annotation WHERE id=?2 AND card_id=?1 AND anchor<>'')",params![card,id])?;
+                tx.execute(
+                    "DELETE FROM annotation WHERE card_id=?1 AND id=?2 AND memo='' AND anchor<>''",
+                    params![card, id],
+                )?;
+            }
+            Change::Remove { id, card } => {
+                tx.execute("DELETE FROM annotation WHERE card_id=?1 AND memo='' AND id<>?2 AND (anchor,start,quote) IN
+                    (SELECT anchor,start,quote FROM annotation WHERE id=?2 AND card_id=?1 AND anchor<>'')",params![card,id])?;
+                affected(tx.execute(
+                    "DELETE FROM annotation WHERE id=?1 AND card_id=?2",
+                    params![id, card],
+                )?)?;
+            }
             Change::Rate { card, rating } => {
                 check(card)?;
                 affected(tx.execute(

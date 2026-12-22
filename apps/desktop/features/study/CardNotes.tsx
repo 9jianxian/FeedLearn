@@ -1,0 +1,39 @@
+import { Scroll,Text,View,windowSize } from "nsh";
+import { IconButton,Button,hint,row,palette } from "../../Ui";
+import { tr } from "../i18n";
+import { Editor } from "./StudyPanel";
+import type { Study } from "./study";
+
+export function CardNotes(p:{s:Study}){
+  const s=p.s;
+  return <View testID="card-notes" style={{width:Math.min(344,Math.max(226,windowSize().width*.3)),
+    backgroundColor:palette().raised,borderLeftWidth:1,borderColor:palette().line}}>
+    <View style={{...row,height:56,paddingHorizontal:15,borderBottomWidth:1,borderColor:palette().line}}>
+      <Text style={{fontSize:16,color:palette().ink,fontWeight:"700",flex:1}}>{tr("本卡批注")+"  "+s.marks().length}</Text>
+      <IconButton id="drawer-close" label={tr("关闭")} icon="close" press={s.hideDrawer}/>
+    </View>
+    <View style={{flex:1,padding:14,gap:12}}>
+      {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
+      {s.editing()?<Editor s={s}/>:<View style={{flex:1,gap:10}}>
+        <Scroll style={{flex:1}}>
+          {s.marks().map(m=><View style={{paddingVertical:12,gap:8,borderBottomWidth:1,borderColor:palette().line}}>
+            {m.quote?<View role="button" testID={"excerpt-"+m.id} onPress={()=>s.focus.set({...m})}
+              style={{borderLeftWidth:3,borderColor:m.anchor?"#e3b634":palette().border,paddingLeft:10,cursor:m.anchor?"pointer":"default"}}>
+              <Text style={{fontWeight:"600",fontSize:14,lineHeight:22,color:palette().ink,numberOfLines:5}}>{m.quote}</Text>
+            </View>:null}
+            {m.memo?<Text style={{fontSize:14,lineHeight:22,color:palette().body,userSelect:"text"}}>{m.memo}</Text>:null}
+            <View style={{...row,gap:2}}>
+              <View style={{flex:1}}/>
+              {m.anchor?<IconButton id={"unmark-"+m.id} label={tr("取消高亮")} icon="eraser" press={()=>s.unhighlight(m)}/>:null}
+              <IconButton id={"edit-"+m.id} label={tr("编辑")} icon="edit" press={()=>s.edit(m)}/>
+              {s.remove()==="m"+m.id?<Button id={"remove-"+m.id} danger label={tr("确认删除")} press={()=>s.erase("m"+m.id,{op:"remove",id:m.id,card:m.card})}/>:
+                <IconButton id={"delete-"+m.id} label={tr("删除")} icon="trash" press={()=>s.remove.set("m"+m.id)}/>}
+            </View>
+          </View>)}
+        </Scroll>
+        <Button id="new-memo" label={"＋  "+tr("新建批注")} primary press={s.newMemo}/>
+        <Button id="all-memos" label={tr("高亮与批注")} press={()=>s.open("marks")}/>
+      </View>}
+    </View>
+  </View>;
+}

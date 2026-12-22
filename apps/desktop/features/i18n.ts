@@ -3,6 +3,20 @@ import { signal } from "nsh";
 export const language = signal<"zh" | "en">("zh");
 
 const english = {
+  "知识库":"Library",
+  "阅读进度":"Reading progress",
+  "开启":"On",
+  "卡片自动加载在线图片":"Load online images on cards",
+  "全文自动加载在线图片":"Load online images in full text",
+  "翻到卡片时加载预览中的图片。":"Load images when a card comes into view.",
+  "打开文章时加载正文图片。":"Load images when opening an article.",
+  "本卡批注":"Card notes",
+  "新建批注":"New note",
+  "添加批注":"Add note",
+  "取消高亮":"Remove highlight",
+  "已取消高亮":"Highlight removed",
+  "请先选择文字":"Select some text first",
+  "复制":"Copy",
   "到期 · 忘记了":"Due · Forgotten",
   "到期 · 再巩固":"Due · Practice",
   "到期 · 长期回顾":"Due · Retention",

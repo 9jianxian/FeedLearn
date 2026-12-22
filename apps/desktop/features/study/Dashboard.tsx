@@ -1,4 +1,4 @@
-import { computed,Scroll,signal,Text,View } from "nsh";
+import { computed,Scroll,signal,Text,View,windowSize } from "nsh";
 import { Button,hint,row,palette,Tip } from "../../Ui";
 import { tr } from "../i18n";
 import type { createReader } from "../../reader";
@@ -9,7 +9,7 @@ function duration(seconds:number){
 function Metric(p:{label:string;value:string}){
   return <View style={{flex:1,gap:4}}>
     <Text style={hint()}>{p.label}</Text>
-    <Text style={{color:palette().ink,fontSize:19,fontWeight:"600",numberOfLines:1}}>{p.value}</Text>
+    <Text style={{color:palette().accent,fontSize:windowSize().width<840?17:26,fontWeight:"700",numberOfLines:1}}>{p.value}</Text>
   </View>;
 }
 export function Dashboard(p:{r:ReturnType<typeof createReader>}){
@@ -36,7 +36,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         <Button id="start-due" label={tr("到期复习")+"  "+l.stats().due} primary disabled={!l.stats().due} press={()=>r.startReview("due")}/>
         <Button id="start-weak" label={tr("薄弱卡片")+"  "+l.stats().weak} disabled={!l.stats().weak} press={()=>r.startReview("weak")}/>
       </View>
-      <View style={{...row,padding:15,borderRadius:10,backgroundColor:palette().side}}>
+      <View style={{...row,paddingVertical:14,borderTopWidth:1,borderColor:palette().line}}>
         <Metric label={tr("阅读卡片")} value={String(today().cards)}/>
         <Metric label={tr("全文时长")} value={duration(today().seconds)}/>
         <Metric label={tr("复习次数")} value={String(today().reviews)}/>
@@ -55,14 +55,14 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
           press={()=>{focus.set("");l.period.set(n);}}/>)}
       </View>
       <Text style={hint()}>{tr("活跃 {0} 天 · 打开 {1} 次 · {2} · 复习 {3} 次",l.summary().active,l.summary().opens,duration(l.summary().seconds),l.summary().reviews)}</Text>
-      <View style={{...row,gap:3,height:92,alignItems:"flex-end"}}>
+      <View style={{...row,gap:3,height:windowSize().height<620?96:182,alignItems:"flex-end"}}>
         {l.history().map(d=><View role="button" testID={"day-"+d.day}
           tooltip={<Tip label={d.day+" · "+duration(d.seconds)+" · "+tr("复习 {0} 次",d.reviews)}/>}
           onPress={()=>focus.set(d.day)}
-          style={{flex:1,height:92,alignItems:"center",justifyContent:"flex-end",cursor:"pointer",borderRadius:5,backgroundColor:selected().day===d.day?palette().side:palette().surface}}
+          style={{flex:1,height:windowSize().height<620?96:182,alignItems:"center",justifyContent:"flex-end",cursor:"pointer",borderRadius:5,backgroundColor:selected().day===d.day?palette().side:palette().surface}}
           hoverStyle={{backgroundColor:palette().hover}}>
-          <View style={{width:"80%",maxWidth:48,borderRadius:3,height:Math.max(3,82*(reading()?d.seconds:d.reviews)/peak()),
-            backgroundColor:!(reading()?d.seconds:d.reviews)?palette().line:selected().day===d.day?palette().fill:palette().accent}}/>
+          <View style={{width:"80%",maxWidth:60,borderRadius:4,height:Math.max(3,(windowSize().height<620?90:172)*(reading()?d.seconds:d.reviews)/peak()),
+            backgroundColor:!(reading()?d.seconds:d.reviews)?palette().line:selected().day===d.day?palette().fill:palette().progress}}/>
         </View>)}
       </View>
       <View style={{...row,justifyContent:"space-between"}}>

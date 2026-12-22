@@ -28,11 +28,13 @@ export function ReviewButtons(p:{r:Reader}){
     {(["忘记了","有印象","已掌握"] as const).map((label,i)=>
       <View role="button" testID={"rate-"+i} accessibilityLabel={tr(label)} onPress={()=>r.rate(i)}
         tooltip={<Tip label={i===0?tr("10 分钟后复习"):i===1?tr("明天复习"):tr("3 至 30 天后复习")}/>}
-        style={{...box,backgroundColor:chosen()===i?palette().fill:palette().control,paddingHorizontal:tight()?6:12,height:35,borderRadius:6}}
+        style={{...box,flex:1,...row,gap:8,borderWidth:1,borderColor:chosen()===i?palette().fill:palette().border,backgroundColor:chosen()===i?palette().fill:palette().surface,height:tight()?35:48,borderRadius:6}}
         hoverStyle={{backgroundColor:chosen()===i?palette().fillHover:palette().hover}}>
+        <View style={{...box,width:21,height:21,borderRadius:4,borderWidth:1,borderColor:chosen()===i?"#ffffff":palette().border}}>
+          <Text style={{fontSize:12,color:chosen()===i?"#ffffff":palette().muted}}>{i+1}</Text>
+        </View>
         <Text style={{color:chosen()===i?"#fff":palette().ink,fontSize:tight()?12:13}}>{tr(label)}</Text>
       </View>)}
-    {tight()?null:<Text style={{...hint(),flex:1,numberOfLines:1}}>{tr("已评 {0}",l.answered().size)}</Text>}
   </View>;
 }
 export function EmptyReview(p:{r:Reader}){

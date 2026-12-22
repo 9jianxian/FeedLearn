@@ -645,10 +645,25 @@ impl Notebook {
             Ok(self.policy.hosts.contains(&key))
         })())
     }
-    /// Permission for visible images in full articles, local to this library on this device.
+    /// Local consent. Full text -1/0/1, card previews -2/2/3 (read/off/on).
+    /// Existing automatic mode covers both surfaces until independently configured.
     pub fn auto_images(&mut self, change: i32) -> String {
+        if matches!(change, -2 | 2 | 3) {
+            if change != -2 {
+                if let Err(e) = self.policy.change(|p| p.preview_images = Some(change == 3)) {
+                    return reply::<bool>(Err(e));
+                }
+            }
+            return reply(Ok(self
+                .policy
+                .preview_images
+                .unwrap_or(self.policy.load_images)));
+        }
         if matches!(change, 0 | 1) {
-            if let Err(e) = self.policy.change(|p| p.load_images = change == 1) {
+            if let Err(e) = self.policy.change(|p| {
+                p.preview_images.get_or_insert(p.load_images);
+                p.load_images = change == 1;
+            }) {
                 return reply::<bool>(Err(e));
             }
         }

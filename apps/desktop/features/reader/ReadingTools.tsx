@@ -43,12 +43,12 @@ export function ReadingTools(p:{r:Reader;tight:()=>boolean}){
   const narrow=()=>p.tight()||windowSize().width<1020;
   return <View style={{...row,gap:6}}>
     {s.selection()?<View style={{...row,gap:3}}>
-      <Button id="highlight" primary label={tr("高亮")} press={()=>s.annotate(true)}/>
+      <Button id="highlight" primary label={s.match()?tr("取消高亮"):tr("高亮")} press={()=>s.match()?s.unhighlight(s.match()!):s.annotate(true)}/>
       <View role="button" onPress={()=>s.selection.set(null)} style={{padding:3,cursor:"pointer"}} tooltip={<Tip label={tr("取消选区")}/>}>
         <Text style={hint()}>×</Text>
       </View>
     </View>:null}
-    <Button id="add-memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} press={()=>s.annotate()}/>
+    <Button id="add-memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} primary={s.drawer()} press={()=>s.drawer()?s.hideDrawer():s.showDrawer()}/>
     {!(p.tight()&&s.selection()) && r.chapterIndex()>=0 && r.chapterList().length>1?<View style={{...row,gap:4}}>
       <Button id="prev-chapter" label={narrow()?"‹":tr("上一章")} disabled={r.chapterIndex()===0} press={()=>r.chapter(-1)}/>
       <Button id="next-chapter" label={narrow()?"›":tr("下一章")} disabled={r.chapterIndex()===r.chapterList().length-1} press={()=>r.chapter(1)}/>

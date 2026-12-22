@@ -1,6 +1,9 @@
 import { Image } from "nsh";
 
 const shapes = {
+  memo:"M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H10l-5 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z",
+  edit:"M4 16 16 4l4 4L8 20l-5 1zM14 6l4 4",
+  eraser:"m3 13 10-10 8 8-9 9H9zM8 8l8 8M11 20h10",
   chart:"M3 3v18h18M8 17v-5M13 17V5M18 17V9",
   keys:"M2 5h20v14H2zM6 9h1M10 9h1M14 9h1M18 9h.2M6 12h1M10 12h1M14 12h1M18 12h.2M8 15h8",
   fullScreen: "M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6",

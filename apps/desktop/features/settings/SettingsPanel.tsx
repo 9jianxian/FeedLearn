@@ -1,9 +1,10 @@
+import { Workspace } from "../Workspace";
 import { tr } from "../i18n";
-import { Scroll, Text, View, windowSize, fontScale, colorScheme } from "nsh";
+import { Scroll, Text, View, colorScheme } from "nsh";
 import { Application } from "nsh/desktop";
 import { SchedulePanel } from "../../FeedPanel";
-import { Button, box, hint, palette, row } from "../../Ui";
-import { Icon, type Glyph } from "../../Art";
+import { Button, hint, palette, row } from "../../Ui";
+import { type Glyph } from "../../Art";
 import { GeneralOptions } from "./GeneralOptions";
 import { KeyOptions } from "../reader/ReadingTools";
 import { ImageSettings } from "./ImageSettings";
@@ -131,36 +132,11 @@ function LibraryOptions(p: { r: Reader }) {
 
 export function SettingsPanel(p: { r: Reader; device: DeviceSettings }) {
   const r = p.r;
-  const narrow = () => windowSize().width < 755;
   return (
-    <View style={{ flex: 1, flexDirection: "row" }}>
-      <View style={{ width: narrow() ? 122 : fontScale() > 1.2 ? 192 : 178, backgroundColor: palette().side,
-        borderRightWidth: 1, borderColor: palette().line, padding: narrow() ? 8 : 14, gap: 5 }}>
-        <Text style={{ color: palette().ink, fontSize: 19, fontWeight: "700", marginLeft: 10,
-          marginTop: 12, marginBottom: 20 }}>{tr("设置")}</Text>
-        {pages().map(page => (
-          <View role="button" testID={"settings-" + page.id} accessibilityLabel={page.label}
-            onPress={() => r.openSettings(page.id)} hoverStyle={{ backgroundColor: palette().hover }}
-            style={{ ...row, gap: narrow() ? 6 : 10, height: 42, paddingHorizontal: narrow() ? 7 : 11,
-              cursor: "pointer", borderRadius: 8, backgroundColor: r.settingsPage() === page.id ? palette().tint : palette().side }}>
-            <Icon name={page.icon} size={17} color={r.settingsPage() === page.id ? palette().accent : palette().muted} />
-            <Text style={{ fontSize: 14, fontWeight: r.settingsPage() === page.id ? "600" : "400",
-              color: r.settingsPage() === page.id ? palette().accent : palette().body }}>{page.label}</Text>
-          </View>
-        ))}
-        <View style={{ flex: 1 }} />
-        <Text style={{ ...hint(), margin: 8 }}>FeedLearn</Text>
-      </View>
-      <View style={{ flex: 1, padding: narrow() ? 16 : 26, gap: 18 }}>
-        <View style={row}>
-          <Text style={{ flex: 1, fontSize: 19, fontWeight: "600", color: palette().ink }}>
-            {pages().find(page => page.id === r.settingsPage())?.label}
-          </Text>
-          <View role="button" onPress={r.close} testID="close" accessibilityLabel={tr("关闭")}
-            hoverStyle={{ backgroundColor: palette().hover }} style={{ ...box, width: 32, height: 32, borderRadius: 8 }}>
-            <Icon name="close" color={palette().muted} />
-          </View>
-        </View>
+    <Workspace group={tr("设置")} title={pages().find(page=>page.id===r.settingsPage())?.label??""}
+      entries={pages().map(page=>({id:"settings-"+page.id,title:page.label,icon:page.icon,
+        active:r.settingsPage()===page.id,go:()=>r.openSettings(page.id)}))} back={r.close}>
+      <View style={{flex:1}}>
         {r.settingsPage() === "general" ? <GeneralOptions device={p.device} /> : null}
         {r.settingsPage() === "reading" ? <ReadingOptions r={r} /> : null}
         {r.settingsPage() === "keys" ? <Scroll style={{flex:1}}><KeyOptions controls={r.controls}/></Scroll> : null}
@@ -169,6 +145,6 @@ export function SettingsPanel(p: { r: Reader; device: DeviceSettings }) {
         {r.settingsPage() === "images" ? <ImageSettings r={r} /> : null}
         {r.settingsPage() === "data" ? <LibraryOptions r={r} /> : null}
       </View>
-    </View>
+    </Workspace>
   );
 }

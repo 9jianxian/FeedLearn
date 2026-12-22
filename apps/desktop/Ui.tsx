@@ -43,9 +43,10 @@ export function Button(p: {
     <View testID={p.id} role="button" accessibilityLabel={p.label}
       onPress={() => { if (!p.disabled) p.press(); }}
       hoverStyle={{ backgroundColor: p.disabled ? palette().raised : p.danger ? "#9c3027" : p.primary ? palette().fillHover : palette().hover }}
-      style={{ height: 34, paddingHorizontal: 11, borderRadius: 6, alignItems: "center", justifyContent: "center",
+      style={{ height: 34, paddingHorizontal: 11, borderRadius: 6, borderWidth:1,
+        borderColor:p.disabled?palette().line:p.danger?"#b83c31":p.primary?palette().fill:palette().border, alignItems: "center", justifyContent: "center",
         cursor: p.disabled ? "default" : "pointer",
-        backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : palette().control }}>
+        backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : palette().surface }}>
       <Text style={{ fontSize: 13, fontWeight: "500", color: p.disabled ? palette().faint : p.primary || p.danger ? "#fff" : palette().ink }}>
         {p.label}
       </Text>

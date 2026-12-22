@@ -3,17 +3,14 @@ import type {createReader} from "../reader";
 import {tr} from "./i18n";
 
 export function dialogLayout(r:ReturnType<typeof createReader>,compact:()=>boolean){
-  const dialogPadding=computed(()=>compact()?14:36);
-  const dialogMax=computed(()=>Math.min(760,Math.max(280,windowSize().height-dialogPadding()*2)));
+  const workspace=computed(()=>["settings","notes","folder","feeds","archive","archiveDetail","transfer","preview","pdfOptions"].includes(r.overlay()));
+  const dialogPadding=computed(()=>workspace()?0:compact()?14:36);
+  const dialogMax=computed(()=>workspace()?windowSize().height:Math.min(760,Math.max(280,windowSize().height-dialogPadding()*2)));
   const dialogHeight=computed(()=>{
+    if(workspace())return dialogMax();
     const cap=(size:number)=>Math.min(size,dialogMax());
     switch(r.overlay()){
-      case "settings":return cap(574);
-      case "notes":return cap(r.notes.deleting().length?396:634);
-      case "transfer":return cap(r.transfer.dav.visible()?615:490);
-      case "pdfOptions":case "feeds":case "folder":case "archive":case "archiveDetail":return dialogMax();
       case "search":return cap(compact()?380:490);
-      case "preview":return cap(compact()?470:670);
       default:return undefined;
     }
   });
@@ -35,5 +32,5 @@ export function dialogLayout(r:ReturnType<typeof createReader>,compact:()=>boole
       default:return "FeedLearn";
     }
   });
-  return {dialogPadding,dialogMax,dialogHeight,dialogTitle};
+  return {workspace,dialogPadding,dialogMax,dialogHeight,dialogTitle};
 }

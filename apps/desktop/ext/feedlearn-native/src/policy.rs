@@ -9,6 +9,8 @@ pub struct Policy {
     pub auto: bool,
     #[serde(default)]
     pub load_images: bool,
+    #[serde(default)]
+    pub preview_images: Option<bool>,
     pub hosts: BTreeSet<String>,
     #[serde(default)]
     pub watched: BTreeSet<String>,
@@ -36,6 +38,7 @@ impl Policy {
             .unwrap_or(Self {
                 auto: false,
                 load_images: false,
+                preview_images: None,
                 hosts: Default::default(),
                 watched: Default::default(),
                 limit: 256,
@@ -128,6 +131,7 @@ mod tests {
         let mut policy = Policy::load(&host, library.path());
         assert!(!policy.load_images);
         policy.load_images = true;
+        policy.preview_images = Some(false);
         let path = policy.file.clone().unwrap();
         assert!(!path.exists());
         eprintln!(
@@ -137,6 +141,7 @@ mod tests {
         policy.persist().unwrap();
         let reopened = Policy::load(&host, library.path());
         assert!(reopened.load_images);
+        assert_eq!(reopened.preview_images, Some(false));
         assert!(!Policy::load(&host, &library.path().join("other")).load_images);
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(path.parent().unwrap()).unwrap();

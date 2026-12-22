@@ -160,7 +160,7 @@ test("settings dark palette and exit policy persist independently of paper and r
   await app.press("id:settings");
   await app.wait(350);
   await app.press("id:theme-dark");
-  await app.waitUntil(() => app.viewStyle("id:dialog-panel")?.backgroundColor === "#1b2124ff");
+  await app.waitUntil(() => app.viewStyle("id:dialog-panel")?.backgroundColor === "#1b1f25ff");
   await app.press("id:behavior-quit");
   expect(JSON.parse(app.storage()[deviceKey])).toEqual({ scheme: "dark", close: "quit" });
   await app.press("id:close");

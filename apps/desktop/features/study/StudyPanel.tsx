@@ -1,3 +1,4 @@
+import { libraryEntries,Workspace } from "../Workspace";
 import { Dashboard } from "./Dashboard";
 import { List,Scroll,signal,Text,View,windowSize } from "nsh";
 import { Dialog,Input } from "nsh/base";
@@ -87,7 +88,7 @@ function Cards(p:{s:Study}){
     </View>
   </View>;
 }
-function Editor(p:{s:Study}){
+export function Editor(p:{s:Study}){
   const s=p.s,mark=s.editing()!,draft=signal(mark.memo);
   return <View style={{flex:1,gap:14}}>
     <Text style={hint()}>{s.byId().get(mark.card)?.title??""}</Text>
@@ -95,7 +96,7 @@ function Editor(p:{s:Study}){
     <Input testID="memo-input" autoFocus multiline placeholder={tr("写下批注")} value={draft()}
       onChange={e=>draft.set(e.value)} style={{...field(),paddingVertical:12}}/>
     <View style={row}>
-      <Button id="memo-save" primary label={tr("保存")} disabled={!draft().trim()&&!mark.quote || draft().length>4096} press={()=>s.saveMark(draft())}/>
+      <Button id="memo-save" primary label={tr("保存")} disabled={!draft().trim()&&(!mark.quote||!mark.anchor) || draft().length>4096} press={()=>s.saveMark(draft())}/>
       <Button id="memo-back" label={tr("取消")} press={()=>s.editing.set(null)}/>
     </View>
   </View>;
@@ -125,16 +126,13 @@ function Marks(p:{s:Study}){
 
 export function StudyPanel(p:{r:ReturnType<typeof createReader>}){
   const s=p.r.study;
-  const tabs=[["cards","卡片管理"],["labels","标签与收藏夹"],["marks","高亮与批注"],["stats","阅读统计"]] as const;
-  return <Dialog open={s.opened()} onOpenChange={e=>{if(!e.open)s.close();}} animation="fade" style={{...box,cursor:"default",padding:16}} backdropStyle={{backgroundColor:palette().dim}}>
-    {s.opened()?<View style={{width:Math.min(806,windowSize().width-48),height:Math.min(670,windowSize().height-56),padding:22,borderRadius:14,backgroundColor:palette().surface,gap:14,cursor:"default"}}>
-      <View style={row}>
-        {tabs.map(([key,label])=><Button id={"study-"+key} primary={s.tab()===key} label={tr(label)} press={()=>s.show(key)}/>)}
-        <View style={{flex:1}}/>
-        <Button id="study-close" label={tr("关闭")} press={s.close}/>
-      </View>
+  const entries=()=>libraryEntries(p.r,true);
+  return <Dialog open={s.opened()} onOpenChange={e=>{if(!e.open)s.close();}} animation="fade" style={{cursor:"default"}} backdropStyle={{backgroundColor:palette().surface}}>
+    {s.opened()?<View style={{width:windowSize().width,height:windowSize().height}}><Workspace group={tr("知识库")} title={entries().find(item=>item.active)?.title??""} entries={entries()} study back={s.close}>
+      <View style={{flex:1,gap:12}}>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
       {s.tab()==="labels"?<Labels s={s}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s}/>:<Dashboard r={p.r}/>}
-    </View>:null}
+      </View>
+    </Workspace></View>:null}
   </Dialog>;
 }

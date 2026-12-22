@@ -31,6 +31,9 @@ test("visual stress screenshots", async () => {
   await app.type("id:memo-input","Review this chapter");
   await app.press("id:memo-save");
   await app.waitFor("Review this chapter");
+  await app.screenshot(shots+"windows-card-notes.png");
+  await app.press("id:all-memos");
+  await app.waitFor("id:memo-find");
   await app.screenshot(shots+"windows-study-marks.png");
   await app.press("id:study-labels");
   await app.type("id:label-name","Learning");
@@ -474,5 +477,5 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:zoom-image");
   await app.wait(500);
   await app.screenshot(shots + "windows-mermaid-viewer.png");
-  console.log("BENCH_OK visual 66");
+  console.log("BENCH_OK visual 67");
 }, 120000);

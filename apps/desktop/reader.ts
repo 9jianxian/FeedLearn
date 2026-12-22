@@ -305,8 +305,8 @@ export function createReader(directory = process.dataDir ?? "") {
   function previewPictures(card: Card) {
     const text = card.summary || summaries().byId.get(card.id) || "";
     // Feed picture offsets belong to the full article, not its independent summary.
-    if (!card.rss && (/\.pdf$/i.test(card.name) || richMarkdown(card.name, text))) {
-      pictures.prepare(card.id, card.name, text, true);
+    if (card.rss || /\.pdf$/i.test(card.name) || richMarkdown(card.name, text)) {
+      pictures.prepare(card.id, card.name, text, true, card.rss);
     } else if (pictures.blocks().length) pictures.clear();
   }
   let pickedPdf: File | null = null;
@@ -349,11 +349,9 @@ export function createReader(directory = process.dataDir ?? "") {
   function close() {
     if (overlay() === "settings") {
       storage.reset();
-      if(settingsPage()==="images") {
-        imageCache.close();
-        const c=current();
-        if(c) previewPictures(c);
-      }
+      if(settingsPage()==="images") imageCache.close();
+      const c=current();
+      if(c) previewPictures(c);
     }
     if (overlay() === "detail") { study.leave();controls.focus.set(false);position.leave(); original.clear(); pictures.clear(); const c = current(); if (c) previewPictures(c); }
     imports.reset();
@@ -416,12 +414,12 @@ export function createReader(directory = process.dataDir ?? "") {
       summaries.set({ byId: new Map() });
     });
   }
-  function ensureSummary(card: Card) {
+  function ensureSummary(card: Card, preview=true) {
     const { byId } = summaries();
-    if (card.summary || byId.has(card.id)) { previewPictures(card); return; }
+    if (card.summary || byId.has(card.id)) { if(preview)previewPictures(card); return; }
     cacheSummary(byId,card.id,read<string>(db.summary(card.id)));
     summaries.set({ byId });
-    previewPictures(card);
+    if(preview)previewPictures(card);
   }
   function search() {
     if (overlay()) return;
@@ -614,7 +612,7 @@ export function createReader(directory = process.dataDir ?? "") {
     const c = current();
     if (!c || overlay()) return;
     guard(() => {
-      ensureSummary(c);
+      ensureSummary(c,false);
       const text = read<string>(db.detail(c.id));
       const isPdf = !c.rss && /\.pdf$/i.test(c.name);
       body.set(text);

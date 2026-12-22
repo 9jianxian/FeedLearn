@@ -1,3 +1,4 @@
+import { createPictures } from "./features/reader/pictures";
 import { calendar } from "./features/study/learning";
 import { cacheSummary,summaryLimit } from "./features/reader/queue";
 import { samplePdf } from "./pdfFixture";
@@ -81,6 +82,36 @@ test("mouse selection stores a highlight, accepts a memo and deletes the selecte
   await app.waitFor("批注");
   expect(app.shows("批注 1")).toBe(false);
 });
+test("right click on the highlighted run removes just the highlight and keeps its memo",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  app.onPick(()=>[{name:"Range.md",data:new TextEncoder().encode("# Focus\n"+"摘录".repeat(28))}]);
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("id:save");
+  await app.waitFor("Focus");
+  await app.press("id:detail");
+  await app.waitFor("id:text-md-0");
+  await app.drag("id:text-md-0",{x:-320});
+  await app.waitFor("id:highlight");
+  await app.press("id:highlight");
+  await app.waitFor("批注 1");
+  await app.press("id:add-memo");
+  await app.waitFor("id:edit-1");
+  const quote=app.texts().find(t=>t.startsWith("摘录") && t.length<56)!;
+  expect(!!quote).toBe(true);
+  expect(app.shows("id:memo-input")).toBe(false);
+  await app.press("id:edit-1");
+  await app.type("id:memo-input","Keep the note");
+  await app.press("id:memo-save");
+  await app.press("id:drawer-close");
+  await app.wait(250);
+  await app.rightClick(quote);
+  await app.chooseMenuItem("取消高亮");
+  await app.waitFor("已取消高亮");
+  await app.press("id:add-memo");
+  await app.waitFor("Keep the note");
+  expect(app.shows("id:unmark-1")).toBe(false);
+});
 test("study labels, bulk flags and source scoped search",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
   await app.press("id:study");
@@ -116,6 +147,21 @@ test("reader annotations, progress, chapter buttons and focus mode",async()=>{
   await app.type("id:memo-input","Keep this thought");
   await app.press("id:memo-save");
   await app.waitFor("Keep this thought");
+  await app.press("id:drawer-close");
+  await app.press("id:close");
+  await app.waitFor("批注 1");
+  await app.press("id:card-memo");
+  await app.waitFor("Keep this thought");
+  expect(app.shows("id:memo-input")).toBe(false);
+  await app.press("id:edit-1");
+  await app.waitFor("id:memo-input");
+  await app.press("id:memo-back");
+  await app.press("id:new-memo");
+  await app.type("id:memo-input","Second idea");
+  await app.press("id:memo-save");
+  await app.waitFor("Second idea");
+  expect(app.shows("Keep this thought")).toBe(true);
+  await app.press("id:all-memos");
   await app.press("id:study-stats");
   await app.waitFor("今日阅读");
   await app.press("id:study-marks");
@@ -857,6 +903,35 @@ test("Markdown images are opt-in, local image selection and code are independent
   expect(app.shows("id:picture-1")).toBe(false);
 });
 
+test("RSS previews request the cover by original block index and respect card consent",()=>{
+  const calls:number[]=[];
+  let enabled=false;
+  const db={
+    cancelPicture:()=>{},
+    hasFigures:()=>true,
+    autoImages:(scope:number)=>JSON.stringify({value:scope===-2 && enabled}),
+    pictureBlocks:()=>JSON.stringify({value:[
+      {text:"Full text different from the summary"},
+      {src:"https://example.org/cover.png",host:"example.org"},
+      {text:"Another paragraph"},
+      {src:"https://example.org/next.png",host:"example.org"}
+    ]}),
+    loadPicture:(_card:number,index:number)=>{calls.push(index);return '{"value":true}';},
+    pollPicture:()=>'{"value":false}'
+  };
+  const pics=createPictures(db as unknown as Parameters<typeof createPictures>[0],async()=>undefined,async()=>false);
+  pics.prepare(5,"Feed","Summary",true,true);
+  expect(calls).toEqual([]);
+  expect(pics.active(5)).toBe(false);
+  enabled=true;
+  pics.prepare(5,"Feed","Summary",true,true);
+  expect(calls).toEqual([1]);
+  expect(pics.children(true,0,4).map(b=>b.index)).toEqual([1]);
+  pics.prepare(5,"Feed","Full text",false,true);
+  expect(calls).toEqual([1]);
+  pics.clear();
+});
+
 test("image settings discover individual articles and notes without going online",async()=>{
   const app=await open("./App.tsx",{width:1120,height:800});
   const local="https://127.0.0.1/blocked.jpg?private=1";
@@ -868,7 +943,22 @@ test("image settings discover individual articles and notes without going online
   await app.press("id:settings");
   await app.press("id:settings-images");
   await app.waitFor("缓存全部图片 (1)");
-  const primary=app.viewStyle("id:images-manual")?.backgroundColor;
+  const off=app.viewStyle("id:images-preview")?.backgroundColor;
+  expect(app.viewStyle("id:images-auto")?.backgroundColor).toBe(off);
+  await app.press("id:images-preview");
+  await app.press("id:settings-reading");
+  await app.press("id:close");
+  await app.waitFor("无法加载网络图片");
+  await app.press("id:detail");
+  await app.waitFor("加载网络图片");
+  await app.wait(400);
+  expect(app.shows("无法加载网络图片")).toBe(false);
+  await app.press("id:close");
+  await app.press("id:settings");
+  await app.press("id:settings-images");
+  await app.waitFor("缓存全部图片 (1)");
+  expect(app.viewStyle("id:images-preview")?.backgroundColor!==off).toBe(true);
+  await app.press("id:images-preview");
   await app.press("id:run-cache-0");
   await app.waitFor("已处理 1/1 · 复用 0 · 失败 1");
   expect(app.texts()).toContain("https://127.0.0.1/blocked.jpg");
@@ -886,8 +976,8 @@ test("image settings discover individual articles and notes without going online
   await app.press("id:images-auto");
   await app.press("id:settings-data");
   await app.press("id:settings-images");
-  expect(app.viewStyle("id:images-auto")?.backgroundColor).toBe(primary);
-  expect(app.viewStyle("id:images-manual")?.backgroundColor!==primary).toBe(true);
+  expect(app.viewStyle("id:images-auto")?.backgroundColor!==off).toBe(true);
+  expect(app.viewStyle("id:images-preview")?.backgroundColor).toBe(off);
   await app.press("id:close");
   await app.waitFor("id:detail");
   expect(app.shows("无法加载网络图片")).toBe(false);
@@ -896,7 +986,7 @@ test("image settings discover individual articles and notes without going online
   await app.press("id:close");
   await app.press("id:settings");
   await app.press("id:settings-images");
-  await app.press("id:images-manual");
+  await app.press("id:images-auto");
   await app.press("id:clear-images");
   await app.press("id:close");
   await app.press("id:detail");

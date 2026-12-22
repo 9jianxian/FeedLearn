@@ -1,6 +1,6 @@
 import { tr } from "./features/i18n";
 import { ImageProgress } from "./features/import/ImageProgress";
-import { List, Scroll, Text, View } from "nsh";
+import { computed,windowSize,List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./Art";
 import { Button, SelectBox, Tip, hint, row, palette } from "./Ui";
@@ -40,8 +40,15 @@ function ConfirmRemoval(p: { notes: Notes }) {
   );
 }
 
-function LibraryList(p: { notes: Notes }) {
+type Props={notes:Notes;cards:ReturnType<typeof createReader>["cards"]};
+function LibraryList(p:Props) {
   const n = p.notes;
+  const progress=computed(()=>{
+    const seen=new Map<string,number>();
+    for(const c of p.cards())if(!c.rss && c.lastRead!==null)seen.set(c.name,(seen.get(c.name)??0)+1);
+    return seen;
+  });
+  const percent=(item:Note)=>Math.min(100,Math.round(100*(progress().get(item.name)??0)/Math.max(1,item.active)));
   const filter = (key: "all" | "file" | "folder", label: string) => (
     <View testID={"note-filter-" + key} role="button" onPress={() => n.filter.set(key)}
       style={{ paddingHorizontal: 10, height: 31, justifyContent: "center", cursor: "pointer",
@@ -73,7 +80,7 @@ function LibraryList(p: { notes: Notes }) {
           {n.filtered().length ? (
             <List each={n.filtered()} style={{ flex: 1 }} estimatedItemSize={85}>
               {(item, i) => (
-                <View style={{ ...row, height: 85, gap: 11, borderTopWidth: 1, borderColor: palette().line }}>
+                <View style={{ ...row, height: 85, gap: windowSize().width<840?3:10,backgroundColor:n.checked().has(item().id)?palette().tint:palette().surface, borderTopWidth: 1, borderColor: palette().line }}>
                   <SelectBox id={"note-select-" + i()} title={item().name} checked={n.checked().has(item().id)} press={() => n.select(item().id)} />
                   <View role="button" testID={"note-open-" + i()} accessibilityLabel={tr("阅读") + " " + title(item())} onPress={() => n.read(item())}
                     hoverStyle={{ backgroundColor: palette().hover }}
@@ -81,11 +88,17 @@ function LibraryList(p: { notes: Notes }) {
                     <View style={row}>
                       <Icon name={item().root ? "folder" : "file"} color={palette().muted} size={15} />
                       <Text style={{ flex: 1, color: palette().ink, fontSize: 15, fontWeight: "600", numberOfLines: 1 }}>{title(item())}</Text>
-                      <Text style={{ ...hint(), color: palette().accent }}>{tr("阅读")} ›</Text>
+
                     </View>
                     <Text style={{ ...hint(), numberOfLines: 1 }}>{path(item())}</Text>
                     <Text style={hint()}>{item().active + tr(" 张卡片  ·  ") + item().favorites + tr(" 张收藏")}</Text>
                   </View>
+                  {windowSize().width>=950?<View tooltip={<Tip label={tr("阅读进度")}/>} style={{...row,width:134,paddingRight:12}}>
+                    <View style={{flex:1,height:6,borderRadius:3,backgroundColor:palette().border}}>
+                      <View style={{width:`${percent(item())}%`,height:6,borderRadius:3,backgroundColor:palette().fill}}/>
+                    </View>
+                    <Text style={{...hint(),width:40,textAlign:"right"}}>{percent(item())+"%"}</Text>
+                  </View>:null}
                   {/\.(pdf|md|markdown)$/i.test(item().name) ? <Button id={"note-images-"+i()} label={tr("插图管理")} press={()=>n.manage(item())} /> : null}
                   {!item().root && /\.(pdf|md|markdown)$/i.test(item().name) ? <Button id={"note-reimport-"+i()} label={tr("更新")} press={()=>n.update(item().name)} /> : null}
                   {item().archived ? <Button id={"note-archive-" + i()} label={tr("归档 ") + item().archived} press={() => n.archive(item().name)} /> : null}
@@ -151,8 +164,8 @@ function NoteImages(p:{notes:Notes}) {
   </View>;
 }
 
-export function NotesPanel(p: { notes: Notes }) {
+export function NotesPanel(p:Props) {
   return <View style={{ flex: 1 }}>
-    {p.notes.managed()?<NoteImages notes={p.notes}/>:p.notes.deleting().length ? <ConfirmRemoval notes={p.notes} /> : <LibraryList notes={p.notes} />}
+    {p.notes.managed()?<NoteImages notes={p.notes}/>:p.notes.deleting().length ? <ConfirmRemoval notes={p.notes} /> : <LibraryList notes={p.notes} cards={p.cards}/>}
   </View>;
 }

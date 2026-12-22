@@ -8,7 +8,7 @@ type Progress = {total:number;done:number;reused:number;failed:number;examples:s
 const pageSize=5;
 
 export function createImageCache(db:Notebook,inspect:()=>void) {
-  const automatic=signal(false), scanning=signal(false), error=signal("");
+  const preview=signal(false), automatic=signal(false), scanning=signal(false), error=signal("");
   const targets=signal<Target[]>([]), scope=signal<Scope>("all"), page=signal(0), query=signal("");
   const progress=signal<Progress|null>(null), active=signal("");
   const busy=signal(false);
@@ -21,8 +21,12 @@ export function createImageCache(db:Notebook,inspect:()=>void) {
   let scanTimer:number|undefined, jobTimer:number|undefined;
   let opened=false;
   function mode(value:Scope) {scope.set(value);page.set(0);query.set("");}
-  function change(value:boolean) {
-    try {automatic.set(read<boolean>(db.autoImages(value?1:0)));error.set("");}
+  function change(value:boolean,card=false) {
+    try {
+      if(card)preview.set(read<boolean>(db.autoImages(value?3:2)));
+      else automatic.set(read<boolean>(db.autoImages(value?1:0)));
+      error.set("");
+    }
     catch(e){error.set(reason(e));}
   }
   function close(){
@@ -48,6 +52,7 @@ export function createImageCache(db:Notebook,inspect:()=>void) {
     }
     try {
       automatic.set(read<boolean>(db.autoImages(-1)));
+      preview.set(read<boolean>(db.autoImages(-2)));
       read(db.scanCache());
       poll();
     } catch(e){error.set(reason(e));scanning.set(false);}
@@ -77,6 +82,6 @@ export function createImageCache(db:Notebook,inspect:()=>void) {
     const index=targets().findIndex(t=>t.kind==="all");
     if(index>=0)start(index,action);
   }
-  return {automatic,change,open,close,dispose,scanning,error,scope,mode,query,page,pages,shown,manage,available:()=>targets().length>0,
+  return {preview,automatic,change,open,close,dispose,scanning,error,scope,mode,query,page,pages,shown,manage,available:()=>targets().length>0,
     progress,active,busy,start,cancel,reset:()=>progress.set(null)};
 }

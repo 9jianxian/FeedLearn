@@ -9,13 +9,25 @@ const heading=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
 export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
   const c=p.r.imageCache, store=p.r.transfer, progress=c.progress;
   const tab=(id:Scope,label:string)=><Button id={"scope-"+id} label={label} primary={c.scope()===id} press={()=>c.mode(id)}/>;
+  const toggle=(card:boolean)=>{
+    const value=card?c.preview:c.automatic;
+    const title=()=>card?tr("卡片自动加载在线图片"):tr("全文自动加载在线图片");
+    return <View style={{...row,paddingVertical:9,borderBottomWidth:1,borderColor:palette().line}}>
+      <View style={{flex:1,gap:5}}>
+        <Text style={heading()}>{title()}</Text>
+        <Text style={hint()}>{card?tr("翻到卡片时加载预览中的图片。"):tr("打开文章时加载正文图片。")}</Text>
+      </View>
+      <View role="button" testID={card?"images-preview":"images-auto"} accessibilityLabel={title()+" · "+(value()?tr("开启"):tr("关闭"))}
+        onPress={()=>c.change(!value(),card)}
+        style={{width:44,height:25,borderRadius:13,padding:3,cursor:"pointer",alignItems:value()?"flex-end":"flex-start",backgroundColor:value()?palette().fill:palette().faint}}>
+        <View style={{width:19,height:19,borderRadius:10,backgroundColor:"#ffffff"}}/>
+      </View>
+    </View>;
+  };
   return <Scroll testID="image-settings" style={{flex:1}}>
     <View style={{gap:12,paddingVertical:3}}>
-      <Text style={heading()}>{tr("在线图片")}</Text>
-      <View style={row}>
-        <Button id="images-manual" label={tr("手动加载")} primary={!c.automatic()} press={()=>c.change(false)}/>
-        <Button id="images-auto" label={tr("打开全文时自动加载")} primary={c.automatic()} press={()=>c.change(true)}/>
-      </View>
+      {toggle(true)}
+      {toggle(false)}
       <Text style={hint()}>{tr("仅本机生效。自动加载和批量缓存会访问图片网站，对方可看到你的 IP 地址。")}</Text>
       {c.error()?<Text style={{...hint(),color:palette().danger}}>{c.error()}</Text>:null}
       <View style={{borderTopWidth:1,borderColor:palette().line,paddingTop:14,gap:10}}>

@@ -53,7 +53,11 @@ test("card controls stay inside default and minimum windows at 100-150 percent U
       assertInside(app, controls, width, height);
       const favorite = app.layout("id:favorite");
       const next = app.layout("id:next");
-      expect(favorite.y + favorite.height <= next.y).toBe(true);
+      const memo=app.layout("id:card-memo");
+      const prev=app.layout("id:prev");
+      assertInside(app,["card-memo"],width,height);
+      expect(favorite.x+favorite.width<=memo.x && memo.x+memo.width<=prev.x && prev.x+prev.width<=next.x).toBe(true);
+      expect(Math.abs(favorite.y+favorite.height/2-next.y-next.height/2)<2).toBe(true);
     }
   }
 }, 120000);

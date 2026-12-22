@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "html5ever",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-diagrams"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "mermaid-rs-renderer",
  "roxmltree",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-http"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64",
  "feedlearn-core",
@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-native"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "feedlearn-core",
  "feedlearn-diagrams",
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "feedlearn-pdf"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "feedlearn-core",
  "lopdf",
