@@ -1,3 +1,4 @@
+import { NoteText } from "../reader/NoteText";
 import { tr, nativeMessage } from "../i18n";
 import { PdfCards, PdfSummary } from "./PdfPreview";
 import { HeadingLevel } from "../../Ui";
@@ -435,13 +436,31 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
             </List>
           </View>
         )
-      ) : r.draft()?.pdf ? <PdfCards r={r} /> : (
+      ) : r.draft()?.pdf ? <PdfCards r={r} /> : r.reviewDetail() ? (
+        <View style={{flex:1,gap:10}}>
+          <View style={row}>
+            <Button id="draft-back" label={tr("返回章节")} press={r.closeReviewDetail}/>
+            <Text style={{flex:1,fontWeight:"600",color:palette().ink,numberOfLines:1}}>{r.reviewDetail()?.new.title}</Text>
+          </View>
+          <Scroll testID="draft-preview" style={{flex:1}}>
+            {/\.txt$/i.test(r.draft()?.name??"")?
+              <Text style={{...r.appearance.type(compact()),color:palette().ink}}>{r.reviewDetail()?.new.body}</Text>:
+              <NoteText openWeb={r.openWeb} selectable markdown={r.reviewDetail()?.new.body??""}
+                styles={{root:{...r.appearance.type(compact()),color:palette().ink},
+                  codeBlock:{backgroundColor:palette().control,borderRadius:8},
+                  codeBlockCode:{...r.appearance.type(compact(),true),color:palette().ink}}}/>}
+          </Scroll>
+        </View>
+      ) : (
         <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 28 : 36}>
           {(item, i) => (
-            <View style={{ height: compact() ? 28 : 36, justifyContent: "center" }}>
-              <Text style={{ color: palette().ink, fontSize: compact() ? 13 : 15, numberOfLines: 1 }}>
+            <View testID={"draft-item-"+i()} role="button" onPress={()=>r.openReviewDetail(i())}
+              accessibilityLabel={tr("预览")+" "+item()} hoverStyle={{backgroundColor:palette().control}}
+              style={{...row, height:compact()?28:36, cursor:"pointer",borderRadius:6,paddingHorizontal:6}}>
+              <Text style={{ flex:1, color: palette().ink, fontSize: compact() ? 13 : 15, numberOfLines: 1 }}>
                 {i() + 1 + ".  " + item()}
               </Text>
+              <Text style={small()}>{tr("预览 ›")}</Text>
             </View>
           )}
         </List>

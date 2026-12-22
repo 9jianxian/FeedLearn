@@ -162,12 +162,12 @@ test("reader import menu and management routes keep the full workspace visible",
   expect(app.shows("id:dialog-panel")).toBe(false);
   await app.press("id:import-folder");
   await app.waitFor("id:folder-start");
-  for(const id of ["library-notes","library-feeds","study-cards","library-archive","study-stats","library-folder","library-transfer"]){
+  for(const id of ["library-notes","library-feeds","study-cards","library-archive","study-stats","library-folder"]){
     await app.press("id:"+id);
     expect(app.shows("id:workspace")).toBe(true);
     expect(app.layout("id:workspace")!.height).toBe(660);
   }
-  await app.waitFor("导入 JSON");
+  expect(app.shows("id:library-transfer")).toBe(false);
   await app.press("id:close");
   await app.waitFor("id:import-menu");
   await app.press("id:import-menu");
@@ -849,15 +849,35 @@ test("transfer rejects damaged package without replacing the library", async () 
   await app.press("id:settings");
   await app.wait(350);
   await app.press("id:settings-data");
-  await app.waitFor("id:settings-backup");
-  await app.press("id:settings-backup");
-  await app.waitFor("导出 JSON");
-  await app.press("id:transfer-import");
-  await app.waitFor("迁移包无效、已损坏或版本不兼容，请选择 FeedLearn 导出的 JSON");
+  await app.waitFor("id:webdav");
+  expect(app.shows("导出 JSON")).toBe(false);
+  expect(app.shows("id:transfer-import")).toBe(false);
+  await app.press("id:close");
+  await app.wait(350);
+  await app.press("id:import-menu");
+  await app.press("id:import");
+  await app.waitFor("请选择文件名有效的 Markdown、TXT 或 PDF 文件");
   await app.press("id:close");
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
 });
 
+// Virtual file picking is available on the headless host only.
+test("import previews Markdown before confirming the first import",async()=>{
+  const app=await open("./App.tsx",{width:890,height:660});
+  app.onPick(()=>[{name:"sample.md",data:new TextEncoder().encode("# 文档\n## 一\n首段\n## 二\n章节正文")}]);
+  await app.press("id:import-menu");
+  await app.press("id:import");
+  await app.waitFor("id:draft-item-1");
+  await app.press("id:draft-item-1");
+  await app.waitFor("id:draft-preview");
+  await app.waitFor("章节正文");
+  await app.press("id:draft-back");
+  await app.press("id:draft-item-0");
+  await app.waitFor("首段");
+  await app.press("id:review-cancel");
+  await app.wait(350);
+  expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+});
 test("manage imports, cancel a deletion and remove a filtered batch", async () => {
   const app = await open("./App.tsx", {width: 890, height: 660});
   await app.press("id:library");
@@ -904,13 +924,12 @@ test("manage imports, cancel a deletion and remove a filtered batch", async () =
   await app.waitFor("这里还没有卡片");
 }, 30000);
 
-test("WebDAV requires confirmation and rejects insecure addresses before sending anything", async () => {
+test("WebDAV confirms HTTP and rejects embedded credentials before sending", async () => {
   const app = await open("./App.tsx", { width: 890, height: 660 });
   await app.press("id:settings");
   await app.wait(350);
   await app.press("id:settings-data");
-  await app.waitFor("id:settings-backup");
-  await app.press("id:settings-backup");
+  await app.waitFor("id:webdav");
   await app.press("id:webdav");
   await app.press("id:dav-upload");
   await app.waitFor("请先填写目录、账号和应用密码，或载入已保存的连接");
@@ -920,9 +939,18 @@ test("WebDAV requires confirmation and rejects insecure addresses before sending
   await app.press("id:dav-upload");
   await app.waitFor("上传当前知识库？");
   await app.press("id:dav-cancel");
-  await app.press("id:dav-upload");
-  await app.press("id:dav-confirm");
-  await app.waitFor("请输入已有的 HTTPS WebDAV 文件夹地址，不含账号、查询参数或片段");
+  for(const id of ["dav-test","dav-sync","dav-list"]){
+    await app.press("id:"+id);
+    await app.waitFor("使用 HTTP 连接？");
+    await app.press("id:dav-cancel");
+  }
+  await app.press("id:dav-back");
+  await app.press("id:webdav");
+  await app.type("id:dav-address","https://demo@example.invalid/dav/");
+  await app.type("id:dav-user","demo");
+  await app.type("id:dav-password","fake-only");
+  await app.press("id:dav-test");
+  await app.waitFor("请输入已有的 HTTP 或 HTTPS WebDAV 文件夹地址，不含账号、查询参数或片段");
   await app.press("id:dav-back");
   await app.press("id:webdav");
   await app.press("id:dav-save");

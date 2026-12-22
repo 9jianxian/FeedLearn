@@ -1,5 +1,5 @@
 use super::*;
-use feedlearn_core::Library;
+use feedlearn_core::{Library, archive};
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
@@ -9,7 +9,17 @@ use std::{
 
 type Files = HashMap<String, Vec<u8>>;
 
-// Only the test transport may use a loopback HTTP endpoint.
+fn fixture(bytes: &[u8]) -> tempfile::TempPath {
+    let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+fn download(client: &Client, id: &str) -> Result<Vec<u8>> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("backup.zip");
+    client.download(id, &file)?;
+    Ok(std::fs::read(file).unwrap())
+}
 fn server(
     steps: usize,
     fail: Option<(usize, u16)>,
@@ -81,7 +91,7 @@ fn server(
                                 "<d:response><d:href>/dav/{key}</d:href></d:response>"
                             ));
                         }
-                        xml.push_str("<d:response><d:href>https://elsewhere.invalid/dav/feedlearn-v1-1700000000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.meta.json</d:href></d:response></d:multistatus>");
+                        xml.push_str("<d:response><d:href>https://elsewhere.invalid/dav/feedlearn-v2-1700000000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sha256</d:href></d:response></d:multistatus>");
                         (207, xml.into_bytes())
                     }
                     _ => panic!("unexpected operation"),
@@ -101,17 +111,26 @@ fn server(
 #[test]
 fn roundtrip_lists_versions_and_validates_download_before_preview() {
     let (client, task) = server(7, None, None);
-    let mut source = Library::open(":memory:").unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let mut source = Library::open_profile(root.path(), &root.path().join("empty")).unwrap();
     source.import("资料.txt", "正文", 0).unwrap();
-    let bytes = source.export_json().unwrap();
-    let id = client.upload(&bytes).unwrap();
+    let file = root.path().join("upload.zip");
+    archive::pack(&root.path().join("library"), &file).unwrap();
+    let (id, _) = client.upload(&file).unwrap();
     assert_eq!(client.list().unwrap(), std::slice::from_ref(&id));
-    let downloaded = client.download(&id).unwrap();
-    assert_eq!(downloaded, bytes);
-    let target = Library::open(":memory:").unwrap();
+    let copy = root.path().join("copy.zip");
+    client.download(&id, &copy).unwrap();
+    assert_eq!(std::fs::read(file).unwrap(), std::fs::read(&copy).unwrap());
+    let out = tempfile::tempdir().unwrap();
+    assert_eq!(archive::unpack(&copy, out.path()).unwrap(), [1, 1]);
     assert_eq!(
-        target.preview_json(&downloaded).unwrap().preview.documents,
-        2
+        Library::open_selected(out.path())
+            .unwrap()
+            .index()
+            .unwrap()
+            .cards
+            .len(),
+        7
     );
     assert_eq!(task.join().unwrap().len(), 2);
 }
@@ -119,8 +138,8 @@ fn roundtrip_lists_versions_and_validates_download_before_preview() {
 #[test]
 fn failed_verification_never_publishes_and_previous_version_survives() {
     let (client, task) = server(7, None, Some(5));
-    let first = client.upload(b"old").unwrap();
-    assert!(client.upload(b"new").is_err());
+    let (first, _) = client.upload(&fixture(b"old")).unwrap();
+    assert!(client.upload(&fixture(b"new")).is_err());
     assert_eq!(client.list().unwrap(), [first]);
     assert_eq!(task.join().unwrap().len(), 3);
 }
@@ -129,8 +148,8 @@ fn failed_verification_never_publishes_and_previous_version_survives() {
 fn download_rejects_modified_manifest_and_payload() {
     for step in [4, 5] {
         let (client, task) = server(step + 1, None, Some(step));
-        let id = client.upload(b"backup").unwrap();
-        assert!(client.download(&id).is_err());
+        let (id, _) = client.upload(&fixture(b"backup")).unwrap();
+        assert!(download(&client, &id).is_err());
         task.join().unwrap();
     }
 }
@@ -147,7 +166,7 @@ fn refused_creation_redirect_or_failure_never_succeeds_or_leaks_response() {
         (3, 503),
     ] {
         let (client, task) = server(index + 1, Some((index, status)), None);
-        let error = client.upload(b"private").unwrap_err();
+        let error = client.upload(&fixture(b"private")).unwrap_err();
         assert!(!error.contains("private") && !error.contains("fake"));
         task.join().unwrap();
     }
@@ -156,34 +175,44 @@ fn refused_creation_redirect_or_failure_never_succeeds_or_leaks_response() {
 #[test]
 fn strict_destination_and_version_checks() {
     for bad in [
-        "http://example.org",
+        "ftp://example.org",
         "https://test@host/",
         "https://host/dav?k=1",
         "https://host/#foo",
     ] {
         assert!(Client::new(bad, "user", "fake").is_err());
     }
+    assert!(Client::new("http://example.org/", "user", "secret").is_ok());
     assert!(Client::new("https://example.org/", "bad:name", "secret").is_err());
     let client = Client::new("https://example.org/dav/文档", "test", "fake").unwrap();
     assert_eq!(
         client.folder.as_str(),
         "https://example.org/dav/%E6%96%87%E6%A1%A3/"
     );
-    assert!(client.download("../../bad").is_err());
-    assert!(client.upload(&[]).is_err());
+    assert!(download(&client, "../../bad").is_err());
+    assert!(client.upload(&fixture(&[])).is_err());
 }
 
 #[test]
 fn interruption_before_publication_preserves_the_local_and_last_published_copy() {
     let (client, task) = server(9, Some((5, 0)), None);
-    let mut db = Library::open(":memory:").unwrap();
-    let prior = db.export_json().unwrap();
-    let id = client.upload(&prior).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let mut db = Library::open_profile(root.path(), &root.path().join("empty")).unwrap();
+    let prior = root.path().join("old.zip");
+    let current = root.path().join("current.zip");
+    archive::pack(&root.path().join("library"), &prior).unwrap();
+    let (id, _) = client.upload(&prior).unwrap();
     db.import("new.txt", "local change", 0).unwrap();
-    let current = db.export_json().unwrap();
+    archive::pack(&root.path().join("library"), &current).unwrap();
+    let hash = file_hash(&current).unwrap();
     assert!(client.upload(&current).is_err());
     assert_eq!(client.list().unwrap(), std::slice::from_ref(&id));
-    assert_eq!(client.download(&id).unwrap(), prior);
-    assert_eq!(db.export_json().unwrap(), current);
+    assert_eq!(
+        download(&client, &id).unwrap(),
+        std::fs::read(prior).unwrap()
+    );
+    let after = root.path().join("after.zip");
+    archive::pack(&root.path().join("library"), &after).unwrap();
+    assert_eq!(file_hash(&after).unwrap(), hash);
     task.join().unwrap();
 }

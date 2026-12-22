@@ -182,9 +182,9 @@ test("settings fit minimum windows with large fonts and display scaling", async 
     await app.wait(350);
     assertInside(app, ["settings-general", "theme-light", "theme-dark", "theme-system", "general-options"], 890, 660);
     await app.press("id:settings-data");
-    assertInside(app, ["settings-backup"], 890, 660);
+    assertInside(app, ["webdav","backup-images","snapshot"], 890, 660);
     await app.press("id:settings-reading");
-    assertInside(app, ["dialog-panel", "close", "settings-reading", "settings-mix", "settings-refresh", "settings-data", "reading-options"], 890, 660);
+    assertInside(app, ["dialog-panel", "close", "settings-reading", "settings-mix", "settings-data", "reading-options"], 890, 660);
     await app.press("id:settings-mix");
     assertInside(app, ["quota-more", "quota-less", "quota-default", "quota-save"], 890, 660);
     await app.press("id:close");

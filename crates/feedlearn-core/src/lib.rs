@@ -4,12 +4,14 @@ mod library;
 mod parse;
 pub use library::discovery::{Recommendation, SearchHits, SearchPage};
 pub use library::folder::{FileChange, FolderChoice, FolderDraft, FolderItem, FolderScan};
+#[cfg(feature = "legacy-transfer-tests")]
+pub use library::transfer;
 pub use library::{
     Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
     IndexShelf, Library, NoteInfo, OldCardView, PendingArchive, Preview, ReviewCounts,
     ReviewDetail, ReviewItem, SectionView, Shelf,
 };
-pub use library::{feeds, learning, media, pdf, pictures, study, transfer};
+pub use library::{archive, feeds, learning, media, pdf, pictures, study};
 pub use parse::{DocumentFormat, MAX_TEXT_BYTES, ParsedDocument, Section, parse, parse_document};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -28,8 +30,14 @@ pub enum Error {
     Quota,
     #[error("自动刷新仅支持关闭或 15、30、60、180 分钟")]
     Interval,
+    #[error("完整备份无效、已损坏或版本不匹配")]
+    Archive,
+    #[error("完整备份超过 8 GiB 或 10 万个文件")]
+    ArchiveSize,
+    #[cfg(feature = "legacy-transfer-tests")]
     #[error("迁移包无效、已损坏或版本不兼容，请选择 FeedLearn 导出的 JSON")]
     Transfer,
+    #[cfg(feature = "legacy-transfer-tests")]
     #[error("迁移包超过 64 MiB，请使用 SQLite 快照")]
     TransferSize,
     #[error("请使用不含账号密码的 HTTPS 订阅地址")]

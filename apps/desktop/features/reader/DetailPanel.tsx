@@ -77,9 +77,9 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             {showJoined() && pdfText().startsWith(r.body()) ? <PdfText r={r} compact={compact} block="continued" text={() => pdfText().slice(r.body().length)} /> : null}
           </View>
         ) :
-        r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
+        !r.current()?.rss && /\.txt$/i.test(r.current()?.name ?? "") ? (
           <PlainText study={r.study} block="plain" text={r.body()} style={{...r.appearance.type(compact()), color: palette().ink}}/>
-        ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
+        ) : !r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
           <PdfText r={r} compact={compact} text={pdfText} />
         ) : (
           <MarkdownBody r={r} compact={compact} />

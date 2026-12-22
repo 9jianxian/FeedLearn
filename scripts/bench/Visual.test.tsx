@@ -260,7 +260,11 @@ test("visual stress screenshots", async () => {
   expect(app.shows("id:detail-page")).toBe(true);
   expect(app.shows("id:dialog-panel")).toBe(false);
   expect(app.shows("id:reading-card")).toBe(false);
-  expect(app.texts().some(t => t.includes("缓存正文第一段。") && t.includes("断网后仍可继续阅读。"))).toBe(true);
+  const paragraphs = app.texts();
+  const firstParagraph = paragraphs.indexOf("缓存正文第一段。");
+  expect(firstParagraph >= 0).toBe(true);
+  expect(paragraphs[firstParagraph + 1]).toBe("断网后仍可继续阅读。");
+  expect(paragraphs).toContain("加载网络图片");
   expect(app.shows("id:open-article")).toBe(true);
   await app.screenshot(shots + "windows-article.png");
   await app.press("id:close");
@@ -283,9 +287,8 @@ test("visual stress screenshots", async () => {
   await app.press("id:settings");
   await app.wait(350);
   await app.press("id:settings-data");
-  await app.waitFor("id:settings-backup");
-  await app.press("id:settings-backup");
-  await app.waitFor("导入 JSON");
+  await app.waitFor("id:webdav");
+  expect(app.shows("导入 JSON")).toBe(false);
   await app.screenshot(shots + "windows-transfer.png");
   await app.press("id:webdav");
   await app.waitFor("上传新备份");

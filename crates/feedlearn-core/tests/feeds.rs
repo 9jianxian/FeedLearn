@@ -382,3 +382,50 @@ fn unsubscribe_is_atomic_and_an_old_download_cannot_repopulate_a_readded_url() {
         Err(Error::Stale)
     ));
 }
+#[test]
+fn description_only_keeps_full_structured_article_and_image_positions() {
+    let xml = format!(
+        r#"<rss><channel><title>Test</title><item><guid>id</guid><description><![CDATA[<h2>章节</h2>
+    <p><strong>示例</strong> <a href="/path">访问</a></p><img src="/photo"/>
+    <ul><li>列表</li></ul><table><tr><th>标题</th></tr><tr><td>值</td></tr></table>
+    <p>前<a href="/click"><img src="/linked"/></a>中文</p><p>{}结尾</p><script>hidden</script><a href="javascript:void(0)">标签</a>]]></description></item></channel></rss>"#,
+        "中".repeat(2000)
+    );
+    let item = parse_feed(xml.as_bytes(), BASE).unwrap().items.remove(0);
+    let body = item.content.unwrap();
+    assert!(body.starts_with("## 章节") && body.contains("**示例**"));
+    assert!(body.contains("[访问](https://example.org/path)") && body.contains("- 列表"));
+    assert!(body.contains("|标题|\n|---|\n|值|") && body.contains("结尾"));
+    assert!(!body.contains("hidden") && !body.contains("javascript:"));
+    assert!(body[..item.figures[0].anchor].ends_with("/path)"));
+    assert!(body[item.figures[1].anchor..].starts_with("中文"));
+    assert!(item.summary.chars().count() <= 1500 && !item.summary.contains("**"));
+    if let Some(path) = std::env::var_os("FEEDLEARN_RSS_FIXTURE") {
+        let data = std::fs::read(path).unwrap();
+        let feed = parse_feed(&data, BASE).unwrap();
+        let mut db = Library::open(":memory:").unwrap();
+        db.subscribe(BASE).unwrap();
+        let req = db.refresh_requests(None).unwrap().pop().unwrap();
+        db.apply_refresh(&req, fresh(std::str::from_utf8(&data).unwrap()))
+            .unwrap();
+        for id in db.stream_ids(false).unwrap() {
+            db.media_blocks(id).unwrap();
+        }
+        eprintln!(
+            "rss fixture articles={}, figures={}",
+            feed.items.len(),
+            feed.items
+                .iter()
+                .map(|item| item.figures.len())
+                .sum::<usize>()
+        );
+        assert!(
+            feed.items.iter().any(|it| it
+                .content
+                .as_ref()
+                .is_some_and(|text| text.contains("## ")
+                    && text.chars().count() > 1500
+                    && text.contains("**")))
+        );
+    }
+}

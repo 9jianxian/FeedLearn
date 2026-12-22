@@ -66,6 +66,5 @@ export function libraryEntries(r:Reader,study=false):Entry[]{
     source("archive",tr("归档卡片"),"archive",()=>r.openArchives()),
     tab("cards",tr("卡片管理"),"stream"),tab("labels",tr("标签与收藏夹"),"bookmark"),
     tab("marks",tr("高亮与批注"),"edit"),tab("stats",tr("阅读统计"),"chart"),
-    source("transfer",tr("备份与迁移"),"backup",r.transfer.open)
   ];
 }

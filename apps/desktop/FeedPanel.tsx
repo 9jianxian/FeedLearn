@@ -63,7 +63,7 @@ function FeedRulesPanel(p: { feeds: Feeds }) {
   );
 }
 
-export function SchedulePanel(p: { feeds: Feeds; settings?: boolean }) {
+function SchedulePanel(p: { feeds: Feeds }) {
   const f = p.feeds;
   const option = (minutes: number, label: string) => (
     <Button id={"auto-" + minutes} label={label} primary={f.interval() === minutes} disabled={f.refreshing()} press={() => f.changeInterval(minutes)} />
@@ -82,9 +82,7 @@ export function SchedulePanel(p: { feeds: Feeds; settings?: boolean }) {
           <Text style={hint()}>{tr("仅访问订阅文件，不加载文章网页和图片。退出应用后停止检查。")}</Text>
         </View>
       </Scroll>
-      {p.settings ? (
-        <Text style={hint()}>{f.status() || (f.interval() ? tr("自动刷新 · ") + f.interval() + tr(" 分钟") : tr("自动刷新 · 关"))}</Text>
-      ) : <Button id="auto-back" label={tr("返回订阅")} press={() => f.scheduleOpen.set(false)} />}
+      <Button id="auto-back" label={tr("返回订阅")} press={() => f.scheduleOpen.set(false)} />
     </View>
   );
 }

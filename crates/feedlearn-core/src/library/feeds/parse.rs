@@ -93,9 +93,15 @@ pub fn valid_link(link: String) -> Option<String> {
     web_url(&link).map(Into::into)
 }
 
-// Only text is ever rendered. Keep paragraph and code boundaries in article detail.
+// Plain text drives title, excerpt and field selection. For the chosen body only,
+// emit a small Markdown subset. Never forward raw tags or embedded resources.
 #[derive(Default)]
 struct TextOnly {
+    origin: Option<Url>,
+    href: Option<(String, usize)>,
+    lists: Vec<usize>,
+    quote: bool,
+    header: usize,
     pictures: Vec<(usize, String, String)>,
     text: String,
     blocked: Option<String>,
@@ -126,6 +132,110 @@ impl TextOnly {
     }
 }
 
+impl TextOnly {
+    fn prefix(&mut self, marker: &str, lines: usize) {
+        self.breaks = self.breaks.max(lines);
+        self.push(marker);
+    }
+    fn markup(&mut self, tag: &str, open: bool, href: Option<&str>) {
+        if self.pre && tag != "pre" {
+            return;
+        }
+        match tag {
+            "pre" => {
+                self.pre = open;
+                if open {
+                    self.prefix("```", 2);
+                    self.breaks = 1;
+                } else {
+                    self.prefix("```", 1);
+                    self.breaks = 2;
+                }
+            }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if open => {
+                self.prefix(&"#".repeat((tag.as_bytes()[1] - b'0') as usize), 2);
+                self.space = true;
+            }
+            "ul" | "ol" => {
+                if open {
+                    self.lists.push(usize::from(tag == "ol"));
+                } else {
+                    self.lists.pop();
+                }
+                self.breaks = 2;
+            }
+            "li" if open => {
+                let mark = match self.lists.last_mut() {
+                    Some(n) if *n > 0 => {
+                        *n += 1;
+                        format!("{}.", *n - 1)
+                    }
+                    _ => "-".to_string(),
+                };
+                self.prefix(&mark, 1);
+                self.space = true;
+            }
+            "p" if open && self.quote => {
+                self.prefix(">", 2);
+                self.space = true;
+            }
+            "blockquote" => {
+                self.quote = open;
+                self.breaks = 2;
+            }
+            "strong" | "b" => self.push("**"),
+            "em" | "i" => self.push("*"),
+            "del" | "s" => self.push("~~"),
+            "code" => self.push("`"),
+            "a" if open => {
+                let target = href
+                    .filter(|v| !v.is_empty() && !v.starts_with('#') && v.len() <= 4096)
+                    .and_then(|v| self.origin.as_ref()?.join(v).ok())
+                    .and_then(|url| valid_link(url.into()));
+                self.href = target.map(|url| {
+                    self.push("[");
+                    (url, self.text.len() - 1)
+                });
+            }
+            "a" => {
+                if let Some((url, start)) = self.href.take() {
+                    if self.text.len() == start + 1 {
+                        self.text.pop();
+                    } else {
+                        self.push(&format!(
+                            "]({})",
+                            url.replace('(', "%28").replace(')', "%29")
+                        ));
+                    }
+                }
+            }
+            "tr" if open => {
+                self.prefix("|", 1);
+                self.header = 0;
+            }
+            "th" | "td" if !open => {
+                self.push("|");
+                if tag == "th" {
+                    self.header += 1;
+                }
+            }
+            "tr" if self.header > 0 => {
+                self.prefix(&format!("|{}", "---|".repeat(self.header)), 1);
+                self.header = 0;
+                self.breaks = 1;
+            }
+            "hr" if open => {
+                self.prefix("---", 2);
+                self.breaks = 2;
+            }
+            "p" | "div" | "article" | "section" | "table" | "h1" | "h2" | "h3" | "h4" | "h5"
+            | "h6" => self.breaks = 2,
+            "br" | "li" | "tr" => self.breaks = self.breaks.max(1),
+            _ => {}
+        }
+    }
+}
+
 impl TokenSink for TextOnly {
     type Handle = ();
     fn process_token(&mut self, token: Token, _: u64) -> TokenSinkResult<()> {
@@ -145,6 +255,15 @@ impl TokenSink for TextOnly {
                         self.blocked = Some(tag.to_owned());
                     }
                 } else {
+                    if self.origin.is_some() && tag != "img" {
+                        let href = t
+                            .attrs
+                            .iter()
+                            .find(|a| a.name.local.as_ref() == "href")
+                            .map(|a| a.value.trim());
+                        self.markup(tag, t.kind == StartTag, href);
+                        return TokenSinkResult::Continue;
+                    }
                     match tag {
                         "img" if !self.pre && t.kind == StartTag && self.pictures.len() < 64 => {
                             let attr = |name: &str| {
@@ -161,8 +280,14 @@ impl TokenSink for TextOnly {
                                 src
                             };
                             if !src.is_empty() && src.len() <= 4096 {
+                                // Keep an image outside its surrounding Markdown link.
+                                // An image-only link loses its temporary '[' on the closing tag.
+                                let at = self
+                                    .href
+                                    .as_ref()
+                                    .map_or(self.text.len(), |(_, start)| *start);
                                 self.pictures.push((
-                                    self.text.len(),
+                                    at,
                                     src.to_owned(),
                                     attr("alt").chars().take(256).collect(),
                                 ));
@@ -190,9 +315,18 @@ fn html_text(s: &str) -> String {
     html_parts(s).text
 }
 fn html_parts(s: &str) -> TextOnly {
+    tokenize(s, None)
+}
+fn tokenize(s: &str, origin: Option<Url>) -> TextOnly {
     let mut input = BufferQueue::default();
     input.push_back(s.into());
-    let mut tokenizer = Tokenizer::new(TextOnly::default(), Default::default());
+    let mut tokenizer = Tokenizer::new(
+        TextOnly {
+            origin,
+            ..Default::default()
+        },
+        Default::default(),
+    );
     let _ = tokenizer.feed(&mut input);
     tokenizer.end();
     tokenizer.sink
@@ -427,9 +561,11 @@ pub fn parse_with_rules(bytes: &[u8], base: &str, rules: &ParseRules) -> Result<
                     .collect::<String>()
             })
             .unwrap_or_default();
-        let mut summary = custom(&rules.summary)
+        let description = custom(&rules.summary)
             .or_else(|| child(n, if atom { "summary" } else { "description" }).and_then(extract))
-            .or_else(|| child(n, if atom { "description" } else { "summary" }).and_then(extract))
+            .or_else(|| child(n, if atom { "description" } else { "summary" }).and_then(extract));
+        let mut summary = description
+            .as_ref()
             .map(|v| {
                 v.split_whitespace()
                     .collect::<Vec<_>>()
@@ -467,6 +603,8 @@ pub fn parse_with_rules(bytes: &[u8], base: &str, rules: &ParseRules) -> Result<
             .as_deref()
             .and_then(web_url)
             .unwrap_or_else(|| base.clone());
+        let content = content.or(description);
+        let mut rich = None;
         let detail = content.as_ref().unwrap_or(&summary);
         let mut seen_images = HashSet::new();
         for node in [
@@ -513,6 +651,13 @@ pub fn parse_with_rules(bytes: &[u8], base: &str, rules: &ParseRules) -> Result<
             {
                 continue;
             }
+            let parts = if is_detail && rich.is_none() {
+                let body = tokenize(&raw, Some(origin.clone()));
+                rich = Some(body.text.trim().to_owned());
+                body
+            } else {
+                parts
+            };
             for (at, src, alt) in parts.pictures {
                 let Some(url) = origin
                     .join(&src)
@@ -526,7 +671,7 @@ pub fn parse_with_rules(bytes: &[u8], base: &str, rules: &ParseRules) -> Result<
                 }
                 let anchor = if is_detail {
                     at.saturating_sub(parts.text.len() - parts.text.trim_start().len())
-                        .min(detail.len())
+                        .min(parts.text.trim().len())
                 } else {
                     0
                 };
@@ -565,7 +710,7 @@ pub fn parse_with_rules(bytes: &[u8], base: &str, rules: &ParseRules) -> Result<
             identity,
             title,
             summary,
-            content,
+            content: rich.or(content),
             link,
             published,
         });

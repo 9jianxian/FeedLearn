@@ -341,3 +341,28 @@ fn folder_only_image_change_retains_card() {
         assert_eq!(db.copied(card.id, "image.png").unwrap(), Some(digest(data)));
     }
 }
+
+#[test]
+fn webdav_archive_carries_saved_images_and_rejects_broken_local_assets() {
+    use feedlearn_core::archive::{pack, unpack};
+    let root = tempdir().unwrap();
+    let mut db = Library::open_profile(root.path(), &root.path().join("legacy")).unwrap();
+    let card = db
+        .import("note.md", "# Test\n![diagram](diagram.png)", 0)
+        .unwrap();
+    let state = db.note_images(db.notes().unwrap()[0].id).unwrap();
+    let hash = db.store().unwrap().save(b"example").unwrap();
+    db.switch_note_images(&state, true, &[("diagram.png".into(), hash.clone())].into())
+        .unwrap();
+    let library = root.path().join("library");
+    let zip = root.path().join("backup.zip");
+    pack(&library, &zip).unwrap();
+    let dest = tempdir().unwrap();
+    unpack(&zip, dest.path()).unwrap();
+    let restored = Library::open_selected(dest.path()).unwrap();
+    assert_eq!(restored.copied(card, "diagram.png").unwrap().unwrap(), hash);
+    assert_eq!(restored.store().unwrap().read(&hash).unwrap(), b"example");
+    fs::write(library.join("assets").join(&hash), b"corrupt").unwrap();
+    assert!(pack(&library, &root.path().join("bad.zip")).is_err());
+    assert_eq!(restored.store().unwrap().read(&hash).unwrap(), b"example");
+}

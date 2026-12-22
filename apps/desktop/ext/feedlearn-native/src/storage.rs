@@ -316,7 +316,7 @@ impl Recovery {
         self.select(path)
     }
 
-    fn select(&mut self, mut root: PathBuf) -> Result<Value, String> {
+    pub(super) fn select(&mut self, mut root: PathBuf) -> Result<Value, String> {
         if root.file_name().is_some_and(|s| s == "library") && root.join("feedlearn.db").is_file() {
             root.pop();
         }

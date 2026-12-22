@@ -153,10 +153,10 @@ export function createReader(directory = process.dataDir ?? "") {
   const message = signal("");
   const sequential = signal(false);
   const appearance = createAppearance(prefs);
-  const settingsPage = signal<"general" | "reading" | "mix" | "refresh" | "images" | "data" | "keys">("general");
+  const settingsPage = signal<"general" | "reading" | "mix" | "images" | "data" | "keys">("general");
   const quota = signal(3);
   const overlay = signal<
-    "notes" | "transfer" | "feeds" | "folder" | "pdf" | "pdfOptions" | "settings" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
+    "notes" | "feeds" | "folder" | "pdf" | "pdfOptions" | "settings" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
   >("");
   const notes = createNotes(db, {
     originalFor: name => original.supply(name),
@@ -441,9 +441,8 @@ export function createReader(directory = process.dataDir ?? "") {
   function openSettings(page: ReturnType<typeof settingsPage> = "general") {
     if (overlay() && (overlay() !== "settings" || settingsPage() === page)) return;
     guard(() => {
-      if (settingsPage() === "data") storage.reset();
+      if (settingsPage() === "data") { storage.reset(); transfer.clear(); }
       if (page === "mix") quota.set(read<number>(db.articleQuota()));
-      if (page === "refresh" && !refreshing()) refreshStatus.set("");
       notice.set("");
       if (settingsPage() === "images") imageCache.close();
       if (page === "images") imageCache.open();
@@ -1267,42 +1266,9 @@ export function createReader(directory = process.dataDir ?? "") {
       flash(tr("已恢复“{0}”到“{1}”", card.title, card.name));
     });
   }
-  function restored(path: string) {
-    resetFolder();study.resetSession();notes.resetFilters();
-    archiveScroll.reset();archiveSource.set("");archiveQuery.set("");
-    feeds.scroll.reset();folder.scroll.reset();
-    position.reset();
-    watch.invalidate();
-    sequential.set(false);
-    original.forget();
-    interval.set(0);
-    schedule();
-    const shelf = readIndex();
-    batch(() => {
-      resetCards(shelf.cards);
-      mode.set("feed");
-      source.set("");
-      session.set(new Map());
-      shuffled.set(null);
-      selected.set(shelf.current);
-      archiveCount.set(read<number>(db.archiveCount()));
-      roots.set([]);
-      folderPath.set("");
-      subscriptions.set([]);
-      refreshStatus.set("");
-      address.set("");
-      notice.set("");
-    });
-    const c = current();
-    if (c) ensureSummary(c);
-    notify(tr("恢复完成，自动刷新已关闭。原知识库快照已保存至\n\n") + path);
-  }
   const storage = createStorage(db);
   if(failure)storage.discover();
-  const transfer = createTransfer(db, {
-    open: () => { if (!overlay()) overlay.set("transfer"); },
-    active: () => overlay() === "transfer", refreshing, notify, flash, guard, restored,
-  });
+  const transfer = createTransfer(db, {refreshing, flash, notify, guard});
   const imageCache = createImageCache(db, transfer.inspect);
   function shuffle() {
     if (sequential()) return choose("file", source(), null, true);

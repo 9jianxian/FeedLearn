@@ -1,9 +1,9 @@
 import type { Tasks } from "../Tasks";
 import { Workspace } from "../Workspace";
 import { tr } from "../i18n";
-import { batch, Scroll, Text, View, colorScheme } from "nsh";
+import { Scroll, Text, View, colorScheme } from "nsh";
 import { Application } from "nsh/desktop";
-import { SchedulePanel } from "../../FeedPanel";
+import { BackupActions, DavPanel } from "../backup/TransferPanel";
 import { Button, hint, palette, row } from "../../Ui";
 import { type Glyph } from "../../Art";
 import { GeneralOptions } from "./GeneralOptions";
@@ -22,7 +22,6 @@ const pages = (): { id: SettingsPage; label: string; icon: Glyph }[] => [
   { id: "reading", label: tr("阅读排版"), icon: "book" },
   { id: "keys", label: tr("快捷键"), icon: "keys" },
   { id: "mix", label: tr("混合阅读"), icon: "shuffle" },
-  { id: "refresh", label: tr("自动刷新"), icon: "rss" },
   { id: "images", label: tr("图片与缓存"), icon: "photos" },
   { id: "data", label: tr("数据管理"), icon: "backup" },
 ];
@@ -93,6 +92,7 @@ function LibraryOptions(p: { r: Reader }) {
           <Button id="change-storage" label={storage.busy() ? tr("正在处理…") : tr("更改位置")} disabled={blocked()} press={storage.choose} />
         </View>
         <Text style={{ ...hint(), userSelect: "text" }}>{r.transfer.directory || tr("临时知识库")}</Text>
+        <BackupActions transfer={r.transfer} disabled={blocked()} />
         <NearbyLibraries storage={storage} disabled={blocked()}/>
         {r.imageCache.busy()?<Text style={hint()}>{tr("请先完成或取消图片缓存任务")}</Text>:null}
         <View style={{ height: 1, backgroundColor: palette().line }} />
@@ -122,18 +122,15 @@ export function SettingsPanel(p: { r: Reader; device: DeviceSettings; tasks:Task
   const r = p.r;
   return (
     <Workspace tasks={p.tasks} group={tr("设置")} title={pages().find(page=>page.id===r.settingsPage())?.label??""}
-      entries={[...pages().map(page=>({id:"settings-"+page.id,title:page.label,icon:page.icon,
-        active:r.settingsPage()===page.id,go:()=>r.openSettings(page.id)})),
-        {id:"settings-backup",title:tr("备份与迁移"),icon:"backup",active:false,
-          go:()=>batch(()=>{r.close();r.transfer.open();})}]} back={r.close}>
+      entries={pages().map(page=>({id:"settings-"+page.id,title:page.label,icon:page.icon,
+        active:r.settingsPage()===page.id,go:()=>r.openSettings(page.id)}))} back={r.close}>
       <View style={{flex:1}}>
         {r.settingsPage() === "general" ? <GeneralOptions device={p.device} /> : null}
         {r.settingsPage() === "reading" ? <ReadingOptions r={r} /> : null}
         {r.settingsPage() === "keys" ? <Scroll style={{flex:1}}><KeyOptions controls={r.controls}/></Scroll> : null}
         {r.settingsPage() === "mix" ? <Scroll style={{ flex: 1 }}><QuotaPanel r={r} /></Scroll> : null}
-        {r.settingsPage() === "refresh" ? <SchedulePanel feeds={r.feeds} settings /> : null}
         {r.settingsPage() === "images" ? <ImageSettings r={r} /> : null}
-        {r.settingsPage() === "data" ? <LibraryOptions r={r} /> : null}
+        {r.settingsPage() === "data" ? r.transfer.dav.visible() ? <DavPanel transfer={r.transfer}/> : <LibraryOptions r={r} /> : null}
       </View>
     </Workspace>
   );

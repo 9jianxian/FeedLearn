@@ -24,7 +24,6 @@ import { ArchiveDetail } from "./features/notes/ArchiveDetail";
 import { DetailPanel } from "./features/reader/DetailPanel";
 import { createOutline, SourceTree } from "./features/notes/SourceTree";
 import { ReadingCard } from "./features/reader/ReadingCard";
-import { TransferPanel } from "./features/backup/TransferPanel";
 import { FeedPanel } from "./FeedPanel";
 import { FolderPanel } from "./FolderPanel";
 import { cleanup, computed, effect, fontScale, Image, keymap, mount, Scroll, Text, View, windowSize } from "nsh";
@@ -100,7 +99,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const compact = computed(
     () => windowSize().width < 845 || windowSize().height < 600 || fontScale() > 1.05,
   );
-  const libraryPage=()=>r.study.opened()||["notes","folder","feeds","archive","transfer"].includes(r.overlay());
+  const libraryPage=()=>r.study.opened()||["notes","folder","feeds","archive"].includes(r.overlay());
   const framed=()=>libraryPage()||r.overlay()==="settings";
   const {workspace,dialogPadding,dialogMax,dialogHeight,dialogTitle}=dialogLayout(r,compact);
   const heading = computed(() =>
@@ -447,7 +446,6 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           {libraryPage()?<Workspace group={tr("知识库")} title={dialogTitle()} study={r.study.opened()} tasks={tasks} entries={libraryEntries(r,r.study.opened())} back={dismiss}>
             <View style={{flex:1,gap:8}}>
               {r.study.opened()?<StudyPanel r={r}/>:null}
-              {r.overlay()==="transfer"?<TransferPanel transfer={r.transfer}/>:null}
               {r.overlay()==="notes"?<NotesPanel notes={r.notes} cards={r.cards}/>:null}
               {r.overlay()==="feeds"?<FeedPanel feeds={r.feeds}/>:null}
               {r.overlay()==="folder"?<FolderPanel folder={r.folder}/>:null}

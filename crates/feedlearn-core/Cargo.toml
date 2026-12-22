@@ -17,3 +17,11 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 url = "2.5"
 percent-encoding = "2"
 tempfile = "3"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
+flate2 = "1"
+
+[features]
+legacy-transfer-tests = []
+
+[dev-dependencies]
+feedlearn-core = { path = ".", features = ["legacy-transfer-tests"] }

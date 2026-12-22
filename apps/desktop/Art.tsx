@@ -34,7 +34,7 @@ const shapes = {
   hide: "M3 3l18 18M10 5Q17 4 22 12L19 16M5 8L2 12Q8 22 16 18 M10 10a3 3 0 0 0 4 4",
   history: "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2",
   file: "M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4",
-  import: "M12 15V3M7 8l5-5 5 5M4 14v5q0 1 1 1h14q1 0 1-1v-5",
+  import: "M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3zM7.5 12h9M12 7.5v9",
   up: "M5 15l7-7 7 7",
   right: "M9 5l7 7-7 7",
   down: "M5 9l7 7 7-7",

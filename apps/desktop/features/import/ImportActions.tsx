@@ -17,10 +17,7 @@ export function ImportActions(p:{open:boolean;change:(value:boolean)=>void;file:
     trigger={<View testID="import-menu" role="button" accessibilityLabel={tr("导入笔记")} tooltip={<Tip label={tr("导入笔记")}/>}
       style={{...box,height:48,gap:4,borderRadius:7,backgroundColor:p.open?palette().tint:palette().side}}
       hoverStyle={{backgroundColor:palette().hover}}>
-      <View style={{...row,gap:2}}>
-        <Icon name="import" color={palette().muted} size={17}/>
-        <Icon name={p.open?"down":"up"} color={palette().muted} size={11}/>
-      </View>
+      <Icon name="import" color={palette().muted} size={17}/>
       <Text style={{color:palette().body,fontSize:12}}>{tr("导入")}</Text>
     </View>}>
     <View testID="import-options" style={{width:220,padding:6}}>

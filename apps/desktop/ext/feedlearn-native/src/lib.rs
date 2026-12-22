@@ -46,7 +46,7 @@ pub struct Notebook {
     diagram: Option<std::thread::JoinHandle<Option<feedlearn_diagrams::Diagram>>>,
     search: Option<search::Search>,
     refresh: Option<refresh::Refresh>,
-    import_plan: Option<feedlearn_core::transfer::ImportPlan>,
+    download: Option<tempfile::TempDir>,
     dav: Option<dav::Job>,
 }
 
@@ -150,7 +150,7 @@ impl Notebook {
             diagram: None,
             search: None,
             refresh: None,
-            import_plan: None,
+            download: None,
             dav: None,
         }
     }
@@ -386,12 +386,19 @@ impl Notebook {
                 return Err("刷新任务正在运行".into());
             }
             let db = self.db.as_ref().map_err(Clone::clone)?;
-            let jobs = if id == -1 {
+            let mut jobs = if id == -1 {
                 db.due_requests()
             } else {
                 db.refresh_requests((id != 0).then_some(id.into()))
             }
             .map_err(|e| e.to_string())?;
+            // Explicitly refreshing one source also reparses unchanged HTML after upgrades.
+            if id > 0 {
+                for job in &mut jobs {
+                    job.etag = None;
+                    job.modified = None;
+                }
+            }
             if jobs.is_empty() && id == -1 {
                 return Ok(false);
             }
@@ -1284,26 +1291,39 @@ impl Notebook {
 
     /// Manage one explicitly saved connection. No saved password crosses into JS.
     pub fn dav_account(&self, action: String, connection: String) -> String {
-        reply(dav::account(&action, &connection))
+        reply(dav::account(
+            &self.directory,
+            &action,
+            &zeroize::Zeroizing::new(connection),
+        ))
     }
 
-    /// Export on this connection before handing just the bytes to the network thread.
+    /// Build and verify the complete archive in a worker, including committed WAL changes.
     pub fn start_dav(&mut self, action: String, connection: String, version: String) -> String {
+        let connection = zeroize::Zeroizing::new(connection);
         reply((|| {
-            if self.dav.is_some() || self.refresh.is_some() || self.import_plan.is_some() {
+            if self.dav.is_some() || self.refresh.is_some() || self.download.is_some() {
                 return Err("请等待当前操作结束".into());
             }
-            let db = self.db.as_mut().map_err(|e| e.clone())?;
-            self.dav = Some(dav::start(db, &action, &connection, version)?);
+            self.db.as_ref().map_err(Clone::clone)?;
+            self.dav = Some(dav::start(
+                self.directory.clone(),
+                action,
+                &connection,
+                version,
+            )?);
             Ok(())
         })())
     }
-
-    /// Only a verified download may enter the normal JSON preview and restore flow.
+    /// Return completed WebDAV work, retaining a verified download for user confirmation.
     pub fn poll_dav(&mut self) -> String {
         reply((|| {
-            let job = self.dav.as_ref().ok_or("没有待处理的 WebDAV 操作")?;
-            if !job.is_finished() {
+            if !self
+                .dav
+                .as_ref()
+                .ok_or("没有待处理的 WebDAV 操作")?
+                .is_finished()
+            {
                 return Ok(serde_json::Value::Null);
             }
             match self
@@ -1313,86 +1333,44 @@ impl Notebook {
                 .join()
                 .map_err(|_| "WebDAV 操作意外结束")??
             {
-                dav::Completed::Versions(ids) => Ok(json!({"ids":ids})),
-                dav::Completed::Uploaded(id) => Ok(json!({"uploaded":id})),
-                dav::Completed::Downloaded(bytes) => {
-                    let db = self.db.as_ref().map_err(Clone::clone)?;
-                    let plan = db.preview_json(&bytes).map_err(|e| e.to_string())?;
-                    let result = json!({"preview":plan.preview});
-                    self.import_plan = Some(plan);
-                    Ok(result)
+                dav::Completed::Message(value) => Ok(value),
+                dav::Completed::Preview(dir, counts) => {
+                    self.download = Some(dir);
+                    Ok(json!({"preview":counts}))
                 }
             }
         })())
     }
-
-    /// Save a verified preview in a fresh directory without replacing the active database.
-    pub fn save_import_copy(&self) -> String {
-        reply((|| {
-            let plan = self.import_plan.as_ref().ok_or("请重新选择备份")?;
-            if self.directory.as_os_str().is_empty() {
-                return Err("当前环境没有本机目录".into());
-            }
-            plan.save_copy(&self.directory)
-                .map(|p| p.display().to_string())
-                .map_err(|e| e.to_string())
-        })())
+    /// Drop only the private download staging area.
+    pub fn discard_download(&mut self) {
+        self.download = None;
     }
-
-    /// Write a portable JSON archive to a new file in the data directory.
-    pub fn export_json(&mut self) -> String {
+    /// Preserve the active library. Publish only a prevalidated, new directory.
+    pub fn accept_download(&mut self, activate: bool) -> String {
         reply((|| -> Result<String, String> {
-            let path = self.output("json")?;
-            self.db
-                .as_mut()
-                .map_err(|e| e.clone())?
-                .export_file(&path)
-                .map_err(|e| e.to_string())?;
-            Ok(path.display().to_string())
-        })())
-    }
-
-    /// Validate in an isolated database and retain it until confirmation.
-    pub fn preview_json(&mut self, json: String) -> String {
-        self.import_plan = None;
-        let plan = self
-            .db
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|db| db.preview_json(json.as_bytes()).map_err(|e| e.to_string()));
-        match plan {
-            Ok(plan) => {
-                let result = reply(Ok(&plan.preview));
-                self.import_plan = Some(plan);
-                result
+            if self.dav.is_some() || self.refresh.is_some() {
+                return Err("请等待当前操作结束".into());
             }
-            Err(e) => reply::<()>(Err(e)),
-        }
-    }
-
-    /// Drop a staged migration without changing the open library.
-    pub fn discard_json(&mut self) {
-        self.import_plan = None;
-    }
-
-    /// Back up the open library before installing the previewed database.
-    pub fn restore_json(&mut self) -> String {
-        self.cancel_cache();
-        reply((|| -> Result<String, String> {
-            if self.refresh.is_some() {
-                return Err("请先停止刷新".into());
+            let dir = self.download.as_ref().ok_or("请重新下载")?;
+            let name = self.output("restored")?;
+            let parent = self.directory.parent().ok_or("无法确定恢复目录")?;
+            let base = if parent.extension().is_some_and(|ext| ext == "restored") {
+                parent.parent().unwrap_or(parent)
+            } else {
+                parent
+            };
+            let path = base.join(name.file_name().ok_or("无效的恢复目录")?);
+            if path.exists() {
+                return Err("目录已存在，请重试".into());
             }
-            let path = self.output("db")?;
-            let plan = self.import_plan.take().ok_or("请重新选择迁移包")?;
-            self.folder.clear();
-            self.cancel_pdf();
-            self.cancel_page();
-            self.search = None;
-            self.db
-                .as_mut()
-                .map_err(|e| e.clone())?
-                .restore_json(plan, &path)
-                .map_err(|e| e.to_string())?;
+            std::fs::rename(dir.path(), &path).map_err(|e| e.to_string())?;
+            let _ = self.download.take().unwrap().keep();
+            if activate {
+                self.recovery
+                    .select(path.clone())
+                    .and_then(|_| self.recovery.confirm(self.db.as_ref().ok()))
+                    .map_err(|e| format!("已另存到 {}，切换失败 · {e}", path.display()))?;
+            }
             Ok(path.display().to_string())
         })())
     }
