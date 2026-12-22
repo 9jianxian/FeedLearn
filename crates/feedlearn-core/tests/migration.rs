@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v9"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v10"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,7 +40,7 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 9);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 10);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
@@ -64,7 +64,7 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=10").unwrap();
+    db.execute_batch("PRAGMA user_version=11").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
 }
 
@@ -109,7 +109,7 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
     for entry in std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v9"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v10"))
     {
         let copy = Connection::open(entry.path()).unwrap();
         assert_eq!(version(&copy), 2);
@@ -154,7 +154,7 @@ fn v3_upgrade_preserves_search_and_rolls_back_failed_schema() {
     let snapshot = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v9"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v10"))
         .unwrap();
     assert_eq!(version(&Connection::open(snapshot.path()).unwrap()), 3);
 }
@@ -244,7 +244,7 @@ fn v5_migration_keeps_cache_and_starts_offline() {
     assert!(db.due_requests().unwrap().is_empty());
     assert_eq!(db.detail(7).unwrap(), "缓存正文");
     assert_eq!(db.index().unwrap().cards[0].4, 8);
-    assert_eq!(version(&Connection::open(&path).unwrap()), 9);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 10);
 }
 
 #[test]
@@ -291,11 +291,11 @@ fn v6_pdf_upgrade_rolls_back_preserves_page_and_reopens() {
         db.pdf_card(2).unwrap(),
         ("PDF · 第 18 页".into(), "中文".into())
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 9);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 10);
     let copies: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v9"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v10"))
         .collect();
     assert_eq!(copies.len(), 2);
     for copy in copies {

@@ -45,7 +45,7 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           color: palette().ink,
         }}
       />
-      <View style={{...row,gap:5}}>
+      <View style={{...row,gap:5,flexWrap:"wrap"}}>
         {[["",tr("全部")],["notes",tr("本地笔记")],["rss",tr("订阅文章")],["favorite",tr("我的收藏")],
           ...(r.current()?[["file:"+r.current()!.name,tr("当前来源")]]:[])].map(([key,label])=>
           <Button id={"scope-search-"+key.split(":")[0]} label={label} primary={r.scope()===key} press={()=>r.filterSource(key)}/>)}
@@ -56,12 +56,12 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         </Text>
         {(r.page()?.pages ?? 0) > 1 ? (
           <View style={{ ...row, gap: 12 }}>
-            <View role="button" testID="search-prev" onPress={() => r.turnPage(-1)}
+            <View role="button" testID="search-prev" onPress={() => {if(r.page()?.page)r.turnPage(-1);}}
               style={{ ...box, backgroundColor: palette().surface, paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
               <Text style={{ ...small(), color: r.page()?.page ? palette().accent : palette().muted }}>{tr("上一页")}</Text>
             </View>
             <Text style={small()}>{((r.page()?.page ?? 0) + 1) + " / " + r.page()?.pages}</Text>
-            <View role="button" testID="search-next" onPress={() => r.turnPage(1)}
+            <View role="button" testID="search-next" onPress={() => {if((r.page()?.page??0)+1<(r.page()?.pages??0))r.turnPage(1);}}
               style={{ ...box, backgroundColor: palette().surface, paddingHorizontal: 10, height: 30, borderRadius: 7 }}>
               <Text style={{ ...small(), color: (r.page()?.page ?? 0) + 1 < (r.page()?.pages ?? 0) ? palette().accent : palette().muted }}>{tr("下一页")}</Text>
             </View>

@@ -1,3 +1,5 @@
+import { buildSession,cacheSummary,queue } from "./features/reader/queue";
+import type { ReviewScope } from "./features/study/learning";
 import { createSelection } from "./features/selection";
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
@@ -189,7 +191,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const folderItem = signal<number | null>(null);
   const reviewed = signal(new Map<number, { choices: Map<number, number | null>; retained: Set<number>; counts: ReviewCounts }>());
   const lookup = createSearch(db, () => overlay() === "search", guard);
-  const session = signal(new Map<number, { rank: number; reason: string }>());
+  const session = signal(new Map<number,string>());
   const draft = signal<Draft | null>(null);
   const body = signal("");
   const shuffled = signal<Map<number, number> | null>(null);
@@ -238,30 +240,7 @@ export function createReader(directory = process.dataDir ?? "") {
     for (const card of cards()) if (!card.rss) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
     return Array.from(counts, ([name, count]) => ({ name, count }));
   });
-  const visible = computed(() => {
-    const filter = mode();
-    const order = shuffled();
-    const ranked = filter === "smart" || filter === "mixed" || filter === "articles" ? session() : null;
-    const list = cards().filter((c) => {
-      if (filter === "notes") return !c.rss && !c.dismissed;
-      if (filter === "smart" || filter === "mixed" || filter === "articles") return !c.dismissed && !!ranked?.has(c.id);
-      if (filter === "file") return c.name === source() && (!sequential() || !c.dismissed);
-      if (filter === "feed") return !c.dismissed;
-      if (filter === "history") return c.lastRead !== null;
-      return c[filter];
-    });
-    if (sequential() && filter === "file" && /\.pdf$/i.test(source())) {
-      const key = (c: Card) => {
-        // Preserve document order within a page, including multiple chapter starts.
-        const m = /^PDF · 第 (\d+)(?:–\d+)? 页/.exec(c.trail);
-        return m ? Number(m[1]) : Infinity;
-      };
-      list.sort((a, b) => key(a) - key(b));
-    } else if (ranked) list.sort((a, b) => ranked.get(a.id)!.rank - ranked.get(b.id)!.rank);
-    else if (order) list.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-    else if (filter === "history") list.sort((a, b) => (b.lastRead ?? 0) - (a.lastRead ?? 0));
-    return list;
-  });
+  const visible = computed(()=>queue(cards(),mode(),source(),sequential(),shuffled(),session()));
   const positions = computed(() =>
     new Map(visible().map((card, i) => [card.id, i] as const)),
   );
@@ -331,7 +310,7 @@ export function createReader(directory = process.dataDir ?? "") {
     } else if (pictures.blocks().length) pictures.clear();
   }
   let pickedPdf: File | null = null;
-  const recommendation = computed(() => nativeMessage(session().get(current()?.id ?? -1)?.reason ?? ""));
+  const recommendation = computed(() => nativeMessage(session().get(current()?.id ?? -1) ?? ""));
   const archiveSources = computed(() => {
     const counts = new Map<string, number>();
     for (const card of archives()) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
@@ -440,7 +419,7 @@ export function createReader(directory = process.dataDir ?? "") {
   function ensureSummary(card: Card) {
     const { byId } = summaries();
     if (card.summary || byId.has(card.id)) { previewPictures(card); return; }
-    byId.set(card.id, read<string>(db.summary(card.id)));
+    cacheSummary(byId,card.id,read<string>(db.summary(card.id)));
     summaries.set({ byId });
     previewPictures(card);
   }
@@ -484,29 +463,18 @@ export function createReader(directory = process.dataDir ?? "") {
       else close();
     });
   }
-  function choose(which: Mode, name = "", id: number | null = null, ordered = false) {
+  function startReview(scope:ReviewScope){
+    if(study.opened())study.close();
+    choose("smart","",null,false,scope);
+  }
+  function choose(which: Mode, name = "", id: number | null = null, ordered = false,scope:ReviewScope="all") {
     position.interrupt();
-    let ranked = new Map<number, { rank: number; reason: string }>();
-    if (which === "mixed" || which === "articles") {
-      try {
-        const ids = read<number[]>(db.streamIds(which === "mixed"));
-        ranked = new Map(ids.map((id, rank) => [id, { rank, reason: "" }] as const));
-      } catch (e) {
-        notify(reason(e));
-        return;
-      }
-    }
-    if (which === "smart") {
-      try {
-        const rows = read<[number, string][]>(db.recommendations());
-        ranked = new Map(rows.map(([id, reason], rank) => [id, { rank, reason }] as const));
-      } catch (e) {
-        notify(reason(e));
-        return;
-      }
-    }
+    let ranked:Map<number,string>;
+    try {ranked=buildSession(db,which,scope);}
+    catch(e){notify(reason(e));return;}
     batch(() => {
       close();
+      study.learning.reset(scope);
       session.set(ranked);
       source.set(name);
       sequential.set(ordered);
@@ -564,8 +532,7 @@ export function createReader(directory = process.dataDir ?? "") {
     guard(() => {
       const pos = index();
       read(db.mark(c.id, key, !c[key]));
-      const next = { ...c, [key]: !c[key] };
-      cards.set(cards().map((item) => (item.id === c.id ? next : item)));
+      cards.set(cards().map((item) => (item.id === c.id ? {...item,[key]:!c[key]} : item)));
       const left = visible();
       if (!left.some((item) => item.id === c.id)) {
         const replacement = left[Math.min(pos, left.length - 1)];
@@ -575,6 +542,37 @@ export function createReader(directory = process.dataDir ?? "") {
         const id = replacement?.id ?? null;
         if (id !== null) read(db.mark(id, "resume", true));
       }
+    });
+  }
+  function rate(rating:number){
+    const c=current();
+    if(!c||c.dismissed||study.opened())return;
+    guard(()=>{
+      const nextReview=study.learning.submit(c.id,rating);
+      const smart=mode()==="smart";
+      batch(()=>{
+        if(c.mastered!==(rating===2)){
+          cards.set(cards().map(item=>item.id===c.id?{...item,mastered:rating===2}:item));
+        }
+        if(!smart){
+          if(current()?.id!==c.id){
+            if(overlay()==="detail")close();
+            const target=current();
+            if(target)ensureSummary(target);
+          }
+          flash(nextReview);
+          return;
+        }
+        const answered=new Map(study.learning.answered()).set(c.id,rating);
+        study.learning.answered.set(answered);
+        let step=1;
+        const list=visible(),at=index();
+        while(step<list.length && answered.has(list[(at+step)%list.length].id))step++;
+        if(step<list.length){
+          if(!overlay())move(step);
+          flash(nextReview);
+        }else flash(tr("本轮已完成")+" · "+nextReview);
+      });
     });
   }
   const actions={
@@ -603,7 +601,7 @@ export function createReader(directory = process.dataDir ?? "") {
       item("h",c.dismissed?tr("恢复显示"):tr("不感兴趣")),
       {label:tr("整理此卡"),onSelect:()=>study.open("cards",true)},
       {label:tr("高亮与批注"),onSelect:()=>study.open("marks")},
-      {label:tr("学习反馈"),submenu:[tr("忘记了"),tr("有印象"),tr("已掌握")].map((label,i)=>({label,onSelect:()=>study.rate(i)}))},
+      !c.dismissed&&{label:tr("学习反馈"),submenu:[tr("忘记了"),tr("有印象"),tr("已掌握")].map((label,i)=>({label,onSelect:()=>rate(i)}))},
       !detail && {type:"separator"},
       !detail && item("up",tr("上一张"),visible().length<2 || (sequential() && index()===0)),
       !detail && item("down",tr("下一张"),visible().length<2 || (sequential() && index()===visible().length-1)),
@@ -628,7 +626,7 @@ export function createReader(directory = process.dataDir ?? "") {
       if(!resuming) {
         read(db.mark(c.id, "resume", true));
         read(db.mark(c.id, "read", true));
-        cards.set(cards().map((item) => (item.id === c.id ? { ...c, lastRead: Math.floor(Date.now() / 1000) } : item)));
+        cards.set(cards().map((item) => (item.id === c.id ? { ...item, lastRead: Math.floor(Date.now() / 1000) } : item)));
       }
       position.enter(c,text,mode()==="file",sequential());
       study.enter(c.id,resuming);
@@ -1291,7 +1289,8 @@ export function createReader(directory = process.dataDir ?? "") {
   const imageCache = createImageCache(db, transfer.inspect);
   function shuffle() {
     if (sequential()) return choose("file", source(), null, true);
-    if (mode() === "smart" || mode() === "mixed" || mode() === "articles") return choose(mode());
+    if(mode()==="smart")return startReview(study.learning.scope());
+    if (mode() === "mixed" || mode() === "articles") return choose(mode());
     if (shuffled()) {
       shuffled.set(null);
       return;
@@ -1350,7 +1349,7 @@ export function createReader(directory = process.dataDir ?? "") {
     choose,
     move,
     wheel,
-    toggle, actions, readingMenu,
+    toggle, actions, readingMenu, rate, startReview,
     openDetail,
     close,
     pick,

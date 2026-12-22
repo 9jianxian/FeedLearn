@@ -1,6 +1,8 @@
 import { Image } from "nsh";
 
 const shapes = {
+  chart:"M3 3v18h18M8 17v-5M13 17V5M18 17V9",
+  keys:"M2 5h20v14H2zM6 9h1M10 9h1M14 9h1M18 9h.2M6 12h1M10 12h1M14 12h1M18 12h.2M8 15h8",
   fullScreen: "M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6",
   focus: "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5",
   Note: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M11 11h1v6m-1 0h2M12 7v.4",

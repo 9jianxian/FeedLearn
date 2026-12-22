@@ -174,6 +174,15 @@ test("visual stress screenshots", async () => {
   await app.press("id:nav-smart");
   await app.waitFor("换一轮");
   await app.screenshot(shots + "windows-smart.png");
+  await app.press("id:rate-0");
+  await app.press("id:review-stats");
+  await app.waitFor("id:period-30");
+  await app.press("id:period-30");
+  await app.press("id:stats-count");
+  await app.wait(350);
+  await app.screenshot(shots+"windows-learning-month.png");
+  await app.press("id:study-close");
+  await app.wait(350);
   await app.press("id:search");
   await app.wait(350);
   await app.type("id:query", "内容");
@@ -465,5 +474,5 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:zoom-image");
   await app.wait(500);
   await app.screenshot(shots + "windows-mermaid-viewer.png");
-  console.log("BENCH_OK visual 65");
+  console.log("BENCH_OK visual 66");
 }, 120000);

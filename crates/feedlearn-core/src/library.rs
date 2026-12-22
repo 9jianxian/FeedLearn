@@ -1,6 +1,7 @@
 pub mod discovery;
 pub mod feeds;
 pub mod folder;
+pub mod learning;
 mod matching;
 pub mod media;
 mod notes;
@@ -219,14 +220,14 @@ impl Library {
         if version == 0 && !allow_new {
             return Err(Error::Incomplete);
         }
-        if matches!(version, 1..=8) {
+        if matches!(version, 1..=9) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v9-{stamp}.db"));
+            copy.push(format!(".pre-v10-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -243,7 +244,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=9 => {}
+            1..=10 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -269,6 +270,9 @@ impl Library {
         }
         if current < 9 {
             tx.execute_batch(include_str!("../migrations/009.sql"))?;
+        }
+        if current < 10 {
+            tx.execute_batch(include_str!("../migrations/010.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db, Default::default(), Default::default(), 1))

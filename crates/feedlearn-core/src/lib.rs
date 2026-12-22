@@ -9,7 +9,7 @@ pub use library::{
     IndexShelf, Library, NoteInfo, OldCardView, PendingArchive, Preview, ReviewCounts,
     ReviewDetail, ReviewItem, SectionView, Shelf,
 };
-pub use library::{feeds, media, pdf, pictures, study, transfer};
+pub use library::{feeds, learning, media, pdf, pictures, study, transfer};
 pub use parse::{DocumentFormat, MAX_TEXT_BYTES, ParsedDocument, Section, parse, parse_document};
 
 pub type Result<T> = std::result::Result<T, Error>;

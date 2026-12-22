@@ -2,6 +2,7 @@ import { computed,signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import type { Card } from "../../reader";
 import { read,reason } from "../native";
+import { day,createLearning } from "./learning";
 import { tr } from "../i18n";
 
 export type Mark={id:number;card:number;quote:string;memo:string;anchor:string;start:number};
@@ -9,12 +10,10 @@ type Label=[number,"tag"|"folder",string,number];
 type Index={labels:Label[];members:[number,number][];marks:Mark[];today:[number,number,number];total:[number,number]};
 type Tab="cards"|"marks"|"labels"|"stats";
 const empty:Index={labels:[],members:[],marks:[],today:[0,0,0],total:[0,0]};
-function day(){
-  const now=new Date();
-  return [now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
-}
+
 export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefined,
     jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void){
+  const learning=createLearning(db);
   const opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
   const data=signal<Index>(empty), marks=signal<Mark[]>([]),picked=signal(new Set<number>()),filters=signal(new Set<number>());
   const focus=signal<Mark|null>(null),editing=signal<Mark|null>(null),selection=signal<Mark|null>(null);
@@ -81,11 +80,13 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   }
   function show(page:Tab){
     query.set("");tab.set(page);error.set("");editing.set(null);remove.set("");resetLabel();
+    if(page==="stats")run(learning.load);
+    else if(data()===empty)run(reload);
   }
   function open(page:Tab="cards",preselect=false,source=""){
-    pause();show(page);filters.set(new Set());onlyFavorite.set(false);onlyNotes.set(false);
+    pause();data.set(empty);show(page);filters.set(new Set());onlyFavorite.set(false);onlyNotes.set(false);
     picked.set(new Set(preselect && current()?[current()!.id]:[]));
-    query.set(source);data.set(empty);opened.set(true);run(reload);
+    query.set(source);opened.set(true);
   }
   function close(){opened.set(false);editing.set(null);data.set(empty);resume();}
   function locate(card:number,mark?:Mark){
@@ -140,13 +141,9 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
       selection.set(null);editing.set(null);reload();
     });
   }
-  function rate(rating:number){
-    if(!current())return;
-    try{change({op:"rate",card:current()!.id,rating});refresh();flash(tr("已记录反馈"));}
-    catch(e){flash(reason(e));}
-  }
+
   return {open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
-    erase,remove,assign,flag,rate,tick,windowFocus,enter,leave,pause,resume};
+    erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }
 export type Study=ReturnType<typeof createStudy>;

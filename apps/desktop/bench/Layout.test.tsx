@@ -189,6 +189,14 @@ test("English controls fit the minimum window and expanded full text", async () 
       storage: { "feedlearn.desktop.v1": '{"lang":"en"}' },
     });
     await app.waitFor("Settings");
+    await app.press("id:nav-smart");
+    assertInside(app,["review-scope","review-stats","rate-0","rate-1","rate-2","next","shuffle"],890,660);
+    await app.press("id:review-stats");
+    await app.waitFor("id:period-30");
+    assertInside(app,["study-close","stats-scroll","period-30","start-due","start-weak"],890,660);
+    await app.press("id:study-close");
+    await app.wait(350);
+    await app.press("id:nav-feed");
     assertInside(app,["brand","study","tasks"],890,660);
     expect(app.layout("id:brand")!.height<35).toBe(true);
     assertInside(app, [...controls, "toggle-sidebar"], 890, 660);

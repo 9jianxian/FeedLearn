@@ -49,6 +49,10 @@ struct Data {
     feedback: Vec<Rating>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     reading_days: Vec<Day>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    plans: Vec<Plan>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reviews: Vec<ReviewDay>,
 }
 
 // Column names and SQL are fixed at compile time. Bind values only, never package identifiers.
@@ -89,6 +93,8 @@ rows!(Member,study_member,card_id:i64,label_id:i64);
 rows!(Annotation,annotation,id:i64,card_id:i64,quote:String,memo:String,anchor:String,start:u32);
 rows!(Rating,recall,card_id:i64,rating:u8);
 rows!(Day,study_day,card_id:i64,day:String,opens:u32,seconds:u32);
+rows!(Plan,review_plan,card_id:i64,due:i64,streak:u8);
+rows!(ReviewDay,review_day,card_id:i64,day:String,forgot:u32,familiar:u32,learned:u32);
 impl Data {
     fn read(db: &Connection) -> Result<Self> {
         Ok(Self {
@@ -108,6 +114,8 @@ impl Data {
             annotations: Annotation::collect(db)?,
             feedback: Rating::collect(db)?,
             reading_days: Day::collect(db)?,
+            plans: Plan::collect(db)?,
+            reviews: ReviewDay::collect(db)?,
             roots: Root::collect(db)?,
             files: FileSource::collect(db)?,
             subscriptions: Subscription::collect(db)?,
@@ -195,6 +203,8 @@ impl Data {
         Annotation::write(&tx, &self.annotations)?;
         Rating::write(&tx, &self.feedback)?;
         Day::write(&tx, &self.reading_days)?;
+        Plan::write(&tx, &self.plans)?;
+        ReviewDay::write(&tx, &self.reviews)?;
         Article::write(&tx, &self.articles)?;
         if let Some(id) = self.current {
             tx.execute("INSERT INTO resume VALUES(1,?1)", [id])?;

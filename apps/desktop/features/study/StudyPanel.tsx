@@ -1,4 +1,5 @@
-import { computed,List,Scroll,signal,Text,View,windowSize } from "nsh";
+import { Dashboard } from "./Dashboard";
+import { List,Scroll,signal,Text,View,windowSize } from "nsh";
 import { Dialog,Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Button,SelectBox,box,hint,row,palette } from "../../Ui";
@@ -125,11 +126,7 @@ function Marks(p:{s:Study}){
 export function StudyPanel(p:{r:ReturnType<typeof createReader>}){
   const s=p.r.study;
   const tabs=[["cards","卡片管理"],["labels","标签与收藏夹"],["marks","高亮与批注"],["stats","阅读统计"]] as const;
-  const totals=computed(()=>{
-    const all=p.r.cards().filter(c=>!c.dismissed);
-    return [all.filter(c=>c.lastRead!==null).length,all.filter(c=>c.mastered).length,all.length];
-  });
-  return <Dialog open={s.opened()} onOpenChange={e=>{if(!e.open)s.close();}} style={box} backdropStyle={{backgroundColor:palette().dim}}>
+  return <Dialog open={s.opened()} onOpenChange={e=>{if(!e.open)s.close();}} animation="fade" style={{...box,cursor:"default",padding:16}} backdropStyle={{backgroundColor:palette().dim}}>
     {s.opened()?<View style={{width:Math.min(806,windowSize().width-48),height:Math.min(670,windowSize().height-56),padding:22,borderRadius:14,backgroundColor:palette().surface,gap:14,cursor:"default"}}>
       <View style={row}>
         {tabs.map(([key,label])=><Button id={"study-"+key} primary={s.tab()===key} label={tr(label)} press={()=>s.show(key)}/>)}
@@ -137,14 +134,7 @@ export function StudyPanel(p:{r:ReturnType<typeof createReader>}){
         <Button id="study-close" label={tr("关闭")} press={s.close}/>
       </View>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
-      {s.tab()==="labels"?<Labels s={s}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s}/>:
-        <View style={{gap:18,padding:16}}>
-          <Text style={{fontSize:21,fontWeight:"700",color:palette().ink}}>{tr("今日阅读")}</Text>
-          <Text style={{fontSize:18,color:palette().accent}}>{tr("{0} 张卡片 · 打开 {1} 次 · {2} 分 {3} 秒",...s.data().today.slice(0,2),Math.floor(s.data().today[2]/60),s.data().today[2]%60)}</Text>
-          <Text style={{color:palette().ink,fontSize:16}}>{tr("已读 {0} · 已掌握 {1} · 共 {2} 张",...totals())}</Text>
-          <Text style={hint()}>{tr("累计打开 {0} 次 · {1} 分钟",s.data().total[0],Math.floor(s.data().total[1]/60))}</Text>
-          <Text style={hint()}>{tr("按本地日期统计，时长仅计入前台全文阅读。进度不含隐藏和归档卡片。")}</Text>
-        </View>}
+      {s.tab()==="labels"?<Labels s={s}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s}/>:<Dashboard r={p.r}/>}
     </View>:null}
   </Dialog>;
 }

@@ -1,3 +1,4 @@
+import { ReviewButtons,ReviewScopePicker } from "../study/ReviewTools";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
 import { pdfTrail, tr } from "../i18n";
@@ -54,7 +55,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             height: compact() ? 24 : 29,
           }}
         >
-          {!stream() && !compact() ? <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink, maxWidth: 190, numberOfLines: 1 }}>{heading()}</Text> : null}
+          {r.mode()==="smart"?<ReviewScopePicker r={r}/>:!stream() && !compact() ? <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink, maxWidth: 190, numberOfLines: 1 }}>{heading()}</Text> : null}
           <Text style={{ fontSize: 14, fontWeight: "600", color: palette().accent }}>
             {String(r.index() + 1).padStart(2, "0")}
           </Text>
@@ -76,7 +77,11 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               <Text style={{ ...small(), color: palette().accent }}>{tr("来源配额")}</Text>
             </View>
           ) : null}
-          {!r.current()?.rss && !r.current()?.dismissed ? (
+          {r.mode()==="smart"?<View testID="review-stats" role="button" onPress={()=>r.study.open("stats")}
+            tooltip={<Tip label={tr("阅读统计")}/>} style={{...row,cursor:"pointer",gap:5,paddingVertical:4}}>
+            <Icon name="chart" color={palette().accent} size={17}/>
+            {!compact()?<Text style={{...small(),color:palette().accent}}>{tr("阅读统计")}</Text>:null}
+          </View>:!r.current()?.rss && !r.current()?.dismissed ? (
             <View testID="sequence" role="button" onPress={r.sequence} style={{ cursor: "pointer", paddingVertical: 4 }}>
               <Text style={{ ...small(), color: palette().accent }}>{r.sequential() ? tr("退出顺读") : tr("顺序阅读")}</Text>
             </View>
@@ -218,13 +223,13 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               label={r.current()?.later ? tr("已加入稍后") : tr("稍后")}
               onPress={() => r.toggle("later")}
             />
-            <Action
+            {r.mode()!=="smart"?<Action
               id="mastered" keyHint={r.controls.keys().m}
               icon="check"
               active={!!r.current()?.mastered}
               label={r.current()?.mastered ? tr("已掌握") : tr("掌握")}
               onPress={() => r.toggle("mastered")}
-            />
+            />:null}
             <View style={{ flex: 1 }} />
             <Action
               id="dismissed" keyHint={r.controls.keys().h}
@@ -236,12 +241,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         </View>
         <View style={{ ...row, marginTop: compact() ? 8 : 18, gap: compact() ? 6 : 10 }}>
-          {r.mode()==="smart"?<View style={{...row,flex:1,gap:5}}>
-            {(["忘记了","有印象","已掌握"] as const).map((label,i)=>
-              <View role="button" testID={"rate-"+i} onPress={()=>r.study.rate(i)} style={{...box,backgroundColor:palette().control,paddingHorizontal:10,height:34,borderRadius:6}}>
-                <Text style={{color:palette().ink,fontSize:13}}>{tr(label)}</Text>
-              </View>)}
-          </View>:<Text style={{ ...small(), flex: 1, numberOfLines: compact() ? 1 : 2 }}>
+          {r.mode()==="smart"?<ReviewButtons r={r}/>:<Text style={{ ...small(), flex: 1, numberOfLines: compact() ? 1 : 2 }}>
             {tr("↑ ↓ 翻页 · 右键查看更多")}</Text>}
           <View
             onPress={() => r.move(-1)}
@@ -270,12 +270,12 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               ...box,
               gap: compact() ? 6 : 9,
               height: compact() ? 36 : 40,
-              width: compact() ? 94 : 110,
+              width: compact() ? r.mode()==="smart"?42:94 : 110,
               backgroundColor: palette().fill,
               borderRadius: 7,
             }}
           >
-            <Text style={{ color: "#fff", fontWeight: "600", fontSize: compact() ? 13 : 14 }}>{tr("下一张")}</Text>
+            {r.mode()==="smart"&&compact()?null:<Text style={{ color: "#fff", fontWeight: "600", fontSize: compact() ? 13 : 14 }}>{tr("下一张")}</Text>}
             <Icon name="down" color="#fff" size={compact() ? 15 : 17} />
           </View>
         </View>

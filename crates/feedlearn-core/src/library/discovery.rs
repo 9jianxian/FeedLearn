@@ -127,14 +127,28 @@ impl Library {
 
     /// One weighted permutation per session. Reading a card does not reorder that session.
     pub fn recommendations(&self, now: i64, seed: u64) -> Result<Vec<Recommendation>> {
-        let mut stmt = self.0.prepare(
-            "SELECT c.id,s.later,s.favorite,s.mastered,s.last_read,d.sample,f.rating
+        self.review_order(now, seed, "all")
+    }
+
+    pub fn review_order(&self, now: i64, seed: u64, scope: &str) -> Result<Vec<Recommendation>> {
+        let condition = match scope {
+            "all" => "1",
+            "due" => "p.due<=?1",
+            "weak" => "f.rating<2",
+            "fresh" => "s.last_read IS NULL AND f.card_id IS NULL",
+            "favorites" => "s.favorite=1",
+            _ => return Err(Error::InvalidDecision),
+        };
+        let mut stmt = self.0.prepare(&format!(
+            "SELECT c.id,s.later,s.favorite,s.mastered,s.last_read,d.sample,f.rating,p.due,c.document_id
             FROM card c JOIN card_state s ON s.card_id=c.id JOIN document d ON d.id=c.document_id
             LEFT JOIN recall f ON f.card_id=c.id
-            WHERE c.archived=0 AND s.dismissed=0",
-        )?;
+            LEFT JOIN review_plan p ON p.card_id=c.id
+            WHERE c.archived=0 AND s.dismissed=0 AND {condition}"
+        ))?;
+        let n = stmt.parameter_count();
         let mut ranked = stmt
-            .query_map([], |r| {
+            .query_map(rusqlite::params_from_iter([now].into_iter().take(n)), |r| {
                 let id: i64 = r.get(0)?;
                 let later: bool = r.get(1)?;
                 let favorite: bool = r.get(2)?;
@@ -174,16 +188,53 @@ impl Library {
                     weight *= 0.08;
                     reason = "近期已读 · 降频";
                 }
+                let source: i64 = r.get(8)?;
+                let due: Option<i64> = r.get(7)?;
+                let tier = match due {
+                    Some(t) if t <= now => {
+                        reason = match rating {
+                            Some(0) => "到期 · 忘记了",
+                            Some(1) => "到期 · 再巩固",
+                            _ => "到期 · 长期回顾",
+                        };
+                        weight = match rating {
+                            Some(0) => 5.0,
+                            Some(1) => 2.0,
+                            _ => 1.0,
+                        } * (1.0 + ((now - t) as f64 / 86400.0).min(14.0));
+                        0
+                    }
+                    Some(_) => {
+                        reason = "未到期 · 提前回顾";
+                        2
+                    }
+                    None => 1,
+                };
                 // SplitMix64 supplies a stable uniform variate for each seed / card pair.
                 let mut z = seed.wrapping_add((id as u64).wrapping_mul(0x9e3779b97f4a7c15));
                 z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
                 z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
                 z ^= z >> 31;
                 let u = ((z >> 12) as f64 + 0.5) / (1u64 << 52) as f64;
-                Ok((-u.ln() / weight, Recommendation(id, reason)))
+                Ok((tier, -u.ln() / weight, source, Recommendation(id, reason)))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        ranked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0)));
-        Ok(ranked.into_iter().map(|(_, r)| r).collect())
+        ranked.sort_unstable_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then(a.1.total_cmp(&b.1))
+                .then(a.3.0.cmp(&b.3.0))
+        });
+        // Bounded lookahead keeps long single-document queues linear after sorting.
+        for i in 2..ranked.len() {
+            let (tier, _, source, _) = ranked[i];
+            if ranked[i - 1].2 == source
+                && ranked[i - 2].2 == source
+                && let Some(next) = (i + 1..(i + 13).min(ranked.len()))
+                    .find(|&j| ranked[j].0 == tier && ranked[j].2 != source)
+            {
+                ranked[i..=next].rotate_right(1);
+            }
+        }
+        Ok(ranked.into_iter().map(|(_, _, _, r)| r).collect())
     }
 }

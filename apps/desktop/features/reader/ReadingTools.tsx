@@ -32,6 +32,7 @@ export function KeyOptions(p:{controls:Controls}){
     {conflict()?<Text style={{...hint(),color:palette().danger}}>{tr("请使用尚未分配的英文字母")}</Text>:null}
     <Button id="keys-default" label={tr("恢复默认")} press={()=>{conflict.set(false);c.reset();}}/>
     <Text style={hint()}>{tr("↑ ↓ 翻页 · Enter 全文 · Esc 返回 · ← → 切换章节 · F11 全屏")}</Text>
+    <Text style={hint()}>{tr("回顾时按 1、2、3 可快速反馈。")}</Text>
     <Text style={hint()}>{tr("Ctrl+B 侧栏 · Ctrl+K 搜索 · Ctrl+O 导入 · Ctrl+, 设置")}</Text>
     <Text style={hint()}>{tr("Ctrl+Shift+K 知识管理 · Ctrl+Shift+T 后台任务")}</Text>
   </View>;

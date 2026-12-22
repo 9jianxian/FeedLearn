@@ -882,11 +882,37 @@ impl Notebook {
     }
 
     /// Build a new weighted review session with display reasons.
-    pub fn recommendations(&self) -> String {
+    pub fn recommendations(&self, scope: String) -> String {
         let now = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default();
-        self.read(|db| db.recommendations(now.as_secs() as i64, now.as_nanos() as u64))
+        self.read(|db| db.review_order(now.as_secs() as i64, now.as_nanos() as u64, &scope))
+    }
+
+    /// Store a recall decision and return the delay until the next review.
+    pub fn rate_card(&mut self, card: i32, rating: i32, day: String) -> String {
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
+            db.record_review(
+                i64::from(card),
+                u8::try_from(rating).unwrap_or(u8::MAX),
+                &day,
+                now,
+            )
+            .map_err(|e| e.to_string())
+        }))
+    }
+
+    /// Aggregate statistics without transmitting annotations or document text.
+    pub fn dashboard(&self, day: String) -> String {
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        self.read(|db| db.dashboard(&day, now))
     }
 
     /// Read card annotations, or the complete study index if card is zero.

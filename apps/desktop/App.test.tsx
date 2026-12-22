@@ -1,8 +1,51 @@
+import { calendar } from "./features/study/learning";
+import { cacheSummary,summaryLimit } from "./features/reader/queue";
 import { samplePdf } from "./pdfFixture";
 import { noteDocument, webTarget } from "./features/reader/NoteText";
 import { sourceTree } from "./features/notes/outline";
 import { expect, open, test } from "nsh/test";
 import { quoteRange } from "./features/reader/AnnotatedText";
+
+test("calendar fills inactive days across the year and summary cache remains bounded",()=>{
+  const series=calendar([{day:"2025-12-31",cards:1,opens:2,seconds:12,ratings:[1,0,0]}],7,new Date(2026,0,2));
+  expect(series[0].day).toBe("2025-12-27");
+  expect(series[4].seconds).toBe(12);
+  expect(series[5].seconds).toBe(0);
+  expect(series[6].day).toBe("2026-01-02");
+  const map=new Map<number,string>();
+  for(let i=0;i<6000;i++)cacheSummary(map,i,String(i));
+  expect(map.size).toBe(summaryLimit);
+  expect(map.has(0)).toBe(false);
+  expect(map.get(5999)).toBe("5999");
+});
+
+test("reader review feedback advances and opens the matching practice queue from statistics",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.press("id:nav-smart");
+  await app.waitFor("id:rate-0");
+  await app.press("id:rate-0");
+  await app.waitFor("已评 1");
+  await app.keyboard.press("3");
+  await app.waitFor("已评 2");
+  await app.press("id:review-stats");
+  await app.waitFor("学习趋势");
+  await app.press("id:period-30");
+  await app.press("id:stats-count");
+  await app.waitFor("薄弱卡片  1");
+  await app.press("id:start-weak");
+  await app.waitFor("薄弱卡片");
+  await app.wait(350);
+  await app.press("id:rate-2");
+  await app.waitFor("已评 1");
+  await app.press("id:shuffle");
+  await app.waitFor("当前范围没有可回顾的卡片");
+  await app.press("id:review-scope");
+  await app.chooseMenuItem("到期复习");
+  await app.waitFor("暂时没有到期卡片");
+  await app.press("id:review-scope");
+  await app.chooseMenuItem("综合回顾");
+  await app.waitFor("id:rate-1");
+});
 
 test("annotation offsets follow unique edits and reject ambiguous replacements",()=>{
   const m={id:1,card:1,start:0,quote:"位置",memo:"",anchor:"plain"};

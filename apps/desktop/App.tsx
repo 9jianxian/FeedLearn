@@ -1,3 +1,6 @@
+import { dialogLayout } from "./features/dialogs";
+import { countsFor } from "./features/reader/queue";
+import { EmptyReview } from "./features/study/ReviewTools";
 import { PictureViewer } from "./features/reader/PictureViewer";
 import { NearbyLibraries } from "./features/backup/NearbyLibraries";
 import { untracked } from "nsh";
@@ -92,19 +95,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const compact = computed(
     () => windowSize().width < 845 || windowSize().height < 600 || fontScale() > 1.05,
   );
-  const dialogPadding = computed(() => (compact() ? 14 : 36));
-  const dialogMax = computed(() =>
-    Math.min(760, Math.max(280, windowSize().height - dialogPadding() * 2)),
-  );
-  const dialogHeight = computed(() =>
-    r.overlay() === "settings" ? Math.min(574, dialogMax()) : r.overlay() === "notes" ? Math.min(r.notes.deleting().length ? 396 : 634, dialogMax()) : r.overlay() === "transfer" ? Math.min(r.transfer.dav.visible() ? 615 : 490, dialogMax()) : r.overlay() === "pdfOptions" || r.overlay() === "feeds" || r.overlay() === "folder" || r.overlay() === "archive" || r.overlay() === "archiveDetail"
-      ? dialogMax()
-      : r.overlay() === "search"
-        ? Math.min(dialogMax(), compact() ? 340 : 470)
-        : r.overlay() === "preview"
-          ? Math.min(dialogMax(), compact() ? 470 : 670)
-          : undefined,
-  );
+  const {dialogPadding,dialogMax,dialogHeight,dialogTitle}=dialogLayout(r,compact);
   const heading = computed(() =>
     r.mode() === "file" ? r.source() : (nav().find((n) => n.mode === r.mode())?.label ?? ""),
   );
@@ -150,18 +141,14 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
       <Text style={{ color: palette().body, fontSize: 12, numberOfLines: 1 }}>{id === "notes" ? tr("笔记") : id === "feeds" ? tr("订阅") : id==="study"?tr("知识"):tr("设置")}</Text>
     </View>
   );
-  const count = (mode: Mode) =>
-    r.cards().filter((c) => {
-      if (mode === "feed" || mode === "smart") return !c.dismissed;
-      if (mode === "history") return c.lastRead !== null;
-      if (mode === "file" || mode === "mixed" || mode === "articles" || mode === "notes") return false;
-      return c[mode];
-    }).length;
+  const counts=computed(()=>countsFor(r.cards()));
   const shortcut = (run: () => void) => () => { if (!p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()) run(); };
+  const score=(rating:number)=>shortcut(()=>{if(r.mode()==="smart"&&!r.overlay())r.rate(rating);});
   effect(()=>
     keymap.bind(
       {
         "mod+b": shortcut(toggleSidebar),
+        "1":score(0),"2":score(1),"3":score(2),
         escape: shortcut(r.actions.escape),
         down: shortcut(r.actions.down),
         space: shortcut(r.actions.down),
@@ -223,7 +210,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               {n.label}
             </Text>
             <Text style={{ ...small(), color: active(n.mode) ? palette().accent : palette().muted }}>
-              {String(count(n.mode))}
+              {String(counts()[n.mode]??0)}
             </Text>
           </View>
         ))}
@@ -325,7 +312,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               {tab("articles", tr("订阅文章"), tr("订阅"))}
               {tab("mixed", tr("混合阅读"), tr("混合"))}
           </View>
-          <View testID="search" role="button" onPress={r.search} accessibilityLabel={tr("搜索卡片")}
+          <View testID="search" tooltip={<Tip label={tr("搜索卡片")+" · Ctrl+K"}/>} role="button" onPress={r.search} accessibilityLabel={tr("搜索卡片")}
             hoverStyle={{ backgroundColor: palette().control }}
             style={{ ...row, width: compact() ? 32 : 148, justifyContent: "center", gap: 8,
               cursor: "pointer", backgroundColor: palette().side, paddingHorizontal: compact() ? 4 : 11,
@@ -373,7 +360,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         ) : null}
         {r.current() ? (
           <ReadingCard r={r} compact={compact} heading={heading} stream={stream} />
-        ) : (
+        ) : r.mode()==="smart"?<EmptyReview r={r}/> : (
           <View style={{ flex: 1, ...box, gap: 17, cursor: "default" }}>
             <Icon name="book" size={34} color={palette().muted} />
             <Text style={{ color: palette().ink, fontSize: 19, fontWeight: "600" }}>{tr("这里还没有卡片")}</Text>
@@ -410,22 +397,12 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         >
           {r.overlay() !== "settings" ? <View style={{ ...row, gap: compact() ? 10 : 15 }}>
             <Text style={{ flex: 1, color: palette().ink, fontSize: compact() ? 17 : 20, fontWeight: "600", numberOfLines: 2 }}>
-              {r.overlay() === "pdfOptions" ? tr("章节与切分") : r.overlay() === "pdf" ? tr("解析 PDF") : r.overlay() === "notes" ? (r.notes.deleting().length ? tr("删除笔记") : tr("笔记管理")) : r.overlay() === "transfer" ? (r.transfer.info() ? tr("确认恢复知识库") : r.transfer.dav.visible() ? tr("WebDAV 备份") : tr("备份与迁移")) : r.overlay() === "feeds" ? (r.feeds.removing() ? tr("确认退订") : r.feeds.scheduleOpen() ? tr("自动刷新") : r.feeds.editing() ? tr("解析设置") : tr("订阅管理")) : r.overlay() === "folder" ? tr("文件夹管理") : r.overlay() === "preview"
-                  ? r.draft()?.revision
-                    ? tr("更新预览")
-                    : tr("导入预览")
-                  : r.overlay() === "search"
-                    ? tr("搜索卡片")
-                    : r.overlay() === "archive"
-                      ? tr("归档卡片")
-                      : r.overlay() === "archiveDetail"
-                        ? (r.archiveSelected()?.title ?? tr("归档正文"))
-                        : "FeedLearn"}
+              {dialogTitle()}
             </Text>
             {tasks.list().length?<Button id="dialog-tasks" label={tr("后台任务")} press={tasks.open}/>:null}
             <View
               onPress={dismiss}
-              testID="close" role="button"
+              testID="close" tooltip={<Tip label={tr("关闭")+" · Esc"}/>} role="button"
               accessibilityLabel={tr("关闭")}
               style={{
                 ...box,

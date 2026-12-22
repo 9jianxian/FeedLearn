@@ -18,7 +18,7 @@ type SettingsPage = ReturnType<Reader["settingsPage"]>;
 const pages = (): { id: SettingsPage; label: string; icon: Glyph }[] => [
   { id: "general", label: tr("通用"), icon: "settings" },
   { id: "reading", label: tr("阅读排版"), icon: "book" },
-  { id: "keys", label: tr("快捷键"), icon: "check" },
+  { id: "keys", label: tr("快捷键"), icon: "keys" },
   { id: "mix", label: tr("混合阅读"), icon: "shuffle" },
   { id: "refresh", label: tr("自动刷新"), icon: "rss" },
   { id: "images", label: tr("图片与缓存"), icon: "photos" },
