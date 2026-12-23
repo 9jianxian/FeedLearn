@@ -3,6 +3,7 @@ import { Workspace } from "../Workspace";
 import { tr } from "../i18n";
 import { Scroll, Text, View } from "nsh";
 import { Application } from "nsh/desktop";
+import { DataTools } from "../backup/DataTools";
 import { BackupActions, DavPanel } from "../backup/TransferPanel";
 import { Button, hint, palette, row } from "../../Ui";
 import { type Glyph } from "../../Art";
@@ -41,6 +42,7 @@ function LibraryOptions(p: { r: Reader }) {
         </View>
         <Text style={{ ...hint(), userSelect: "text" }}>{r.transfer.directory || tr("临时知识库")}</Text>
         <BackupActions transfer={r.transfer} disabled={blocked()} />
+        <DataTools transfer={r.transfer} disabled={blocked()}/>
         <NearbyLibraries storage={storage} disabled={blocked()}/>
         {r.imageCache.busy()?<Text style={hint()}>{tr("请先完成或取消图片缓存任务")}</Text>:null}
         <View style={{ height: 1, backgroundColor: palette().line }} />
@@ -78,7 +80,7 @@ export function SettingsPanel(p: { r: Reader; device: DeviceSettings; tasks:Task
         {r.settingsPage() === "keys" ? <Scroll style={{flex:1}}><KeyOptions controls={r.controls}/></Scroll> : null}
         {r.settingsPage() === "mix" ? <Scroll style={{ flex: 1 }}><QuotaPanel r={r} /></Scroll> : null}
         {r.settingsPage() === "images" ? <ImageSettings r={r} /> : null}
-        {r.settingsPage() === "data" ? r.transfer.dav.visible() ? <DavPanel transfer={r.transfer}/> : <LibraryOptions r={r} /> : null}
+        {r.settingsPage() === "data" ? r.transfer.dav.visible() || r.transfer.dav.preview() ? <DavPanel transfer={r.transfer}/> : <LibraryOptions r={r} /> : null}
       </View>
     </Workspace>
   );

@@ -6,6 +6,7 @@ import { dialogLayout } from "./features/dialogs";
 import { countsFor } from "./features/reader/queue";
 import { EmptyReview } from "./features/study/ReviewTools";
 import { PictureViewer } from "./features/reader/PictureViewer";
+import { DataTools } from "./features/backup/DataTools";
 import { NearbyLibraries } from "./features/backup/NearbyLibraries";
 import { signal,untracked } from "nsh";
 import { StudyPanel } from "./features/study/StudyPanel";
@@ -62,6 +63,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           <Scroll style={{ flex: 1 }}>
             <View style={{ gap: 15 }}>
               <Text style={{ ...hint(), userSelect: "text", lineHeight: 22 }}>{nativeMessage(r.failure)}</Text>
+              <DataTools transfer={r.transfer} disabled={r.transfer.busy()||storage.busy()} recovery/>
               <NearbyLibraries storage={storage}/>
               <View style={{ height: 1, backgroundColor: palette().line }} />
               <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>

@@ -16,6 +16,7 @@ import { createPdf, pdfLimit, type PdfReport } from "./features/import/pdf";
 import { createTask } from "./features/task";
 import { createNotes } from "./features/notes/notes";
 import { createSearch } from "./features/search/search";
+import { createLog } from "./features/backup/log";
 import { createTransfer } from "./features/backup/transfer";
 import { createStorage } from "./features/backup/storage";
 import { createWatch } from "./features/notes/watch";
@@ -123,6 +124,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     failure = e instanceof Error ? e.message : String(e);
     initial = { cards: [], current: null };
   }
+  const log=createLog(prefs,failure?"failed":"ok");
   const cards = signal<Card[]>(initial.cards);
   // Summaries for visited cards stay outside the index. Updating the card
   // array here would re-filter all 10,000 cards on every page turn.
@@ -270,11 +272,19 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     if(old!==current()?.id && overlay()==="detail")close();
     if(!overlay() && current())ensureSummary(current()!);
   },flash);
-  const chapterList=computed(()=>{
-    const c=current();
-    return c?cards().filter(x=>x.name===c.name&&!x.dismissed):[];
+  const documents=computed(()=>{
+    const groups=new Map<string,Card[]>();
+    for(const card of cards()){
+      if(card.dismissed)continue;
+      let group=groups.get(card.name);
+      if(!group){group=[];groups.set(card.name,group);}
+      group.push(card);
+    }
+    return groups;
   });
-  const chapterIndex=()=>chapterList().findIndex(c=>c.id===current()?.id);
+  const chapterList=computed(()=>documents().get(current()?.name??"")??[]);
+  const chapterPositions=computed(()=>new Map(chapterList().map((card,i)=>[card.id,i])));
+  const chapterIndex=()=>chapterPositions().get(current()?.id??-1)??-1;
   function chapter(delta:number){
     if(overlay()!=="detail"||study.opened()||chapterIndex()<0)return;
     const next=chapterList()[chapterIndex()+delta];
@@ -389,6 +399,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     try {
       action();
     } catch (e) {
+      log.error("operation",e);
       notify(reason(e));
     }
   }
@@ -789,6 +800,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       const id = read<number>(
         db.saveSelected(data.name, data.text, data.revision, choiceJson(decisions()), JSON.stringify([...retained()])),
       );
+      log.add(data.pdf?"pdf":"import","ok",counts.added+counts.modified);
       if (data.pdf && pickedPdf) original.imported(data.name, pickedPdf);
       // A matched section can keep its id even when its body changes.
       const shelf = readIndex();
@@ -803,6 +815,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
           : tr("已导入“{0}”的 {1} 张卡片", data.name, counts.added),
       );
     } catch (e) {
+      log.error(data.pdf?"pdf":"import",e);
       const text = reason(e);
       notify(
         String(e).includes("请刷新后再试")
@@ -824,7 +837,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     selectedFiles.set(new Set());
     links.set(new Set());
   }
-  const watch=createWatch(db,()=>!overlay()&&!refreshing()&&!scanning()&&!imageCache.busy(),markdownLevel);
+  const watch=createWatch(db,()=>!overlay()&&!refreshing()&&!scanning()&&!imageCache.busy(),markdownLevel,log);
   function openFolders() {
     if (overlay()) return;
     guard(() => {
@@ -860,6 +873,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     interval: 80,
     guard(action){
       try{action();}catch(e){
+        log.error("folder",e);
         resetFolder();scanError.set(reason(e));
         if(overlay()!=="folder")flash(tr("文件夹扫描失败"));
       }
@@ -876,6 +890,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     done(result) {
       progress.set(null);
       if (!result) return;
+      log.add("folder","ok",result.items.length);
       folderPath.set(result.root);
       folderCopies.set(new Set(result.items.flatMap((v,i)=>v.images && v.saving?[i]:[])));
       scan.set(result);
@@ -950,6 +965,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       }));
       const commitFiles=()=>{
         const id = read<number>(db.applyFolder(JSON.stringify(selected)));
+        log.add("import","ok",selected.length);
         resetFolder();
         watch.invalidate();
         const shelf = readIndex();
@@ -1090,6 +1106,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     }, delay);
   }
   function startSchedule() {
+    const stopBackup=transfer.dav.schedule(()=>!!failure||refreshing()||scanning()||imports.busy()||imageCache.busy()||!!overlay()&&overlay()!=="detail");
     const readingClock=setInterval(study.tick,15000);
     const stopWatch=watch.start();
     void position.load((entry,file,ordered)=>{
@@ -1107,6 +1124,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     }, 0);
     if (initialInterval) schedule(1500, initialInterval);
     return () => {
+      stopBackup();
       clearTimeout(firstImage);
       clearInterval(readingClock);
       study.pause();
@@ -1152,6 +1170,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     try { reloadFeeds(); } catch (e) { refreshStatus.set(reason(e)); }
   }
   function stopRefresh() {
+    if(refreshing())log.add("feeds","cancel");
     finishRefresh(tr("已停止，已完成的更新保留"));
   }
   function pollRefresh() {
@@ -1160,12 +1179,14 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       const p = read<Refresh>(db.pollRefresh());
       if (p.completed === p.total) {
         if (background && p.added && !overlay()) flash(tr("订阅新增 ") + p.added + tr(" 篇 · 在订阅中查看"));
+        log.add("feeds",p.failed?"failed":"ok",p.failed||p.added);
         finishRefresh(tr("刷新完成 · 新增 ") + p.added + tr(" 篇 · 失败 ") + p.failed + tr(" 个源"));
         return;
       }
       refreshStatus.set(tr("正在刷新 · 已完成 ") + p.completed + " / " + p.total);
       refreshTimer = setTimeout(pollRefresh, 100);
     } catch (e) {
+      log.error("feeds",e);
       finishRefresh(reason(e));
     }
   }
@@ -1173,10 +1194,12 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     if (refreshing()) return;
     try {
       if (!read<boolean>(db.startRefresh(id))) return;
+      log.add("feeds","start");
       background = id === -1;
       refreshing.set(true);
       pollRefresh();
     } catch (e) {
+      log.error("feeds",e);
       refreshStatus.set(reason(e));
     }
   }
@@ -1269,8 +1292,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   }
   const storage = createStorage(db);
   if(failure)storage.discover();
-  const transfer = createTransfer(db, {refreshing, flash, notify, guard},phone?.restored);
-  const imageCache = createImageCache(db, transfer.inspect);
+  const transfer = createTransfer(db,prefs,log, {refreshing, flash, notify, guard},phone?.restored);
+  const imageCache = createImageCache(db, transfer.inspect,log);
   function shuffle() {
     if(phone&&mode()!=="smart"){
       const id=current()?.id;
@@ -1297,8 +1320,9 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     move(1);
   }
   return {
+    phoneTasks:(payload:string)=>!!phone&&db.phoneTasks(payload),
     hidden,barsHidden,bookshelf,recalling,revealed,phone:!!phone,failure,archiveScroll,
-    appearance, settingsPage, openSettings, imageCache, openWeb, prefs, position,study,controls,chapter,chapterList,chapterIndex,
+    appearance, settingsPage, openSettings, imageCache, openWeb, prefs, position,study,controls,documents,chapter,chapterList,chapterIndex,
     storage,
     notes,
     feeds,

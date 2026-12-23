@@ -1,7 +1,9 @@
-import {cleanup,computed,effect,Image,keymap,lifecycle,mount,safeArea,Text,untracked,View} from "nsh";
+import {DataTools} from "../desktop/features/backup/DataTools";
+import {Scroll,cleanup,computed,effect,Image,keymap,lifecycle,mount,safeArea,Text,untracked,View} from "nsh";
 import {Sheet} from "nsh/base";
 import {BackHandler} from "nsh/mobile";
-import {TaskButton,TaskCenter,TaskToast} from "../desktop/features/Tasks";
+import {useTaskNotifications} from "./TaskNotifications";
+import {TaskCenter} from "../desktop/features/Tasks";
 import {PictureViewer} from "../desktop/features/reader/PictureViewer";
 import {dialogLayout} from "../desktop/features/dialogs";
 import {palette as c,feedback,focusRing,small} from "../desktop/Ui";
@@ -49,7 +51,7 @@ function Shell(props:Props){
   const full=()=>r.overlay()==="detail"&&!r.study.opened();
   const canImport=()=>main()&&(p.tab()==="read"||p.tab()==="library");
   const reading=()=>main()&&(p.tab()==="read"||p.tab()==="review");
-  const noTaskIcon=()=>full()||main()&&p.tab()==="read";
+  useTaskNotifications(p);
   const size=()=>r.appearance.value().size;
   const {dialogTitle}=dialogLayout(r,compact);
   const title=computed(()=>r.study.opened()?dialogTitle():full()?t("全文","Full text"):
@@ -84,7 +86,6 @@ function Shell(props:Props){
       {canImport()?<Action id="search" icon="search" label={t("搜索","Search")} press={r.search}/>:null}
       {canImport()?<Action id="import" icon="import" label={t("导入笔记","Import")} press={()=>p.sheet.set("import")}/>:null}
       {full()?<Action id="font" label={"Aa "+size()} press={()=>p.sheet.set("font")}/>:null}
-      {!noTaskIcon()?<TaskButton tasks={p.tasks} workspace={p.tasks.inPanel()}/>:null}
     </View>:null}
     {!main()&&!full()?<View style={{height:1,marginBottom:12,backgroundColor:c().line}}/>:null}
     {r.notice()&&main()?<Text style={{...small(),backgroundColor:c().control,padding:8,numberOfLines:2}}>{r.notice()}</Text>:null}
@@ -92,23 +93,23 @@ function Shell(props:Props){
       p.page()==="chapters"?<Chapters p={p}/>:p.page()==="source"?<Source p={p}/>:
       p.tab()==="library"?<Library p={p}/>:p.tab()==="settings"?<Settings p={p}/>:<Reading p={p}/>}
     {main()?<Bottom p={p}/>:null}
-    {main()||full()?<TaskToast tasks={p.tasks}/>:null}
     <ImportSheet p={p}/>
-    {noTaskIcon()?<Sheet open={p.tasks.opened()} onOpenChange={e=>{if(!e.open)p.tasks.close();}}
+    <Sheet open={p.tasks.opened()} onOpenChange={e=>{if(!e.open)p.tasks.close();}}
       closeOnSwipe popupStyle={{backgroundColor:c().surface,alignItems:"center",paddingBottom:16+safeArea().bottom}}>
       <TaskCenter tasks={p.tasks}/>
-    </Sheet>:null}
+    </Sheet>
     <PictureViewer viewer={r.pictures.viewer} phone/>
   </View>;
 }
 
 function Session(a:{libs:Libraries}){
   const p=untracked(()=>phone(a.libs));
-  return p.r.failure?<View style={{flex:1,...center,gap:16,padding:20}}>
+  return p.r.failure?<Scroll style={{flex:1}}><View style={{gap:16,padding:20}}>
     <Text style={{color:c().danger}}>{p.r.failure}</Text>
+    <DataTools transfer={p.r.transfer} disabled={p.r.transfer.busy()} recovery/>
     {["",...a.libs.current()!.copies].filter(name=>name!==a.libs.active()).map((name,i)=>
       <Action id={"recover-"+i} label={name||t("初始知识库","Original library")} press={()=>void a.libs.activate(name)}/>)}
-  </View>:<Shell p={p}/>;
+  </View></Scroll>:<Shell p={p}/>;
 }
 
 mount(()=>{

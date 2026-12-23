@@ -1,6 +1,15 @@
 package io.feedlearn;
 
 import android.app.Activity;
+import android.app.Notification;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.content.pm.PackageInfo;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.widget.Toast;
+import java.util.concurrent.atomic.AtomicBoolean;
 import android.content.*;
 import android.database.Cursor;
 import android.graphics.*;
@@ -51,14 +60,88 @@ public final class Mobile extends Activity {
         }
     }
 
+    private static final AtomicBoolean showTasks = new AtomicBoolean();
+    private static final String CHANNEL = "feedlearn.tasks";
+    private static final int PROGRESS = 39;
+    private static volatile Notification pending;
+    private static boolean asked;
+
+    private static synchronized void progress(Context c, JSONObject data) {
+        NotificationManager manager = c.getSystemService(NotificationManager.class);
+        String title = data.optString("title");
+        if (title.isEmpty()) {
+            pending = null;
+            manager.cancel(PROGRESS);
+        } else {
+            manager.createNotificationChannel(new NotificationChannel(CHANNEL, "FeedLearn", NotificationManager.IMPORTANCE_LOW));
+            Intent open = new Intent(c, Mobile.class).setAction("io.feedlearn.TASKS");
+            PendingIntent tap = PendingIntent.getActivity(c, 39, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            int total = data.optInt("total");
+            pending = new Notification.Builder(c, CHANNEL)
+                .setContentTitle(title).setContentText(data.optString("detail"))
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(tap)
+                .setProgress(total, data.optInt("done"), total <= 0)
+                .setVisibility(Notification.VISIBILITY_PRIVATE).build();
+            if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+                if (!asked && !c.getSharedPreferences(CHANNEL, 0).getBoolean("asked", false)) {
+                    asked = true;
+                    c.startActivity(new Intent(c, Mobile.class).setAction("io.feedlearn.PERMISSION").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
+            } else manager.notify(PROGRESS, pending);
+        }
+        String text = data.optString("toast");
+        if (!text.isEmpty()) new Handler(Looper.getMainLooper()).post(new Runnable(){@Override public void run(){Toast.makeText(c.getApplicationContext(),text,Toast.LENGTH_SHORT).show();}});
+    }
+
+    @Override public void onRequestPermissionsResult(int code,String[] names,int[] grant) {
+        super.onRequestPermissionsResult(code,names,grant);
+        if (code == 39) {
+            synchronized (Mobile.class) {
+                if (grant.length > 0 && grant[0] == 0 && pending != null)
+                    getSystemService(NotificationManager.class).notify(PROGRESS,pending);
+            }
+            finish();
+        }
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if ("io.feedlearn.INSTALL".equals(getIntent().getAction())) {
+            int result=getIntent().getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
+            if (result==PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent prompt=getIntent().getParcelableExtra(Intent.EXTRA_INTENT);
+                if(prompt!=null)startActivity(prompt);
+            } else if(result!=PackageInstaller.STATUS_SUCCESS) {
+                Toast.makeText(this,"FeedLearn · 安装取消或失败",Toast.LENGTH_SHORT).show();
+            }
+            finish();
+            return;
+        }
+        if ("io.feedlearn.TASKS".equals(getIntent().getAction())) {
+            showTasks.set(true);
+            Intent home = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            // Do not strand a document picker below the reader when returning via a notification.
+            if (home != null) startActivity(home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            finish();
+            return;
+        }
+        if ("io.feedlearn.PERMISSION".equals(getIntent().getAction())) {
+            if (state == null) {
+                getSharedPreferences(CHANNEL, 0).edit().putBoolean("asked", true).apply();
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 39);
+            }
+            return;
+        }
         if (!requests.containsKey(getIntent().getStringExtra("id"))) { finish(); return; }
         if (state != null) return;
         String op = getIntent().getStringExtra("op");
         Intent intent;
         if ("folder".equals(op)) {
             intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        } else if ("log".equals(op)) {
+            intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "FeedLearn-"+System.currentTimeMillis()+".log");
         } else if (op.startsWith("image-")) {
             String ext = op.substring(6);
             intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -79,6 +162,15 @@ public final class Mobile extends Activity {
     private void deliver(Uri uri) {
         CompletableFuture<Selection> result = requests.get(getIntent().getStringExtra("id"));
         if (result == null || !result.complete(new Selection(uri, this))) finish();
+    }
+    @Override protected void onDestroy() {
+        // A cleared chooser may never receive onActivityResult. Release its worker immediately.
+        String id = getIntent().getStringExtra("id");
+        if (isFinishing() && id != null) {
+            CompletableFuture<Selection> request = requests.get(id);
+            if (request != null) request.complete(new Selection(Uri.EMPTY, null));
+        }
+        super.onDestroy();
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
@@ -235,10 +327,41 @@ public final class Mobile extends Activity {
         }
     }
 
+    private static byte[] install(Context c, byte[] apk) throws Exception {
+        PackageManager manager=c.getPackageManager();
+        File file=File.createTempFile("release-", ".apk",c.getCacheDir());
+        try {
+            try(FileOutputStream out=new FileOutputStream(file)){out.write(apk);}
+            PackageInfo update=manager.getPackageArchiveInfo(file.getAbsolutePath(),PackageManager.GET_SIGNATURES);
+            PackageInfo me=manager.getPackageInfo(c.getPackageName(),PackageManager.GET_SIGNATURES);
+            if(update==null||!me.packageName.equals(update.packageName)||update.versionCode<=me.versionCode||
+               me.signatures==null||me.signatures.length==0||!Arrays.equals(me.signatures,update.signatures))return new byte[0];
+        } finally {file.delete();}
+        if(!manager.canRequestPackageInstalls()){
+            c.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+c.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return new byte[]{2};
+        }
+        PackageInstaller installer=manager.getPackageInstaller();
+        PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(c.getPackageName());
+        if(Build.VERSION.SDK_INT>=31)params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+        int id=installer.createSession(params);
+        try(PackageInstaller.Session session=installer.openSession(id)){
+            try(OutputStream out=session.openWrite("base.apk",0,apk.length)){out.write(apk);session.fsync(out);}
+            Intent callback=new Intent(c,Mobile.class).setAction("io.feedlearn.INSTALL");
+            int flags=PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0);
+            session.commit(PendingIntent.getActivity(c,id,callback,flags).getIntentSender());
+        } catch(Exception e){installer.abandonSession(id);throw e;}
+        return new byte[]{1};
+    }
+
     public static byte[] run(Context context, String raw, byte[] bytes) throws Exception {
         JSONObject command = new JSONObject(raw);
         String op = command.getString("op");
         switch (op) {
+            case "install": return install(context,bytes);
+            case "progress": progress(context, command); return new byte[0];
+            case "taskTap": return new byte[]{(byte)(showTasks.getAndSet(false)?1:0)};
             case "open": case "seal": return protect(bytes, op.equals("seal"));
             case "cache": return path(context.getCacheDir().getCanonicalFile());
             case "render": return render(command);
@@ -246,7 +369,7 @@ public final class Mobile extends Activity {
         }
         try (Selection selected = choose(context,op)) {
             if (Uri.EMPTY.equals(selected.uri)) return new byte[0];
-            if (op.startsWith("image-")) {
+            if ("log".equals(op)||op.startsWith("image-")) {
                 try (OutputStream out = selected.write(context.getContentResolver())) {
                     out.write(bytes);
                 }

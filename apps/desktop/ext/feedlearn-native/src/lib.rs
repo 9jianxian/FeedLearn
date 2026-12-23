@@ -5,6 +5,7 @@ mod dav;
 #[cfg(windows)]
 mod device;
 mod folders;
+mod maintenance;
 mod media;
 mod page;
 mod pdf;
@@ -13,6 +14,7 @@ mod policy;
 mod refresh;
 mod search;
 mod storage;
+mod updates;
 mod watch;
 #[cfg(windows)]
 mod web;
@@ -802,6 +804,31 @@ impl Notebook {
         self.pictures.cancel()
     }
 
+    /// System notifications receive public task categories and numeric progress only.
+    pub fn phone_tasks(&self, payload: String) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            let value = if payload.is_empty() {
+                json!({"op":"taskTap"})
+            } else {
+                let Ok(mut data) = serde_json::from_str::<serde_json::Value>(&payload) else {
+                    return false;
+                };
+                if !data.is_object() {
+                    return false;
+                }
+                data["op"] = json!("progress");
+                data
+            };
+            android::call(value, &[]).is_ok_and(|bytes| bytes.first() == Some(&1))
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = payload;
+            false
+        }
+    }
+
     /// Only a system picker can choose the destination. Never accept a path from markup.
     pub fn save_picture(&mut self, bytes: Vec<u8>) -> String {
         if self.saving_picture.is_some() {
@@ -1379,6 +1406,29 @@ impl Notebook {
         }
     }
 
+    /// List verified local backup timestamps even if opening the library failed.
+    pub fn restore_points(&self) -> String {
+        reply(maintenance::points(&self.directory))
+    }
+    /// Schedule local recovery, log export or a user-requested update.
+    pub fn start_maintenance(&mut self, action: String, value: String) -> String {
+        reply((|| -> Result<(), String> {
+            if self.dav.is_some() || self.download.is_some() || self.refresh.is_some() {
+                return Err("请等待当前任务完成".into());
+            }
+            if action == "backup" {
+                self.db.as_ref().map_err(Clone::clone)?;
+            }
+            let root = self.directory.clone();
+            self.dav = Some(
+                std::thread::Builder::new()
+                    .name("maintenance".into())
+                    .spawn(move || maintenance::run(&root, &action, &value))
+                    .map_err(|e| e.to_string())?,
+            );
+            Ok(())
+        })())
+    }
     /// Build and verify the complete archive in a worker, including committed WAL changes.
     pub fn start_dav(&mut self, action: String, connection: String, version: String) -> String {
         let connection = zeroize::Zeroizing::new(connection);
@@ -1415,6 +1465,10 @@ impl Notebook {
                 .map_err(|_| "WebDAV 操作意外结束")??
             {
                 dav::Completed::Message(value) => Ok(value),
+                dav::Completed::Sync(dir, counts, received, state) => {
+                    self.download = Some(dir);
+                    Ok(json!({"preview":counts,"received":received,"deltaState":state}))
+                }
                 dav::Completed::Preview(dir, counts) => {
                     self.download = Some(dir);
                     Ok(json!({"preview":counts}))

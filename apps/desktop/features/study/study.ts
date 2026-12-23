@@ -138,13 +138,13 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
       flash(tr("已更新"));
     });
   }
-  function prepareShelf(){run(reload);}
+  function prepareShelf(){run(()=>data.set(read<Index>(db.studyIndex(day(),-1))));}
   function flagShelf(ids:number[],field:"favorite"|"later",value:boolean){
     if(!ids.length)return;
     run(()=>{
       change({op:"flag",ids,field,value});
       revision.set(revision()+1);
-      refresh();reload();flash(tr("已更新"));
+      refresh();prepareShelf();flash(tr("已更新"));
     });
   }
   function flag(field:string,value:boolean){apply({op:"flag",ids:[...picked()],field,value});}

@@ -2,7 +2,7 @@ import { computed,linkedSignal,windowSize,signal,Text,View,Scroll } from "nsh";
 import { Popover } from "nsh/base";
 import { Button,IconButton,popupSurface,box,row,palette,hint,Tip } from "../Ui";
 import { Icon } from "../Art";
-import { tr } from "./i18n";
+import { local,tr } from "./i18n";
 import type { createReader } from "../reader";
 
 export function createTasks(r:ReturnType<typeof createReader>){
@@ -27,7 +27,10 @@ export function createTasks(r:ReturnType<typeof createReader>){
         add(tr("保存插图"),progress?progress.done+"/"+progress.total:tr("处理中…"),r.close);
       }
     }
-    if(r.transfer.dav.busy())add("WebDAV",r.transfer.dav.status());
+    const d=r.transfer.dav;
+    if(d.busy())add(d.activity()||"WebDAV",d.status());
+    else if(r.phone&&d.outcome())add(d.activity(),d.error()||d.summary()||d.status()||
+      (d.outcome()==="cancel"?tr("已停止"):d.outcome()==="failed"?local("失败","Failed"):tr("已完成")),undefined,false);
     return all;
   });
   // Keep completed runs in the task center only. A stored status is not live work.

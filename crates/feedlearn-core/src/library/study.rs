@@ -144,7 +144,7 @@ impl Library {
         index
             .marks
             .retain(|m| m.anchor.is_empty() || !m.memo.is_empty() || seen.insert(key(m)));
-        if card != 0 {
+        if card > 0 {
             let mut labels = db.prepare_cached(
                 "SELECT l.id,l.kind,l.name,l.color FROM study_member m
               JOIN study_label l ON l.id=m.label_id JOIN card c ON c.id=m.card_id
@@ -165,6 +165,10 @@ impl Library {
             .collect::<rusqlite::Result<_>>()?;
         index.members=db.prepare("SELECT m.card_id,m.label_id FROM study_member m JOIN card c ON c.id=m.card_id WHERE c.archived=0")?
             .query_map([],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        // The bookshelf needs labels and arrival times, but no annotation text or history totals.
+        if card < 0 {
+            return Ok(index);
+        }
         index.today=db.query_row("SELECT count(*),coalesce(sum(opens),0),coalesce(sum(seconds),0) FROM study_day WHERE day=?1",[day],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
         index.total = db.query_row(
             "SELECT coalesce(sum(opens),0),coalesce(sum(seconds),0) FROM study_day",

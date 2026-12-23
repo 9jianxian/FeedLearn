@@ -15,6 +15,7 @@ use ureq::http::{HeaderValue, Request};
 use url::Url;
 use zeroize::Zeroizing;
 
+pub mod delta;
 const PROPS: &[u8] = br#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#;
 const BAD_ADDRESS: &str = "请输入已有的 HTTP 或 HTTPS WebDAV 文件夹地址，不含账号、查询参数或片段";
 const BAD_DATA: &str = "远端备份校验失败，请选择其他版本";
@@ -173,6 +174,58 @@ impl Client {
             .map_err(network_error)
     }
 
+    // One compare-and-swap head. Content blocks are immutable, including across retries.
+    fn delta_request(
+        &self,
+        name: &str,
+        write: Option<(&[u8], Option<&str>)>,
+        limit: u64,
+    ) -> Result<(u16, Option<String>, Vec<u8>)> {
+        let mut req = Request::builder()
+            .uri(format!("{}{name}", self.folder))
+            .header("Authorization", self.auth.clone())
+            .header("Cache-Control", "no-cache")
+            .header("Accept-Encoding", "identity");
+        let res = if let Some((bytes, tag)) = write {
+            req = if let Some(tag) = tag {
+                req.header("If-Match", tag)
+            } else {
+                req.header("If-None-Match", "*")
+            };
+            self.agent.run(
+                req.method("PUT")
+                    .header("Content-Type", "application/octet-stream")
+                    .body(bytes)
+                    .map_err(|_| BAD_ADDRESS)?,
+            )
+        } else {
+            self.agent
+                .run(req.method("GET").body(()).map_err(|_| BAD_ADDRESS)?)
+        }
+        .map_err(network_error)?;
+        let status = res.status().as_u16();
+        let etag = res
+            .headers()
+            .get("ETag")
+            .and_then(|s| s.to_str().ok())
+            .filter(|s| {
+                s.starts_with('"')
+                    && s.ends_with('"')
+                    && s.len() < 512
+                    && !s[1..].trim_end_matches('"').contains('"')
+            })
+            .map(String::from);
+        let data = if write.is_none() && status == 200 {
+            res.into_body()
+                .with_config()
+                .limit(limit)
+                .read_to_vec()
+                .map_err(network_error)?
+        } else {
+            vec![]
+        };
+        Ok((status, etag, data))
+    }
     pub fn list(&self) -> Result<Vec<String>> {
         let bytes = self.small("PROPFIND", "", PROPS, 2 * 1024 * 1024)?;
         let error = "无法识别 WebDAV 目录列表";

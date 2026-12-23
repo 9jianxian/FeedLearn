@@ -119,7 +119,7 @@ function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
   effect(()=>{r.current()?.id;p.sheet();scheduleFade();});
   cleanup(()=>clearTimeout(timer));
   return <View {...d.handlers} onTouchStartCapture={wake} testID="floating-tools" onLayout={e=>d.size.set(e.bounds.size)}
-    style={{...row,opacity:idle()&&!p.sheet()?[1,0.78,0.55][r.appearance.value().fade]:1,
+    style={{...row,opacity:p.sheet()?1:idle()?[0.82,0.55,0.38][r.appearance.value().fade]:0.82,
       transitionProperty:"opacity",transitionDuration:reduceMotion()?0:180,flexDirection:d.rail()?"column":"row",position:"absolute",left:d.position().x+d.margin(),top:d.position().y+8,
     borderRadius:d.rail()?20:24,
     borderWidth:1,borderColor:c().line,backgroundColor:c().surface,boxShadow:"0 2px 8px #00000018"}}>
@@ -154,9 +154,8 @@ function CardBody(props:Props){
   const recalling=()=>review()&&!p.revealed();
   const displayName=()=>r.current()?.rss?r.current()?.name.replace(/^RSS\/\d+\s*·\s*/,""):
     r.current()?.name.split(/[\\/]/).pop();
-  const left=()=>!review()&&drag.rail()&&!p.dock.anchor().right?60:inset()+r.appearance.margin();
-  const right=()=>!review()&&drag.rail()&&p.dock.anchor().right?60:inset()+r.appearance.margin();
-  const width=()=>windowSize().width-left()-right();
+  const padding=()=>inset()+r.appearance.margin();
+  const width=()=>windowSize().width-2*padding();
   const cjk=()=>/^[\u3000-\u9fff，。、？！]+$/.test(r.readingTitle());
   const font=()=>{
     if(short())return 20;
@@ -177,7 +176,7 @@ function CardBody(props:Props){
       ?Math.ceil(n*0.55)*font()+4:undefined;
   };
   return <View onLayout={e=>drag.area.set(e.bounds.size)} style={{flex:1,paddingTop:short()?0:12,backgroundColor:r.appearance.background()}}>
-    <View style={{...row,gap:8,paddingLeft:left(),paddingRight:right()}}>
+    <View style={{...row,gap:8,paddingHorizontal:padding()}}>
       <View testID="source" role="button" accessibilityLabel={r.current()?.name} pressedStyle={{opacity:0.6}}
         style={{...row,flex:1,gap:8,minHeight:44}} onPress={()=>p.page.set("source")}>
         <Marker/>
@@ -191,7 +190,7 @@ function CardBody(props:Props){
         onPress={()=>p.sheet.set("actions")} pressedStyle={{opacity:0.5}}><Dots/></View>:null}
     </View>
     <View {...gesture.handlers} testID="card-swipe"
-      style={{flex:1,paddingLeft:left(),paddingRight:right(),justifyContent:recalling()?"center":"flex-start",overflow:"hidden",
+      style={{flex:1,paddingHorizontal:padding(),justifyContent:recalling()?"center":"flex-start",overflow:"hidden",
         transform:[{translateX:offset()}],transitionProperty:"transform",transitionDuration:offset()?0:140,transitionTimingFunction:"ease-out"}}>
       {recalling()?<Text style={{...small(),marginBottom:12}}>{r.recommendation()}</Text>:null}
       <View testID="swipe-heading">

@@ -11,6 +11,7 @@ mod profile;
 pub mod study;
 pub use notes::NoteInfo;
 pub mod archive;
+mod reconcile;
 #[cfg(feature = "legacy-transfer-tests")]
 pub mod transfer;
 use crate::{

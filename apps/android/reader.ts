@@ -59,15 +59,7 @@ export function phone(libraries:Libraries){
   const closeSheet=()=>sheet.set("");
   const page=signal<"source"|"chapters"|"">(""), document=signal("");
   const advanced=linkedSignal(()=>{r.draft();return false;});
-  const docs=computed(()=>{
-    const map=new Map<string,Card[]>();
-    for(const c of r.cards()){
-      if(c.dismissed)continue;
-      const list=map.get(c.name)??[];
-      list.push(c);map.set(c.name,list);
-    }
-    return map;
-  });
+  const docs=r.documents;
   function choose(mode:Mode){
     batch(()=>{closeSheet();r.choose(mode);page.set("");tab.set("read");});
   }

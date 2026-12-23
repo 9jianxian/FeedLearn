@@ -65,7 +65,10 @@ fn server(
                     .unwrap_or(0)
             ];
             input.read_exact(&mut body).unwrap();
-            if method == "PUT" {
+            let replace = name == "feedlearn-delta-v1.json" && files.contains_key(name);
+            if method == "PUT" && replace {
+                assert_eq!(headers["if-match"], "\"rev1\"");
+            } else if method == "PUT" {
                 assert_eq!(headers["if-none-match"], "*");
             }
             // Close the connection without a response to simulate a broken transport.
@@ -77,7 +80,7 @@ fn server(
             } else {
                 match method {
                     "PUT" => {
-                        assert!(files.insert(name.into(), body).is_none());
+                        assert_eq!(files.insert(name.into(), body).is_some(), replace);
                         (201, vec![])
                     }
                     "GET" => (200, files.get(name).unwrap().clone()),
@@ -100,12 +103,38 @@ fn server(
             if Some(i) == corrupt {
                 reply[0] ^= 1;
             }
-            write!(stream,"HTTP/1.1 {status} Status\r\nConnection: close\r\nLocation: https://elsewhere.invalid/\r\nContent-Length: {}\r\n\r\n",reply.len()).unwrap();
+            write!(stream,"HTTP/1.1 {status} Status\r\nConnection: close\r\nETag: \"rev1\"\r\nLocation: https://elsewhere.invalid/\r\nContent-Length: {}\r\n\r\n",reply.len()).unwrap();
             stream.write_all(&reply).unwrap();
         }
         files
     });
     (client, task)
+}
+
+#[test]
+fn delta_http_conditional_write_and_verified_block_download() {
+    use super::delta::{self, Manifest, Store};
+    let (client, task) = server(12, Some((0, 404)), None);
+    assert!(client.head().unwrap().is_none());
+    let first = fixture(b"one");
+    let here = Manifest::build(&first).unwrap();
+    assert_eq!(delta::upload(&client, &first, &here, None).unwrap(), 1);
+    let base = client.head().unwrap();
+    let next = fixture(b"two");
+    let manifest = Manifest::build(&next).unwrap();
+    assert_eq!(
+        delta::upload(&client, &next, &manifest, base.as_ref()).unwrap(),
+        1
+    );
+    let remote = client.head().unwrap().unwrap().0;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out");
+    assert_eq!(
+        delta::download(&client, &first, &here, &remote, &dest).unwrap(),
+        1
+    );
+    assert_eq!(std::fs::read(dest).unwrap(), b"two");
+    assert_eq!(task.join().unwrap().len(), 3);
 }
 
 #[test]

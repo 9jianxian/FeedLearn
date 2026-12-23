@@ -31,6 +31,15 @@ fn schema(db: &Connection) -> Result<Vec<String>> {
 
 /// Called on a worker. The read-only SQLite connection sees committed WAL pages.
 pub fn pack(root: &Path, output: &Path) -> Result<()> {
+    write_archive(root, output, true).map(|_| ())
+}
+
+/// Stable uncompressed database pages keep a small edit local to its transfer blocks.
+pub fn pack_incremental(root: &Path, output: &Path) -> Result<Vec<u8>> {
+    write_archive(root, output, false)
+}
+
+fn write_archive(root: &Path, output: &Path, compress: bool) -> Result<Vec<u8>> {
     let source = root.join("feedlearn.db");
     check_path(&source)?;
     let work = tempfile::tempdir_in(output.parent().ok_or(Error::Folder)?)?;
@@ -41,6 +50,11 @@ pub fn pack(root: &Path, output: &Path) -> Result<()> {
     drop(db);
     let db = Library::open_existing(&snapshot)?;
     db.verify_profile()?;
+    let baseline = if compress {
+        vec![]
+    } else {
+        db.learning_base()?
+    };
     let mut paths = vec![(DB.to_owned(), snapshot)];
     for digest in db.assets()? {
         if !key(&digest) {
@@ -76,7 +90,7 @@ pub fn pack(root: &Path, output: &Path) -> Result<()> {
         let mut file = File::open(path)?;
         let size = file.metadata()?.len();
         remaining = remaining.checked_sub(size).ok_or(Error::ArchiveSize)?;
-        let method = if name == DB {
+        let method = if compress && name == DB {
             zip::CompressionMethod::Deflated
         } else {
             zip::CompressionMethod::Stored
@@ -126,7 +140,7 @@ pub fn pack(root: &Path, output: &Path) -> Result<()> {
     if file.get_ref().metadata()?.len() > LIMIT {
         return Err(Error::ArchiveSize);
     }
-    Ok(())
+    Ok(baseline)
 }
 
 /// Extract only the known data layout to a new private staging directory.

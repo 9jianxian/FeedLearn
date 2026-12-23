@@ -1,5 +1,6 @@
 import { computed, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
+import type {EventLog} from "../backup/log";
 import { read, reason } from "../native";
 
 export type Scope = "all" | "folder" | "note" | "article";
@@ -7,7 +8,7 @@ type Target = {kind:Scope;label:string;count:number};
 type Progress = {total:number;done:number;reused:number;failed:number;examples:string[];finished:boolean;cancelled:boolean;audit:boolean;purge:boolean;missing:number;removed:number};
 const pageSize=5;
 
-export function createImageCache(db:Notebook,inspect:()=>void) {
+export function createImageCache(db:Notebook,inspect:()=>void,log:EventLog) {
   const preview=signal(false), automatic=signal(false), scanning=signal(false), error=signal("");
   const targets=signal<Target[]>([]), scope=signal<Scope>("all"), page=signal(0), query=signal("");
   const progress=signal<Progress|null>(null), active=signal("");
@@ -62,7 +63,8 @@ export function createImageCache(db:Notebook,inspect:()=>void) {
       const p=read<Progress>(db.pollCache());
       progress.set(p);
       if(!p.finished){jobTimer=setTimeout(pollJob,160);return;}
-    } catch(e){error.set(reason(e));}
+      log.add("images",p.cancelled?"cancel":p.failed?"failed":"ok",p.failed||p.done);
+    } catch(e){log.error("images",e);error.set(reason(e));}
     busy.set(false);
     if(opened) inspect();
   }
@@ -74,7 +76,7 @@ export function createImageCache(db:Notebook,inspect:()=>void) {
       if(action!=="retry")active.set(targets()[index].label);
       busy.set(true);
       pollJob();
-    } catch(e){error.set(reason(e));}
+    } catch(e){log.error("images",e);error.set(reason(e));}
   }
   function cancel(){clearTimeout(jobTimer);db.cancelCache();if(busy())pollJob();}
   function dispose(){close();clearTimeout(jobTimer);db.cancelCache();}

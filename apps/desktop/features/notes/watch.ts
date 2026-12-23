@@ -1,9 +1,10 @@
 import { signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
+import type {EventLog} from "../backup/log";
 import {read,reason} from "../native";
 
 type Report={root:string;changes:number;unavailable:boolean};
-export function createWatch(db:Notebook, canCheck:()=>boolean, level:()=>number) {
+export function createWatch(db:Notebook, canCheck:()=>boolean, level:()=>number,log:EventLog) {
   const enabled=signal(new Set<string>()), reports=signal<Report[]>([]), busy=signal(false),error=signal("");
   const pending=()=>reports().filter(r=>r.changes || r.unavailable);
   let timer:number|undefined, pollTimer:number|undefined, disposed=false;
@@ -33,7 +34,9 @@ export function createWatch(db:Notebook, canCheck:()=>boolean, level:()=>number)
         const result=read<Report[]|null>(db.pollWatch());
         if(!result){pollTimer=setTimeout(poll,300);return;}
         reports.set(result);
-      }catch(e){error.set(reason(e));}
+        if(result.some(item=>item.unavailable))log.add("watch","storage");
+        else if(manual||pending().length)log.add("watch","ok",pending().length);
+      }catch(e){log.error("watch",e);error.set(reason(e));}
       busy.set(false);
       schedule();
     }
@@ -42,7 +45,7 @@ export function createWatch(db:Notebook, canCheck:()=>boolean, level:()=>number)
       if(!read<boolean>(db.startWatch())){refresh();reports.set([]);return;}
       busy.set(true);
       poll();
-    }catch(e){busy.set(false);error.set(reason(e));schedule();}
+    }catch(e){busy.set(false);log.error("watch",e);error.set(reason(e));schedule();}
   }
   function toggle(root:string){
     try {

@@ -1,8 +1,8 @@
 {
   "name": "FeedLearn",
   "id": "io.github.9jianxian.feedlearn",
-  "version": "0.17.0",
-  "build": 51,
+  "version": "0.18.0",
+  "build": 52,
   "icon": "icon.svg",
   "android": { "targetSdk": 36, "allowBackup": false, "libraries": [".nsh/phone.aar"] },
   "capabilities": { "picker": true, "clipboard": true, "openUrl": { "schemes": ["https", "http"] } },

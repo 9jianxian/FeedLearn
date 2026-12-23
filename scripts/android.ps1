@@ -86,6 +86,11 @@ try {
     if (!($tree -match '"io\.feedlearn\.Mobile"') -or ($badging -match 'MANAGE_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE')) {
         throw 'Check private document picker or storage permissions'
     }
+    foreach ($permission in @('POST_NOTIFICATIONS','REQUEST_INSTALL_PACKAGES')) {
+        if (!($tree -match ('"android\.permission\.' + $permission + '"'))) {
+            throw "Missing Android permission: $permission"
+        }
+    }
     Write-Host $expected
     Get-FileHash -LiteralPath $apk[0].FullName -Algorithm SHA256
 } finally {

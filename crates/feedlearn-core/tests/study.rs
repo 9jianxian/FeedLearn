@@ -60,6 +60,10 @@ fn study_preserves_quotes_through_import_archive_restore_and_json() {
     db.import("plan.md", "# Items\nRed apples and pears", 1)
         .unwrap();
     assert_eq!(db.study_index(DAY, 0).unwrap().members.len(), 2);
+    let shelf = db.study_index(DAY, -1).unwrap();
+    assert_eq!(shelf.members.len(), 2);
+    assert!(shelf.marks.is_empty());
+    assert_eq!(shelf.total, (0, 0));
     assert_eq!(db.study_index(DAY, id).unwrap().marks[0].memo, "favorite");
     db.restore(other).unwrap();
     let bytes = db.export_json().unwrap();

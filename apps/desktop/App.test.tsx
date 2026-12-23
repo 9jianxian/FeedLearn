@@ -1005,6 +1005,9 @@ test("WebDAV shows an inline HTTP warning and rejects embedded credentials befor
   await app.type("id:dav-address", "http://demo@example.invalid/dav/");
   await app.type("id:dav-user", "fixture");
   await app.type("id:dav-password", "fake-only");
+  await app.press("id:dav-delta");
+  await app.waitFor("id:dav-confirm");
+  await app.press("id:dav-cancel");
   await app.press("id:dav-upload");
   await app.waitFor("上传当前知识库？");
   await app.press("id:dav-cancel");

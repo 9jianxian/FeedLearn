@@ -260,7 +260,14 @@ test("Android data controls, image privacy, search and annotations",async()=>{
   await app.press("id:data");
   await app.waitFor("id:restore");
   expect(app.shows("id:export")).toBe(true);
+  await app.waitFor("id:backup-now");
+  await app.waitFor("id:check-update");
+  await app.press("id:event-log");
+  await app.press("id:log-errors");
+  await app.waitFor("id:log-export");
+  await app.press("id:event-log");
   await app.press("id:dav");
+  await app.waitFor("id:dav-delta");
   await app.type("id:dav-address","http://example.org/dav/");
   await app.waitFor("id:dav-http-warning");
   await app.back();
@@ -488,12 +495,18 @@ test("Android dock follows either button and snaps inside the reading area",asyn
   await app.waitFor("id:detail");
   const tool=()=>app.layout("id:floating-tools")!;
   const initial=tool();
+  const before=app.layout('id:excerpt')!;
   expect(initial.x>180).toBe(true);
   await app.drag("id:detail",{x:-191,y:-203});
   expect(app.shows("id:full")).toBe(false);
   expect(tool().x===16&&tool().y<initial.y-130).toBe(true);
   const left=tool();
-  expect(left.width<=40&&app.layout("id:excerpt")!.x>=left.x+left.width).toBe(true);
+  const unchanged=()=>{
+    const after=app.layout("id:excerpt")!;
+    expect([after.x,after.y,after.width,after.height]).toEqual([before.x,before.y,before.width,before.height]);
+  };
+  expect(left.width<=40).toBe(true);
+  unchanged();
   await app.press("id:detail");
   await app.waitFor("id:full");
   expect(app.shows("id:tasks")).toBe(false);
@@ -501,7 +514,7 @@ test("Android dock follows either button and snaps inside the reading area",asyn
   expect(Math.abs(tool().y-left.y)<1&&tool().x===16).toBe(true);
   await app.drag("id:card-more",{x:169,y:148});
   expect(tool().x>180&&tool().x+tool().width===344).toBe(true);
-  expect(app.layout("id:excerpt")!.x+app.layout("id:excerpt")!.width<=tool().x).toBe(true);
+  unchanged();
   expect(app.shows("id:pager")).toBe(false);
   await app.press("id:card-more");
   await app.waitFor("id:pager");
@@ -530,6 +543,11 @@ test("Android home keeps two actions and opens import destinations",async()=>{
   await app.back();
   expect(app.shows("id:import-file")).toBe(false);
   await app.press("id:tab-library");
-  await app.press("id:tasks");
+  expect(app.shows("id:tasks")).toBe(false);
+  await app.press("id:tab-settings");
+  expect(app.shows("id:tasks")).toBe(false);
+  await app.press("id:data");
+  expect(app.shows("id:dialog-tasks")).toBe(false);
+  await app.keyboard.press("mod+shift+t");
   await app.waitFor("id:task-popup");
 });

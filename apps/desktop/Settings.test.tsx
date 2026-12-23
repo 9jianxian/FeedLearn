@@ -1,4 +1,26 @@
 import { expect, open, test } from "nsh/test";
+import {createLog} from "./features/backup/log";
+
+test("reader event log strips private data, rotates, persists and clears",async()=>{
+  let saved=JSON.stringify([{time:1,event:"delta",result:"ok",duration:2,count:3,extra:"private"},
+    {time:1,event:"private",result:"ok",duration:2,count:3}]);
+  const prefs={restricted:false,getItem:async()=>saved,setItem:async(_key:string,value:string)=>{saved=value;},removeItem:async()=>{}};
+  const log=createLog(prefs);
+  log.error("feeds",new Error("HTTP 403 https://private.invalid/private"));
+  await log.flush();
+  expect(log.entries().length).toBe(2);
+  expect(saved.includes("private")).toBe(false);
+  expect(log.dump().includes("feeds permission")).toBe(true);
+  for(let i=0;i<310;i++)log.add("backup","ok",i);
+  await log.flush();
+  const copy=createLog(prefs);
+  await copy.flush();
+  expect(copy.entries().length).toBe(300);
+  expect(copy.entries()[0].count).toBe(309);
+  copy.clear();
+  await copy.flush();
+  expect(saved).toBe("[]");
+});
 
 const key = "feedlearn.appearance.v1";
 const screen = { width: 1120, height: 800 };

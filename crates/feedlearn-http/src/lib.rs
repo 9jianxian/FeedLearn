@@ -1,6 +1,7 @@
 //! Feed refresh never sends library text or state. Only an explicitly requested
 //! WebDAV backup uses the separate authenticated client.
 pub mod dav;
+pub mod release;
 use feedlearn_core::feeds::{MAX_BYTES, Request, Response, feed_url, parse_with_rules};
 use std::time::Duration;
 

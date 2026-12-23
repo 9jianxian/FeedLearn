@@ -15,6 +15,7 @@ import { Typography } from "./Typography";
 import { ImageSettings } from "../desktop/features/settings/ImageSettings";
 import { KeyOptions } from "../desktop/features/reader/ReadingTools";
 import { QuotaPanel } from "../desktop/features/reader/QuotaPanel";
+import { DataTools } from "../desktop/features/backup/DataTools";
 import { DavPanel } from "../desktop/features/backup/TransferPanel";
 import { palette as c,small } from "../desktop/Ui";
 import { Action,Segment,Segments,compact,inset,Line,row,Section } from "./MobileUi";
@@ -71,7 +72,7 @@ function Data(props:Props){
         <Line id="dav" icon="backup" disabled={busy()} label="WebDAV" press={()=>{if(!busy())d.visible.set(true);}}/>
         <Action id="export" label={t("导出完整 ZIP","Export full ZIP")} disabled={busy()} press={()=>d.local(false)}/>
         <Action id="restore" label={t("从 ZIP 恢复","Restore ZIP")} disabled={busy()} press={()=>d.local(true)}/>
-        {d.status()||d.error()?<Text style={{...small(),color:d.error()?c().danger:c().accent}}>{d.error()||d.status()}</Text>:null}
+        <DataTools transfer={r.transfer} disabled={busy()}/>
         <View style={{height:1,backgroundColor:c().line}}/>
         <Section title={tr("切换知识库")}/>
         {["",...libs.current()!.copies].map((name,i)=><Line id={"switch-"+i} label={name||t("初始知识库","Original library")}

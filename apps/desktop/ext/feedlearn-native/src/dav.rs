@@ -14,6 +14,7 @@ pub(super) type Job = JoinHandle<Result<Completed>>;
 pub(super) enum Completed {
     Message(Value),
     Preview(tempfile::TempDir, [i64; 2]),
+    Sync(tempfile::TempDir, [i64; 2], usize, &'static str),
 }
 #[derive(Deserialize)]
 struct Login {
@@ -32,7 +33,7 @@ impl Drop for Login {
 
 const LOCAL: &str = "WebDAV 本机数据库不可用";
 const MISSING: &str = "没有可用的已存连接，请手动填写";
-fn local(root: &Path) -> Result<Connection> {
+pub(super) fn local(root: &Path) -> Result<Connection> {
     if !root.is_absolute() || !root.is_dir() {
         return Err(LOCAL.into());
     }
@@ -43,6 +44,7 @@ fn local(root: &Path) -> Result<Connection> {
     let db = Connection::open(path).map_err(|_| LOCAL)?;
     db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA secure_delete=ON;
         CREATE TABLE IF NOT EXISTS account(id INTEGER PRIMARY KEY CHECK(id=1), encrypted BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS delta_base(target TEXT PRIMARY KEY,local TEXT NOT NULL,remote TEXT NOT NULL,learning BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS synced(target TEXT PRIMARY KEY,local TEXT NOT NULL,remote TEXT NOT NULL);").map_err(|_|LOCAL)?;
     Ok(db)
 }
@@ -206,6 +208,7 @@ pub(super) fn start(root: PathBuf, action: String, raw: &str, version: String) -
                 .map_err(|e| e.to_string())?;
             let file = work.path().join("backup.zip");
             match action.as_str() {
+                "delta" => incremental(&client, &root, &target, work.path()),
                 "upload" | "sync" => {
                     archive::pack(&root, &file).map_err(|e| e.to_string())?;
                     if action == "upload" {
@@ -252,9 +255,145 @@ pub(super) fn start(root: PathBuf, action: String, raw: &str, version: String) -
         .map_err(|_| "无法启动 WebDAV 操作".into())
 }
 
+fn save_base(root: &Path, target: &str, here: &str, there: &str, learning: &[u8]) -> Result<()> {
+    local(root)?
+        .execute(
+            "INSERT OR REPLACE INTO delta_base VALUES(?,?,?,?)",
+            params![target, here, there, learning],
+        )
+        .map_err(|_| LOCAL)?;
+    Ok(())
+}
+fn incremental(
+    client: &impl feedlearn_http::dav::delta::Store,
+    root: &Path,
+    target: &str,
+    work: &Path,
+) -> Result<Completed> {
+    use feedlearn_http::dav::delta::{self, Manifest};
+    let snapshot = work.join("current.zip");
+    let learning = archive::pack_incremental(root, &snapshot).map_err(|e| e.to_string())?;
+    let here = Manifest::build(&snapshot)?;
+    let remote = client.head()?;
+    let there = remote.as_ref().map(|(m, _)| m.hash.as_str()).unwrap_or("");
+    let base = local(root)?
+        .query_row(
+            "SELECT local,remote FROM delta_base WHERE target=?",
+            [target],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| LOCAL)?;
+    if base.is_some() && remote.is_none() {
+        return Err("增量清单已被移除，请检查同步目录".into());
+    }
+    let state = comparison(base, &here.hash, there);
+    if state == "same" || state == "upload" {
+        let sent = if state == "upload" {
+            delta::upload(client, &snapshot, &here, remote.as_ref())?
+        } else {
+            0
+        };
+        // A restored copy can be byte-different from the remote after local refresh is disabled.
+        let published = if state == "upload" { &here.hash } else { there };
+        save_base(root, target, &here.hash, published, &learning)?;
+        return Ok(Completed::Message(json!({"delta":sent})));
+    }
+    let incoming = work.join("incoming.zip");
+    let (manifest, _) = remote.as_ref().ok_or("未找到远端清单")?;
+    let received = delta::download(client, &snapshot, &here, manifest, &incoming)?;
+    let stage = tempfile::Builder::new()
+        .prefix(".delta-")
+        .tempdir_in(root)
+        .map_err(|e| e.to_string())?;
+    let counts = archive::unpack(&incoming, stage.path()).map_err(|e| e.to_string())?;
+    let library = stage.path().join("library");
+    let original = work.join("baseline.zip");
+    let prior = archive::pack_incremental(&library, &original).map_err(|e| e.to_string())?;
+    save_base(&library, target, &file_hash(&original)?, there, &prior)?;
+    let mut result = state;
+    if state == "conflict" {
+        let before: Vec<u8> = local(root)?
+            .query_row(
+                "SELECT learning FROM delta_base WHERE target=?",
+                [target],
+                |r| r.get(0),
+            )
+            .map_err(|_| LOCAL)?;
+        let mut copy =
+            feedlearn_core::Library::open_selected(stage.path()).map_err(|e| e.to_string())?;
+        match copy.reconcile_learning(&before, &learning) {
+            Ok(()) => result = "merged",
+            Err(feedlearn_core::Error::Stale) => (),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(Completed::Sync(stage, counts, received, result))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn incremental_between_two_live_libraries_merges_disjoint_learning_changes() {
+        use feedlearn_http::dav::delta::{Manifest, Store};
+        use std::{cell::RefCell, collections::HashMap};
+        #[derive(Default)]
+        struct Server(RefCell<HashMap<String, Vec<u8>>>);
+        impl Store for Server {
+            fn head(&self) -> Result<Option<(Manifest, Option<String>)>> {
+                Ok(self
+                    .0
+                    .borrow()
+                    .get("head")
+                    .map(|v| (serde_json::from_slice(v).unwrap(), Some("rev".into()))))
+            }
+            fn get(&self, id: &str) -> Result<Vec<u8>> {
+                Ok(self.0.borrow()[id].clone())
+            }
+            fn put(&self, id: &str, data: &[u8]) -> Result<()> {
+                self.0.borrow_mut().insert(id.into(), data.to_vec());
+                Ok(())
+            }
+            fn publish(&self, m: &Manifest, _: Option<&str>) -> Result<()> {
+                self.0
+                    .borrow_mut()
+                    .insert("head".into(), serde_json::to_vec(m).unwrap());
+                Ok(())
+            }
+        }
+        use feedlearn_core::Library;
+        let server = Server::default();
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let mut a = Library::open(first.path().join("feedlearn.db")).unwrap();
+        a.import("test.txt", "synthetic", 0).unwrap();
+        let id = a.index().unwrap().cards[0].0;
+        let _b = Library::open(second.path().join("feedlearn.db")).unwrap();
+        let sync = |dir: &Path| {
+            incremental(&server, dir, "test", tempfile::tempdir().unwrap().path()).unwrap()
+        };
+        assert!(matches!(sync(first.path()), Completed::Message(_)));
+        let Completed::Sync(phone, _, _, "first") = sync(second.path()) else {
+            panic!("expected download")
+        };
+        let mut b = Library::open_selected(phone.path()).unwrap();
+        a.record_review(id, 1, "2026-04-12", 1).unwrap();
+        b.record_review(b.index().unwrap().cards[1].0, 2, "2026-04-12", 1)
+            .unwrap();
+        assert!(matches!(sync(first.path()), Completed::Message(_)));
+        let Completed::Sync(merged, _, _, "merged") = sync(&phone.path().join("library")) else {
+            panic!("expected merge")
+        };
+        let merged_root = merged.path().join("library");
+        let db = Library::open_selected(merged.path()).unwrap();
+        assert_eq!(db.dashboard("2026-04-12", 2).unwrap().weak, 1);
+        assert!(matches!(sync(&merged_root), Completed::Message(_)));
+        assert!(matches!(
+            sync(first.path()),
+            Completed::Sync(_, _, _, "download")
+        ));
+    }
     #[test]
     fn webdav_sync_never_overwrites_divergent_versions() {
         let state = |a, b| comparison(Some(("old".into(), "prior".into())), a, b);
