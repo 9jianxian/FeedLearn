@@ -8,7 +8,7 @@ use std::{
 const LAST: &str = "feedlearn.library.last.v1";
 
 // Never follow a junction into another tree during automatic discovery.
-fn local_entry(path: &Path, dir: bool) -> bool {
+pub(super) fn local_entry(path: &Path, dir: bool) -> bool {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return false;
     };

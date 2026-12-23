@@ -84,7 +84,11 @@ impl Policy {
             .map_err(|e| e.to_string())
     }
     pub fn bytes(&self) -> u64 {
-        self.limit as u64 * 1024 * 1024
+        if self.limit == 0 {
+            u64::MAX
+        } else {
+            self.limit as u64 * 1024 * 1024
+        }
     }
 }
 

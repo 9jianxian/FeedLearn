@@ -21,6 +21,39 @@ pub struct Catalog {
 
 #[cfg(test)]
 #[test]
+fn custom_cache_budget_and_unlimited_survive_reopen_without_clearing() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || super::Notebook::new(dir.path().to_string_lossy().into_owned());
+    let mut app = open();
+    let store = app.db.as_ref().unwrap().store().unwrap();
+    store.save(b"permanent").unwrap();
+    store.cache("old", &[1; 10], 256).unwrap();
+    app.image_usage(0);
+    assert!(store.has_cache("old"));
+    drop(app);
+    let mut app = open();
+    assert_eq!(app.policy.bytes(), u64::MAX);
+    store
+        .cache("new", &vec![2; 1048576], app.policy.bytes())
+        .unwrap();
+    app.image_usage(137);
+    assert_eq!(app.policy.limit, 137);
+    drop(app);
+    let mut app = open();
+    assert_eq!(app.policy.bytes(), 137 * 1048576);
+    app.image_usage(1);
+    let [saved, cached] = store.usage().unwrap();
+    assert_eq!(saved, 9);
+    assert!(cached > 0 && cached <= 1048576);
+    app.image_usage(0);
+    assert_eq!(store.usage().unwrap(), [saved, cached]);
+    app.clear_image_cache();
+    assert_eq!(store.usage().unwrap(), [saved, 0]);
+    assert_eq!(app.policy.limit, 0);
+}
+
+#[cfg(test)]
+#[test]
 fn offline_audit_distinguishes_missing_and_purges_only_invalid_cache() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store(dir.path().to_owned());

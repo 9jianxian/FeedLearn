@@ -1,5 +1,5 @@
 //! Local recovery points never replace a live database. Validate before publication and rotation.
-use super::dav::Completed;
+use super::{dav::Completed, storage::local_entry};
 use feedlearn_core::archive;
 use serde_json::json;
 use std::{
@@ -10,7 +10,10 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 fn directory(root: &Path, folder: &str) -> Result<PathBuf> {
     let path = root.join(folder);
-    if !root.is_absolute() || !root.is_dir() || root.is_symlink() || path.is_symlink() {
+    if !root.is_absolute()
+        || !local_entry(root, true)
+        || (fs::symlink_metadata(&path).is_ok() && !local_entry(&path, true))
+    {
         return Err("无法访问本机备份目录".into());
     }
     Ok(path)
@@ -37,6 +40,23 @@ pub fn trash(root: &Path) -> Result<Vec<u64>> {
     }
     prune_trash(root)?;
     list(root, "trash")
+}
+pub fn discard_trash(root: &Path, selection: &str) -> Result<()> {
+    let ids: Vec<u64> = serde_json::from_str(selection).map_err(|_| "无效的回收站选择")?;
+    let dir = directory(root, "trash")?;
+    let listed: std::collections::HashSet<_> = list(root, "trash")?.into_iter().collect();
+    let mut selected = std::collections::HashSet::new();
+    if ids.is_empty()
+        || ids
+            .iter()
+            .any(|id| !listed.contains(id) || !selected.insert(*id))
+    {
+        return Err("回收站已变化，请刷新后重试".into());
+    }
+    for id in ids {
+        fs::remove_file(dir.join(name(id))).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 pub fn points(root: &Path) -> Result<Vec<u64>> {
     let mut ids = list(root, "auto-backups")?;
@@ -93,7 +113,7 @@ fn list(root: &Path, folder: &str) -> Result<Vec<u64>> {
             .and_then(|s| s.strip_suffix(".zip"))
             .and_then(|s| s.parse::<u64>().ok())
             && filename == std::ffi::OsStr::new(&name(id))
-            && entry.file_type().is_ok_and(|kind| kind.is_file())
+            && local_entry(&entry.path(), false)
         {
             ids.push(id);
         }
@@ -214,6 +234,27 @@ pub fn run(root: &Path, op: &str, value: &str) -> Result<Completed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn discard_trash_keeps_new_snapshots_backups_and_unrecognized_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let dir = root.join("trash");
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(root.join("auto-backups")).unwrap();
+        let backup = root.join("auto-backups").join(name(1));
+        fs::write(&backup, b"backup").unwrap();
+        for file in [name(1), name(2), name(3), name(4), "other.zip".into()] {
+            fs::write(dir.join(file), b"test").unwrap();
+        }
+        for invalid in ["[]", "[1,5]", "[1,1]", r#"["../other.zip"]"#] {
+            assert!(discard_trash(root, invalid).is_err());
+        }
+        discard_trash(root, "[1]").unwrap();
+        assert_eq!(list(root, "trash").unwrap(), [4, 3, 2]);
+        discard_trash(root, "[2,3]").unwrap();
+        assert_eq!(list(root, "trash").unwrap(), [4]);
+        assert!(backup.exists() && dir.join("other.zip").exists());
+    }
     #[test]
     fn rotation_and_damaged_live_database_keep_verified_points() {
         let temp = tempfile::tempdir().unwrap();

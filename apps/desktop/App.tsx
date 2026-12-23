@@ -317,8 +317,12 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             {r.original.url() || r.original.busy() ? null : <View style={{...row,gap:8}}><Text style={{ flex:1,color: palette().ink, fontSize: compact() ? 20 : 26, lineHeight: compact() ? 28 : 36,
               fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.readingTitle()}</Text><CardTags s={r.study}/></View>}
             {r.study.focus()?.quote?<Text style={{...hint(),color:palette().accent,numberOfLines:2}}>{tr("摘录")+" · "+r.study.focus()!.quote}</Text>:null}
-            {r.notice()?<Text style={hint()}>{r.notice()}</Text>:null}
             <DetailPanel r={r} compact={compact} />
+            {r.notice()?<View testID="detail-notice" style={{position:"absolute",bottom:16,alignSelf:"center",maxWidth:"90%",
+              pointerEvents:"none",zIndex:10,paddingHorizontal:13,paddingVertical:8,borderRadius:7,
+              borderWidth:1,borderColor:palette().strongBorder,backgroundColor:palette().successBg}}>
+              <Text style={{fontSize:13,color:palette().success,lineHeight:19}}>{r.notice()}</Text>
+            </View>:null}
           </View>
         </View>
       ) : (

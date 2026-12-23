@@ -568,6 +568,9 @@ impl Store {
         Ok([size("assets")?, size("cache")?])
     }
     pub fn trim(&self, limit: u64) -> Result<()> {
+        if limit == u64::MAX {
+            return Ok(());
+        }
         let mut files = self.files("cache")?;
         let mut used: u64 = files.iter().map(|(_, m)| m.len()).sum();
         if used > limit {

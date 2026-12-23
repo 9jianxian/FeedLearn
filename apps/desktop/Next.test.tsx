@@ -69,6 +69,39 @@ test("dual controls remember only opened multiword searches and clear history",a
   await app.waitUntil(()=>!app.shows("id:recent-0"));
 });
 
+test("custom image cache limits are validated and shared with storage management",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1200,height:880});
+  await app.press("id:settings");
+  await app.waitFor("id:settings-images");
+  await app.press("id:settings-images");
+  await app.waitFor("缓存上限 · 256 MiB");
+  for(const value of ["-1","1.5","2147483648","1e3"]){
+    await app.type("id:cache-limit",value);
+    await app.waitFor("id:cache-invalid");
+    await app.press("id:save-cache-limit");
+    expect(app.shows("缓存上限 · 256 MiB")).toBe(true);
+    await app.clear("id:cache-limit");
+  }
+  await app.type("id:cache-limit","137");
+  await app.press("id:save-cache-limit");
+  await app.waitFor("缓存上限 · 137 MiB");
+  await app.press("id:settings-data");
+  await app.press("id:care-files");
+  await app.waitFor("缓存上限 · 137 MiB");
+  await app.press("id:edit-cache");
+  await app.type("id:cache-limit","0");
+  await app.press("id:save-cache-limit");
+  await app.waitFor("缓存上限 · 不限制");
+  await app.press("id:refresh-storage");
+  await app.press("id:clear-images");
+  expect(app.shows("id:cache-confirm")).toBe(false);
+  expect(app.shows("id:empty-trash")).toBe(false);
+  await app.press("id:settings-images");
+  await app.waitFor("缓存上限 · 不限制");
+  await app.press("id:cache-64");
+  await app.waitFor("缓存上限 · 64 MiB");
+});
+
 test("dual controls save backup policy and guard remote cleanup behind confirmation",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1200,height:880});
   await app.press("id:settings");

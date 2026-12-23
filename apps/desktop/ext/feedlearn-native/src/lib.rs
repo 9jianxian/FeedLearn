@@ -215,6 +215,13 @@ impl Notebook {
     pub fn trash_points(&self) -> String {
         reply(maintenance::trash(&self.directory))
     }
+    /// Discard only the specific pre-removal snapshots confirmed in the UI.
+    pub fn discard_trash(&self, ids: String) -> String {
+        if self.refresh.is_some() || self.dav.is_some() {
+            return reply::<()>(Err("请等待刷新和备份完成".into()));
+        }
+        reply(maintenance::discard_trash(&self.directory, &ids))
+    }
     /// Byte estimates by local storage category.
     pub fn disk_usage(&self) -> String {
         serde_json::to_string(&maintenance::usage(&self.directory)).unwrap_or_default()
@@ -796,7 +803,12 @@ impl Notebook {
             job.cancel();
         }
     }
-    /// Read disk usage, trim cache or update its budget.
+    /// Clear downloaded images without changing the budget or offline copies.
+    pub fn clear_image_cache(&self) -> String {
+        self.cancel_cache();
+        self.read(|db| db.store()?.trim(0))
+    }
+    /// -1 reads the current budget. Zero means unlimited, positive values are MiB.
     pub fn image_usage(&mut self, limit: i32) -> String {
         if limit >= 0 {
             self.cancel_cache();
@@ -804,17 +816,12 @@ impl Notebook {
         reply((|| -> Result<_, String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
             let store = db.store().map_err(|e| e.to_string())?;
-            if limit == 0 {
-                store.trim(0).map_err(|e| e.to_string())?;
-            }
-            if matches!(limit, 64 | 256 | 512 | 1024) {
+            if limit >= 0 {
                 self.policy.change(|p| p.limit = limit as u32)?;
                 store.trim(self.policy.bytes()).map_err(|e| e.to_string())?;
             }
             let [saved, cached] = store.usage().map_err(|e| e.to_string())?;
-            Ok(
-                json!({"saved":saved,"cached":cached,"count":db.assets().map_err(|e|e.to_string())?.len(),"limit":self.policy.limit}),
-            )
+            Ok(json!({"saved":saved,"cached":cached,"limit":self.policy.limit}))
         })())
     }
     /// Retrieve validated image dimensions when the worker completes.

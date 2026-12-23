@@ -4,7 +4,6 @@ import { createSelection,listPosition } from "./features/selection";
 import {incomingFile,sharedName,unsupported} from "./features/import/incoming";
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
-import { createImageCache } from "./features/settings/imageCache";
 import { imageImport } from "./features/import/images";
 import { createPictures, richMarkdown } from "./features/reader/pictures";
 import { webTarget } from "./features/reader/NoteText";
@@ -1310,7 +1309,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   const storage = createStorage(db);
   if(failure)storage.discover();
   const transfer = createTransfer(db,prefs,log, {refreshing, flash, notify, guard},phone?.restored);
-  const imageCache = createImageCache(db, transfer.inspect,log);
+  const imageCache = transfer.imageCache;
   function shuffle() {
     if(phone&&mode()!=="smart"){
       const id=current()?.id;

@@ -57,6 +57,13 @@ $location = ConvertTo-Json -InputObject "$dir/data" -Compress
 $fixtureImport = ''
 $picker = if ($scenario -eq 'Visual') {
     $null = New-Item -ItemType Directory -Path "$dir/data/notes/甲","$dir/data/notes/乙"
+    # Only the disposable visual fixture gets synthetic cache and trash entries.
+    $null = New-Item -ItemType Directory -Path "$dir/data/cache","$dir/data/trash" -Force
+    Copy-Item 'docs/images/reader.png' "$dir/data/cache/$('a'*64)"
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    foreach ($stamp in $now,($now-60000)) {
+        'fixture' | Set-Content "$dir/data/trash/feedlearn-$stamp.zip"
+    }
     "# 第一份`n示例一" | Set-Content "$dir/data/notes/甲/同名.md" -Encoding utf8
     "# 第二份`n示例二" | Set-Content "$dir/data/notes/乙/同名.md" -Encoding utf8
     "skip" | Set-Content "$dir/data/notes/other.pdf" -Encoding utf8
@@ -174,7 +181,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 71';Windows='windows 500';Update='update 10000'}[$scenario]
+$marker = @{Walk='walk 6000';Visual='visual 72';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -182,7 +189,7 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 71) { throw "Expected 71 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 72) { throw "Expected 72 screenshots, found $($shots.Count)" }
     # A blank white SVG can still have a correctly laid out Image node.
     Add-Type -AssemblyName System.Drawing
     $bitmap = [System.Drawing.Bitmap]::new("$dir/shots/windows-mermaid-viewer.png")

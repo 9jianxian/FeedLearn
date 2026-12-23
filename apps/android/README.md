@@ -1,4 +1,4 @@
-# FeedLearn Android 0.23.0
+# FeedLearn Android 0.23.1
 
 适用于 Android 8.0 及以上的 ARM64 手机。应用沿用 0.15.0 的安装标识和私有知识库，数据库版本 11。开发 APK 使用本机调试密钥，尚未发布到应用商店。
 

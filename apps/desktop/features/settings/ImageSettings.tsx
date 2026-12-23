@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 import { Button, Tip, hint, palette, row } from "../../Ui";
 import { tr } from "../i18n";
 import type { createReader } from "../../reader";
+import { CacheStorage } from "./CacheStorage";
 import type { Scope } from "./imageCache";
 
 const heading=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
@@ -75,12 +76,7 @@ export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
           <Text style={{...heading(),flex:1}}>{tr("图片存储")}</Text>
           <Button id="cache-audit" disabled={c.busy()||!c.available()} label={tr("离线检查缓存")} press={()=>c.manage("audit")}/>
         </View>
-        <Text style={hint()}>{tr("副本 {0} MiB · 缓存 {1} MiB · 缓存上限",(store.usage().saved/1048576).toFixed(1),(store.usage().cached/1048576).toFixed(1))}</Text>
-        <View style={{...row, flexWrap:"wrap"}}>
-          {[64,256,512,1024].map(v => <Button id={"cache-"+v} disabled={c.busy()} label={v+" MiB"} primary={store.usage().limit===v} press={() => store.inspect(v)} />)}
-          <Button id="clear-images" disabled={c.busy()} label={tr("清除图片缓存")} press={() => {store.inspect(0);c.reset();}} />
-        </View>
-        <Text style={hint()}>{tr("超出上限会淘汰较早的缓存。清理缓存会保留永久副本。")}</Text>
+        <CacheStorage transfer={store}/>
       </View>
     </View>
   </Scroll>;

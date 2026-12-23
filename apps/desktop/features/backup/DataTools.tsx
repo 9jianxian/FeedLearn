@@ -3,6 +3,7 @@ import {Clipboard,computed,Scroll,signal,Text,View} from "nsh";
 import {Button,hint,palette,row} from "../../Ui";
 import {local as t,tr} from "../i18n";
 import type {createReader} from "../../reader";
+import {CacheStorage,size} from "../settings/CacheStorage";
 import {DavPanel} from "./TransferPanel";
 
 type Transfer=ReturnType<typeof createReader>["transfer"];
@@ -12,6 +13,7 @@ export function date(time:number){
     [d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,"0")).join(":");
 }
 const names:Record<string,string>={
+  discardTrash:"删除回收站副本",cacheLimit:"缓存上限",clearImages:"清空图片缓存",
   repair:"恢复与索引修复",cleanDelta:"清理远端旧块",exportMarks:"导出批注",backupVault:"备用目录备份",recoverTrash:"回收站恢复",startup:"启动",library:"知识库",operation:"操作",import:"导入",folder:"扫描目录",feeds:"订阅刷新",images:"图片缓存",snapshot:"快照",complete:"完整备份",
   restore:"恢复备份",export:"导出备份",backup:"本机备份",recover:"恢复预览",switch:"切换或另存",delta:"增量同步",sync:"版本比较",list:"远端列表",test:"测试连接",
   upload:"上传",download:"下载",checkUpdate:"检查更新",installUpdate:"请求安装",exportLog:"导出日志",save:"保存连接",forget:"删除连接",load:"载入连接",
@@ -21,14 +23,21 @@ const names:Record<string,string>={
 const label=(key:string)=>t(names[key]??key,key);
 const issue=(result:string)=>!["ok","start","cancel","merged"].includes(result);
 export function Care(p:{transfer:Transfer}){
-  const d=p.transfer.dav,section=signal("");
+  const d=p.transfer.dav,section=signal(""),selection=signal<number[]>([]);
   const toggle=(v:string)=>{
     section.set(section()===v?"":v);
-    if(section()==="files")d.inspectFiles();
+    selection.set([]);
+    if(section()==="files")p.transfer.inspectStorage();
   };
   const wrap={...row,gap:6,flexWrap:"wrap"} as const;
-  const labels=()=>[t("笔记与索引","Database"),t("附件","Assets"),t("备份","Backups"),t("回收站","Trash"),t("日志","Logs"),t("缓存及其他","Other")];
-  const total=()=>Math.max(1,d.bytes().reduce((n,v)=>n+v,0));
+  const labels=()=>[t("笔记与索引","Database"),t("附件","Assets"),t("备份","Backups"),t("回收站","Trash"),t("日志","Logs"),t("其他","Other"),t("图片缓存","Image cache")];
+  const amounts=computed(()=>{
+    const values=d.bytes().slice(),cached=p.transfer.usage().cached;
+    if(values.length){values[5]=Math.max(0,values[5]-cached);values.push(cached);}
+    return values;
+  });
+  const total=()=>amounts().reduce((n,v)=>n+v,0);
+  const divider=()=>({borderTopWidth:1,borderColor:palette().line,paddingTop:12,marginTop:5,gap:8});
   return <View style={{gap:10}}>
     <View style={wrap}>
       {[["plan",t("备份策略","Policy")],["files",t("空间与回收站","Storage & trash")],["release",t("版本记录","Versions")]].map(([id,label])=>
@@ -42,17 +51,39 @@ export function Care(p:{transfer:Transfer}){
       <View style={wrap}>{[false,true].map(vault=><Button id={vault?"vault":"regular"} label={vault?t("备用目录","Alternate"):t("默认目录","Default")} selected={d.plan().vault===vault} press={()=>d.configure({vault})}/>)}</View>
       <Text style={hint()}>{(d.plan().vault?"library/recovery-vault/":"library/auto-backups/")+t("  ·  同一设备，异地保存请另行导出。","  ·  Same device. Export for off-device storage.")}</Text>
     </View>:section()==="files"?<View style={{gap:8}}>
-      {d.bytes().map((v,i)=><View style={row}>
+      <View style={row}>
+        <Text style={{flex:1,fontSize:16,fontWeight:"600",color:palette().ink}}>{t("已用空间 ","Used ")+size(total())}</Text>
+        <Button id="refresh-storage" label={t("刷新","Refresh")} disabled={p.transfer.locked()} press={()=>{selection.set([]);p.transfer.inspectStorage();}}/>
+      </View>
+      {amounts().map((v,i)=><View style={row}>
         <Text style={{...hint(),width:88}}>{labels()[i]}</Text>
-        <View style={{height:4,flex:1,backgroundColor:palette().line}}><View style={{height:4,width:`${100*v/total()}%`,backgroundColor:palette().accent}}/></View>
-        <Text style={{...hint(),width:88,textAlign:"right",fontVariant:"tabular-nums"}}>{(v/1048576).toFixed(2)+" MB"}</Text>
+        <View style={{height:4,flex:1,backgroundColor:palette().line}}><View style={{height:4,width:`${100*v/Math.max(1,total())}%`,backgroundColor:palette().accent}}/></View>
+        <Text style={{...hint(),width:88,textAlign:"right",fontVariant:"tabular-nums"}}>{size(v)}</Text>
       </View>)}
-      <Text style={hint()}>{t("回收站保留删除前的整库副本 30 天，恢复到新库。","Pre-deletion snapshots kept for 30 days. Restore into a new library.")}</Text>
-      {d.trash().length?d.trash().map((id,i)=><View style={row}>
-        <Text style={{...hint(),flex:1}}>{date(id)}</Text>
-        <Button id={"trash-"+i} label={t("预览恢复","Preview")} disabled={p.transfer.busy()} press={()=>d.maintain("recoverTrash",id)}/>
-      </View>):<Text style={hint()}>{t("回收站为空","Trash is empty")}</Text>}
+      <View style={divider()}><CacheStorage transfer={p.transfer} inStorage/></View>
+      <View style={divider()}>
+        <View style={row}>
+          <Text style={{flex:1,fontSize:15,fontWeight:"600",color:palette().ink}}>{t("回收站","Trash")+" · "+d.trash().length}</Text>
+          {d.trash().length&&!selection().length?<Button id="empty-trash" label={t("清空回收站","Empty trash")} disabled={p.transfer.locked()} press={()=>selection.set(d.trash().slice())}/>:null}
+        </View>
+        {selection().length?<View style={{gap:9}}>
+          <Text style={{...hint(),color:palette().warning}}>{t("永久删除 ","Permanently delete ")+(selection().length===1?date(selection()[0]):selection().length+t(" 份副本"," copies"))+t("？无法撤销。当前知识库和自动备份会保留。","? This cannot be undone. The live library and automatic backups are kept.")}</Text>
+          <View style={wrap}>
+            <Button id="cancel-trash" label={tr("取消")} press={()=>selection.set([])}/>
+            <Button id="confirm-trash" danger disabled={p.transfer.locked()} label={t("永久删除","Delete forever")} press={()=>{p.transfer.discardTrash(selection());selection.set([]);}}/>
+          </View>
+        </View>:d.trash().length?<View style={{gap:8}}>
+          <Text style={hint()}>{t("删除前的整库副本保留 30 天，可恢复到新库。","Pre-deletion snapshots are kept for 30 days. Restore into a new library.")}</Text>
+          {d.trash().map((id,i)=><View style={wrap}>
+            <Text style={{...hint(),fontVariant:"tabular-nums"}}>{date(id)}</Text>
+            <Button id={"trash-"+i} label={t("预览恢复","Preview")} disabled={p.transfer.locked()} press={()=>d.maintain("recoverTrash",id)}/>
+            <Button id={"discard-trash-"+i} label={t("删除","Delete")} disabled={p.transfer.locked()} press={()=>selection.set([id])}/>
+          </View>)}
+        </View>:<Text style={hint()}>{t("回收站为空","Trash is empty")}</Text>}
+      </View>
     </View>:section()==="release"?<View style={{gap:6}}>
+      <Text style={hint()}>{"0.23.1   "+t("自定义图片缓存上限与回收站管理","Custom cache limits and trash management")}</Text>
+      <Text style={hint()}>{"0.23.0   "+t("书架、回顾、搜索与设置改版","Updated shelves, review, search and settings")}</Text>
       <Text style={hint()}>{"0.22.0   "+t("章节目录、书架分组、批注练习和备份策略","Chapters, shelves, recall and backup settings")}</Text>
       <Text style={hint()}>{"0.18.1   "+t("图片手势、按日日志","Image gestures and daily logs")}</Text>
       <Text style={hint()}>{"0.18.0   "+t("增量同步、恢复点、应用更新","Delta sync, recovery and updates")}</Text>

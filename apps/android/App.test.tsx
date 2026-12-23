@@ -319,6 +319,25 @@ test("Android opens all library sections and batch actions without desktop menus
   await app.waitFor("managed.md");
 });
 
+test("Android edits cache limits in storage and retains unlimited on the images page",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:340,height:680});
+  await app.press("id:tab-settings");
+  await app.press("id:data");
+  await app.waitFor("id:care-files");
+  await app.press("id:care-files");
+  await app.waitFor("id:edit-cache");
+  await app.press("id:edit-cache");
+  await app.type("id:cache-limit","93");
+  await app.press("id:save-cache-limit");
+  await app.waitFor("缓存上限 · 93 MiB");
+  await app.press("id:cache-0");
+  await app.waitFor("缓存上限 · 不限制");
+  await app.back();
+  await app.press("id:images");
+  await app.waitFor("缓存上限 · 不限制");
+  await app.waitFor("暂无缓存");
+});
+
 test("Android data controls, image privacy, search and annotations",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:780});
   await app.waitFor("id:tab-settings");
