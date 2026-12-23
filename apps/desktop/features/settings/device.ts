@@ -4,7 +4,7 @@ import type { PreferencesStore } from "./preferences";
 
 export type Scheme = "light" | "dark" | "system";
 export type CloseAction = "ask" | "tray" | "quit";
-type Preferences = { scheme: Scheme; close: CloseAction; lang?: "zh" | "en"; collapsed?: boolean };
+type Preferences = { scheme: Scheme; close: CloseAction; lang?: "zh" | "en"; collapsed?: boolean; rail?: boolean };
 const key = "feedlearn.desktop.v1";
 const defaults: Preferences = { scheme: "light", close: "ask" };
 
@@ -12,6 +12,7 @@ function decode(text: string | null): Preferences {
   const saved = text ? JSON.parse(text) : null;
   return {
     ...(saved?.lang === "en" ? { lang: "en" as const } : {}),
+    ...(saved?.rail===true ? {rail:true}:{}),
     ...(saved?.collapsed === true ? { collapsed: true } : {}),
     scheme: saved?.scheme === "dark" || saved?.scheme === "system" ? saved.scheme : "light",
     close: saved?.close === "tray" || saved?.close === "quit" ? saved.close : "ask",

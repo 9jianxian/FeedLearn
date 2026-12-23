@@ -4,6 +4,34 @@ import { expect,open,test } from "nsh/test";
 import { createPosition } from "../shared/position";
 import { decodeShelf } from "../shared/library";
 
+test("Android widget routes only change the main tab",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:740});
+  await app.waitFor("id:tab-read");
+  await app.openWithUrl("feedlearn://widget/review");
+  await app.waitFor("id:review-range");
+  await app.openWithUrl("feedlearn://widget/read");
+  await app.waitFor("id:detail");
+  await app.press("id:detail");
+  await app.waitFor("id:full");
+  await app.openWithUrl("feedlearn://widget/review");
+  expect(app.shows("id:full")).toBe(true);
+});
+
+test("Android settings filter and clear on a narrow screen",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:340,height:680});
+  await app.press("id:tab-settings");
+  await app.type("id:find-settings","日志");
+  expect(app.shows("id:data")).toBe(true);
+  expect(app.shows("id:reading")).toBe(false);
+  await app.press("id:clear-settings");
+  await app.waitFor("id:reading");
+  await app.type("id:find-settings","浮窗");
+  await app.waitFor("id:reading");
+  expect(app.shows("id:data")).toBe(false);
+  await app.press("id:reading");
+  await app.waitFor("id:shortcut-option-0");
+});
+
 test("Android immersive text follows scroll, restores buttons and keeps progress",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:700,storage:{"feedlearn.appearance.v1":'{"hide":1,"indent":1,"font":1}'}});
   const data=new TextEncoder().encode("# 阅读\n\n"+"散步时记得观察身边熟悉的地方。\n\n".repeat(100));
@@ -122,6 +150,23 @@ test("Android import preview, reading, marks, source and chapters",async()=>{
   await app.press("id:more-filters");
   await app.press("id:filter-later");
   await app.waitFor("第二节");
+});
+
+test("Android review full text is reachable from both sides without rating",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  await app.press("id:tab-review");
+  await app.waitFor("id:reveal");
+  expect(app.shows("id:detail")).toBe(false);
+  await app.press("id:reveal");
+  const full=app.layout("id:detail")!,first=app.layout("id:rate-0")!,last=app.layout("id:rate-2")!;
+  expect(full.height>=48&&full.y>480).toBe(true);
+  expect(full.x<=first.x+1&&full.x+full.width>=last.x+last.width-1).toBe(true);
+  expect(full.y+full.height+8<=first.y).toBe(true);
+  await app.press("id:detail");
+  await app.waitFor("id:full");
+  await app.back();
+  await app.waitFor("id:rate-0");
+  expect(app.shows("本轮已完成 0 / 6")).toBe(true);
 });
 
 test("Android narrow screen, library, review and settings",async()=>{

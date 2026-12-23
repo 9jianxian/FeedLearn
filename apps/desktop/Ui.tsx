@@ -7,7 +7,7 @@ export { palette };
 export const handset=()=>platform.os==="android" && windowSize().width<650;
 
 export const feedback = {
-  transitionProperty: "background-color, opacity", transitionDuration: 140, transitionTimingFunction: "ease-out",
+  transitionProperty: "background-color, opacity", transitionDuration: 160, transitionTimingFunction: "ease-out",
 } as const;
 export const focusRing = () => ({ outlineWidth: 2, outlineOffset: 1, outlineColor: palette().accent });
 
@@ -20,7 +20,7 @@ export function ReadingProgress(p: { position: number; total: number }) {
 
 export const popupSurface = () => ({
   backgroundColor:palette().surface,borderColor:palette().line,borderWidth:1,borderRadius:10,
-  boxShadow:"0 8px 24px #00000016",cursor:"default",
+  boxShadow:"0 12px 32px #0c251f24",cursor:"default",
 } as const);
 
 export function Tip(p:{label:string}) {
@@ -64,10 +64,10 @@ export function Button(p: {
       pressedStyle={{opacity:p.disabled?1:0.76}} onPress={() => { if (!p.disabled) p.press(); }}
       hoverStyle={{ backgroundColor: p.disabled ? palette().raised : p.danger ? "#9c3027" : p.primary ? palette().fillHover : palette().hover }}
       style={{ ...feedback, height: handset()?44:36, paddingHorizontal: handset()?8:12, borderRadius: 8, borderWidth:1,
-        borderColor:p.disabled?palette().line:p.danger?"#b83c31":p.primary?palette().fill:p.selected?palette().strongBorder:palette().border, alignItems: "center", justifyContent: "center",
+        borderColor:p.selected&&!p.primary&&!p.disabled?palette().strongBorder:"transparent", alignItems: "center", justifyContent: "center",
         cursor: p.disabled ? "default" : "pointer",
-        backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : p.selected ? palette().tint : palette().surface }}>
-      <Text style={{ fontSize: 13, fontWeight: "500", color: p.disabled ? palette().muted : p.primary || p.danger ? "#fff" : p.selected ? palette().accent : palette().ink }}>
+        backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : p.selected ? palette().tint : palette().control }}>
+      <Text style={{ fontSize: 13, fontWeight: p.primary||p.selected?"600":"500", color: p.disabled ? palette().muted : p.primary || p.danger ? "#fff" : p.selected ? palette().accent : palette().ink }}>
         {p.label}
       </Text>
     </View>
@@ -87,7 +87,7 @@ export function HeadingLevel(p:{markdownLevel:()=>number; selectLevel:(level:num
 
 export function Tag(p: { label: string; color: string; background: string }) {
   return (
-    <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: p.background }}>
+    <View style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 5, backgroundColor: p.background }}>
       <Text style={{ fontSize: 12, fontWeight: "500", color: p.color }}>{p.label}</Text>
     </View>
   );

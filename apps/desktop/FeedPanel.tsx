@@ -1,4 +1,5 @@
 import { tr, nativeMessage } from "./features/i18n";
+import {Icon} from "./Art";
 import { List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
@@ -95,7 +96,7 @@ function RemovePanel(p: { feeds: Feeds }) {
         <View style={{ gap: 14 }}>
           <Text style={{ color: palette().ink, fontSize: 17, fontWeight: "600" }}>{f.removing()?.name}</Text>
           <Text style={hint()}>{f.removing()?.host}</Text>
-          <Text style={{ ...hint(), color: palette().danger }}>{tr("将从当前知识库删除此订阅和 ") + f.removing()?.count + tr(" 篇文章，包括收藏、稍后、阅读记录和解析设置。此操作无法撤销。")}</Text>
+          <Text style={{ ...hint(),padding:12,borderRadius:8,backgroundColor:palette().dangerBg,color: palette().danger }}>{tr("将从当前知识库删除此订阅和 ") + f.removing()?.count + tr(" 篇文章，包括收藏、稍后、阅读记录和解析设置。此操作无法撤销。")}</Text>
           <Text style={hint()}>{tr("其他订阅、本地笔记和已有备份不受影响。想保留文章，请返回选择暂停。")}</Text>
         </View>
       </Scroll>
@@ -121,13 +122,14 @@ function FeedList(p: { feeds: Feeds }) {
   return (
     <View style={{ flex: 1, gap: 13 }}>
       <View style={row}>
-        <Text style={{ ...hint(), flex: 1 }}>{f.subscriptions().length + tr(" 个订阅源")}</Text>
+        <Icon name="rss" size={22} color={palette().warning}/>
+        <Text style={{fontSize:16,fontWeight:"600",color:palette().ink,flex:1}}>{f.subscriptions().length + tr(" 个订阅源")}</Text>
         <Button id="feed-auto" label={f.interval() ? tr("自动刷新 · ") + f.interval() + tr(" 分钟") : tr("自动刷新 · 关")} disabled={f.refreshing()} press={() => f.scheduleOpen.set(true)} />
       </View>
       <View style={row}>
         <Input testID="feed-url" value={f.address()} onChange={e => f.address.set(e.value)}
           placeholder={tr("粘贴 HTTPS 订阅地址（RSS / Atom）")}
-          style={{ flex: 1, height: 38, paddingHorizontal: 11, borderWidth: 1, borderColor: palette().border,
+          style={{ flex: 1, height: handset()?44:40, paddingHorizontal: 11, borderWidth: 1, borderColor: palette().border,
             borderRadius: 7, fontSize: 14, color: palette().ink }} />
         <Button id="feed-add" label={tr("添加")} primary disabled={!f.address().trim() || f.refreshing()} press={f.add} />
       </View>
@@ -143,7 +145,10 @@ function FeedList(p: { feeds: Feeds }) {
       </View>
       {!f.subscriptions().length ? (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontWeight: "600", fontSize: 16, color: palette().ink }}>{tr("还没有订阅")}</Text>
+          <View style={{width:60,height:60,alignItems:"center",justifyContent:"center",borderRadius:14,backgroundColor:palette().warningBg}}>
+            <Icon name="rss" size={32} color={palette().warning}/>
+          </View>
+          <Text style={{ fontWeight: "600", fontSize: 18, color: palette().ink }}>{tr("还没有订阅")}</Text>
           <Text style={hint()}>{tr("添加后点击刷新，即可离线阅读摘要和源内正文。")}</Text>
         </View>
       ) : (
@@ -151,7 +156,8 @@ function FeedList(p: { feeds: Feeds }) {
           {(s, i) => (
             <View style={{ minHeight: handset()?124:104,paddingVertical:handset()?9:0, justifyContent: "center", borderTopWidth: 1, borderColor: palette().border, gap: 5 }}>
               <View style={row}>
-                <Text style={{ color: palette().ink, fontSize: 15, fontWeight: "600", flex: 1, numberOfLines: 1 }}>{s().title}</Text>
+                <View style={{width:9,height:9,borderRadius:5,backgroundColor:s().error?palette().danger:!s().enabled?palette().faint:palette().accent}}/>
+                <Text style={{ color: palette().ink, fontSize: 16, fontWeight: "600", flex: 1, numberOfLines: 1 }}>{s().title}</Text>
                 {!s().enabled ? <Text style={{ ...hint(), color: palette().warning }}>{tr("已暂停")}</Text> : null}
                 {s().rules ? <Text style={{ ...hint(), color: palette().accent }}>{tr("手动解析")}</Text> : null}
                 <Text style={hint()}>{s().count + tr(" 篇")}</Text>

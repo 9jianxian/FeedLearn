@@ -21,8 +21,9 @@ export function Insights(p:{s:Study;weak?:boolean;close:()=>void}){
     {!data().length?<Text style={small()}>{t("暂无匹配记录","No matches")}</Text>:null}
     <Scroll style={{flex:1}}>
       {data().slice(0,50).map(([id,key,n],i)=><View role="button" testID={"insight-item-"+i} onPress={()=>s.locate(id)}
-        style={{paddingVertical:10,gap:4,borderBottomWidth:1,borderColor:c().line,cursor:"pointer"}} hoverStyle={{backgroundColor:c().hover}}>
-        <Text style={{...small(),numberOfLines:1,color:c().accent}}>{info(key,n)}</Text>
+        style={{paddingVertical:12,paddingLeft:16,marginLeft:6,gap:5,borderLeftWidth:2,borderColor:c().line,cursor:"pointer"}} hoverStyle={{backgroundColor:c().hover}}>
+        <View style={{position:"absolute",left:-5,top:16,width:9,height:9,borderRadius:5,backgroundColor:kind()==="weak"?c().warning:c().accent}}/>
+        <Text style={{...small(),fontVariant:"tabular-nums",numberOfLines:1,color:kind()==="weak"?c().warning:c().accent}}>{info(key,n)}</Text>
         <Text style={{fontSize:16,color:c().ink,numberOfLines:2}}>{s.byId().get(id)?.title}</Text>
         <Text style={{...small(),numberOfLines:1}}>{s.byId().get(id)?.name}</Text>
       </View>)}

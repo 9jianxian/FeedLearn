@@ -8,10 +8,10 @@ type Transfer = ReturnType<typeof createReader>["transfer"];
 
 export function DavPanel(p: { transfer: Transfer }) {
   const d = p.transfer.dav;
-  const input = { flex: 1, height: 36, borderRadius: 7, borderWidth: 1, borderColor: palette().line,
+  const input = { flex: 1, height: d.phone?44:40, borderRadius: 8, borderWidth: 1, borderColor: palette().line,
     paddingHorizontal: 10, fontSize: 14, color: palette().ink } as const;
   const blocked = () => p.transfer.busy();
-  return <View style={{flex:1}}>{d.preview()?<View style={{gap:16}}>
+  return <View style={{flex:1}}>{d.preview()?<Scroll style={{flex:1}}><View style={{gap:16,padding:14,borderRadius:10,backgroundColor:palette().raised}}>
     <Text style={{fontSize:16,color:palette().ink}}>{d.summary()||tr("完整备份已通过校验")}</Text>
     <Text style={hint()}>{tr("{0} 份笔记 · {1} 张卡片",d.preview()?.[0]??0,d.preview()?.[1]??0)}</Text>
     {d.diff().length?<Text style={hint()}>{t("仅本地 ","Local only ")+d.diff()[0]+t(" · 仅远端 "," · Remote only ")+d.diff()[1]+t(" · 同名笔记版本或统计不同 "," · Names with different revisions or counts ")+d.diff()[2]}</Text>:null}
@@ -22,7 +22,7 @@ export function DavPanel(p: { transfer: Transfer }) {
       <Button id="dav-switch" label={d.phone?tr("切换知识库"):tr("打开并重启")} primary disabled={blocked()} press={()=>d.accept(true)}/>
     </View>
     {d.error()?<Text style={{...hint(),color:palette().danger,userSelect:"text"}}>{d.error()}</Text>:null}
-  </View> : (
+  </View></Scroll> : (
     <View style={{ flex: 1, gap: 12 }}>
       <Scroll style={{ flex: 1 }}>
         {d.confirm() ? (
@@ -41,7 +41,7 @@ export function DavPanel(p: { transfer: Transfer }) {
           <Text style={hint()}>{tr("可以关闭面板继续阅读。上传会继续执行，关闭面板会放弃本次下载预览。")}</Text>
         ) : (
           <View style={{ gap: 12 }}>
-            <Text style={hint()}>{tr("填写已有的 WebDAV 文件夹地址，推荐 HTTPS 和专用应用密码。同步先比较两端，再由你选择方向。")}</Text>
+            <Text style={{...hint(),padding:12,borderRadius:9,color:palette().blue,backgroundColor:palette().blueBg}}>{tr("填写已有的 WebDAV 文件夹地址，推荐 HTTPS 和专用应用密码。同步先比较两端，再由你选择方向。")}</Text>
             {d.http()?<View testID="dav-http-warning" style={{backgroundColor:palette().warningBg,borderRadius:8,padding:10}}>
               <Text style={{...hint(),color:palette().warning}}>{tr("HTTP 不加密传输，账号、密码和备份可能被截获或篡改。仅在可信网络中继续。")}</Text>
             </View>:null}

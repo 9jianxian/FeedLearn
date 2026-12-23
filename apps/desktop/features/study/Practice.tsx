@@ -91,8 +91,8 @@ export function Practice(p:{s:Study;close:()=>void}){
     {current()?<View style={{flex:1,gap:10}}>
       <Text style={hint()}>{(index()+1)+" / "+deck.length+"   "+s.byId().get(current().card)?.title}</Text>
       <Scroll style={{flex:1}}>
-        <Text style={{color:palette().ink,fontSize:19,lineHeight:32}}>{prompt()}</Text>
-        {shown()?<Text style={{color:palette().accent,fontSize:18,lineHeight:30,paddingTop:18}}>{answer()}</Text>:null}
+        <Text style={{color:palette().ink,fontSize:19,lineHeight:32,backgroundColor:palette().raised,padding:18,borderRadius:10}}>{prompt()}</Text>
+        {shown()?<Text style={{color:palette().accent,fontSize:18,lineHeight:30,padding:18,borderRadius:10,marginTop:12,backgroundColor:palette().tint}}>{answer()}</Text>:null}
       </Scroll>
       {shown()?<View style={{gap:8}}>
         <Text style={hint()}>{t("评分会更新原卡的复习时间。","Rating updates the original card’s schedule.")}</Text>

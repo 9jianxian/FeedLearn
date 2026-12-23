@@ -7,10 +7,13 @@ import type { createReader } from "../../reader";
 function duration(seconds:number){
   return tr("{0} 分 {1} 秒",Math.floor(seconds/60),seconds%60);
 }
-function Metric(p:{label:string;value:string}){
+function Metric(p:{label:string;value:string;ratio:number}){
   return <View style={{flex:1,minWidth:windowSize().width<520?"44%":0,gap:4}}>
     <Text style={hint()}>{p.label}</Text>
     <Text style={{color:palette().ink,fontVariant:"tabular-nums",fontSize:windowSize().width<840?18:24,fontWeight:"600"}}>{p.value}</Text>
+    <View style={{height:4,borderRadius:2,backgroundColor:palette().border,marginTop:4}}>
+      <View style={{height:4,borderRadius:2,width:`${Math.min(100,p.ratio*100)}%`,backgroundColor:palette().accent}}/>
+    </View>
   </View>;
 }
 export function Dashboard(p:{r:ReturnType<typeof createReader>}){
@@ -44,11 +47,11 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         <Button id="start-due" label={tr("到期复习")+"  "+l.stats().due} primary disabled={!l.stats().due} press={()=>r.startReview("due")}/>
         <Button id="start-weak" label={tr("薄弱卡片")+"  "+l.stats().weak} disabled={!l.stats().weak} press={()=>r.startReview("weak")}/>
       </View>
-      <View style={{...row,flexWrap:"wrap",gap:16,paddingTop:compressed()?8:16,borderTopWidth:1,borderColor:palette().line}}>
-        <Metric label={tr("阅读卡片")} value={String(today().cards)}/>
-        <Metric label={tr("全文时长")} value={duration(today().seconds)}/>
-        <Metric label={tr("复习次数")} value={String(today().reviews)}/>
-        <Metric label={tr("全库掌握率")} value={progress().percent+"%"}/>
+      <View style={{...row,flexWrap:"wrap",gap:16,padding:compressed()?10:16,borderRadius:12,backgroundColor:palette().raised}}>
+        <Metric label={tr("阅读卡片")} ratio={today().cards/a.value().readGoal} value={String(today().cards)}/>
+        <Metric label={tr("全文时长")} ratio={today().seconds/(a.value().timeGoal*60)} value={duration(today().seconds)}/>
+        <Metric label={tr("复习次数")} ratio={today().reviews/a.value().reviewGoal} value={String(today().reviews)}/>
+        <Metric label={tr("全库掌握率")} ratio={progress().percent/100} value={progress().percent+"%"}/>
       </View>
       <View style={{...row,flexWrap:"wrap"}}>
         <Text style={{...hint(),flex:1}}>{tr("已读 {0} · 已掌握 {1} · 共 {2} 张",progress().opened,progress().mastered,progress().total)}</Text>

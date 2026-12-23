@@ -20,10 +20,11 @@ export function Search(props:Props){
     ...(r.current()?[["file:"+r.current()!.name,tr("当前来源")]]:[])];
   const page=()=>r.page()?.page??0,pages=()=>r.page()?.pages??0;
   return <View style={{flex:1,gap:8}}>
-    <View style={{...row,backgroundColor:c().control,borderRadius:8}}>
+    <View style={{...row,backgroundColor:c().control,borderRadius:11,paddingLeft:12}}>
+      <Icon name="search" size={18} color={c().muted}/>
       <Input testID="query" autoFocus value={r.query()} onChange={e=>r.setQuery(e.value)}
         placeholder={tr("搜索标题、来源、章节路径和完整正文")}
-        style={{height:48,flex:1,paddingHorizontal:12,fontSize:16,color:c().ink}}/>
+        style={{height:48,flex:1,paddingHorizontal:12,fontSize:15,color:c().ink}}/>
       {r.query()?<Action id="search-clear" icon="close" label={tr("清除筛选")} press={()=>r.setQuery("")}/>:null}
     </View>
     <View style={{...row,justifyContent:"space-between"}}>

@@ -4,5 +4,23 @@
     <application>
         <activity android:name="io.feedlearn.Mobile" android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name="io.feedlearn.Mobile$OpenDocument" android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+        <receiver android:name="io.feedlearn.Mobile$ReadingWidget" android:exported="false"
+            android:label="@string/feedlearn_shortcuts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/feedlearn_widget_info" />
+        </receiver>
     </application>
 </manifest>

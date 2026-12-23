@@ -1,3 +1,4 @@
+import {paperScheme} from "../settings/theme";
 import { colorScheme,computed,platform,signal,Text,View } from "nsh";
 import { TextView, type TextViewInline, type TextViewBlock, type TextViewStyles } from "nsh/base";
 import { palette, small } from "../../Ui";
@@ -67,15 +68,15 @@ export function noteDocument(text:string) {
 
 // Native Markdown defaults do not all inherit the Android paper and text colors.
 function readingStyles(base:TextViewStyles):TextViewStyles{
-  if(platform.os!=="android")return base;
   const c=palette();
-  if(colorScheme()!=="dark")return {...base,
+  if(colorScheme()!=="dark"&&paperScheme()<3)return {...base,
     codeBlock:[base.codeBlock,{backgroundColor:c.side,borderColor:c.line}],
     codeBlockCode:[base.codeBlockCode,{color:c.ink}],
+    tableGrid:{borderColor:c.border},tableHeaderCell:{color:c.ink,backgroundColor:c.control},tableCell:{color:c.body,borderColor:c.border},
   };
   return {...base,
     heading:{color:c.ink},strong:{color:c.ink},listMarker:{color:c.muted},
-    link:{color:c.accent},highlight:{color:"#ffefbd",backgroundColor:"#61451d"},
+    link:{color:c.accent},highlight:{color:c.highlightInk,backgroundColor:c.highlight},
     code:{color:"#b5f3d7",backgroundColor:c.control},keyboard:{color:c.ink,backgroundColor:c.control},
     codeBlock:[base.codeBlock,{backgroundColor:c.side,borderColor:c.border}],
     codeBlockCode:[base.codeBlockCode,{color:c.body,filter:"brightness(1.4)"}],

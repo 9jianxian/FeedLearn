@@ -1,6 +1,6 @@
 import {Input} from "nsh/base";
 import {linkedSignal,signal,Text, View} from "nsh";
-import {Button,small,row} from "../../Ui";
+import {Button,small,row,palette} from "../../Ui";
 import {local as t} from "../i18n";
 import type {createReader} from "../../reader";
 
@@ -26,11 +26,14 @@ export function ReadingExtras(props:{r:ReturnType<typeof createReader>;action?:(
       fade:[t("浮窗闲置时","Idle tools"),[t("常亮","Solid"),t("淡化","Dim"),t("半透","Faint")]]
     } as const;
   };
-  return <View style={{gap:12}}>
-    {fields.map(field=><View style={{...row,flexWrap:r.phone?"nowrap":"wrap",gap:r.phone?4:6}}>
+  return <View style={{gap:10}}>
+    {fields.map(field=><View style={{gap:8}}>
+      {field==="margin"||field==="hide"?<View style={{height:1,marginVertical:5,backgroundColor:palette().line}}/>:null}
+      <View style={{...row,flexWrap:r.phone?"nowrap":"wrap",gap:r.phone?4:6}}>
       <Text style={{...small(),flexGrow:r.phone?0:1,width:r.phone?(choices()[field][1].length===3?56:112):undefined}}>{choices()[field][0]}</Text>
       {choices()[field][1].map((label,i)=><Option id={field+"-option-"+i} label={label} expand={r.phone}
         active={a.value()[field]===i} disabled={a.busy()} press={()=>void a.change({[field]:i})}/>)}
+      </View>
     </View>)}
     <View style={{...row,flexWrap:"wrap"}}>
       <Text style={{...small(),flex:1}}>{t("夜间底色","Night palette")}</Text>
@@ -43,7 +46,7 @@ export function ReadingExtras(props:{r:ReturnType<typeof createReader>;action?:(
     {custom()?<View style={{gap:6}}>
       <Text style={small()}>{t("输入已安装的字体名称，留空恢复预设。系统找不到时使用默认字体。","Enter an installed family. Clear to use presets. Unknown fonts fall back to the system.")}</Text>
       <View style={row}>
-        <Input testID="font-name" value={name()} onChange={e=>name.set(e.value.slice(0,80))} style={{flex:1,height:40}}/>
+        <Input testID="font-name" value={name()} onChange={e=>name.set(e.value.slice(0,80))} style={{flex:1,height:44,color:palette().ink,backgroundColor:palette().control,borderRadius:8,paddingHorizontal:10}}/>
         <Button id="apply-family" label={t("应用","Apply")} press={()=>void a.familyName(name())}/>
       </View>
     </View>:null}

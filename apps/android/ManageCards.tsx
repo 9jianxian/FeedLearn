@@ -33,7 +33,7 @@ export function ManageCards(props:Props){
           active={s.filters().has(l[0])} press={()=>{s.scroll.cards.reset();s.toggle(s.filters,l[0]);}}/>)}
       </View>
     </Scroll>:null}
-    <View style={{...row,flexWrap:"wrap"}}>
+    <View style={{...row,flexWrap:"wrap",borderRadius:10,paddingLeft:8,backgroundColor:s.picked().size?c().tint:c().raised}}>
       <Text style={{...small(),flex:1,fontVariant:"tabular-nums"}}>{tr("匹配 {0} · 已选 {1}",s.rows().length,s.picked().size)}</Text>
       <Action id="study-all" label={tr("全选结果")} press={()=>s.picked.set(new Set(s.rows().map(card=>card.id)))}/>
       <Action id="study-none" label={tr("清空选择")} disabled={!s.picked().size} press={()=>s.picked.set(new Set())}/>

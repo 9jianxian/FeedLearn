@@ -67,8 +67,8 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
     <View style={{ flex: 1, gap: compact() ? 8 : 14 }}>
       {r.imports.busy() || r.imports.incomplete()? <ImageReview images={r.imports} cancel={dismiss} save={r.save}/> :
       <View style={{flex:1,gap:compact()?8:14}}>
-      <View style={{ ...row, gap: 10 }}>
-        <Text style={{ flex: 1, fontSize: compact() ? 13 : 15, color: palette().accent, numberOfLines: 1 }}>
+      <View style={{ ...row, gap: 10,backgroundColor:palette().tint,borderRadius:9,padding:compact()?8:12 }}>
+        <Text style={{ flex: 1, fontWeight:"600",fontSize: compact() ? 14 : 17, color: palette().ink, numberOfLines: 1 }}>
           {r.draft()?.name + "  ·  " + r.draft()?.titles.length + tr(" 张卡片")}
         </Text>
         {r.draft()?.pdf && !r.reviewDetail() ? (

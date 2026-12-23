@@ -6,7 +6,7 @@ import {libraryEntries} from "../desktop/features/LibraryEntries";
 import {sourceTree,type Folder} from "../desktop/features/notes/outline";
 import {palette as c,feedback,focusRing,small} from "../desktop/Ui";
 import {Icon,type Glyph} from "../shared/Art";
-import {Action,inset,Line,Marker,row,Section} from "./MobileUi";
+import {Action,inset,Line,row,Section} from "./MobileUi";
 import {t,type Props} from "./reader";
 
 function Management(props:Props){
@@ -35,17 +35,17 @@ export function Library(props:Props){
     ...current().files.map(f=>({title:f.name.split("/").pop()!,path:"",file:f.name,count:f.count})),
   ]);
   return <View style={{flex:1,paddingHorizontal:inset()}}>
-    <View style={{...row,gap:14,borderBottomWidth:1,borderColor:c().line}}>
+    <View style={{...row,gap:20,borderBottomWidth:1,borderColor:c().line}}>
       {[false,true].map(manage=>
         <View role="button" testID={manage?"library-manage":"library-browse"} accessibilityState={{selected:!r.bookshelf()&&p.managing()===manage}}
-          onPress={()=>{r.bookshelf.set(false);p.managing.set(manage);}} style={{...row,minHeight:48,borderBottomWidth:2,
+          onPress={()=>{r.bookshelf.set(false);p.managing.set(manage);}} style={{...row,minHeight:48,borderBottomWidth:3,
             borderColor:!r.bookshelf()&&p.managing()===manage?c().accent:"transparent"}}>
           <Text style={{fontSize:16,fontWeight:!r.bookshelf()&&p.managing()===manage?"600":"400",color:!r.bookshelf()&&p.managing()===manage?c().accent:c().muted}}>
             {manage?t("管理","Manage"):t("按来源阅读","Sources")}
           </Text>
         </View>)}
       <View testID="bookshelf" role="button" onPress={()=>{r.study.prepareShelf();r.bookshelf.set(true);p.managing.set(false);}}
-        style={{...row,minHeight:48,borderBottomWidth:2,borderColor:r.bookshelf()?c().accent:"transparent"}}>
+        style={{...row,minHeight:48,borderBottomWidth:3,borderColor:r.bookshelf()?c().accent:"transparent"}}>
         <Text style={{fontSize:16,color:r.bookshelf()?c().accent:c().muted}}>{t("书架","Shelf")}</Text>
       </View>
       <View style={{flex:1}}/>
@@ -55,10 +55,10 @@ export function Library(props:Props){
     {r.bookshelf()?<Bookshelf r={r}/>:p.managing()?<Management p={p}/>:<View style={{flex:1}}>
       {folder()?<Line id="parent" icon="back" label={folder()} press={()=>folder.set(folder().split("/").slice(0,-1).join("/"))}/>:
         r.current()?<View testID="current-document" role="button" onPress={r.openDetail} pressedStyle={{opacity:0.7}}
-          style={{gap:8,paddingVertical:20,borderBottomWidth:1,borderColor:c().line}}>
-          <View style={{...row,gap:8}}><Marker/><Text style={{...small(),color:c().accent}}>{t("继续阅读","Continue reading")}</Text></View>
+          style={{gap:8,padding:16,marginTop:14,borderRadius:12,backgroundColor:c().tint}}>
+          <View style={{...row,gap:8}}><Icon name="book" color={c().accent} size={16}/><Text style={{...small(),color:c().accent}}>{t("继续阅读","Continue reading")}</Text></View>
           <Text style={{fontSize:20,lineHeight:28,fontWeight:"600",color:c().ink,numberOfLines:2}}>{r.readingTitle()}</Text>
-          <Text style={{...small(),numberOfLines:1}}>{r.current()?.name}</Text>
+          <View style={{...row,gap:10}}><Text style={{...small(),flex:1,numberOfLines:1}}>{r.current()?.name}</Text><Icon name="arrow" color={c().accent} size={18}/></View>
         </View>:null}
       <Section title={t("资料目录","Documents")+"   "+entries().length}/>
       {!entries().length?<Action id="empty-library" primary label={tr("导入文件")} press={()=>p.sheet.set("import")}/>:null}
@@ -108,7 +108,7 @@ export function Source(props:Props){
   const p=props.p;
   const r=p.r;
   return <Scroll style={{flex:1}}><View style={{padding:inset(),gap:16}}>
-    <View style={{...row,gap:8}}><Marker/><Text style={small()}>{t("当前来源","Current source")}</Text></View>
+    <View style={{...row,gap:8}}><Icon name="book" color={c().accent} size={16}/><Text style={small()}>{t("当前来源","Current source")}</Text></View>
     <Text style={{fontSize:20,fontWeight:"600",color:c().ink,userSelect:"text"}}>{r.current()?.name}</Text>
     <Text style={small()}>{r.current()?.trail}</Text>
     <Text style={{color:c().body,fontSize:16}}>{r.current()?.title}</Text>

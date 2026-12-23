@@ -5,7 +5,7 @@ import { Button,IconButton,box,focusRing,handset,popupSurface,hint,row,palette,T
 import { tr } from "../i18n";
 import type { Study } from "./study";
 
-export const colors=["#168470","#2563eb","#9157cd","#c37a14","#c55163","#64748b"];
+export const colors=["#147663","#32649a","#8257a6","#9d6015","#a74459","#566781"];
 export function Tones(p:{s:Study}){
   return <View style={row}>{colors.map((color,i)=><View testID={"tone-"+i} role="button" accessibilityLabel={tr("颜色 {0}",i+1)}
       style={{...box,width:24,height:24,borderRadius:12,backgroundColor:color}} onPress={()=>p.s.color.set(i)}>

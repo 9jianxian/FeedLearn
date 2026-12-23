@@ -30,6 +30,54 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** Android services called from the Rust adapter. Only the chooser runs on the UI thread. */
 public final class Mobile extends Activity {
+    /** Launcher shortcuts deliberately contain no library data. */
+    public static final class ReadingWidget extends android.appwidget.AppWidgetProvider {
+        @Override public void onUpdate(Context c, android.appwidget.AppWidgetManager manager, int[] ids) {
+            String pkg = c.getPackageName();
+            Intent launch = c.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (launch == null) return;
+            int layout = c.getResources().getIdentifier("feedlearn_widget", "layout", pkg);
+            android.widget.RemoteViews views = new android.widget.RemoteViews(pkg, layout);
+            for (String route : new String[]{"read", "review"}) {
+                int id = c.getResources().getIdentifier("feedlearn_" + route, "id", pkg);
+                Intent action = new Intent(Intent.ACTION_VIEW, Uri.parse("feedlearn://widget/" + route))
+                        .setComponent(launch.getComponent()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                views.setOnClickPendingIntent(id, PendingIntent.getActivity(c, 0, action,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+            }
+            manager.updateAppWidget(ids, views);
+        }
+    }
+
+    // Only forward the single granted content URI. The regular NSH share receiver
+    // performs the provider checks and copies the document to its own cache.
+    public static final class OpenDocument extends Activity {
+        @Override protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            try {
+                Intent request = getIntent();
+                Uri uri = request.getData();
+                String type = request.getType();
+                if (state != null || !Intent.ACTION_VIEW.equals(request.getAction()) || uri == null
+                        || !"content".equals(uri.getScheme())
+                        || !Arrays.asList("text/plain", "text/markdown", "text/x-markdown", "application/pdf").contains(type)
+                        || (request.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0
+                        || checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                           != PackageManager.PERMISSION_GRANTED) return;
+                Intent home = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                if (home == null) return;
+                startActivity(new Intent(Intent.ACTION_SEND).setComponent(home.getComponent()).setType(type)
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            } catch (RuntimeException ignored) {
+                Toast.makeText(this, "FeedLearn · " + (Locale.getDefault().getLanguage().equals("zh")
+                        ? "无法打开文件" : "Unable to open file"), Toast.LENGTH_SHORT).show();
+            } finally {
+                finish();
+            }
+        }
+    }
+
     private static final long MIB = 1024L * 1024L;
     private static final String KEY = "feedlearn.dav.v1";
     private static final Object MIRROR = new Object();

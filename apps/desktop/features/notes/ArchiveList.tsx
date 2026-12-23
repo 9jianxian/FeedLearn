@@ -20,7 +20,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
   }
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
-      <Text style={{ fontSize: compact() ? 12 : 13, lineHeight: 20, color: palette().muted }}>
+      <Text style={{ padding:10,borderRadius:8,backgroundColor:palette().archiveBg,fontSize: compact() ? 12 : 13, lineHeight: 20, color: palette().archive }}>
         {tr("归档保存更新后未匹配的旧卡和旧版本，不是“已隐藏”。归档正文与学习状态均保留，可搜索、查看和恢复。")}</Text>
       <Input
         testID="archive-query"

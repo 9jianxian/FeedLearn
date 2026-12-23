@@ -30,7 +30,7 @@ function ConfirmRemoval(p: { notes: Notes }) {
           ))}
         </View>
       </Scroll>
-      <Text style={{ ...hint(), color: palette().danger }}>{tr("相关卡片、标记和阅读记录将一并删除，无法撤销。硬盘上的原文件和已有备份会保留。")}</Text>
+      <Text style={{ ...hint(), padding:12,borderRadius:8,backgroundColor:palette().dangerBg,color: palette().danger }}>{tr("相关卡片、标记和阅读记录将一并删除，无法撤销。硬盘上的原文件和已有备份会保留。")}</Text>
       <View style={row}>
         <View style={{ flex: 1 }} />
         <Button id="note-cancel" label={tr("取消")} press={() => n.deleting.set([])} />
@@ -51,7 +51,7 @@ function LibraryList(p:Props) {
   const percent=(item:Note)=>Math.min(100,Math.round(100*(progress().get(item.name)??0)/Math.max(1,item.active)));
   const filter = (key: "all" | "file" | "folder", label: string) => (
     <View testID={"note-filter-" + key} role="button" onPress={() => {n.scroll.reset();n.filter.set(key);}}
-      style={{ paddingHorizontal: 10, height: 31, justifyContent: "center", cursor: "pointer",
+      style={{ paddingHorizontal: 10, height: handset()?44:34, justifyContent: "center", cursor: "pointer",
         backgroundColor: n.filter() === key ? palette().tint : palette().surface, borderRadius: 6 }}>
       <Text style={{ fontSize: 13, color: n.filter() === key ? palette().accent : palette().muted, fontWeight: "500" }}>{label}</Text>
     </View>
@@ -59,11 +59,15 @@ function LibraryList(p:Props) {
   return (
     <View style={{ flex: 1, gap: 12 }}>
       <View style={row}>
+        <View style={{flex:1,gap:3}}>
+          <Text style={{fontSize:17,fontWeight:"600",color:palette().ink}}>{n.imports().length+tr(" 份笔记")}</Text>
+          <Text style={hint()}>Markdown · TXT · PDF</Text>
+        </View>
         <Button id="note-file" label={tr("导入文件")} primary press={n.pick} />
       </View>
       {n.imports().length ? (
         <View style={{ flex: 1, gap: 9 }}>
-          <View style={{ ...row, height: 37, paddingHorizontal: 11, borderWidth: 1, borderColor: palette().line, borderRadius: 7 }}>
+          <View style={{ ...row, height: handset()?44:39, paddingHorizontal: 11, backgroundColor:palette().raised, borderRadius: 8 }}>
             <Icon name="search" color={palette().muted} size={16} />
             <Input testID="note-query" placeholder={tr("搜索文件名或路径")} value={n.query()}
               onChange={e => {n.scroll.reset();n.query.set(e.value);}} style={{ flex: 1, height: 34, fontSize: 14, color: palette().ink }} />
@@ -83,7 +87,7 @@ function LibraryList(p:Props) {
                     hoverStyle={{ backgroundColor: palette().hover }}
                     style={{ flex: 1, minWidth:handset()?"80%":0,gap: 2, cursor: "pointer" }}>
                     <View style={row}>
-                      <Icon name={item().root ? "folder" : "file"} color={palette().muted} size={15} />
+                      <Icon name={item().root ? "folder" : "file"} color={item().root?palette().warning:palette().blue} size={17} />
                       <Text style={{ flex: 1, color: palette().ink, fontSize: 15, fontWeight: "600", numberOfLines: 1 }}>{title(item())}</Text>
 
                     </View>
@@ -119,7 +123,7 @@ function LibraryList(p:Props) {
         </View>
       ) : (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}>
-          <Icon name="library" color={palette().muted} size={30} />
+          <Icon name="library" color={palette().blue} size={40} />
           <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 16 }}>{tr("还没有导入笔记")}</Text>
           <Text style={hint()}>{tr("可导入 Markdown、TXT 和文本型 PDF。文件夹批量导入支持 Markdown 和 TXT。")}</Text>
         </View>

@@ -4,6 +4,7 @@ import {Button,small,focusRing,row,palette as c} from "../../Ui";
 import {local as t} from "../i18n";
 import {Insights} from "./Insights";
 import {shelfFolders,FolderPanel} from "./Folders";
+import {Icon} from "../../Art";
 import {day} from "../study/learning";
 
 type Book={name:string;cards:Card[];last:Card;read:number;known:number;arrival:number};
@@ -37,7 +38,7 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
       (!age()||(age()===-1?!b.arrival:b.arrival>=since))&&
       (!tag()||b.cards.some(card=>s.selectedLabels().get(card.id)?.has(tag()))));
   });
-  const columns=()=>grid()?(windowSize().width>=1200?3:2):1;
+  const columns=()=>grid()?(windowSize().width>=1180?4:windowSize().width>=920?3:windowSize().width<342?1:2):1;
   const rows=computed(()=>Array.from({length:Math.ceil(visible().length/columns())},(_,i)=>visible().slice(i*columns(),(i+1)*columns())));
   const chosen=computed(()=>visible().flatMap(b=>selected().has(b.name)?b.cards:[]));
   function clear(){f.open.set(false);selected.set(new Set());selecting.set(false);}
@@ -55,23 +56,38 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
   const tile=(b:Book,i:number)=><View testID={"book-"+i} role="button" accessibilityLabel={b.name+" "+label(b)}
     onLongPress={()=>toggle(b)} onPress={()=>selecting()?toggle(b):r.choose("file",b.name,b.last.id,!b.last.rss)}
     accessibilityState={{selected:selected().has(b.name)}} focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}}
-    style={{flex:1,padding:grid()?12:8,gap:8,cursor:"pointer",borderRadius:grid()?8:0,borderBottomWidth:1,
-      borderLeftWidth:grid()?3:0,borderLeftColor:selected().has(b.name)?c().accent:c().border,borderBottomColor:c().line,
-      backgroundColor:selected().has(b.name)?c().tint:grid()?c().raised:c().surface}}>
-    <Text style={{...small(),numberOfLines:1}}>{(selecting()?(selected().has(b.name)?"✓  ":"○  "):"")+b.cards.length+t(" 张"," cards")+(b.arrival?"   "+day(new Date(b.arrival*1000)):"")}</Text>
-    <Text style={{fontSize:16,lineHeight:23,fontWeight:"600",color:c().ink,numberOfLines:grid()?2:1}}>{(f.map().get(b.name)?f.map().get(b.name)+" / ":"")+b.name}</Text>
-    {grid()?<View style={{flex:1}}/>:null}
-    <Text style={{...small(),color:c().body,fontSize:12}}>{label(b)}</Text>
+    style={{flex:1,cursor:"pointer",gap:7,paddingBottom:8,borderBottomWidth:grid()?0:1,borderColor:c().line,
+      backgroundColor:selected().has(b.name)?c().tint:c().surface}}>
+    <View style={{flexDirection:"row",borderRadius:grid()?9:4,overflow:"hidden",minHeight:grid()?134:72,
+      backgroundColor:!grid()?"transparent":b.last.rss?c().warningBg:/\.pdf$/i.test(b.name)?c().blueBg:c().tint}}>
+      <View style={{width:grid()?8:4,backgroundColor:b.last.rss?c().warning:/\.pdf$/i.test(b.name)?c().blue:c().accent}}/>
+      <View style={{flex:1,padding:grid()?13:9,gap:8,borderLeftWidth:grid()?3:0,borderColor:"#111e2312"}}>
+        <View style={{...row,gap:5}}>
+          <Icon name={selecting()?selected().has(b.name)?"tick":"stream":b.last.rss?"rss":"book"} size={15}
+            color={b.last.rss?c().warning:/\.pdf$/i.test(b.name)?c().blue:c().accent}/>
+          <Text style={{...small(),flex:1,numberOfLines:1,color:c().body}}>{b.cards.length+t(" 张"," cards")}</Text>
+          {selecting()?<Text style={{color:c().accent,fontWeight:"600"}}>{selected().has(b.name)?"✓":"○"}</Text>:null}
+        </View>
+        <Text style={{fontSize:grid()?17:16,lineHeight:23,fontWeight:"600",color:c().ink,numberOfLines:grid()?3:1}}>{b.name}</Text>
+        {grid()?<View style={{flex:1}}/>:null}
+        <Text style={{...small(),fontSize:12,numberOfLines:1}}>{f.map().get(b.name)||(b.arrival?day(new Date(b.arrival*1000)):b.last.rss?"RSS":t("本地笔记","Local note"))}</Text>
+      </View>
+    </View>
+    <Text style={{...small(),fontVariant:"tabular-nums",fontSize:12}}>{label(b)}</Text>
     <View style={{height:3,backgroundColor:c().line}}>
       <View style={{height:3,width:`${100*b.read/b.cards.length}%`,backgroundColor:c().accent}}/>
     </View>
   </View>;
   return <View style={{flex:1,gap:10,paddingTop:8}}>
     {analysis()?<Insights s={s} close={()=>analysis.set(false)}/>:<View style={{flex:1,gap:8}}>
-    {!selecting()?<View style={{...row,gap:6,flexWrap:"wrap"}}>
-      {(["history","favorite","later"] as const).map((mode,i)=><Button id={"shelf-"+mode}
-        label={[t("最近阅读","Recent"),t("收藏","Saved"),t("稍后再看","Later")][i]} press={()=>r.choose(mode)}/>)}
-      <Button id="shelf-insights" label={t("足迹与查重","History & duplicates")} press={()=>analysis.set(true)}/>
+    {!selecting()?<View style={{...row,gap:4,paddingBottom:6,borderBottomWidth:1,borderColor:c().line}}>
+      {(["history","favorite","later","insights"] as const).map((mode,i)=>
+        <View role="button" testID={"shelf-"+mode} onPress={()=>mode==="insights"?analysis.set(true):r.choose(mode)} focusVisibleStyle={focusRing()}
+          style={{...row,flexDirection:r.phone?"column":"row",flex:i===3&&r.phone?1.35:1,minHeight:48,paddingVertical:6,borderRadius:7,
+            justifyContent:"center",gap:5,cursor:"pointer"}} hoverStyle={{backgroundColor:c().hover}} pressedStyle={{opacity:0.65}}>
+          <Icon name={i===0?"history":i===1?"bookmark":i===2?"clock":"chart"} color={c().accent} size={18}/>
+          <Text style={{...small(),fontSize:r.phone?12:14,textAlign:"center",color:c().body}}>{[t("最近阅读","Recent"),t("收藏","Saved"),t("稍后再看","Later"),t("足迹与查重","History & duplicates")][i]}</Text>
+        </View>)}
     </View>:null}
     <View style={{...row,gap:6,flexWrap:"wrap"}}>
       <Text style={{...small(),flexGrow:1}}>{selecting()?chosen().length+t(" 张卡片"," cards"):visible().length+t(" 份资料"," sources")}</Text>
@@ -103,7 +119,7 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
     </Scroll>:null}
     {s.error()?<Text style={{...small(),color:c().danger}}>{s.error()}</Text>:null}
     {!visible().length?<Text style={small()}>{t("没有符合条件的资料","No matching sources")}</Text>:null}
-    <List testID="books" style={{flex:1}} each={rows()} estimatedItemSize={grid()?150:108}>
+    <List testID="books" style={{flex:1}} each={rows()} estimatedItemSize={grid()?194:136}>
       {(items,i)=><View style={{...row,gap:10,paddingBottom:10,alignItems:"stretch"}}>
         {items().map((b,j)=>tile(b,i()*columns()+j))}
         {columns()>items().length?<View style={{flex:columns()-items().length}}/>:null}

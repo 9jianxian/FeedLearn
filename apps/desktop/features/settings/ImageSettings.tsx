@@ -8,7 +8,7 @@ import type { Scope } from "./imageCache";
 const heading=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
 export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
   const c=p.r.imageCache, store=p.r.transfer, progress=c.progress;
-  const tab=(id:Scope,label:string)=><Button id={"scope-"+id} label={label} primary={c.scope()===id} press={()=>c.mode(id)}/>;
+  const tab=(id:Scope,label:string)=><Button id={"scope-"+id} label={label} selected={c.scope()===id} press={()=>c.mode(id)}/>;
   const toggle=(card:boolean)=>{
     const value=card?c.preview:c.automatic;
     const title=()=>card?tr("卡片自动加载在线图片"):tr("全文自动加载在线图片");
@@ -28,7 +28,7 @@ export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
     <View style={{gap:12,paddingVertical:3}}>
       {toggle(true)}
       {toggle(false)}
-      <Text style={hint()}>{tr("仅本机生效。自动加载和批量缓存会访问图片网站，对方可看到你的 IP 地址。")}</Text>
+      <Text style={{...hint(),padding:12,borderRadius:9,color:palette().blue,backgroundColor:palette().blueBg}}>{tr("仅本机生效。自动加载和批量缓存会访问图片网站，对方可看到你的 IP 地址。")}</Text>
       {c.error()?<Text style={{...hint(),color:palette().danger}}>{c.error()}</Text>:null}
       <View style={{borderTopWidth:1,borderColor:palette().line,paddingTop:14,gap:10}}>
         <Text style={heading()}>{tr("批量缓存")}</Text>

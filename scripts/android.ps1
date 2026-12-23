@@ -52,11 +52,16 @@ try {
     # Package the private picker activity and Android platform services from source.
     $java = Join-Path $dir '.nsh/services'
     New-Item -ItemType Directory -Path "$java/io/feedlearn" -Force | Out-Null
+    # Generate the resource symbols the NSH AAR linker needs for the launcher widget.
+    & "$buildTools/aapt2.exe" compile --dir "$dir/platform/res" -o "$java/widget-res.zip"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    & "$buildTools/aapt2.exe" link --static-lib -I "$env:ANDROID_HOME/platforms/android-36/android.jar" --manifest "$dir/platform/AndroidManifest.xml" --output-text-symbols "$java/R.txt" -o "$java/widget.apk" "$java/widget-res.zip"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
     javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$env:ANDROID_HOME/platforms/android-36/android.jar" -d $java "$dir/platform/Mobile.java"
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     jar --create --file "$java/classes.jar" -C $java io
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    jar --create --file "$dir/.nsh/phone.aar" -C $java classes.jar -C "$dir/platform" AndroidManifest.xml
+    jar --create --file "$dir/.nsh/phone.aar" -C $java classes.jar -C $java R.txt -C "$dir/platform" AndroidManifest.xml -C "$dir/platform" res
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $out = if ($IsolatedId) { '.tools/phone-qa' } else { 'release/android' }
     $id = 'io.github.a9jianxian.feedlearn'
@@ -85,6 +90,9 @@ try {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     if (!($tree -match '"io\.feedlearn\.Mobile"') -or ($badging -match 'MANAGE_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE')) {
         throw 'Check private document picker or storage permissions'
+    }
+    foreach ($component in @('io.feedlearn.Mobile$ReadingWidget','io.feedlearn.Mobile$OpenDocument','android.intent.action.SEND')) {
+        if (!($tree -match [regex]::Escape('"' + $component + '"'))) { throw "Missing Android component: $component" }
     }
     foreach ($permission in @('POST_NOTIFICATIONS','REQUEST_INSTALL_PACKAGES')) {
         if (!($tree -match ('"android\.permission\.' + $permission + '"'))) {

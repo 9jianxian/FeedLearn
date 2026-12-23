@@ -1,4 +1,5 @@
 import { tr, nativeMessage } from "./features/i18n";
+import {Icon} from "./Art";
 import { ImageReview } from "./features/import/ImageProgress";
 import { List, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -30,7 +31,11 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
         </View>
       ) : !f.scan() ? (
         <View style={{ flex: 1, gap: 12 }}>
-          <Text style={hint()}>{tr("包含子目录中的 Markdown 和 TXT 文件。不会修改原文件，也不会自动删除失联笔记。")}</Text>
+          <View style={{gap:12,padding:14,backgroundColor:palette().raised,borderRadius:12}}>
+          <View style={row}>
+            <Icon name="folder" size={26} color={palette().warning}/>
+            <Text style={{...hint(),flex:1}}>{tr("包含子目录中的 Markdown 和 TXT 文件。不会修改原文件，也不会自动删除失联笔记。")}</Text>
+          </View>
           {f.scanError()?<Text style={{...hint(),color:palette().danger}}>{f.scanError()}</Text>:null}
           <HeadingLevel markdownLevel={f.markdownLevel} selectLevel={f.selectLevel}/>
           <View testID="folder-browse" role="button" onPress={() => f.start("")}
@@ -48,8 +53,9 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
               <Text style={{ color: f.path().trim() ? palette().accent : palette().muted }}>{tr("扫描")}</Text>
             </View>
           </View>:null}
+          </View>
           <View style={row}>
-            <Text style={{ color: palette().ink, fontWeight: "600", flex:1 }}>{tr("已添加的文件夹")}</Text>
+            <Text style={{ color: palette().ink, fontSize:16,fontWeight: "600", flex:1 }}>{tr("已添加的文件夹")}</Text>
             {f.watch.enabled().size?<Button id="watch-now" label={f.watch.busy()?tr("检查中…"):tr("立即检查")} disabled={f.watch.busy()} press={()=>f.watch.check()}/>:null}
           </View>
           {f.roots().length?<Text style={hint()}>{tr("开启监测后，每 5 分钟检查一次。只提醒变化，确认后才更新。")}</Text>:null}
@@ -58,6 +64,7 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
             <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.roots()} style={{ flex: 1 }} estimatedItemSize={66}>
               {(root, i) => (
                 <View style={{ ...row, height:66,borderBottomWidth:1,borderColor:palette().border }}>
+                  <Icon name="folder" size={21} color={palette().warning}/>
                   <View testID={"rescan-"+i()} role="button" onPress={()=>f.start(root())} style={{flex:1,gap:3,cursor:"pointer"}}>
                     <Text style={{...hint(),color:palette().ink,numberOfLines:1}}>{p.phone?root().split("/").pop():root()}</Text>
                     <View style={row}>

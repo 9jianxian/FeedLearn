@@ -1,6 +1,7 @@
 import { buildSession,cacheSummary,queue } from "./features/reader/queue";
 import type { ReviewScope } from "./features/study/learning";
 import { createSelection,listPosition } from "./features/selection";
+import {incomingFile,sharedName,unsupported} from "./features/import/incoming";
 import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
 import { createImageCache } from "./features/settings/imageCache";
@@ -670,16 +671,28 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     else close();
   }
   let picking = false;
-  async function pick(expected?: string) {
+  async function pick(expected?: string, incoming?:{path:string}|{subject:string;text:string}) {
     if (overlay() || picking) return;
     picking = true;
     try {
-      const [picked] = await Picker.pickFiles({
+      if(incoming&&"text" in incoming){
+        if(!incoming.text.trim())throw new Error(unsupported());
+        if(new TextEncoder().encode(incoming.text).length>5*1024*1024)throw new Error(tr("文件过大，请选择不超过 5 MiB 的笔记"));
+        previewNote(sharedName(incoming.subject),incoming.text);
+        return;
+      }
+      const picked = incoming?await incomingFile(incoming.path,!!phone):(await Picker.pickFiles({
         multiple: false,
         maxSize: pdfLimit,
         filters: [{ name: tr("笔记与 PDF"), extensions: ["md", "markdown", "txt", "pdf"] }],
-      });
-      if (!picked || overlay()) return;
+      }))[0];
+      if(overlay()||study.opened())return;
+      if(!picked&&incoming&&!phone&&"path" in incoming){
+        openFolders();
+        if(overlay()==="folder")folderPath.set(incoming.path);
+        return;
+      }
+      if (!picked) return;
       if (typeof expected === "string" && picked.name !== expected) throw new Error(tr("请重新选择同名原件 {0}",expected));
       if (picked.name.toLowerCase().endsWith(".pdf")) {
         if (!picked.file || picked.size > pdfLimit) throw new Error(tr("PDF 文件超过 128 MiB，请分卷导入"));
@@ -1373,6 +1386,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     close,
     pick,
     previewNote,
+    incoming:(item:{path:string}|{subject:string;text:string})=>pick(undefined,item),
     trayAvailable: () => db.trayAvailable(),
     pdf, editPdf, returnPdf, original, readingTitle, pdfRange, pdfSummary, pdfDetail, showContinuation, pictures, sequence, sequential, quota, editQuota, saveQuota,
     save,

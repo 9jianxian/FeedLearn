@@ -136,7 +136,7 @@ export function LogPanel(p:{transfer:Transfer;workspace?:boolean}){
         <Button id="event-log" label={t("返回","Back")} press={()=>log.opened.set(false)}/>
         <Text style={{color:palette().ink,fontSize:d.phone?17:20,fontWeight:"600",flex:1}}>{t("运行日志","Activity log")}</Text>
       </View>:null}
-      <View style={{...row,flexWrap:"wrap"}}>
+      <View style={{...row,flexWrap:"wrap",backgroundColor:palette().raised,padding:10,borderRadius:10}}>
         <Button id="log-older" label="‹" disabled={index()<0||index()+1>=log.dates().length} press={()=>shift(1)}/>
         <Text style={{...number(),fontSize:15,fontWeight:"600",color:palette().ink}}>{log.selected()}</Text>
         <Button id="log-newer" label="›" disabled={index()<=0} press={()=>shift(-1)}/>
@@ -144,7 +144,7 @@ export function LogPanel(p:{transfer:Transfer;workspace?:boolean}){
         <Text style={hint()}>{entries().length+t(" 条记录"," events")+(d.phone?"":t("  ·  本机保留 30 天","  ·  Kept locally for 30 days"))}</Text>
       </View>
       <View style={{...row,flexWrap:"wrap"}}>
-        <Input testID="log-find" placeholder={t("搜索操作、结果、时间","Search events")} value={query()} onChange={e=>{query.set(e.value);limit.set(40);}} style={{flex:1,minWidth:d.phone?"100%":180,height:38,color:palette().ink,backgroundColor:palette().control,paddingHorizontal:9,borderRadius:6}}/>
+        <Input testID="log-find" placeholder={t("搜索操作、结果、时间","Search events")} value={query()} onChange={e=>{query.set(e.value);limit.set(40);}} style={{flex:1,minWidth:d.phone?"100%":180,height:d.phone?44:40,color:palette().ink,backgroundColor:palette().control,paddingHorizontal:9,borderRadius:6}}/>
         {[t("全部","All"),t("信息","Info"),t("警告","Warn"),t("错误","Error")].map((label,i)=><Button id={"log-level-"+i} label={label} selected={!errors()&&level()===i} press={()=>{errors.set(false);level.set(i);limit.set(40);}}/>)}
       </View>
       <View style={{...row,flexWrap:"wrap"}}>
@@ -158,7 +158,7 @@ export function LogPanel(p:{transfer:Transfer;workspace?:boolean}){
         <Button id="log-export" label={t("导出当天","Export day")} disabled={!log.entries().length||p.transfer.busy()} press={()=>d.maintain("exportLog")}/>
         <Button id="log-clear" label={t("清空","Clear")} disabled={!log.dates().length||p.transfer.busy()} press={()=>confirm.set(true)}/>
       </View>
-      {confirm()?<View style={{...row,flexWrap:"wrap",padding:12,backgroundColor:palette().control,borderRadius:8}}>
+      {confirm()?<View style={{...row,flexWrap:"wrap",padding:12,backgroundColor:palette().dangerBg,borderRadius:8}}>
         <Text style={{...hint(),color:palette().ink}}>{t("清空当前库全部日期的日志？","Clear all days in this library?")}</Text>
         <Button id="log-cancel" label={tr("取消")} press={()=>confirm.set(false)}/>
         <Button id="log-confirm" label={t("确认清空","Clear all")} danger press={()=>{log.clear();confirm.set(false);}}/>
@@ -174,7 +174,7 @@ export function LogPanel(p:{transfer:Transfer;workspace?:boolean}){
           <Text style={column()}>{t("耗时","Duration")}</Text>
         </View>
         {entries().length?entries().slice(0,limit()).map(e=><View hoverStyle={{backgroundColor:palette().hover}}
-          style={{...row,...separator(),paddingHorizontal:d.phone?0:12,paddingVertical:12,minHeight:44}}>
+          style={{...row,...separator(),paddingHorizontal:d.phone?0:12,paddingVertical:12,minHeight:44,backgroundColor:issue(e.result)?palette().dangerBg:palette().surface}}>
           <Text style={{...number(),width:d.phone?60:88}}>{date(e.time).slice(-8)}</Text>
           <Text style={{fontSize:14,lineHeight:20,flex:1,color:palette().ink}}>{label(e.event)+(d.phone&&e.count?" × "+e.count:"")}</Text>
           <Text style={{...hint(),flex:1,color:issue(e.result)?palette().danger:e.result==="ok"?palette().accent:palette().muted}}>{label(e.result)}</Text>

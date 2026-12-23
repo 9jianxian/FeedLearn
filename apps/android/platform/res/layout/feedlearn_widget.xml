@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
+    android:background="@drawable/feedlearn_widget_surface" android:gravity="center">
+    <TextView android:id="@+id/feedlearn_read" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:textColor="#FFFFFF"
+        android:textSize="15sp" android:textStyle="bold" android:text="@string/feedlearn_read" />
+    <TextView android:layout_width="1dp" android:layout_height="22dp" android:background="#649783" />
+    <TextView android:id="@+id/feedlearn_review" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:textColor="#D2F7E5"
+        android:textSize="15sp" android:text="@string/feedlearn_review" />
+</LinearLayout>

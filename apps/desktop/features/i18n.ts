@@ -13,6 +13,7 @@ const english = {
   "下一张（备用）":"Next card (alternate)",
   "切换全屏":"Toggle full screen",
   "切换侧栏":"Toggle sidebar",
+  "快速打开":"Quick open",
   "已用于「{0}」，请换一个组合":"Already assigned to {0}. Try another shortcut.",
   "点击按键后按下新组合，自动保存。编辑文字时暂停快捷键。":"Select a key and press a new shortcut to save. Shortcuts pause while typing.",
   "F11 仍可全屏。系统保留的按键不能录制。":"F11 still toggles full screen. System shortcuts cannot be recorded.",

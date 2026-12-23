@@ -84,12 +84,12 @@ export function TaskToast(p:{tasks:Tasks}){
 export function TaskCenter(p:{tasks:ReturnType<typeof createTasks>}){
   const t=p.tasks;
   return <View testID="task-popup" style={{width:Math.min(362,windowSize().width-24),gap:12,padding:16}}>
-      <View style={row}><Text style={{fontSize:16,fontWeight:"700",color:palette().ink,flex:1}}>{tr("后台任务")}</Text>
+      <View style={row}><Icon name="tasks" size={20} color={palette().accent}/><Text style={{fontSize:17,fontWeight:"600",color:palette().ink,flex:1}}>{tr("后台任务")}</Text>
         <IconButton icon="close" id="tasks-close" label={tr("关闭")} press={t.close}/></View>
-      {!t.list().length?<Text style={hint()}>{tr("暂无后台任务")}</Text>:null}
-      {t.list().length?<Scroll style={{maxHeight:300}}>{t.list().map(task=><View style={{...row,borderTopWidth:1,borderColor:palette().line,paddingVertical:12}}>
+      {!t.list().length?<Text style={{...hint(),paddingVertical:22,textAlign:"center"}}>{tr("暂无后台任务")}</Text>:null}
+      {t.list().length?<Scroll style={{maxHeight:Math.min(300,windowSize().height*0.55)}}>{t.list().map(task=><View style={{...row,borderTopWidth:1,borderColor:palette().line,paddingVertical:12}}>
         <View style={{flex:1,gap:6}}>
-          <Text style={{fontSize:15,color:palette().ink}}>{task.name}</Text>
+          <Text style={{fontSize:15,fontWeight:"500",color:task.active?palette().accent:palette().ink}}>{task.name}</Text>
           <Text style={hint()}>{task.info}</Text>
         </View>
         {task.cancel?<Button id={"task-stop-"+task.name} label={tr("停止")} press={()=>{task.cancel?.();t.close();}}/>:null}

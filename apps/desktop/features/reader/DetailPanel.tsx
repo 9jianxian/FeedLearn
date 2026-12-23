@@ -47,10 +47,10 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             {!r.original.stored() ? <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : tr("关联后将在本机记住原件路径")}</Text> : null}
           </View>
           {r.original.url() && r.original.span() ? (
-            <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10 }}>
+            <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10,backgroundColor:palette().raised,borderRadius:9,padding:4 }}>
               <Button id="pdf-prev-page" label={tr("上一页")} disabled={r.original.offset() === 0}
                 press={() => void r.original.open(false, r.original.offset() - 1)} />
-              <Text style={small()}>{displayTrail(r.current())}</Text>
+              <Text style={{...small(),fontVariant:"tabular-nums",color:palette().ink}}>{r.original.span()!.first+r.original.offset()+" / "+r.original.span()!.last}</Text>
               <Button id="pdf-next-page" label={tr("下一页")}
                 disabled={r.original.offset() >= r.original.span()!.last - r.original.span()!.first}
                 press={() => void r.original.open(false, r.original.offset() + 1)} />

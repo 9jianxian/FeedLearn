@@ -28,8 +28,8 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           paddingHorizontal: compact() ? 10 : 12,
           height: compact() ? 38 : 44,
           borderWidth: 1,
-          borderColor: palette().line,
-          borderRadius: 7,
+          borderColor: palette().strongBorder,
+          borderRadius: 9,
           backgroundColor: palette().side,
           color: palette().ink,
         }}
@@ -37,7 +37,7 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       <View style={{...row,gap:5,flexWrap:"wrap"}}>
         {[["",tr("全部")],["notes",tr("本地笔记")],["rss",tr("订阅文章")],["favorite",tr("我的收藏")],
           ...(r.current()?[["file:"+r.current()!.name,tr("当前来源")]]:[])].map(([key,label])=>
-          <Button id={"scope-search-"+key.split(":")[0]} label={label} primary={r.scope()===key} press={()=>r.filterSource(key)}/>)}
+          <Button id={"scope-search-"+key.split(":")[0]} label={label} selected={r.scope()===key} press={()=>r.filterSource(key)}/>)}
       </View>
       <SearchTools r={r}/>
       <View style={{ ...row, gap: 12, height: 32 }}>
@@ -73,15 +73,15 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         </View>
       ) : (
-        <List style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 70 : 83}>
+        <List style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 76 : 94}>
           {(item) => (
             <View role="button" testID={"hit-" + item().id}
-              style={{ height: compact() ? 70 : 83, gap: compact() ? 3 : 5, cursor: "pointer",
-                paddingHorizontal: 10, justifyContent: "center", borderRadius: 7 }}
+              style={{ height: compact() ? 76 : 94, gap: compact() ? 3 : 5, cursor: "pointer",
+                paddingHorizontal: 10, justifyContent: "center",borderBottomWidth:1,borderColor:palette().line }}
               hoverStyle={{ backgroundColor: palette().control }}
               onPress={() => {if(r.query().trim())r.historySearch(r.query().trim());r.choose("file", item().name, item().id);}}
             >
-              <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={compact()?13:15}/>
+              <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={compact()?14:16}/>
               <Match text={item().summary.replace(/\s+/g, " ")} term={r.query().trim()} multi={r.allWords()}/>
               <Match text={source(item().id,item().name)} term={r.query().trim()} multi={r.allWords()} source/>
             </View>

@@ -3,19 +3,20 @@ import { Dashboard } from "./Dashboard";
 import { List,Scroll,Text,View,signal } from "nsh";
 import { Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import { Button,SelectBox,hint,row,palette } from "../../Ui";
+import { Icon } from "../../Art";
+import { Button,handset,SelectBox,hint,row,palette } from "../../Ui";
 import {PromptTools,Practice,Related,markdown} from "./Practice";
 import { local as t,tr } from "../i18n";
 import type { Study } from "./study";
 import type { createReader } from "../../reader";
 
-const field=()=>({height:36,flex:1,backgroundColor:palette().side,borderRadius:6,paddingHorizontal:10,fontSize:14,color:palette().ink});
+const field=()=>({height:handset()?44:39,flex:1,backgroundColor:palette().side,borderRadius:9,paddingHorizontal:10,fontSize:14,color:palette().ink});
 function Labels(p:{s:Study;phone:boolean}){
   const s=p.s;
   return <View style={{flex:1,gap:12}}>
     <View style={{...row,flexWrap:"wrap"}}>
-      <Button id="label-tag" label={tr("标签")} primary={s.kind()==="tag"} press={()=>s.resetLabel()}/>
-      <Button id="label-folder" label={tr("收藏夹")} primary={s.kind()==="folder"} press={()=>{s.resetLabel();s.kind.set("folder");}}/>
+      <Button id="label-tag" label={tr("标签")} selected={s.kind()==="tag"} press={()=>s.resetLabel()}/>
+      <Button id="label-folder" label={tr("收藏夹")} selected={s.kind()==="folder"} press={()=>{s.resetLabel();s.kind.set("folder");}}/>
       <Input testID="label-name" value={s.name()} onChange={e=>s.name.set(e.value)} placeholder={s.kind()==="tag"?tr("标签名称"):tr("用 / 分级，例如 技术/Linux")} style={{...field(),minWidth:p.phone?162:0}}/>
       <Button id="label-save" label={s.id()?tr("保存"):tr("新建")} primary disabled={!s.name().trim()} press={s.saveLabel}/>
       {s.id()?<Button id="label-cancel" label={tr("取消")} press={()=>s.resetLabel()}/>:null}
@@ -24,10 +25,10 @@ function Labels(p:{s:Study;phone:boolean}){
     <Text style={{...hint(),flex:1}}>{tr("删除分类会解除关联，保留卡片、子分类与收藏。")}</Text></View>
     <Scroll contentOffset={s.scroll.labels.start()} onScroll={s.scroll.labels.scroll} style={{flex:1}}>
       {s.data().labels.map(l=><View style={{...row,paddingVertical:7,borderBottomWidth:1,borderColor:palette().line}}>
-        <View style={{backgroundColor:colors[l[3]],width:10,height:10,borderRadius:5}}/>
+        <Icon name={l[1]==="tag"?"tag":"folder"} size={18} color={colors[l[3]]}/>
         <Text style={hint()}>{l[1]==="tag"?tr("标签"):tr("收藏夹")}</Text>
         <View role="button" onPress={()=>{s.show("cards");s.filters.set(new Set([l[0]]));s.onlyFavorite.set(false);s.query.set("");s.scroll.cards.reset();}} style={{flex:1,cursor:"pointer"}}>
-          <Text style={{color:palette().ink,fontSize:14,numberOfLines:2}}>{l[2]}</Text></View>
+          <Text style={{color:palette().ink,fontSize:15,fontWeight:"500",numberOfLines:2}}>{l[2]}</Text></View>
         <Button id={"label-edit-"+l[0]} label={tr("编辑")} press={()=>s.resetLabel(l)}/>
         <Button id={"label-del-"+l[0]} danger={s.remove()==="l"+l[0]} label={s.remove()==="l"+l[0]?tr("确认删除"):tr("删除")}
           press={()=>s.erase("l"+l[0],{op:"deleteLabel",id:l[0]})}/>
@@ -77,8 +78,8 @@ function Cards(p:{s:Study;phone:boolean}){
     {sheet().length?<Scroll style={{flex:1}}>
       <Button id="batch-cancel" label={tr("取消")} press={()=>sheet.set([])}/>
       {sheet().map((item,i)=><Button id={"batch-choice-"+i} label={item.label} press={()=>{sheet.set([]);item.onSelect();}}/>)}
-    </Scroll>:<List testID="study-rows" contentOffset={s.scroll.cards.start()} onScroll={s.scroll.cards.scroll} style={{flex:1}} each={s.rows()} estimatedItemSize={61}>
-      {c=><View style={{...row,height:61,borderBottomWidth:1,borderColor:palette().line}}>
+    </Scroll>:<List testID="study-rows" contentOffset={s.scroll.cards.start()} onScroll={s.scroll.cards.scroll} style={{flex:1}} each={s.rows()} estimatedItemSize={68}>
+      {c=><View style={{...row,height:68,backgroundColor:s.picked().has(c().id)?palette().tint:palette().surface,borderBottomWidth:1,borderColor:palette().line}}>
         <SelectBox id={"study-select-"+c().id} title={c().title} checked={s.picked().has(c().id)} press={()=>s.toggle(s.picked,c().id)}/>
         <View role="button" testID={"study-card-"+c().id} style={{flex:1,gap:4,cursor:"pointer"}} onPress={()=>s.locate(c().id)}>
           <Text style={{color:palette().ink,fontSize:15,fontWeight:"600",numberOfLines:1}}>{c().title}</Text>
@@ -99,7 +100,7 @@ export function Editor(p:{s:Study}){
   const s=p.s,mark=s.editing()!,draft=()=>s.draftText(mark);
   return <View style={{flex:1,gap:14}}>
     <Text style={hint()}>{s.byId().get(mark.card)?.title??""}</Text>
-    {mark.quote?<Scroll style={{maxHeight:125}}><Text style={{color:palette().ink,lineHeight:22,userSelect:"text"}}>{mark.quote}</Text></Scroll>:null}
+    {mark.quote?<Scroll style={{maxHeight:125}}><Text style={{color:palette().body,backgroundColor:palette().raised,padding:12,lineHeight:23,userSelect:"text"}}>{mark.quote}</Text></Scroll>:null}
     <Input testID="memo-input" autoFocus multiline placeholder={tr("写下批注")} value={draft()}
       onChange={e=>s.writeDraft(mark,e.value)} style={{...field(),paddingVertical:12}}/>
     <PromptTools s={s} mark={mark}/>
@@ -139,10 +140,10 @@ function Marks(p:{s:Study;r:ReturnType<typeof createReader>}){
     {!s.results().length?<Text style={hint()}>{tr("在全文中选中文字即可高亮或批注。")}</Text>:null}
     <List contentOffset={s.scroll.marks.start()} onScroll={s.scroll.marks.scroll} each={s.results()} estimatedItemSize={102} style={{flex:1}}>
       {m=><View style={{...row,height:102,borderBottomWidth:1,borderColor:palette().line}}>
-        <View role="button" testID={"memo-jump-"+m().id} style={{flex:1,cursor:"pointer",gap:4}} onPress={()=>s.locate(m().card,m())}>
+        <View role="button" testID={"memo-jump-"+m().id} style={{flex:1,cursor:"pointer",gap:5,paddingLeft:12,borderLeftWidth:3,borderColor:m().quote?palette().warning:palette().accent}} onPress={()=>s.locate(m().card,m())}>
           <Text style={{...hint(),numberOfLines:1}}>{s.byId().get(m().card)?.title+" · "+s.byId().get(m().card)?.name}</Text>
-          {m().quote?<Text style={{color:palette().accent,fontSize:14,numberOfLines:1}}>{m().quote}</Text>:null}
-          <Text style={{color:palette().ink,fontSize:14,numberOfLines:2}}>{m().memo||tr("高亮")}</Text>
+          {m().quote?<Text style={{color:palette().warning,fontSize:14,numberOfLines:1}}>{m().quote}</Text>:null}
+          <Text style={{color:palette().ink,fontSize:15,fontWeight:"500",numberOfLines:2}}>{m().memo||tr("高亮")}</Text>
         </View>
         <Button id={"memo-edit-"+m().id} label={s.hasDraft(m())?tr("继续草稿"):tr("编辑")} press={()=>s.editing.set(m())}/>
         <Button id={"memo-delete-"+m().id} label={s.remove()==="m"+m().id?tr("确认删除"):tr("删除")} danger={s.remove()==="m"+m().id}

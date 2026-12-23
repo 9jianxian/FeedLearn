@@ -1,3 +1,4 @@
+import {droppedPath,sharedName} from "./features/import/incoming";
 import { createTasks } from "./features/Tasks";
 import { signal } from "nsh";
 import { readingControls } from "./features/reader/controls";
@@ -10,6 +11,61 @@ import { sourceTree } from "./features/notes/outline";
 import { expect, open, test } from "nsh/test";
 import { quoteRange } from "./features/reader/AnnotatedText";
 
+test("incoming local files keep Unicode, reject non-local drops and sanitize shared subjects",()=>{
+  expect(droppedPath("file:///V:/docs/%E4%B9%A6%20A.md")).toBe("V:\\docs\\书 A.md");
+  for(const uri of ["https://example.org/a","file://host/a","file:///C:/%2e%2e/a","file:///D:/bad%2fpath","file:///C:/a.txt:stream","file:///D:/a%"])
+    expect(droppedPath(uri)).toBe("");
+  expect(sharedName("../note:1").includes("/")).toBe(false);
+});
+test("reader hides toolbar shortcuts while preserving keyboard access in full text",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.waitFor("id:tasks");
+  expect(app.shows("id:quick-open")).toBe(false);
+  await app.press("id:detail");
+  await app.waitFor("id:detail-page");
+  expect(app.shows("id:tasks")||app.shows("id:task-toast")).toBe(false);
+  await app.keyboard.press("mod+shift+t");
+  await app.waitFor("id:task-popup");
+  await app.press("id:tasks-close");
+  await app.waitUntil(()=>!app.shows("id:task-popup"));
+  await app.keyboard.press("mod+p");
+  await app.waitFor("id:quick-palette");
+  await app.press("id:quick-close");
+  await app.waitUntil(()=>!app.shows("id:quick-palette"));
+  await app.press("id:close");
+  await app.waitFor("id:tasks");
+});
+test("quick open, keyboard selection and searchable settings share routes",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1024,height:740});
+  await app.waitFor("id:settings");
+  await app.keyboard.press("mod+p");
+  await app.waitFor("id:quick-palette");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:query");
+  await app.press("id:close");
+  await app.press("id:settings");
+  await app.waitFor("id:find-settings");
+  await app.type("id:find-settings","WebDAV");
+  await app.waitFor("id:settings-data");
+  expect(app.shows("id:settings-reading")).toBe(false);
+  await app.press("id:settings-data");
+  await app.waitFor("id:change-storage");
+  await app.press("id:workspace-rail");
+  await app.wait(240);
+  expect(app.shows("id:find-settings")).toBe(false);
+  await app.press("id:settings-reading");
+  await app.waitFor("id:reading-preview");
+  await app.press("id:workspace-rail");
+  await app.waitFor("id:find-settings");
+});
+test("existing quick open binding does not replace old shortcuts",async()=>{
+  const raw=JSON.stringify({keys:{l:"mod+p"}});
+  const prefs={restricted:false,getItem:async()=>raw,setItem:async()=>{},removeItem:async()=>{}};
+  const c=readingControls(prefs,()=>{});
+  await Promise.resolve();
+  expect(c.keys().l).toBe("mod+p");
+  expect(c.keys().quick).toBe("mod+shift+p");
+});
 test("shortcut preferences migrate, persist and reset without losing reader width",async()=>{
   let raw=JSON.stringify({keys:{f:"z",l:"l",m:"m",h:"h"},width:800});
   const prefs={restricted:false,getItem:async()=>raw,setItem:async(_:string,value:string)=>{raw=value;},removeItem:async()=>{}};

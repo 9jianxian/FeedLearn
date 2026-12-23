@@ -341,8 +341,9 @@ test("visual stress screenshots", async () => {
   expect(app.shows("id:pdf-image")).toBe(true);
   await app.screenshot(shots + "windows-pdf-original.png");
   await app.press("id:pdf-next-page");
+  // Both pages use the same image node. Wait for the requested page, not just the old image.
+  await app.waitUntil(() => app.shows("id:pdf-image") && app.texts().some(t => t.includes("PDF · 第 2 页")));
   await app.waitFor("id:pdf-image");
-  await app.wait(400);
   expect(app.texts()).toContain("3. Practice");
   expect(app.texts().some(t => t.includes("PDF · 第 2 页"))).toBe(true);
   await app.screenshot(shots + "windows-pdf-original-second.png");

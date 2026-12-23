@@ -40,14 +40,14 @@ export function KeyOptions(p:{controls:Controls;phone?:boolean}){
     </View>
     {!p.phone?<Text style={hint()}>{tr("F11 仍可全屏。系统保留的按键不能录制。")}</Text>:null}
     {commands.filter(k=>!p.phone||k!=="fullscreen"&&k!=="sidebar").map(k=><View style={{gap:5}}>
-      <View style={{...row,minHeight:36}}>
+      <View style={{...row,minHeight:40,paddingBottom:5,borderBottomWidth:1,borderColor:palette().line}}>
         <Text style={{flex:1,color:palette().ink,fontSize:14}}>{tr(labels[k])}</Text>
         {recording()===k?<Button id="key-cancel" label={tr("取消")} press={()=>select(null)}/>:null}
         <View testID={"key-"+k} role="button" accessibilityLabel={tr(labels[k])+" · "+c.label(k)}
           onPress={()=>select(recording()===k?null:k)}
           hoverStyle={{backgroundColor:palette().tint}}
           style={{minWidth:122,alignItems:"center",paddingVertical:7,paddingHorizontal:12,borderWidth:1,
-            borderColor:recording()===k?palette().accent:palette().line,backgroundColor:palette().side,borderRadius:7,cursor:"pointer"}}>
+            borderColor:recording()===k?palette().accent:palette().border,backgroundColor:recording()===k?palette().tint:palette().raised,borderRadius:7,cursor:"pointer"}}>
           <Text style={{fontSize:13,color:recording()===k?palette().accent:palette().ink}}>{recording()===k?tr("请按新快捷键"):c.label(k)}</Text>
         </View>
       </View>

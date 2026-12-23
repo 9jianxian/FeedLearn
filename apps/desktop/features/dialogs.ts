@@ -10,7 +10,7 @@ export function dialogLayout(r:ReturnType<typeof createReader>,compact:()=>boole
     if(workspace())return dialogMax();
     const cap=(size:number)=>Math.min(size,dialogMax());
     switch(r.overlay()){
-      case "search":return cap(compact()?380:490);
+      case "search":return cap(compact()?460:620);
       default:return undefined;
     }
   });

@@ -5,14 +5,14 @@ import {tr} from "../i18n";
 const defaults={
   f:"f",l:"l",m:"m",h:"h",up:"up",down:"down",space:"space",enter:"enter",escape:"escape",
   left:"left",right:"right",fullscreen:"mod+enter",again:"1",unsure:"2",known:"3",
-  sidebar:"mod+b",search:"mod+k",importFile:"mod+o",settings:"mod+,",manage:"mod+shift+k",tasks:"mod+shift+t",
+  quick:"mod+p",sidebar:"mod+b",search:"mod+k",importFile:"mod+o",settings:"mod+,",manage:"mod+shift+k",tasks:"mod+shift+t",
 };
 export type Command=keyof typeof defaults;
 export const commands=Object.keys(defaults) as Command[];
 export const labels={
   f:"收藏",l:"稍后再看",m:"掌握",h:"隐藏",up:"上一张",down:"下一张",space:"下一张（备用）",
   enter:"阅读全文",escape:"返回卡片",left:"上一章",right:"下一章",fullscreen:"切换全屏",
-  again:"忘记了",unsure:"有印象",known:"已掌握",sidebar:"切换侧栏",search:"搜索卡片",
+  again:"忘记了",unsure:"有印象",known:"已掌握",quick:"快速打开",sidebar:"切换侧栏",search:"搜索卡片",
   importFile:"导入文件",settings:"设置",manage:"知识管理",tasks:"后台任务",
 } as const satisfies Record<Command,string>;
 const primary=[..."abcdefghijklmnopqrstuvwxyz0123456789,./[];-=",
@@ -43,6 +43,9 @@ export function readingControls(prefs:PreferencesStore,flash:(message:string)=>v
     if(!raw||touched)return;
     const value=JSON.parse(raw);
     const merged={...defaults,...value.keys};
+    // Preserve earlier custom bindings, even if the new shortcut was already assigned.
+    if(!value.keys?.quick&&Object.values(value.keys??{}).includes(defaults.quick))
+      merged.quick=["mod+shift+p","mod+alt+p",...available].find(k=>!Object.values(merged).includes(k))??defaults.quick;
     if(valid(merged))keys.set(merged);
     if([680,800,960,1200].includes(value.width))width.set(value.width);
     if(Number.isInteger(value.sidebar)&&value.sidebar>=190&&value.sidebar<=460)sidebar.set(value.sidebar);

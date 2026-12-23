@@ -1,6 +1,8 @@
 import { CardTags } from "./features/study/Tags";
 import { ImportActions } from "./features/import/ImportActions";
 import { CardNotes } from "./features/study/CardNotes";
+import {droppedPath} from "./features/import/incoming";
+import {QuickOpen} from "./features/QuickOpen";
 import { libraryEntries, Workspace } from "./features/Workspace";
 import { dialogLayout } from "./features/dialogs";
 import { countsFor } from "./features/reader/queue";
@@ -11,7 +13,7 @@ import { NearbyLibraries } from "./features/backup/NearbyLibraries";
 import { signal,untracked } from "nsh";
 import { StudyPanel } from "./features/study/StudyPanel";
 import { ReadingTools,SidebarGrip } from "./features/reader/ReadingTools";
-import { createTasks,TaskButton,TaskToast } from "./features/Tasks";
+import { createTasks,TaskButton,TaskToast,TaskCenter } from "./features/Tasks";
 import { language, tr, nativeMessage } from "./features/i18n";
 import { ClosePrompt } from "./features/settings/ClosePrompt";
 import { createDeviceSettings, type DeviceSettings } from "./features/settings/device";
@@ -124,7 +126,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   );
   const outline = createOutline(r);
   const tasks=createTasks(r);
-  const importMenu=signal(false);
+  const importMenu=signal(false),quick=signal(false),dragging=signal(false);
+  const acceptsDrop=()=>!r.overlay()&&!r.study.opened()&&!quick()&&!tasks.opened()&&!p.device.prompt()&&!r.pictures.viewer.photo()&&!r.study.tagging()&&!importMenu();
   const importFile=()=>fromSidebar(()=>void r.pick());
   const sideVisible=()=>!r.barsHidden()&&!r.study.drawer()&&!p.device.value().collapsed&&!r.controls.focus();
   const sideWidth=()=>{
@@ -156,11 +159,12 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
     </View>
   );
   const counts=computed(()=>countsFor(r.cards()));
-  const shortcut = (run: () => void) => () => { if (!p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!importMenu()&&!r.study.tagging()) run(); };
+  const shortcut = (run: () => void) => () => { if (!quick() && !p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!importMenu()&&!r.study.tagging()) run(); };
   const score=(rating:number)=>shortcut(()=>{if(r.mode()==="smart"&&!r.overlay())r.rate(rating);});
   effect(()=>{
     const k=r.controls.keys();
     return keymap.bind({
+      [k.quick]:shortcut(()=>{if(!r.overlay()||fullText())quick.set(true);}),
       [k.sidebar]: shortcut(toggleSidebar),
       [k.again]: score(0), [k.unsure]: score(1), [k.known]: score(2),
       [k.escape]: shortcut(()=>r.study.drawer()?r.study.hideDrawer():r.actions.escape()),
@@ -178,7 +182,13 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
     },{when:"notEditing"});
   });
   return (
-    <View style={{ flex: 1, flexDirection: "row", backgroundColor: palette().surface }}>
+    <View style={{ flex: 1, flexDirection: "row", backgroundColor: palette().surface }}
+      onFileDragEnter={e=>dragging.set(acceptsDrop()&&!!e.uris.length)}
+      onFileDragLeave={()=>dragging.set(false)}
+      onFileDrop={e=>{
+        dragging.set(false);
+        if(acceptsDrop()&&e.uris.length)void r.incoming({path:e.uris.length===1?droppedPath(e.uris[0]):""});
+      }}>
       {sideVisible() ? <View testID="sidebar" style={{ width:sideWidth(), backgroundColor: palette().side, borderRightWidth: 1,
         borderColor: palette().line, paddingHorizontal: compact() ? 8 : 12 }}>
         <View style={{ ...row, gap: 8, height: compact() ? 48 : 64, paddingLeft: compact()?4:12 }}>
@@ -295,7 +305,6 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               {tightTools()?null:<Text style={{ color: palette().accent, fontSize: 14 }}>{tr("返回卡片")}</Text>}
             </View>
             <View style={{ flex: 1 }} />
-            <TaskButton tasks={tasks}/>
             <ReadingTools r={r} tight={tightTools}/>
             <View testID="detail-actions" role="button" accessibilityLabel={tr("阅读操作")} tooltip={<Tip label={tr("阅读操作")}/>}
               onPress={()=>r.readingMenu()} style={{...box,width:36,height:32,cursor:"pointer",borderRadius:6}}
@@ -379,8 +388,19 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
       </View>)}
 
       {fullText() && r.study.drawer()?<CardNotes s={r.study}/>:null}
-      {!r.study.opened()&&(!r.overlay()||fullText())?<TaskToast tasks={tasks}/>:null}
+      {!r.study.opened()&&!r.overlay()?<TaskToast tasks={tasks}/>:null}
+      {fullText()&&!r.study.opened()&&tasks.opened()?<Dialog open onOpenChange={e=>{if(!e.open)tasks.close();}}
+        style={{...box,cursor:"default"}} backdropStyle={{backgroundColor:palette().dim}}>
+        <View style={{backgroundColor:palette().surface,borderRadius:12}}><TaskCenter tasks={tasks}/></View>
+      </Dialog>:null}
+      {dragging()&&acceptsDrop()?<View style={{pointerEvents:"none",position:"absolute",left:12,right:12,top:12,bottom:12,borderRadius:12,
+        borderWidth:2,borderColor:palette().accent,backgroundColor:palette().dim,justifyContent:"center",alignItems:"center"}}>
+        <Text style={{fontSize:18,fontWeight:"600",color:palette().ink,padding:24,borderRadius:12,backgroundColor:palette().surface}}>
+          {local("松开以预览文件或选择文件夹","Drop one file or folder to review")}
+        </Text>
+      </View>:null}
       <PictureViewer viewer={r.pictures.viewer} />
+      {quick()?<QuickOpen r={r} open={quick()} close={()=>quick.set(false)}/>:null}
       <Dialog
         open={r.study.opened() || (!!r.overlay() && !fullText())}
         onOpenChange={(e) => {
@@ -401,7 +421,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             padding: framed()?0:compact()?14:28,
             paddingHorizontal:framed()?0:workspace()?Math.max(18,(windowSize().width-960)/2):compact()?18:28,
             overflow: "hidden",
-            borderRadius:workspace()?0:10,
+            borderRadius:workspace()?0:12,
             gap: compact() ? 12 : 18,
           }}
         >
@@ -446,7 +466,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           {r.overlay() === "preview" ? (
             <ImportPreview r={r} compact={compact} dismiss={dismiss} />
           ) : null}
-          {libraryPage()?<Workspace group={tr("知识库")} title={dialogTitle()} study={r.study.opened()} tasks={tasks} entries={libraryEntries(r,r.study.opened())} back={dismiss}>
+          {libraryPage()?<Workspace device={p.device} group={tr("知识库")} title={dialogTitle()} study={r.study.opened()} tasks={tasks} entries={libraryEntries(r,r.study.opened())} back={dismiss}>
             <View style={{flex:1,gap:8}}>
               {r.study.opened()?<StudyPanel r={r}/>:null}
               {r.overlay()==="notes"?<View style={{flex:1,gap:8}}>

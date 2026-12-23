@@ -6,7 +6,7 @@ import { Application } from "nsh/desktop";
 import { DataTools,LogPanel } from "../backup/DataTools";
 import { BackupActions, DavPanel } from "../backup/TransferPanel";
 import { Button, hint, palette, row } from "../../Ui";
-import { type Glyph } from "../../Art";
+import {catalog as pages} from "./catalog";
 import { GeneralOptions } from "./GeneralOptions";
 import { KeyOptions } from "../reader/ReadingTools";
 import { ImageSettings } from "./ImageSettings";
@@ -17,15 +17,6 @@ import { QuotaPanel } from "../reader/QuotaPanel";
 import { ReadingOptions } from "./ReadingOptions";
 
 type Reader = ReturnType<typeof createReader>;
-type SettingsPage = ReturnType<Reader["settingsPage"]>;
-const pages = (): { id: SettingsPage; label: string; icon: Glyph }[] => [
-  { id: "general", label: tr("通用"), icon: "settings" },
-  { id: "reading", label: tr("阅读排版"), icon: "book" },
-  { id: "keys", label: tr("快捷键"), icon: "keys" },
-  { id: "mix", label: tr("混合阅读"), icon: "shuffle" },
-  { id: "images", label: tr("图片与缓存"), icon: "photos" },
-  { id: "data", label: tr("数据管理"), icon: "backup" },
-];
 const label = () => ({ color: palette().ink, fontSize: 14, fontWeight: "600" } as const);
 
 function LibraryOptions(p: { r: Reader }) {
@@ -34,13 +25,15 @@ function LibraryOptions(p: { r: Reader }) {
   const blocked = () => storage.busy() || r.transfer.busy() || r.imageCache.busy();
   return (
     <Scroll style={{ flex: 1 }}>
-      <View style={{ gap: 16 }}>
+      <View style={{ gap: 14 }}>
+        <View style={{gap:10,backgroundColor:palette().blueBg,padding:14,borderRadius:10}}>
         <View style={row}>
           <Text style={{ ...label(), flex: 1 }}>{tr("当前知识库目录")}</Text>
           <Button id="portable-storage" label={tr("程序目录")} disabled={blocked()} press={() => storage.preset(true)} />
           <Button id="change-storage" label={storage.busy() ? tr("正在处理…") : tr("更改位置")} disabled={blocked()} press={storage.choose} />
         </View>
         <Text style={{ ...hint(), userSelect: "text" }}>{r.transfer.directory || tr("临时知识库")}</Text>
+        </View>
         <BackupActions transfer={r.transfer} disabled={blocked()} />
         <DataTools transfer={r.transfer} disabled={blocked()}/>
         <NearbyLibraries storage={storage} disabled={blocked()}/>
@@ -71,7 +64,7 @@ function LibraryOptions(p: { r: Reader }) {
 export function SettingsPanel(p: { r: Reader; device: DeviceSettings; tasks:Tasks }) {
   const r = p.r;
   return (
-    <Workspace tasks={p.tasks} group={tr("设置")} title={r.transfer.dav.log.opened()?local("运行日志","Activity log"):pages().find(page=>page.id===r.settingsPage())?.label??""}
+    <Workspace device={p.device} settings tasks={p.tasks} group={tr("设置")} title={r.transfer.dav.log.opened()?local("运行日志","Activity log"):pages().find(page=>page.id===r.settingsPage())?.label??""}
       entries={pages().map(page=>({id:"settings-"+page.id,title:page.label,icon:page.icon,
         active:r.settingsPage()===page.id,go:()=>page.id==="data"&&r.transfer.dav.log.opened()?r.transfer.dav.log.opened.set(false):r.openSettings(page.id)}))} back={()=>r.transfer.dav.log.opened()?r.transfer.dav.log.opened.set(false):r.close()}>
       <View style={{flex:1}}>

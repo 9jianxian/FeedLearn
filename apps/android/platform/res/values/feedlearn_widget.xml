@@ -1,0 +1,5 @@
+<resources>
+    <string name="feedlearn_shortcuts">FeedLearn</string>
+    <string name="feedlearn_read">Read</string>
+    <string name="feedlearn_review">Review</string>
+</resources>

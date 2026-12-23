@@ -210,13 +210,6 @@ function CardBody(props:Props){
       {recalling()?<Text style={{color:c().muted,fontSize:16,lineHeight:28}}>{t("先试着用自己的话讲一遍。","Try explaining it in your own words.")}</Text>:
         <Summary p={p}/>}
     </View>
-    {review()&&!recalling()?<View style={{...row,gap:12}}>
-      <View testID="detail" role="button" accessibilityLabel={tr("阅读全文")} onPress={r.openDetail}
-        focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.6}} style={{...row,gap:8,minHeight:44}}>
-        <Text style={{fontSize:15,fontWeight:"600",color:c().accent}}>{tr("阅读全文")}</Text>
-        <Icon name="arrow" color={c().accent} size={16}/>
-      </View>
-    </View>:null}
     {review()?<Tray p={p} kind="actions" title={r.readingTitle()}><MenuItems p={p}/></Tray>:<FloatingTools p={p} drag={drag}/>}
     <FontChoices p={p}/>
   </View>;
@@ -231,7 +224,10 @@ export function Reading(props:Props){
   const complete=()=>review()&&done()>=total();
   return <View style={{flex:1,backgroundColor:r.appearance.background()}}>
     {review()?<View style={{gap:12,paddingHorizontal:inset(),paddingTop:8}}>
-      <Text style={{...small(),fontVariant:"tabular-nums"}}>{t("本轮已完成 ","Reviewed ")+done()+" / "+total()}</Text>
+      <View style={{...row,gap:8}}>
+        <Icon name="review" color={c().accent} size={18}/>
+        <Text style={{fontSize:15,fontWeight:"600",color:c().accent,fontVariant:"tabular-nums"}}>{t("本轮已完成 ","Reviewed ")+done()+" / "+total()}</Text>
+      </View>
       <ReadingProgress position={done()} total={total()}/>
     </View>:null}
     {!r.current()||complete()?<View style={{flex:1,...center,gap:16,padding:24}}>
@@ -242,10 +238,18 @@ export function Reading(props:Props){
         <Action id="return" label={tr("返回全部卡片")} press={()=>p.choose("feed")}/>}
     </View>:<View style={{flex:1}}>
       <CardBody p={p}/>
-      {review()?<View style={{...row,gap:8,paddingHorizontal:16,paddingVertical:12}}>
+      {review()?<View style={{gap:10,paddingHorizontal:16,paddingTop:short()?4:8,paddingBottom:short()?6:12,width:"100%",maxWidth:640,alignSelf:"center"}}>
+        {p.revealed()?<View testID="detail" role="button" accessibilityLabel={tr("阅读全文")} onPress={r.openDetail}
+          focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.7}}
+          style={{...row,...center,gap:8,minHeight:48,paddingHorizontal:12,borderRadius:10,backgroundColor:c().control}}>
+          <Icon name="book" color={c().ink} size={19}/>
+          <Text style={{fontSize:16,fontWeight:"600",color:c().ink}}>{tr("阅读全文")}</Text>
+        </View>:null}
+        <View style={{...row,gap:8}}>
         {p.revealed()?(["忘记了","有印象","已掌握"] as const).map((label,n)=>
-          <Action id={"rate-"+n} label={tr(label)} expand press={()=>p.rate(n)}/>):
+          <Action id={"rate-"+n} label={tr(label)} rating={n} expand press={()=>p.rate(n)}/>):
           <Action id="reveal" primary expand label={t("显示内容","Show answer")} press={()=>p.revealed.set(true)}/>}
+        </View>
       </View>:<ReadingProgress position={r.index()+1} total={total()}/>}
     </View>}
   </View>;

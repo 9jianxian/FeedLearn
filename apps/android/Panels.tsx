@@ -1,3 +1,5 @@
+import {Input} from "nsh/base";
+import {catalog,matchesSetting,type Page} from "../desktop/features/settings/catalog";
 import { appInfo,Scroll,Text,View,List,signal } from "nsh";
 import { tr } from "../desktop/features/i18n";
 import { NotesPanel } from "../desktop/NotesPanel";
@@ -18,24 +20,41 @@ import { QuotaPanel } from "../desktop/features/reader/QuotaPanel";
 import { Care,LogPanel,date } from "../desktop/features/backup/DataTools";
 import { DavPanel } from "../desktop/features/backup/TransferPanel";
 import { palette as c,small,focusRing } from "../desktop/Ui";
-import { Action,Segment,Segments,compact,inset,Line,row,Section } from "./MobileUi";
+import { Action,Group,Segment,Segments,compact,inset,Line,row,Section } from "./MobileUi";
 import { t,type Props } from "./reader";
 
 export function Settings(props:Props){
   const p=props.p;
-  const r=p.r,d=p.device;
-  return <Scroll style={{flex:1}}>
-    <View style={{paddingHorizontal:inset(),gap:4,paddingBottom:24}}>
-      <Section title={t("显示与阅读","Display and reading")}/>
-      <Line id="appearance" icon="settings" label={t("外观与语言","Appearance and language")} press={()=>r.openSettings("general")}/>
-      <Line id="reading" icon="book" label={t("阅读排版","Typography")} press={()=>r.openSettings("reading")}/>
-      <Line id="images" icon="photos" label={tr("图片与缓存")} press={()=>r.openSettings("images")}/>
-      <Line id="mix" icon="stream" label={tr("来源配额")} press={r.editQuota}/>
+  const r=p.r,d=p.device,q=signal("");
+  const pages=()=>catalog(true).filter(page=>matchesSetting(page,q()));
+  const hint=(id:Page)=>id==="general"?({system:t("跟随系统","System"),dark:t("深色","Dark"),light:t("浅色","Light")})[d.value().scheme]:
+    id==="reading"?[t("默认","Default"),t("暖纸","Warm"),t("浅绿","Green"),t("炭灰","Charcoal"),"OLED"][r.appearance.value().paper]:
+    undefined;
+  const section=(data:boolean)=>{
+    const entries=()=>pages().filter(e=>(e.id==="data")===data);
+    return entries().length?<View>
+      <Section title={data?t("数据与备份","Data and backups"):t("显示与阅读","Display and reading")}/>
+      <Group>
+        {entries().map((e,i)=><View>
+          {i?<View style={{height:1,backgroundColor:c().line,marginLeft:56,marginRight:12}}/>:null}
+          <Line id={e.id==="general"?"appearance":e.id} icon={e.icon} label={e.label} hint={hint(e.id)} press={()=>r.openSettings(e.id)}/>
+        </View>)}
+      </Group>
+    </View>:null;
+  };
+  return <Scroll style={{flex:1,backgroundColor:c().side}}>
+    <View style={{paddingHorizontal:inset(),paddingTop:10,paddingBottom:24,maxWidth:720,width:"100%",alignSelf:"center"}}>
+      <View style={{...row,gap:8,paddingLeft:14,borderRadius:12,backgroundColor:c().surface}}>
+        <Icon name="search" size={18} color={c().muted}/>
+        <Input testID="find-settings" value={q()} placeholder={t("搜索设置","Find settings")} onChange={e=>q.set(e.value)}
+          style={{height:48,flex:1,fontSize:16,color:c().ink}}/>
+        {q()?<Action id="clear-settings" icon="close" label={t("清空","Clear")} press={()=>q.set("")}/>:null}
+      </View>
+      {section(false)}
+      {section(true)}
+      {!pages().length?<Text style={{...small(),paddingVertical:24}}>{t("未找到设置项","No settings found")}</Text>:null}
       {d.error()||r.appearance.error()?<Text style={{...small(),color:c().danger}}>{d.error()||r.appearance.error()}</Text>:null}
-      <View style={{height:1,marginTop:8,backgroundColor:c().line}}/>
-      <Section title={t("数据与备份","Data and backups")}/>
-      <Line id="data" icon="backup" label={t("数据管理与 WebDAV","Data and WebDAV")} press={()=>r.openSettings("data")}/>
-      <Text style={{...small(),padding:12}}>{"FeedLearn · Android "+(appInfo().version??"")}</Text>
+      <Text style={{...small(),textAlign:"center",padding:22}}>{"FeedLearn · Android "+(appInfo().version??"")}</Text>
     </View>
   </Scroll>;
 }
@@ -45,10 +64,20 @@ function Appearance(props:Props){
   return <Scroll style={{flex:1}}>
     <View style={{gap:4}}>
       <Section title={t("主题","Theme")}/>
-      <Segments>
-        {(["system","light","dark"] as const).map((scheme,i)=><Segment id={"theme-"+scheme} active={d.value().scheme===scheme}
-          label={[t("跟随系统","System"),t("浅色","Light"),t("深色","Dark")][i]} press={()=>void d.save({scheme})}/>)}
-      </Segments>
+      <View style={{...row,gap:8}}>
+        {(["system","light","dark"] as const).map((scheme,i)=>
+          <View testID={"theme-"+scheme} role="button" accessibilityState={{selected:d.value().scheme===scheme}}
+            onPress={()=>void d.save({scheme})} style={{flex:1,gap:8,alignItems:"center"}}>
+            <View style={{...row,width:"100%",height:88,padding:4,borderWidth:2,borderRadius:12,borderColor:d.value().scheme===scheme?c().accent:c().line}}>
+              {(scheme==="system"?[false,true]:[scheme==="dark"]).map(dark=>
+                <View style={{flex:1,height:"100%",padding:8,gap:6,justifyContent:"center",borderRadius:6,backgroundColor:dark?"#20292c":"#eef3f1"}}>
+                  <View style={{height:6,width:"60%",backgroundColor:dark?"#88dfbe":"#216854",borderRadius:2}}/>
+                  {(["100%","88%","68%"] as const).map(width=><View style={{height:4,width,borderRadius:2,backgroundColor:dark?"#778288":"#b5c4be"}}/>)}
+                </View>)}
+            </View>
+            <Text style={{fontSize:14,color:d.value().scheme===scheme?c().accent:c().body}}>{[t("跟随系统","System"),t("浅色","Light"),t("深色","Dark")][i]}</Text>
+          </View>)}
+      </View>
       <Section title={t("语言","Language")}/>
       <Segments>
         <Segment id="lang-zh" active={!d.value().lang} label="简体中文" press={()=>void d.save({lang:undefined})}/>
@@ -70,7 +99,7 @@ function Data(props:Props){
   return <View style={{flex:1}}>
     {d.log.opened()?<LogPanel transfer={r.transfer} workspace/>:d.visible()||d.preview()?<DavPanel transfer={r.transfer}/>:<Scroll style={{flex:1}}>
       <View style={{paddingBottom:24}}>
-        <View style={{...row,gap:8,paddingVertical:16}}>
+        <View style={{...row,gap:8,padding:14,borderRadius:12,backgroundColor:c().blueBg,marginBottom:10}}>
           <View style={{flex:1,gap:4}}>
             <Text style={{fontSize:18,fontWeight:"600",color:c().ink}}>{t("本机备份","Local backup")}</Text>
             <Text style={sub()}>{latest()?t("最近 ","Last ")+date(latest()).slice(5,16):t("还没有备份","No backups yet")}</Text>
@@ -123,8 +152,10 @@ function QuickPreview(props:Props){
   const r=p.r;
   const risk=()=>!!(r.review()?.counts.toArchive||r.review()?.counts.conflicts);
   return <View style={{flex:1,gap:12}}>
+    <View style={{padding:14,borderRadius:10,gap:6,backgroundColor:c().tint}}>
     <Text style={{color:c().ink,fontSize:20,fontWeight:"600",numberOfLines:2}}>{r.draft()?.name}</Text>
     <Text style={small()}>{r.draft()?.titles.length+tr(" 张卡片")}</Text>
+    </View>
     {risk()?<Text style={{...small(),color:c().warning}}>{t("同名更新涉及归档或匹配冲突，已保留旧卡。请进入更新审查。","Review archived or conflicting sections before updating.")}</Text>:null}
     <List style={{flex:1}} each={r.draft()?.titles??[]} estimatedItemSize={44}>
       {(title,i)=><Text style={{fontSize:16,lineHeight:24,color:c().body,paddingVertical:12,borderBottomWidth:1,borderColor:c().line}}>{(i()+1)+".  "+title()}</Text>}

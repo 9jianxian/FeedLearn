@@ -1,5 +1,6 @@
 import {DataTools} from "../desktop/features/backup/DataTools";
-import {Scroll,cleanup,computed,effect,Image,keymap,lifecycle,mount,safeArea,Text,untracked,View} from "nsh";
+import {Scroll,cleanup,computed,effect,Image,keymap,lifecycle,mount,safeArea,signal,Text,untracked,UrlScheme,View} from "nsh";
+import {Application} from "nsh/desktop";
 import {Sheet} from "nsh/base";
 import {BackHandler} from "nsh/mobile";
 import {useTaskNotifications} from "./TaskNotifications";
@@ -20,11 +21,13 @@ const tabs=():[Tab,Glyph,string][]=>[["read","book",t("阅读","Read")],["review
 
 function Bottom(props:Props){
   const p=props.p;
-  return <View style={{...row,paddingVertical:4,borderTopWidth:1,borderColor:c().line}}>
+  return <View style={{...row,paddingVertical:2,backgroundColor:c().surface,borderTopWidth:1,borderColor:c().line}}>
     {tabs().map(([id,icon,label])=><View testID={"tab-"+id} role="button" accessibilityLabel={label}
       accessibilityState={{selected:p.tab()===id}} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.64}}
-      onPress={()=>p.navigate(id)} style={{...center,...feedback,flex:1,minHeight:48,gap:4}}>
-      <Icon name={icon} size={20} color={p.tab()===id?c().accent:c().muted}/>
+      onPress={()=>p.navigate(id)} style={{...center,...feedback,flex:1,minHeight:52,gap:1}}>
+      <View style={{...center,...feedback,width:50,height:27,borderRadius:14,backgroundColor:p.tab()===id?c().tint:"transparent"}}>
+        <Icon name={icon} size={20} color={p.tab()===id?c().accent:c().muted}/>
+      </View>
       <Text style={{fontSize:12,lineHeight:16,fontWeight:p.tab()===id?"600":"400",color:p.tab()===id?c().accent:c().muted}}>{label}</Text>
     </View>)}
   </View>;
@@ -51,14 +54,34 @@ function Shell(props:Props){
   const full=()=>r.overlay()==="detail"&&!r.study.opened();
   const canImport=()=>main()&&(p.tab()==="read"||p.tab()==="library");
   const reading=()=>main()&&(p.tab()==="read"||p.tab()==="review");
+  BackHandler.on("press",p.back);
   useTaskNotifications(p);
+  cleanup(UrlScheme.on("open",e=>{
+    // Widget links can only navigate. Never close an editor or interrupt a preview.
+    if(!main()||p.sheet()||p.tasks.opened()||r.study.tagging()||r.pictures.viewer.photo())return;
+    if(e.url==="feedlearn://widget/read")p.navigate("read");
+    if(e.url==="feedlearn://widget/review")p.navigate("review");
+  }));
+  type Incoming={path:string}|{subject:string;text:string};
+  const inbox=signal<Incoming[]>([]);
+  const enqueue=(items:Incoming[])=>inbox.set([...inbox(),...items].slice(0,16));
+  cleanup(Application.on("openFiles",e=>enqueue(e.paths.map(path=>({path})))));
+  cleanup(Application.on("openText",e=>{if(e.text.trim())enqueue([e]);}));
+  function receive(accept:boolean){
+    const [item,...rest]=inbox();
+    inbox.set(rest);
+    if(accept&&item)void r.incoming(item);
+  }
+  const incomingLabel=()=>{
+    const item=inbox()[0];
+    return !item?"":"path" in item?item.path.split("/").pop():item.subject||item.text.trim().slice(0,60);
+  };
   const size=()=>r.appearance.value().size;
   const {dialogTitle}=dialogLayout(r,compact);
   const title=computed(()=>r.study.opened()?dialogTitle():full()?t("全文","Full text"):
     r.overlay()==="settings"?({reading:t("阅读排版","Typography"),images:t("图片与缓存","Images and cache"),data:r.transfer.dav.log.opened()?t("运行日志","Activity log"):r.transfer.dav.visible()?"WebDAV":t("数据管理","Data"),mix:t("来源配额","Source mix"),keys:t("设置","Settings"),general:t("外观与语言","Appearance and language")})[r.settingsPage()]:r.overlay()?dialogTitle():
     p.page()==="source"?t("卡片来源","Source"):p.page()==="chapters"?p.document():
     p.tab()==="read"?"FeedLearn":tabs().find(([id])=>id===p.tab())?.[2]);
-  BackHandler.on("press",p.back);
   cleanup(untracked(()=>r.feeds.startSchedule()));
   effect(()=>{
     const active=lifecycle()==="active";
@@ -78,16 +101,21 @@ function Shell(props:Props){
     },{when:"notEditing"});
   });
   return <View style={{flex:1}}>
-    {!full()||!r.controls.focus()&&!r.barsHidden()?<View style={{...row,minHeight:56,paddingLeft:main()?inset():4,paddingRight:8,gap:0,backgroundColor:reading()||full()?r.appearance.background():c().surface}}>
+    {!full()||!r.controls.focus()&&!r.barsHidden()?<View style={{...row,minHeight:56,paddingLeft:main()?inset():4,paddingRight:8,gap:0,backgroundColor:reading()||full()?r.appearance.background():main()&&p.tab()==="settings"?c().side:c().surface}}>
       {!main()?<Action id="back" icon="back" label={t("返回","Back")} press={p.back}/>:reading()?
         <Image src={logo} style={{width:24,height:24,marginRight:8}}/>:null}
-      {reading()?<RangePicker p={p}/>:<Text style={{flex:1,fontSize:main()?24:16,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}
+      {reading()?<RangePicker p={p}/>:<Text style={{flex:1,fontSize:main()?25:18,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}
       {main()&&p.tab()==="review"?<Action id="stats" icon="chart" label={t("阅读统计","Statistics")} press={()=>r.study.open("stats")}/>:null}
       {canImport()?<Action id="search" icon="search" label={t("搜索","Search")} press={r.search}/>:null}
       {canImport()?<Action id="import" icon="import" label={t("导入笔记","Import")} press={()=>p.sheet.set("import")}/>:null}
       {full()?<Action id="font" label={"Aa "+size()} press={()=>p.sheet.set("font")}/>:null}
     </View>:null}
     {!main()&&!full()?<View style={{height:1,marginBottom:12,backgroundColor:c().line}}/>:null}
+    {main()&&inbox().length?<View style={{...row,backgroundColor:c().tint,paddingHorizontal:12}}>
+      <Text style={{flex:1,fontSize:14,color:c().ink,numberOfLines:2}}>{incomingLabel()}</Text>
+      <Action id="shared-preview" label={t("预览导入","Preview")} press={()=>receive(true)}/>
+      <Action id="shared-dismiss" icon="close" label={t("忽略","Dismiss")} press={()=>receive(false)}/>
+    </View>:null}
     {r.notice()&&main()?<Text style={{...small(),backgroundColor:c().control,padding:8,numberOfLines:2}}>{r.notice()}</Text>:null}
     {full()?<Full p={p}/>:r.study.opened()||r.overlay()?<Panel p={p}/>:
       p.page()==="chapters"?<Chapters p={p}/>:p.page()==="source"?<Source p={p}/>:
@@ -95,7 +123,7 @@ function Shell(props:Props){
     {main()?<Bottom p={p}/>:null}
     <ImportSheet p={p}/>
     <Sheet open={p.tasks.opened()} onOpenChange={e=>{if(!e.open)p.tasks.close();}}
-      closeOnSwipe popupStyle={{backgroundColor:c().surface,alignItems:"center",paddingBottom:16+safeArea().bottom}}>
+      closeOnSwipe popupStyle={{backgroundColor:c().surface,borderTopLeftRadius:20,borderTopRightRadius:20,alignItems:"center",paddingBottom:16+safeArea().bottom}}>
       <TaskCenter tasks={p.tasks}/>
     </Sheet>
     <PictureViewer viewer={r.pictures.viewer} phone/>
