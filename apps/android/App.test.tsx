@@ -4,6 +4,56 @@ import { expect,open,test } from "nsh/test";
 import { createPosition } from "../shared/position";
 import { decodeShelf } from "../shared/library";
 
+test("Android immersive text follows scroll, restores buttons and keeps progress",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:700,storage:{"feedlearn.appearance.v1":'{"hide":1,"indent":1,"font":1}'}});
+  const data=new TextEncoder().encode("# 阅读\n\n"+"散步时记得观察身边熟悉的地方。\n\n".repeat(100));
+  app.onPick(()=>[{name:"long.md",data}]);
+  await app.press("id:import");
+  await app.press("id:import-file");
+  await app.waitFor("id:confirm");
+  await app.press("id:confirm");
+  await app.waitFor("id:detail");
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  await app.scroll("id:detail-scroll",500);
+  await app.wait(300);
+  expect(app.shows("id:focus")).toBe(false);
+  expect(app.texts().some(v=>/^[1-9]\d?%$/.test(v))).toBe(true);
+  await app.press("id:read-percent");
+  await app.waitFor("id:focus");
+  await app.back();
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  await app.wait(300);
+  expect(app.texts().some(v=>/^[1-9]\d?%$/.test(v))).toBe(true);
+});
+
+test("Android bookshelf supports long press, filters, bulk changes and goals",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:760,colorScheme:"dark"});
+  await app.press("id:tab-library");
+  const left=app.layout("id:bookshelf")!.x;
+  await app.press("id:bookshelf");
+  await app.waitFor("id:book-0");
+  expect(app.layout("id:bookshelf")!.x).toBe(left);
+  await app.press("id:shelf-view");
+  await app.press("id:shelf-filter");
+  await app.press("id:shelf-age-3");
+  await app.press("id:shelf-filter");
+  await app.longPress("id:book-0");
+  await app.waitFor("id:books-later");
+  await app.press("id:books-later");
+  await app.press("id:shelf-later");
+  await app.waitFor("id:source");
+  await app.press("id:tab-library");
+  await app.press("id:library-manage");
+  await app.press("id:study-stats");
+  await app.waitFor("id:daily-goals");
+  await app.press("id:daily-goals");
+  await app.press("id:readGoal1");
+  await app.waitUntil(()=>app.storage()["feedlearn.appearance.v1"]?.includes('"readGoal":11'));
+  expect(app.shows("id:daily-report")).toBe(true);
+});
+
 test("Android import preview, reading, marks, source and chapters",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:780});
   await app.waitFor("id:import");

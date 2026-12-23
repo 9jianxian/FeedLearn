@@ -3,6 +3,29 @@ import { expect, open, test } from "nsh/test";
 const key = "feedlearn.appearance.v1";
 const screen = { width: 1120, height: 800 };
 
+test("reader bookshelf switches to a source and optional recall gates ratings",async()=>{
+  const app=await open("./App.tsx",{...screen,storage:{[key]:JSON.stringify({recall:1})}});
+  await app.press("id:library");
+  await app.waitFor("id:bookshelf");
+  await app.press("id:bookshelf");
+  await app.waitFor("id:book-0");
+  await app.press("id:shelf-select");
+  await app.press("id:book-0");
+  await app.press("id:books-fav");
+  await app.press("id:shelf-favorite");
+  await app.waitFor("id:reading-card");
+  await app.press("id:nav-smart");
+  await app.waitFor("id:recall-reveal");
+  expect(app.shows("id:summary")).toBe(false);
+  await app.keyboard.press("3");
+  expect(app.shows("id:recall-reveal")).toBe(true);
+  await app.press("id:recall-reveal");
+  await app.waitFor("id:rate-2");
+  await app.press("id:rate-2");
+  await app.waitFor("已评 1");
+  await app.waitFor("id:recall-reveal");
+});
+
 test("settings persist appearance on reopen and reset each field independently", async () => {
   const app = await open("./App.tsx", screen);
   await app.press("id:next");

@@ -84,7 +84,7 @@ type Refresh = { total: number; completed: number; added: number; failed: number
 export type Mode = "mixed" | "articles" | "notes" | "smart" | "later" | "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
 type Flag = "later" | "favorite" | "mastered" | "dismissed";
 
-export function createReader(directory = process.dataDir ?? "", phone?: { restored:(path:string,open:boolean)=>Promise<void>; scope:string; selected:(mode:Mode)=>void }) {
+export function createReader(directory = process.dataDir ?? "", phone?: { restored:(path:string,open:boolean)=>Promise<void>; scope:string; feedback?:()=>void; selected:(mode:Mode)=>void }) {
   const db = new Notebook(directory);
   const prefs=preferences(db);
   const markdownLevel = signal(0);
@@ -240,6 +240,10 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     const summary = summaries().byId.get(card.id);
     return summary === undefined ? card : { ...card, summary };
   });
+  const hidden=signal(false),revealed=signal(false),bookshelf=signal(false);
+  const barsHidden=()=>hidden()&&!study.drawer()&&!study.selection()&&!study.tagging()&&!original.url();
+  const recalling=()=>!phone&&mode()==="smart"&&!!appearance.value().recall&&!revealed();
+  function feedback(){if(appearance.value().haptic)phone?.feedback?.();}
   const readingTitle = computed(() => {
     const card = current();
     if (!card?.summary || card.rss || !/\.pdf$/i.test(card.name)) return card?.title ?? "";
@@ -336,6 +340,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     });
   }
   function close() {
+    hidden.set(false);
+    bookshelf.set(false);
     if (overlay() === "settings") {
       storage.reset();
       if(settingsPage()==="images") imageCache.close();
@@ -459,6 +465,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     catch(e){notify(reason(e));return;}
     batch(() => {
       close();
+      revealed.set(false);
       study.learning.reset(scope);
       session.set(ranked);
       source.set(name);
@@ -506,6 +513,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       batch(() => {
         ensureSummary(next);
         read(db.mark(next.id, "resume", true));
+        revealed.set(false);
+        feedback();
         remember(next.id);
         selected.set(next.id);
       });
@@ -518,6 +527,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     guard(() => {
       const pos = index();
       read(db.mark(c.id, key, !c[key]));
+      if(key==="favorite"||key==="mastered")feedback();
       cards.set(cards().map((item) => (item.id === c.id ? {...item,[key]:!c[key]} : item)));
       const left = visible();
       if (!left.some((item) => item.id === c.id)) {
@@ -531,10 +541,12 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     });
   }
   function rate(rating:number){
+    if(recalling())return;
     const c=current();
     if(!c||c.dismissed||study.opened())return;
     guard(()=>{
       const nextReview=study.learning.submit(c.id,rating);
+      if(rating===2&&visible().length===1)feedback();
       const smart=mode()==="smart";
       batch(()=>{
         if(c.mastered!==(rating===2)){
@@ -594,6 +606,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     ],at);
   }
   function openDetail() {
+    if(recalling()){revealed.set(true);return;}
     showDetail(false);
   }
   function showDetail(resuming:boolean) {
@@ -1284,7 +1297,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     move(1);
   }
   return {
-    phone:!!phone,failure,archiveScroll,
+    hidden,barsHidden,bookshelf,recalling,revealed,phone:!!phone,failure,archiveScroll,
     appearance, settingsPage, openSettings, imageCache, openWeb, prefs, position,study,controls,chapter,chapterList,chapterIndex,
     storage,
     notes,

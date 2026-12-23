@@ -1,12 +1,29 @@
 import { Image, PanResponder, signal, Text, View, windowSize } from "nsh";
 import { Dialog } from "nsh/base";
-import { IconButton, inlineRow, palette, small } from "../../Ui";
-import { tr } from "../i18n";
+import { Button,IconButton, inlineRow, palette, small } from "../../Ui";
+import { tr,local as t } from "../i18n";
 
-type Photo = { url: string; width: number; height: number; title?: string };
+type Photo = { url: string; width: number; height: number; title?: string;blob?:Blob };
 const clamp = (v: number, bound: number) => Math.max(-bound, Math.min(v, bound));
 
-export function createViewer() {
+export function createViewer(write?:(blob:Blob)=>Promise<boolean>) {
+  const gallery=signal<Photo[]>([]),saving=signal(false),status=signal("");
+  const index=()=>gallery().findIndex(item=>item.url===photo()?.url);
+  let tap=0,hold:number|undefined,held=false,swiping=false;
+  async function save(){
+    const current=photo();
+    if(!current?.blob||!write||saving())return;
+    saving.set(true);
+    try{
+      const success=await write(current.blob);
+      if(current===photo())status.set(success?t("图片已保存","Image saved"):"");
+    }catch{if(current===photo())status.set(t("保存失败，请检查目标文件夹。","Could not save to that location."));}
+    finally{saving.set(false);}
+  }
+  function turn(step:number){
+    const item=gallery()[index()+step];
+    if(item){photo.set(item);fit();status.set("");tap=0;}
+  }
   const photo = signal<Photo | null>(null);
   const position = signal({ scale: 1, x: 0, y: 0 });
   const dragging = signal(false);
@@ -42,6 +59,9 @@ export function createViewer() {
   }
   let dragBase = { scale: 1, x: 0, y: 0 };
   function start() {
+    clearTimeout(hold);held=false;
+    swiping=fitting&&gallery().length>1;
+    if(photo()?.blob)hold=setTimeout(()=>{held=true;void save();},600);
     dragBase = position();
     dragging.set(true);
   }
@@ -51,17 +71,27 @@ export function createViewer() {
       place(dragBase.scale, dragBase.x + dx, dragBase.y + dy);
     }
   }
-  const stop = () => dragging.set(false);
+  const stop = () => { clearTimeout(hold);dragging.set(false); };
   const panHandlers = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderGrant: start,
-    onPanResponderMove: (_e, gesture) => move(gesture.dx, gesture.dy),
-    onPanResponderRelease: stop,
+    onPanResponderMove: (_e,g) => {
+      if(g.numberActiveTouches>1){clearTimeout(hold);swiping=false;held=true;return;}
+      if(Math.hypot(g.dx,g.dy)>7){clearTimeout(hold);if(!swiping&&!held)move(g.dx,g.dy);}
+    },
+    onPanResponderRelease: (_,g)=>{
+      stop();
+      if(held)return;
+      if(swiping&&Math.abs(g.dx)>48&&Math.abs(g.dx)>1.4*Math.abs(g.dy)){turn(g.dx<0?1:-1);return;}
+      if(Math.hypot(g.dx,g.dy)>7){tap=0;return;}
+      const now=Date.now();
+      if(now-tap<320){if(fitting)zoom(2);else fit();tap=0;}else tap=now;
+    },
     onPanResponderTerminate: stop,
   }).panHandlers;
-  const close = () => { stop(); photo.set(null); };
-  const open = (p: Photo) => { stop(); photo.set(p); fit(); };
-  return { photo, position, dragging, panHandlers, resize, zoom, open, close, fit,
+  const close = () => { stop(); photo.set(null);gallery.set([]);tap=0; };
+  const open = (p: Photo,items:Photo[]=[p]) => { stop();gallery.set(items);status.set('');tap=0;photo.set(p);fit(); };
+  return { photo,save,status,saving,index,turn,gallery,position, dragging, panHandlers, resize, zoom, open, close, fit,
     actual: () => { fitting = false; place(1,0,0); } };
 }
 
@@ -95,7 +125,16 @@ export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>;phone?
             <Image src={v.photo()!.url} style={{width:"100%",height:"100%"}} />
           </View> : null}
         </View>
-        <Text style={{...small(),padding:9,textAlign:"center"}}>{p.phone?tr("双指缩放 · 拖动平移"):tr("滚轮缩放 · 拖动平移")+" · Esc"}</Text>
+        {v.photo()?.blob?<View style={{...inlineRow,gap:6,justifyContent:"center",flexWrap:"wrap",paddingTop:6}}>
+          {v.gallery().length>1?<View style={inlineRow}>
+            <Button id="photo-prev" label="‹" disabled={!v.index()} press={()=>v.turn(-1)}/>
+            <Text style={small()}>{(v.index()+1)+" / "+v.gallery().length}</Text>
+            <Button id="photo-next" label="›" disabled={v.index()+1>=v.gallery().length} press={()=>v.turn(1)}/>
+          </View>:null}
+          <Button id="photo-save" label={t("保存图片","Save image")} disabled={v.saving()} press={()=>void v.save()}/>
+          {v.status()?<Text style={small()}>{v.status()}</Text>:null}
+        </View>:null}
+        <Text style={{...small(),padding:9,textAlign:"center"}}>{v.photo()?.blob?t("双击缩放 · 长按保存","Double tap to zoom · Hold to save"):p.phone?tr("双指缩放 · 拖动平移"):tr("滚轮缩放 · 拖动平移")+" · Esc"}</Text>
       </View>
     </Dialog>
   );

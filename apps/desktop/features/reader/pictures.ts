@@ -8,7 +8,7 @@ type Block = { saved?: boolean; cached?: boolean; pdf?: boolean; text?: string; 
   width?:number; percent?:number; zoom?:number;
   details?: string; open?:boolean; until?:number; link?:string; mermaid?: string; alert?: "Note"|"Tip"|"Important"|"Warning"|"Caution" };
 type Size = { width: number; height: number; mime: string };
-type Photo = Size & { url: string };
+type Photo = Size & { url: string; blob?:Blob };
 type Diagram = Size & { svg: string };
 const limit = 8 * 1024 * 1024;
 export const previewBlocks = 3;
@@ -53,7 +53,14 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   const images = signal(new Map<number, Photo>());
   const busy = signal(-1);
   const error = signal<{ index: number; text: string } | null>(null);
-  const viewer = createViewer();
+  const viewer = createViewer(async blob=>{
+    read(db.savePicture(new Uint8Array(await blob.arrayBuffer())));
+    for(;;){
+      await new Promise<void>(resolve=>setTimeout(resolve,160));
+      const result=read<boolean|null>(db.pollSavedPicture());
+      if(result!==null)return result;
+    }
+  });
   const diagrams = signal(new Map<number, Photo>());
   const diagramBusy = signal(-1);
   const diagramFailed = signal(new Set<number>());
@@ -149,9 +156,15 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
     };
     poll();
   }
+  function gallery(){
+    return Array.from(images()).sort(([a],[b])=>a-b)
+      .map(([i,item])=>({...item,title:blocks()[i]?.alt||tr("图片查看器")}));
+  }
   function openPicture(index: number) {
     const photo = images().get(index);
-    if (photo) viewer.open({ ...photo, title: blocks()[index]?.alt || tr("图片查看器") });
+    if(!photo)return;
+    const items=gallery();
+    viewer.open(items.find(item=>item.url===photo.url)!,items);
   }
   function openDiagram(index: number) {
     const photo = diagrams().get(index);
@@ -198,13 +211,16 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       for (const photo of next.values()) pixels += photo.width * photo.height;
       for (const [key, photo] of next) {
         if (next.size < (automatic ? 64 : 8) && pixels <= 32_000_000) break;
+        if(viewer.photo()?.url===photo.url)continue;
         pixels -= photo.width * photo.height;
         URL.revokeObjectURL(photo.url);
         next.delete(key);
       }
-      const url = URL.createObjectURL(new Blob([bytes], { type: size.mime }));
-      next.set(index, { ...size, url });
+      const blob=new Blob([bytes],{type:size.mime});
+      const url=URL.createObjectURL(blob);
+      next.set(index, { ...size, url,blob });
       images.set(next);
+      if(viewer.photo()?.blob)viewer.gallery.set(gallery());
       busy.set(-1);
       if (blocks()[index]?.host && !blocks()[index]?.saved) {
         const cached = db.isCached(card,index);

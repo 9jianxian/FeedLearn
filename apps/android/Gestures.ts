@@ -81,7 +81,7 @@ export function readingGesture(p:Phone,full=false){
     },
     onPanResponderMove:(_,g)=>{
       if(g.numberActiveTouches>1)cancelled=true;
-      if(!reduceMotion())offset.set(cancelled?0:clamp(g.dx/5+20,40)-20);
+      if(!reduceMotion())offset.set(cancelled?0:clamp(g.dx*0.82+170,340)-170);
     },
     onPanResponderTerminate:()=>{cancelled=true;offset.set(0);},
     onPanResponderRelease:e=>{

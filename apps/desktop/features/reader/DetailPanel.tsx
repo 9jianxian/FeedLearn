@@ -1,5 +1,5 @@
 import { displayTrail, tr } from "../i18n";
-import { Image, Text, View, Scroll } from "nsh";
+import { signal,Image, Text, View, Scroll } from "nsh";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
 import { PlainText } from "./AnnotatedText";
@@ -8,6 +8,12 @@ import type { createReader } from "../../reader";
 
 export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
   const { r, compact } = p;
+  const percent=signal(0);
+  let height=0,body=0,previous=r.position.y();
+  function progress(y:number){
+    if(!height||!body)return;
+    percent.set(body<=height?100:Math.min(100,Math.max(0,Math.round(100*y/(body-height)))));
+  }
   const showJoined = () => !r.original.url() && r.showContinuation() ? r.pdfDetail() : null;
   const sourceLabel = () => {
     if (r.current()?.rss) return tr("订阅内容");
@@ -18,9 +24,10 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
   const pdfText = () => showJoined()?.text ?? r.body();
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
-      <Text style={{ ...small(), numberOfLines: 1 }}>
+      <View style={{...row,gap:8}}><Text style={{ ...small(), flex:1,numberOfLines: 1 }}>
         {r.current()?.name + "   /   " + sourceLabel()}
       </Text>
+      {!r.original.url()?<Text testID="read-percent" style={{...small(),fontVariant:"tabular-nums",color:palette().accent}}>{percent()+"%"}</Text>:null}</View>
       {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
         <View style={{ gap: 6 }}>
           <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10 }}>
@@ -70,7 +77,15 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       ) : (
       r.original.busy() ? <View style={{ flex: 1 }} /> :
       <Scroll testID="detail-scroll" style={{ flex: 1 }} contentOffset={{y:r.position.y()}}
-        scrollEventThrottle={100} onScroll={e=>r.position.scroll(e.offset.y)}>
+        onLayout={e=>{height=e.bounds.size.height;progress(r.position.y());}}
+        scrollEventThrottle={80} onScroll={e=>{
+          const y=Math.max(0,e.offset.y);
+          if(r.appearance.value().hide&&Math.abs(y-previous)>10)r.hidden.set(y>previous&&y>52);
+          previous=y;
+          r.position.scroll(y);
+          progress(y);
+        }}>
+        <View onLayout={e=>{body=e.bounds.size.height;progress(r.position.y());}}>
         {r.pictures.active(r.current()?.id) ? (
           <View style={{gap:12}}>
             <MarkdownBody r={r} compact={compact} />
@@ -78,12 +93,13 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         ) :
         !r.current()?.rss && /\.txt$/i.test(r.current()?.name ?? "") ? (
-          <PlainText study={r.study} block="plain" text={r.body()} style={{...r.appearance.type(compact()), color: palette().ink}}/>
+          <PlainText study={r.study} block="plain" text={r.body()} style={{...r.appearance.type(compact()), ...r.appearance.paragraph(0), color: palette().ink}}/>
         ) : !r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
           <PdfText r={r} compact={compact} text={pdfText} />
         ) : (
           <MarkdownBody r={r} compact={compact} />
         )}
+        </View>
       </Scroll>
       )}
     </View>

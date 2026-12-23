@@ -1,4 +1,4 @@
-import { Scroll,Text,View,List,signal } from "nsh";
+import { appInfo,Scroll,Text,View,List,signal } from "nsh";
 import { tr } from "../desktop/features/i18n";
 import { NotesPanel } from "../desktop/NotesPanel";
 import { FeedPanel } from "../desktop/FeedPanel";
@@ -35,7 +35,7 @@ export function Settings(props:Props){
       <Section title={t("资料与设备","Data and devices")}/>
       <Line id="data" icon="backup" label={t("数据管理与 WebDAV","Data and WebDAV")} press={()=>r.openSettings("data")}/>
       <Line id="keys" icon="keys" label={t("外接键盘快捷键","Keyboard shortcuts")} press={()=>r.openSettings("keys")}/>
-      <Text style={{...small(),padding:12}}>FeedLearn · Android 0.16.1</Text>
+      <Text style={{...small(),padding:12}}>{"FeedLearn · Android "+(appInfo().version??"")}</Text>
     </View>
   </Scroll>;
 }

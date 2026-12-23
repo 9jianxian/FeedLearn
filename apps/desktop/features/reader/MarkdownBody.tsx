@@ -86,7 +86,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
               <NoteText openWeb={p.r.openWeb} study={p.preview?undefined:p.r.study} block={(p.r.current()?.rss?"rss-":"md-")+index} selectable markdown={text()}
                 styles={{
                   root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
-                  paragraph: { marginBottom: 5 },
+                  paragraph:p.r.appearance.paragraph(5),
                   codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
                   codeBlockCode: { color: "#eef0fb", ...p.r.appearance.type(p.compact(), true) },
                 }} />
@@ -98,6 +98,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
           <NoteText openWeb={p.r.openWeb} selectable markdown={text()} study={p.preview?undefined:p.r.study} block={(p.r.current()?.rss?"rss-":"md-")+index}
             styles={{
               root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
+              paragraph:p.r.appearance.paragraph(10),
               codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
               codeBlockCode: { color: "#eef0fb", ...p.r.appearance.type(p.compact(), true) },
             }} />

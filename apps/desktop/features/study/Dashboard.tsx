@@ -1,6 +1,6 @@
 import { computed,Scroll,signal,Text,View,windowSize } from "nsh";
 import { Button,feedback,focusRing,hint,row,palette,Tip } from "../../Ui";
-import { tr } from "../i18n";
+import { tr, local as t } from "../i18n";
 import type { createReader } from "../../reader";
 
 function duration(seconds:number){
@@ -14,8 +14,10 @@ function Metric(p:{label:string;value:string}){
 }
 export function Dashboard(p:{r:ReturnType<typeof createReader>}){
   const r=p.r,l=r.study.learning;
+  const a=r.appearance;
+  const goals=signal(false);
   const focus=signal(""),reading=signal(true);
-  const selected=computed(()=>l.history().find(d=>d.day===focus())??l.history()[l.period()-1]);
+  const selected=computed(()=>l.month().find(d=>d.day===focus())??l.history()[l.period()-1]);
   const today=()=>l.history()[l.period()-1];
   const describe=(d:ReturnType<typeof today>)=>d.day+" · "+duration(d.seconds)+" · "+tr("复习 {0} 次",d.reviews);
   const dayLabel=()=> <Text style={{...hint(),fontVariant:"tabular-nums",color:palette().ink}}>{describe(selected())}</Text>;
@@ -51,6 +53,18 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         <Text style={{...hint(),flex:1}}>{tr("已读 {0} · 已掌握 {1} · 共 {2} 张",progress().opened,progress().mastered,progress().total)}</Text>
         {next()?<Text style={hint()}>{next()}</Text>:null}
       </View>
+      <View style={{...row,flexWrap:"wrap"}}>
+        <Text style={{...hint(),flexGrow:1,color:palette().ink}}>{t("阅读 ","Read ")+today().cards+" / "+a.value().readGoal+t("   复习 ","   Review ")+today().reviews+" / "+a.value().reviewGoal}</Text>
+        <Button id="daily-goals" label={t("每日目标","Daily goals")} selected={goals()} press={()=>goals.set(!goals())}/>
+      </View>
+      {goals()?<View style={{gap:8}}>
+        {(["readGoal","reviewGoal"] as const).map((field,i)=><View style={{...row,flexWrap:"wrap"}}>
+          <Text style={{...hint(),flexGrow:1}}>{i?tr("复习次数"):tr("阅读卡片")}</Text>
+          {[-5,-1,1,5].map(n=><Button id={field+n} label={(n>0?"+":"")+n} disabled={a.busy()||a.value()[field]+n<1||a.value()[field]+n>999}
+            press={()=>void a.change({[field]:a.value()[field]+n})}/>)}
+        </View>)}
+        {a.error()?<Text style={hint()}>{a.error()}</Text>:null}
+      </View>:null}
       <View style={{...row,borderTopWidth:1,borderColor:palette().line,paddingTop:compressed()?8:16,flexWrap:"wrap"}}>
         <Text style={{...heading(),flex:1,minWidth:narrow()?"100%":0}}>{tr("学习趋势")}</Text>
         <View style={{...row,gap:4}}>
@@ -90,6 +104,27 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
               backgroundColor:[palette().warning,palette().muted,palette().accent][i]}}/>
           </View>
         </View>)}
+      </View>
+      <View style={{...row,justifyContent:"space-between",flexWrap:"wrap"}}>
+        <Text style={heading()}>{t("近 30 天","Last 30 days")}</Text>
+        <Text style={hint()}>{t("颜色越深，阅读和复习越多","Darker means more activity")}</Text>
+      </View>
+      <View style={{gap:4}}>
+        {[0,6,12,18,24].map(start=><View style={{...row,gap:4}}>
+          {l.month().slice(start,start+6).map(d=><View role="button" testID={"heat-"+d.day}
+            accessibilityLabel={describe(d)} accessibilityState={{selected:selected().day===d.day}}
+            onPress={()=>focus.set(d.day)} focusVisibleStyle={focusRing()}
+            style={{flex:1,height:40,alignItems:"center",justifyContent:"center",cursor:"pointer",borderRadius:5,
+              borderWidth:2,borderColor:selected().day===d.day?palette().accent:"transparent",
+              backgroundColor:d.cards+d.reviews>=10?palette().fill:d.cards+d.reviews>=4?palette().progress:d.cards+d.reviews?palette().tint:palette().control}}>
+            <Text style={{fontSize:13,color:d.cards+d.reviews>=10?"#fff":d.cards+d.reviews>=4?"#102b21":d.cards+d.reviews?palette().ink:palette().muted}}>{d.day.slice(-2)}</Text>
+          </View>)}
+        </View>)}
+      </View>
+      <View testID="daily-report" style={{gap:6}}>
+        <Text style={heading()}>{selected().day+"   "+t("学习日报","Daily report")}</Text>
+        <Text style={{...hint(),color:palette().ink}}>{t("初读 ","First reads ")+(selected().fresh??0)+t(" 张 · 复习 "," · Reviewed ")+selected().reviews+t(" 次 · 评为掌握 "," · Rated learned ")+selected().ratings[2]+t(" 次","")}</Text>
+        <Text style={hint()}>{tr("全文时长")+"  "+duration(selected().seconds)}</Text>
       </View>
       <Text style={hint()}>{tr("累计打开 {0} 次 · {1} 分钟",l.stats().totals[0],Math.floor(l.stats().totals[1]/60))}</Text>
       <Text style={hint()}>{tr("按本地日期统计，时长仅计入前台全文阅读。进度不含隐藏和归档卡片。")}</Text>

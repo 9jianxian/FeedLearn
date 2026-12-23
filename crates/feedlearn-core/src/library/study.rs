@@ -59,6 +59,7 @@ pub enum Change {
 #[derive(Serialize)]
 pub struct Index {
     pub labels: Vec<(i64, String, String, u8)>,
+    pub arrivals: Vec<(String, i64)>,
     pub members: Vec<(i64, i64)>,
     pub marks: Vec<Mark>,
     pub today: (i64, i64, i64),
@@ -126,6 +127,7 @@ impl Library {
                 })?
                 .collect::<rusqlite::Result<_>>()?,
             labels: vec![],
+            arrivals: vec![],
             members: vec![],
             today: (0, 0, 0),
             total: (0, 0),
@@ -153,6 +155,10 @@ impl Library {
                 .collect::<rusqlite::Result<_>>()?;
             return Ok(index);
         }
+        index.arrivals = db
+            .prepare("SELECT d.name,a.arrived FROM document_arrival a JOIN document d ON d.id=a.document_id")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         index.labels = db
             .prepare("SELECT id,kind,name,color FROM study_label ORDER BY kind,name")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?

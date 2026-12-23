@@ -1,3 +1,4 @@
+import {Bookshelf} from "../desktop/features/notes/Bookshelf";
 import {tr} from "../desktop/features/i18n";
 import {computed,List,Scroll,signal,Text,View,type ListRef} from "nsh";
 import { Input } from "nsh/base";
@@ -34,20 +35,24 @@ export function Library(props:Props){
     ...current().files.map(f=>({title:f.name.split("/").pop()!,path:"",file:f.name,count:f.count})),
   ]);
   return <View style={{flex:1,paddingHorizontal:inset()}}>
-    <View style={{...row,gap:24,borderBottomWidth:1,borderColor:c().line}}>
+    <View style={{...row,gap:14,borderBottomWidth:1,borderColor:c().line}}>
       {[false,true].map(manage=>
-        <View role="button" testID={manage?"library-manage":"library-browse"} accessibilityState={{selected:p.managing()===manage}}
-          onPress={()=>p.managing.set(manage)} style={{...row,minHeight:48,borderBottomWidth:2,
-            borderColor:p.managing()===manage?c().accent:"transparent"}}>
-          <Text style={{fontSize:16,fontWeight:p.managing()===manage?"600":"400",color:p.managing()===manage?c().accent:c().muted}}>
+        <View role="button" testID={manage?"library-manage":"library-browse"} accessibilityState={{selected:!r.bookshelf()&&p.managing()===manage}}
+          onPress={()=>{r.bookshelf.set(false);p.managing.set(manage);}} style={{...row,minHeight:48,borderBottomWidth:2,
+            borderColor:!r.bookshelf()&&p.managing()===manage?c().accent:"transparent"}}>
+          <Text style={{fontSize:16,fontWeight:!r.bookshelf()&&p.managing()===manage?"600":"400",color:!r.bookshelf()&&p.managing()===manage?c().accent:c().muted}}>
             {manage?t("管理","Manage"):t("按来源阅读","Sources")}
           </Text>
         </View>)}
+      <View testID="bookshelf" role="button" onPress={()=>{r.study.prepareShelf();r.bookshelf.set(true);p.managing.set(false);}}
+        style={{...row,minHeight:48,borderBottomWidth:2,borderColor:r.bookshelf()?c().accent:"transparent"}}>
+        <Text style={{fontSize:16,color:r.bookshelf()?c().accent:c().muted}}>{t("书架","Shelf")}</Text>
+      </View>
       <View style={{flex:1}}/>
-      {!p.managing()?<Action id="locate" label={t("定位当前卡片","Locate card")} icon="locate" disabled={!r.current()}
+      {!r.bookshelf()&&!p.managing()?<Action id="locate" label={t("定位当前卡片","Locate card")} icon="locate" disabled={!r.current()}
         press={()=>p.chapters(r.current()!.name)}/>:null}
     </View>
-    {p.managing()?<Management p={p}/>:<View style={{flex:1}}>
+    {r.bookshelf()?<Bookshelf r={r}/>:p.managing()?<Management p={p}/>:<View style={{flex:1}}>
       {folder()?<Line id="parent" icon="back" label={folder()} press={()=>folder.set(folder().split("/").slice(0,-1).join("/"))}/>:
         r.current()?<View testID="current-document" role="button" onPress={r.openDetail} pressedStyle={{opacity:0.7}}
           style={{gap:8,paddingVertical:20,borderBottomWidth:1,borderColor:c().line}}>

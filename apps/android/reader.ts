@@ -1,3 +1,4 @@
+import { Haptics } from "nsh/mobile";
 import { batch,computed,linkedSignal,signal,Storage } from "nsh";
 import {createDock} from "./Gestures";
 import process from "process";
@@ -49,7 +50,7 @@ export function phone(libraries:Libraries){
   const name=libraries.active()!;
   const root=process.dataDir?process.dataDir+"/"+(name?name+"/":"")+"library":"";
   const tab=signal<Tab>("read"),revealed=signal(false);
-  const r=createReader(root,{restored:libraries.restored,scope:name||"mobile",
+  const r=createReader(root,{feedback:()=>Haptics.selection(),restored:libraries.restored,scope:name||"mobile",
     selected:mode=>{revealed.set(false);tab.set(mode==="smart"?"review":"read");}});
   const device=createDeviceSettings({tray:()=>{},quit:()=>{}},r.prefs,true);
   const tasks=createTasks(r),dock=createDock();
@@ -110,6 +111,7 @@ export function phone(libraries:Libraries){
     else if(r.folderItem()!==null)r.leaveFile();
     else if(r.overlay())r.close();
     else if(page())page.set("");
+    else if(tab()==="library"&&r.bookshelf())r.bookshelf.set(false);
     else if(tab()==="library"&&managing())managing.set(false);
     else if(tab()==="library"&&folder())folder.set(folder().split("/").slice(0,-1).join("/"));
     else if(tab()!=="read")navigate("read");

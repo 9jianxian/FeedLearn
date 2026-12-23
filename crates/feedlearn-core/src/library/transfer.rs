@@ -53,6 +53,8 @@ struct Data {
     plans: Vec<Plan>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     reviews: Vec<ReviewDay>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    arrivals: Vec<Arrival>,
 }
 
 // Column names and SQL are fixed at compile time. Bind values only, never package identifiers.
@@ -79,6 +81,7 @@ macro_rules! rows {
     }
 }
 rows!(PdfRule,pdf_rules,document_id:i32,pages:String,length:u32,sentences:bool);
+rows!(Arrival,document_arrival,document_id:i32,arrived:i64);
 rows!(Document,document,id:i32,name:String,sample:bool,revision:i32);
 rows!(Root,folder_root,id:i32,path:String);
 rows!(FileSource,folder_source,document_id:i32,root_id:i32,relative:String,digest:Vec<u8>);
@@ -116,6 +119,7 @@ impl Data {
             reading_days: Day::collect(db)?,
             plans: Plan::collect(db)?,
             reviews: ReviewDay::collect(db)?,
+            arrivals: Arrival::collect(db)?,
             roots: Root::collect(db)?,
             files: FileSource::collect(db)?,
             subscriptions: Subscription::collect(db)?,
@@ -179,6 +183,8 @@ impl Data {
         let tx = stage.0.transaction()?;
         tx.execute_batch("DELETE FROM card_state; DELETE FROM card; DELETE FROM document;")?;
         Document::write(&tx, &self.documents)?;
+        tx.execute("DELETE FROM document_arrival", [])?;
+        Arrival::write(&tx, &self.arrivals)?;
         for p in &self.pdf {
             super::pdf::PdfRules {
                 pages: p.pages.clone(),

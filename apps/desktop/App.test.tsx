@@ -1263,6 +1263,13 @@ test("PDF crops appear between paragraphs and open in the image viewer",async()=
   await app.waitFor("id:picture-viewer");
   await app.waitUntil(() => app.layout("id:zoom-image") !== null);
   const fitted = app.layout("id:zoom-image")!;
+  expect(app.shows("id:photo-save")).toBe(true);
+  await app.touch([{id:1,actions:[
+    {type:"down",target:"id:zoom-stage"},{type:"up"},{type:"pause",duration:80},
+    {type:"down",target:"id:zoom-stage"},{type:"up"},
+  ]}]);
+  await app.waitUntil(()=>app.layout("id:zoom-image")!.width>fitted.width);
+  await app.press("id:zoom-fit");
   await app.press("id:zoom-in");
   await app.wait(100);
   const enlarged = app.layout("id:zoom-image")!;

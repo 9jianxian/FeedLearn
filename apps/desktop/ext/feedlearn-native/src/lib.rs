@@ -45,6 +45,7 @@ pub struct Notebook {
     page: Option<page::Render>,
     image: Vec<u8>,
     pictures: pictures::Pictures,
+    saving_picture: Option<std::thread::JoinHandle<Result<bool, String>>>,
     diagram: Option<std::thread::JoinHandle<Option<feedlearn_diagrams::Diagram>>>,
     search: Option<search::Search>,
     refresh: Option<refresh::Refresh>,
@@ -163,6 +164,7 @@ impl Notebook {
             page: None,
             image: vec![],
             pictures: Default::default(),
+            saving_picture: None,
             diagram: None,
             search: None,
             refresh: None,
@@ -798,6 +800,31 @@ impl Notebook {
     /// Discard an outstanding load and its result.
     pub fn cancel_picture(&mut self) {
         self.pictures.cancel()
+    }
+
+    /// Only a system picker can choose the destination. Never accept a path from markup.
+    pub fn save_picture(&mut self, bytes: Vec<u8>) -> String {
+        if self.saving_picture.is_some() {
+            return reply::<()>(Err("正在保存图片".into()));
+        }
+        self.saving_picture = Some(std::thread::spawn(move || pictures::save(&bytes)));
+        reply(Ok(()))
+    }
+    /// None while the picker is open, false if cancelled.
+    pub fn poll_saved_picture(&mut self) -> String {
+        if self
+            .saving_picture
+            .as_ref()
+            .is_some_and(|job| !job.is_finished())
+        {
+            return reply(Ok(serde_json::Value::Null));
+        }
+        reply(
+            self.saving_picture
+                .take()
+                .and_then(|job| job.join().ok())
+                .unwrap_or_else(|| Err("未能保存图片".into())),
+        )
     }
 
     /// Validate a manually chosen replacement image before displaying it.

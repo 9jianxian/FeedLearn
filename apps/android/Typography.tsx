@@ -5,6 +5,7 @@ import {minSize,maxSize,defaults} from "../desktop/features/settings/appearance"
 import {Action,Segment,Segments,row,Tray} from "./MobileUi";
 import {t,type Props} from "./reader";
 
+import {ReadingExtras} from "../desktop/features/settings/ReadingExtras";
 function SizePicker(props:Props){
   const p=props.p;
   const a=p.r.appearance;
@@ -37,6 +38,12 @@ export function Typography(props:Props){
       {(["size","spacing","paper"] as const).map((key,i)=>
         <Action id={key+"-reset"} label={t(["重置字号","重置行距","重置底色"][i],["Reset size","Reset gap","Reset tint"][i])}
           press={()=>void a.change({[key]:defaults[key]})}/>)}
+    </View>
+    <ReadingExtras r={p.r} action={Action}/>
+    <View style={{...row,gap:4}}>
+      <Text style={{...small(),width:112}}>{t("浮窗位置","Tools")}</Text>
+      {[false,true].map(right=><Action expand id={right?"dock-right":"dock-left"} active={p.dock.anchor().right===right}
+        label={right?t("靠右","Right"):t("靠左","Left")} press={()=>p.dock.snap(right,p.dock.anchor().fraction)}/>)}
     </View>
     {a.error()?<Text style={{...small(),color:c().danger}}>{a.error()}</Text>:null}
   </View>;

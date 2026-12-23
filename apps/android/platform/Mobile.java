@@ -59,6 +59,12 @@ public final class Mobile extends Activity {
         Intent intent;
         if ("folder".equals(op)) {
             intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        } else if (op.startsWith("image-")) {
+            String ext = op.substring(6);
+            intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .setType("image/" + ("jpg".equals(ext) ? "jpeg" : ext))
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_TITLE, "FeedLearn-" + System.currentTimeMillis() + "." + ext);
         } else if ("export".equals(op)) {
             intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "FeedLearn-" + System.currentTimeMillis() + ".zip");
@@ -240,6 +246,12 @@ public final class Mobile extends Activity {
         }
         try (Selection selected = choose(context,op)) {
             if (Uri.EMPTY.equals(selected.uri)) return new byte[0];
+            if (op.startsWith("image-")) {
+                try (OutputStream out = selected.write(context.getContentResolver())) {
+                    out.write(bytes);
+                }
+                return new byte[]{1};
+            }
             return transfer(context, command, op, selected);
         } catch (Exception error) {
             android.util.Log.w("FeedLearn", op + " failed: " + error.getClass().getSimpleName());

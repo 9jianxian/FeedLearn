@@ -30,6 +30,8 @@ import { cleanup, computed, effect, fontScale, Image, keymap, mount, Scroll, Tex
 import { Dialog } from "nsh/base";
 import { Application, Tray, Window } from "nsh/desktop";
 import process from "process";
+import {Bookshelf} from "./features/notes/Bookshelf";
+import {local} from "./features/i18n";
 import { NotesPanel } from "./NotesPanel";
 import { Button, Tip, hint, feedback, focusRing, inlineRow as row, box, small, palette } from "./Ui";
 import logo from "./icon.svg";
@@ -122,7 +124,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const tasks=createTasks(r);
   const importMenu=signal(false);
   const importFile=()=>fromSidebar(()=>void r.pick());
-  const sideVisible=()=>!r.study.drawer()&&!p.device.value().collapsed&&!r.controls.focus();
+  const sideVisible=()=>!r.barsHidden()&&!r.study.drawer()&&!p.device.value().collapsed&&!r.controls.focus();
   const sideWidth=()=>{
     const width=windowSize().width;
     const preferred=r.controls.sidebar()||(compact()?164:outline.hasOpen()&&width>=1000?264:216);
@@ -280,8 +282,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
       </View> : null}
       {sideVisible()?<SidebarGrip controls={r.controls} size={sideWidth}/>:null}
       {fullText() ? (
-        <View testID="detail-page" onContextMenu={e=>r.readingMenu(e.pagePosition)} style={{ flex: 1, backgroundColor: r.appearance.background() }}>
-          <View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 48 : 56, paddingHorizontal: compact() ? 12 : 24,
+        <View testID="detail-page" onPress={r.barsHidden()?()=>r.hidden.set(false):undefined} onContextMenu={e=>r.readingMenu(e.pagePosition)} style={{ flex: 1, backgroundColor: r.appearance.background() }}>
+          {!r.barsHidden()?<View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 48 : 56, paddingHorizontal: compact() ? 12 : 24,
             borderBottomWidth: 1, borderColor: palette().line }}>
             {!r.study.drawer()?sidebarToggle():null}
             <View testID="close" role="button" accessibilityLabel={tr("返回卡片")} onPress={r.close}
@@ -298,9 +300,9 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               hoverStyle={{backgroundColor:palette().hover}}>
               <Text style={{color:palette().body,fontSize:18,fontWeight:"700"}}>···</Text>
             </View>
-          </View>
+          </View>:null}
           <View style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: r.controls.width(),
-            paddingHorizontal: compact() ? 20 : 36, paddingVertical: compact() ? 12 : 24, gap: 12 }}>
+            paddingHorizontal: (compact() ? 20 : 36)+r.appearance.margin(), paddingVertical: compact() ? 12 : 24, gap: 12 }}>
             {r.original.url() || r.original.busy() ? null : <View style={{...row,gap:8}}><Text style={{ flex:1,color: palette().ink, fontSize: compact() ? 20 : 26, lineHeight: compact() ? 28 : 36,
               fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.readingTitle()}</Text><CardTags s={r.study}/></View>}
             {r.study.focus()?.quote?<Text style={{...hint(),color:palette().accent,numberOfLines:2}}>{tr("摘录")+" · "+r.study.focus()!.quote}</Text>:null}
@@ -445,7 +447,13 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           {libraryPage()?<Workspace group={tr("知识库")} title={dialogTitle()} study={r.study.opened()} tasks={tasks} entries={libraryEntries(r,r.study.opened())} back={dismiss}>
             <View style={{flex:1,gap:8}}>
               {r.study.opened()?<StudyPanel r={r}/>:null}
-              {r.overlay()==="notes"?<NotesPanel notes={r.notes} cards={r.cards}/>:null}
+              {r.overlay()==="notes"?<View style={{flex:1,gap:8}}>
+                {!r.notes.managed()?<View style={row}>
+                  <Button id="sources-view" label={local("来源管理","Sources")} selected={!r.bookshelf()} press={()=>r.bookshelf.set(false)}/>
+                  <Button id="bookshelf" label={local("书架","Bookshelf")} selected={r.bookshelf()} press={()=>{r.study.prepareShelf();r.bookshelf.set(true);}}/>
+                </View>:null}
+                {r.bookshelf()?<Bookshelf r={r}/>:<NotesPanel notes={r.notes} cards={r.cards}/>}
+              </View>:null}
               {r.overlay()==="feeds"?<FeedPanel feeds={r.feeds}/>:null}
               {r.overlay()==="folder"?<FolderPanel folder={r.folder}/>:null}
               {r.overlay()==="archive"?<ArchiveList r={r} compact={compact} dismiss={dismiss}/>:null}

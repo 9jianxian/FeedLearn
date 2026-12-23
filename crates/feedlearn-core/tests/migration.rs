@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v10"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v11"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,11 +40,38 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 10);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 11);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
     );
+}
+
+#[test]
+fn v10_upgrade_preserves_unknown_dates_and_records_new_imports() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("before.db");
+    let mut old = Library::open(&path).unwrap();
+    old.import("before.txt", "one", 0).unwrap();
+    drop(old);
+    let sql = Connection::open(&path).unwrap();
+    sql.execute_batch("DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10; CREATE TRIGGER record_arrival AFTER INSERT ON document BEGIN SELECT 1; END;").unwrap();
+    drop(sql);
+    assert!(Library::open(&path).is_err());
+    let sql = Connection::open(&path).unwrap();
+    assert_eq!(version(&sql), 10);
+    assert!(sql.prepare("SELECT * FROM document_arrival").is_err());
+    sql.execute_batch("DROP TRIGGER record_arrival").unwrap();
+    drop(sql);
+    let mut db = Library::open(&path).unwrap();
+    assert!(db.study_index("2026-01-01", 0).unwrap().arrivals.is_empty());
+    db.import("after.txt", "two", 0).unwrap();
+    drop(db);
+    let db = Library::open(&path).unwrap();
+    let arrivals = db.study_index("2026-01-01", 0).unwrap().arrivals;
+    assert_eq!(arrivals.len(), 1);
+    assert_eq!(arrivals[0].0, "after.txt");
+    assert!(arrivals[0].1 > 0);
 }
 
 fn version(db: &Connection) -> i64 {
@@ -64,7 +91,7 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=11").unwrap();
+    db.execute_batch("PRAGMA user_version=12").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
 }
 
@@ -109,7 +136,7 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
     for entry in std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v10"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v11"))
     {
         let copy = Connection::open(entry.path()).unwrap();
         assert_eq!(version(&copy), 2);
@@ -154,7 +181,7 @@ fn v3_upgrade_preserves_search_and_rolls_back_failed_schema() {
     let snapshot = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v10"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v11"))
         .unwrap();
     assert_eq!(version(&Connection::open(snapshot.path()).unwrap()), 3);
 }
@@ -244,7 +271,7 @@ fn v5_migration_keeps_cache_and_starts_offline() {
     assert!(db.due_requests().unwrap().is_empty());
     assert_eq!(db.detail(7).unwrap(), "缓存正文");
     assert_eq!(db.index().unwrap().cards[0].4, 8);
-    assert_eq!(version(&Connection::open(&path).unwrap()), 10);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 11);
 }
 
 #[test]
@@ -291,11 +318,11 @@ fn v6_pdf_upgrade_rolls_back_preserves_page_and_reopens() {
         db.pdf_card(2).unwrap(),
         ("PDF · 第 18 页".into(), "中文".into())
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 10);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 11);
     let copies: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v10"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v11"))
         .collect();
     assert_eq!(copies.len(), 2);
     for copy in copies {

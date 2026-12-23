@@ -113,6 +113,9 @@ fn history_keeps_review_only_days_and_ignores_invalid_decisions() {
     assert_eq!(d.weak, 1);
     let days = serde_json::to_value(d.days).unwrap();
     assert_eq!(days[0]["day"], "2026-03-03");
+    let earlier = serde_json::to_value(db.dashboard("2026-03-02", NOW).unwrap()).unwrap();
+    assert_eq!(earlier["days"][0]["fresh"], 1);
+    assert_eq!(days[0]["fresh"], 0); // Prior read is outside the chart.
     assert_eq!(days[1]["seconds"], 0);
     assert_eq!(days[1]["ratings"][1], 1);
 }

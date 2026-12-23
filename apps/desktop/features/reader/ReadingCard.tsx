@@ -2,11 +2,11 @@ import { CardTags } from "../study/Tags";
 import { ReviewButtons,ReviewScopePicker } from "../study/ReviewTools";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
-import { pdfTrail, tr } from "../i18n";
-import { fontScale,Text, View, windowSize } from "nsh";
+import { pdfTrail, tr,local as t } from "../i18n";
+import { PanResponder,signal,reduceMotion,fontScale,Text, View, windowSize } from "nsh";
 import { NoteText } from "./NoteText";
 import { Icon, type Glyph } from "../../Art";
-import { Tag, ReadingProgress, feedback, focusRing, inlineRow as row, small, box, palette, Tip } from "../../Ui";
+import { Button,Tag, ReadingProgress, feedback, focusRing, inlineRow as row, small, box, palette, Tip } from "../../Ui";
 import type { createReader } from "../../reader";
 
 function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () => void; id: string;keyHint:string }) {
@@ -36,6 +36,16 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
 
 export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: () => boolean; heading: () => string; stream: () => boolean }) {
   const { r, compact, heading, stream } = p;
+  const offset=signal(0);
+  const swipe=PanResponder.create({
+    onMoveShouldSetPanResponderCapture:(_,g)=>!review()&&g.numberActiveTouches===1&&Math.abs(g.dx)>14&&Math.abs(g.dx)>1.6*Math.abs(g.dy),
+    onPanResponderMove:(_,g)=>{if(!reduceMotion())offset.set(Math.min(160,Math.max(-160,g.dx*0.8)));},
+    onPanResponderRelease:(_,g)=>{
+      offset.set(0);
+      if(Math.abs(g.dx)>48&&Math.abs(g.dx)>1.5*Math.abs(g.dy))r.move(g.dx<0?1:-1);
+    },
+    onPanResponderTerminate:()=>offset.set(0),
+  }).panHandlers;
   const review=()=>r.mode()==="smart";
   const file=()=>{
     const c=r.current();
@@ -96,7 +106,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         </View>
         <View
-          testID="reading-card"
+          testID="reading-card" {...swipe}
           onContextMenu={e=>r.readingMenu(e.pagePosition)}
           style={{
             flex: 1,
@@ -108,7 +118,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             style={{
               ...row,
               paddingTop: compact() ? 4 : 8,
-              paddingHorizontal: compact() ? 20 : 32,
+              paddingHorizontal: (compact() ? 20 : 32)+r.appearance.margin(),
               gap: compact() ? 8 : 12,
               backgroundColor: r.appearance.background(),
             }}
@@ -143,15 +153,19 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           <View
             style={{
               flex: 1,
-              marginHorizontal: compact() ? 20 : 32,
+              transform:[{translateX:offset()}],transitionProperty:"transform",transitionDuration:reduceMotion()||offset()?0:150,
+              marginHorizontal: (compact() ? 20 : 32)+r.appearance.margin(),
               marginTop: compact() ? 12 : 20,
               overflow: "hidden",
             }}
           >
-            <View testID="summary" style={{ flexShrink: 1, overflow: "hidden" }}>
+            {r.recalling()?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:16}}>
+              <Text style={{color:palette().muted,fontSize:16}}>{t("先用自己的话回想，再对照原文。","Recall the answer in your own words.")}</Text>
+              <Button primary id="recall-reveal" label={t("查看答案","Reveal answer")} press={()=>r.revealed.set(true)}/>
+            </View>:<View testID="summary" style={{ flexShrink: 1, overflow: "hidden" }}>
               {r.pictures.active(r.current()?.id) ? <MarkdownBody r={r} compact={compact} preview /> :
               r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
-                <Text style={{ ...r.appearance.type(compact()), color: palette().ink }}>{r.current()?.summary}</Text>
+                <Text style={{ ...r.appearance.type(compact()),...r.appearance.paragraph(0), color: palette().ink }}>{r.current()?.summary}</Text>
               ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
                 <PdfText r={r} compact={compact} text={() => r.pdfSummary()?.text ?? ""} />
               ) : (
@@ -159,7 +173,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                   markdown={r.current()?.summary ?? ""}
                   styles={{
                     root: { ...r.appearance.type(compact()), color: palette().body },
-                    paragraph: { marginBottom: compact() ? 8 : 12 },
+                    paragraph:r.appearance.paragraph(compact()?8:12),
                     listItem: { marginBottom: 4 },
                     blockquote: {
                       color: palette().success,
@@ -175,7 +189,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                   }}
                 />
               )}
-            </View>
+            </View>}
             {/* Keep the fade at the clipping edge so short excerpts end in full ink. */}
             <View style={{pointerEvents:"none",position:"absolute",bottom:compact()?36:48,left:0,right:0,height:20,
               backgroundImage:"linear-gradient(to bottom, "+r.appearance.background()+"00, "+r.appearance.background()+")"}}/>
@@ -279,7 +293,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
 
           </View>
           {r.mode()==="smart"?<View style={{...row,paddingHorizontal:compact()?12:24,paddingBottom:compact()?8:16,backgroundColor:palette().surface}}>
-            <ReviewButtons r={r}/>
+            {!r.recalling()?<ReviewButtons r={r}/>:null}
           </View>:null}
         </View>
       </View>

@@ -1,5 +1,6 @@
 import { signal } from "nsh";
 
+export const local=(zh:string,en:string)=>language()==="en"?en:zh;
 export const language = signal<"zh" | "en">("zh");
 
 const english = {

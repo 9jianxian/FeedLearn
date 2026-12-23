@@ -174,7 +174,7 @@ fn version_eight_rolls_back_and_reopens_with_its_prior_data() {
         let snapshots = std::fs::read_dir(dir.path())
             .unwrap()
             .flatten()
-            .filter(|f| f.file_name().to_string_lossy().contains("pre-v10"))
+            .filter(|f| f.file_name().to_string_lossy().contains("pre-v11"))
             .collect::<Vec<_>>();
         assert_eq!(snapshots.len(), 1);
         let old = Connection::open(snapshots[0].path()).unwrap();

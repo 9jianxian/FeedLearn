@@ -7,6 +7,7 @@ use serde::Serialize;
 pub struct Activity {
     day: String,
     cards: i64,
+    fresh: i64,
     opens: i64,
     seconds: i64,
     ratings: [i64; 3],
@@ -82,18 +83,20 @@ impl Library {
     pub fn dashboard(&self, day: &str, now: i64) -> Result<Dashboard> {
         let db = &self.0;
         let mut stmt=db.prepare("WITH activity AS (
-            SELECT day,count(*) cards,sum(opens) opens,sum(seconds) seconds,0 forgot,0 familiar,0 learned
-            FROM study_day WHERE day BETWEEN date(?1,'-29 days') AND ?1 GROUP BY day
+            SELECT day,count(*) cards,sum(opens) opens,sum(seconds) seconds,0 forgot,0 familiar,0 learned,
+              sum(NOT EXISTS(SELECT 1 FROM study_day prior WHERE prior.card_id=s.card_id AND prior.day<s.day)) fresh
+            FROM study_day s WHERE day BETWEEN date(?1,'-29 days') AND ?1 GROUP BY day
             UNION ALL
-            SELECT day,0,0,0,sum(forgot),sum(familiar),sum(learned)
+            SELECT day,0,0,0,sum(forgot),sum(familiar),sum(learned),0
             FROM review_day WHERE day BETWEEN date(?1,'-29 days') AND ?1 GROUP BY day
-        ) SELECT day,sum(cards),sum(opens),sum(seconds),sum(forgot),sum(familiar),sum(learned)
+        ) SELECT day,sum(cards),sum(opens),sum(seconds),sum(forgot),sum(familiar),sum(learned),sum(fresh)
           FROM activity GROUP BY day ORDER BY day")?;
         let days = stmt
             .query_map([day], |r| {
                 Ok(Activity {
                     day: r.get(0)?,
                     cards: r.get(1)?,
+                    fresh: r.get(7)?,
                     opens: r.get(2)?,
                     seconds: r.get(3)?,
                     ratings: [r.get(4)?, r.get(5)?, r.get(6)?],

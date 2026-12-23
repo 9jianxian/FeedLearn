@@ -20,6 +20,46 @@ pub(super) struct Pictures {
     bytes: Vec<u8>,
 }
 
+pub(super) fn save(bytes: &[u8]) -> Result<bool, String> {
+    let meta = metadata(bytes)?;
+    let ext = match meta["mime"].as_str() {
+        Some("image/png") => "png",
+        Some("image/jpeg") => "jpg",
+        Some("image/webp") => "webp",
+        Some("image/gif") => "gif",
+        _ => return Err(BAD.into()),
+    };
+    #[cfg(target_os = "android")]
+    {
+        let result = super::android::call(json!({"op":format!("image-{ext}")}), bytes)?;
+        Ok(!result.is_empty())
+    }
+    #[cfg(windows)]
+    {
+        use std::io::Write;
+        let Some(directory) = super::folders::pick_folder()? else {
+            return Ok(false);
+        };
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let path = directory.join(format!("FeedLearn-{stamp}.{ext}"));
+        let mut file = std::fs::File::create_new(&path).map_err(|e| e.to_string())?;
+        if let Err(error) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(error.to_string());
+        }
+        Ok(true)
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        let _ = ext;
+        Err("Unsupported platform".into())
+    }
+}
+
 pub(super) fn metadata(bytes: &[u8]) -> Result<Value, String> {
     let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         "image/png"

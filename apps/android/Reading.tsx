@@ -1,4 +1,4 @@
-import { Scroll,Text,View,windowSize } from "nsh";
+import { cleanup,linkedSignal,effect,reduceMotion,Scroll,Text,View,windowSize } from "nsh";
 import { Popover } from "nsh/base";
 import { MarkdownBody } from "../desktop/features/reader/MarkdownBody";
 import { NoteText } from "../desktop/features/reader/NoteText";
@@ -61,10 +61,10 @@ function Summary(props:Props){
       <View testID="excerpt-content">
         {r.pictures.active(r.current()?.id)?<MarkdownBody r={r} compact={regular} preview/>:
         r.current()?.rss||/\.txt$/i.test(r.current()?.name??"")?
-          <Text style={{...r.appearance.type(false),color:c().body}}>{r.current()?.summary}</Text>:
+          <Text style={{...r.appearance.type(false),...r.appearance.paragraph(0),color:c().body}}>{r.current()?.summary}</Text>:
         /\.pdf$/i.test(r.current()?.name??"")?<PdfText r={r} compact={regular} text={()=>r.pdfSummary()?.text??""}/>:
           <NoteText openWeb={r.openWeb} markdown={r.current()?.summary??""}
-            styles={{root:{...r.appearance.type(false),color:c().body},paragraph:{marginBottom:8},
+            styles={{root:{...r.appearance.type(false),color:c().body},paragraph:r.appearance.paragraph(8),
             listItem:{marginBottom:0},blockquote:{padding:12,backgroundColor:c().control,borderLeftWidth:3,borderLeftColor:c().accent}}}/>}
       </View>
       <View style={{height:p.tab()==="read"?76:8}}/>
@@ -109,8 +109,18 @@ function Dots(props:{rail?:boolean}){
 
 function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
   const p=props.p,r=p.r,d=props.drag;
-  return <View {...d.handlers} testID="floating-tools" onLayout={e=>d.size.set(e.bounds.size)}
-    style={{...row,flexDirection:d.rail()?"column":"row",position:"absolute",left:d.position().x+d.margin(),top:d.position().y+8,
+  const idle=linkedSignal(()=>{r.current()?.id;p.sheet();return false;});
+  let timer:number|undefined;
+  function wake(){idle.set(false);scheduleFade();}
+  function scheduleFade(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>idle.set(true),2600);
+  }
+  effect(()=>{r.current()?.id;p.sheet();scheduleFade();});
+  cleanup(()=>clearTimeout(timer));
+  return <View {...d.handlers} onTouchStartCapture={wake} testID="floating-tools" onLayout={e=>d.size.set(e.bounds.size)}
+    style={{...row,opacity:idle()&&!p.sheet()?[1,0.78,0.55][r.appearance.value().fade]:1,
+      transitionProperty:"opacity",transitionDuration:reduceMotion()?0:180,flexDirection:d.rail()?"column":"row",position:"absolute",left:d.position().x+d.margin(),top:d.position().y+8,
     borderRadius:d.rail()?20:24,
     borderWidth:1,borderColor:c().line,backgroundColor:c().surface,boxShadow:"0 2px 8px #00000018"}}>
     <View testID="detail" role="button" hitSlop={d.rail()?{left:4,right:4}:undefined} accessibilityLabel={tr("阅读全文")} focusVisibleStyle={focusRing()}
@@ -144,8 +154,8 @@ function CardBody(props:Props){
   const recalling=()=>review()&&!p.revealed();
   const displayName=()=>r.current()?.rss?r.current()?.name.replace(/^RSS\/\d+\s*·\s*/,""):
     r.current()?.name.split(/[\\/]/).pop();
-  const left=()=>!review()&&drag.rail()&&!p.dock.anchor().right?60:inset();
-  const right=()=>!review()&&drag.rail()&&p.dock.anchor().right?60:inset();
+  const left=()=>!review()&&drag.rail()&&!p.dock.anchor().right?60:inset()+r.appearance.margin();
+  const right=()=>!review()&&drag.rail()&&p.dock.anchor().right?60:inset()+r.appearance.margin();
   const width=()=>windowSize().width-left()-right();
   const cjk=()=>/^[\u3000-\u9fff，。、？！]+$/.test(r.readingTitle());
   const font=()=>{
@@ -237,15 +247,15 @@ export function Full(props:Props){
   const r=p.r,s=r.study;
   const swipe=readingGesture(p,true);
   const chapters=()=>r.chapterIndex()>=0&&r.chapterList().length>1;
-  return <View testID="full" style={{flex:1,width:"100%",alignSelf:"center",maxWidth:r.controls.width(),backgroundColor:r.appearance.background()}}>
-    <View {...swipe.handlers} testID="full-swipe" style={{flex:1,paddingHorizontal:inset(),paddingVertical:12,gap:12,transform:[{translateX:swipe.offset()}]}}>
-      {!r.controls.focus()?<View style={{...row,gap:8}}>
+  return <View testID="full" onPress={r.barsHidden()?()=>r.hidden.set(false):undefined} style={{flex:1,width:"100%",alignSelf:"center",maxWidth:r.controls.width(),backgroundColor:r.appearance.background()}}>
+    <View {...swipe.handlers} testID="full-swipe" style={{flex:1,paddingHorizontal:inset()+r.appearance.margin(),transitionProperty:"transform",transitionDuration:reduceMotion()||swipe.offset()?0:140,paddingVertical:12,gap:12,transform:[{translateX:swipe.offset()}]}}>
+      {!r.controls.focus()&&!r.barsHidden()?<View style={{...row,gap:8}}>
         <Text style={{flex:1,color:c().ink,fontSize:windowSize().width<390?20:22,lineHeight:32,fontWeight:"600",numberOfLines:2}}>{r.readingTitle()}</Text>
         <CardTags s={s}/>
       </View>:null}
       <DetailPanel r={r} compact={regular}/>
     </View>
-    <View style={{...row,justifyContent:"space-between",borderTopWidth:1,borderColor:c().line,paddingHorizontal:12,paddingVertical:4}}>
+    {!r.barsHidden()?<View style={{...row,justifyContent:"space-between",borderTopWidth:1,borderColor:c().line,paddingHorizontal:12,paddingVertical:4}}>
       <Action id="add-memo" icon="memo" label={tr("批注")+" "+s.marks().length} active={!!s.marks().length} press={s.showDrawer}/>
       {s.selection()?<View style={row}>
         <Action id="highlight" primary label={s.match()?tr("取消高亮"):tr("高亮")} press={()=>s.match()?s.unhighlight(s.match()!):s.annotate(true)}/>
@@ -256,7 +266,7 @@ export function Full(props:Props){
         <Action id="next-chapter" icon="arrow" label={tr("下一章")} disabled={r.chapterIndex()===r.chapterList().length-1} press={()=>r.chapter(1)}/>
       </View>:null}
       <Action id="focus" icon="focus" active={r.controls.focus()} label={r.controls.focus()?tr("退出专注"):tr("专注")} press={()=>r.controls.focus.set(!r.controls.focus())}/>
-    </View>
+    </View>:null}
     <FontChoices p={p}/>
     {s.drawer()?<View style={{position:"absolute",top:0,bottom:0,left:0,right:0}}><CardNotes s={s} phone/></View>:null}
   </View>;

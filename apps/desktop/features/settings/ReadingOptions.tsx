@@ -1,3 +1,4 @@
+import { ReadingExtras } from "./ReadingExtras";
 import { tr } from "../i18n";
 import { Scroll, Text, View, colorScheme } from "nsh";
 import { Button, focusRing, hint, palette, row } from "../../Ui";
@@ -52,6 +53,7 @@ export function ReadingOptions(p: { r: Reader }) {
         </View>
         {options("spacing", tr("行距"), [tr("紧凑"), tr("标准"), tr("宽松")])}
         {options("paper", tr("底色"), colorScheme() === "dark" ? [tr("墨灰"), tr("深棕"), tr("松绿")] : [tr("白纸"), tr("暖砂"), tr("浅绿")])}
+        <ReadingExtras r={p.r}/>
         <Text style={hint()}>{tr("更改自动保存在本机，应用于卡片和全文。小窗口会适当缩小字号，PDF 原页保持原样。")}</Text>
         {a.error() ? <Text style={{ ...hint(), color: palette().danger }}>{a.error()}</Text> : null}
       </View>

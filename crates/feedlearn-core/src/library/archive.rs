@@ -165,9 +165,14 @@ pub fn unpack(file: &Path, root: &Path) -> Result<[i64; 2]> {
     let db = Connection::open_with_flags(root.join(DB), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.pragma_update(None, "trusted_schema", false)?;
     let reference = Library::open(":memory:")?;
-    if db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? != 10
-        || schema(&db)? != schema(&reference.0)?
-    {
+    let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
+    // Compare against a trusted schema before opening or upgrading an extracted database.
+    if version == 10 {
+        reference
+            .0
+            .execute_batch("DROP TRIGGER record_arrival; DROP TABLE document_arrival;")?;
+    }
+    if !matches!(version, 10 | 11) || schema(&db)? != schema(&reference.0)? {
         return Err(Error::Archive);
     }
     drop(db);
@@ -212,6 +217,43 @@ mod tests {
         assert!(!stage.path().join("library/old.zip").exists());
         assert!(unpack(&zip, stage.path()).is_err());
     }
+    #[test]
+    fn v10_archive_upgrades_only_after_schema_verification() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("legacy.db");
+        let mut legacy = Library::open(&path).unwrap();
+        legacy.import("dated.md", "before", 0).unwrap();
+        legacy
+            .0
+            .execute_batch(
+                "DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10;",
+            )
+            .unwrap();
+        drop(legacy);
+        for modified in [false, true] {
+            if modified {
+                Connection::open(&path)
+                    .unwrap()
+                    .execute_batch("CREATE TABLE unexpected(a)")
+                    .unwrap();
+            }
+            let archive = root.path().join(format!("{modified}.zip"));
+            let mut zip = ZipWriter::new(File::create_new(&archive).unwrap());
+            zip.start_file(DB, SimpleFileOptions::default()).unwrap();
+            zip.write_all(&fs::read(&path).unwrap()).unwrap();
+            zip.finish().unwrap();
+            let stage = tempfile::tempdir().unwrap();
+            let result = unpack(&archive, stage.path());
+            if modified {
+                assert!(matches!(result, Err(Error::Archive)));
+            } else {
+                assert_eq!(result.unwrap(), [1, 1]);
+                let db = Library::open_selected(stage.path()).unwrap();
+                assert!(db.study_index("2026-01-01", 0).unwrap().arrivals.is_empty());
+            }
+        }
+    }
+
     #[test]
     fn archive_rejects_other_names() {
         for name in [

@@ -8,9 +8,9 @@ import { tr } from "../i18n";
 
 export type Mark={id:number;card:number;quote:string;memo:string;anchor:string;start:number};
 type Label=[number,"tag"|"folder",string,number];
-type Index={labels:Label[];members:[number,number][];marks:Mark[];today:[number,number,number];total:[number,number]};
+type Index={arrivals:[string,number][];labels:Label[];members:[number,number][];marks:Mark[];today:[number,number,number];total:[number,number]};
 type Tab="cards"|"marks"|"labels"|"stats";
-const empty:Index={labels:[],members:[],marks:[],today:[0,0,0],total:[0,0]};
+const empty:Index={arrivals:[],labels:[],members:[],marks:[],today:[0,0,0],total:[0,0]};
 
 export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefined,
     jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void){
@@ -138,6 +138,15 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
       flash(tr("已更新"));
     });
   }
+  function prepareShelf(){run(reload);}
+  function flagShelf(ids:number[],field:"favorite"|"later",value:boolean){
+    if(!ids.length)return;
+    run(()=>{
+      change({op:"flag",ids,field,value});
+      revision.set(revision()+1);
+      refresh();reload();flash(tr("已更新"));
+    });
+  }
   function flag(field:string,value:boolean){apply({op:"flag",ids:[...picked()],field,value});}
   function assign(label:number,add:boolean){apply({op:"assign",ids:[...picked()],label,add});}
   function saveLabel(){
@@ -249,7 +258,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     });
   }
 
-  return {readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  return {prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }
