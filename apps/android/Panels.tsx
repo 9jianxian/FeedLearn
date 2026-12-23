@@ -15,7 +15,7 @@ import { Typography } from "./Typography";
 import { ImageSettings } from "../desktop/features/settings/ImageSettings";
 import { Icon } from "../shared/Art";
 import { QuotaPanel } from "../desktop/features/reader/QuotaPanel";
-import { LogPanel,date } from "../desktop/features/backup/DataTools";
+import { Care,LogPanel,date } from "../desktop/features/backup/DataTools";
 import { DavPanel } from "../desktop/features/backup/TransferPanel";
 import { palette as c,small,focusRing } from "../desktop/Ui";
 import { Action,Segment,Segments,compact,inset,Line,row,Section } from "./MobileUi";
@@ -77,18 +77,19 @@ function Data(props:Props){
           </View>
           <Action id="backup-now" primary label={t("立即备份","Back up")} disabled={busy()} press={()=>d.maintain("backup")}/>
         </View>
-        <View role="switch" testID="auto-backup" accessibilityState={{checked:d.enabled()}} accessibilityLabel={t("每日自动备份","Daily backup")}
+        <View role="switch" testID="auto-backup" accessibilityState={{checked:d.enabled()}} accessibilityLabel={t("自动备份","Auto backup")}
           style={{...row,minHeight:64,paddingHorizontal:12,gap:12,borderRadius:8}} pressedStyle={{backgroundColor:c().hover}}
           focusVisibleStyle={focusRing()} onPress={()=>void d.auto(!d.enabled())}>
           <Icon name="clock" color={c().muted} size={20}/>
           <View style={{flex:1,gap:4}}>
-            <Text style={{color:c().ink,fontSize:16}}>{t("每日自动备份","Daily backup")}</Text>
-            <Text style={sub()}>{t("保留最近 3 份","Keep the last 3 copies")}</Text>
+            <Text style={{color:c().ink,fontSize:16}}>{t("自动备份","Auto backup")}</Text>
+            <Text style={sub()}>{d.plan().hours+" h · "+d.plan().keep+t(" 份"," copies")}</Text>
           </View>
           <View style={{width:40,height:24,padding:4,borderRadius:12,backgroundColor:d.enabled()?c().fill:c().border,alignItems:d.enabled()?"flex-end":"flex-start"}}>
             <View style={{width:16,height:16,borderRadius:8,backgroundColor:d.enabled()?"#ffffff":c().muted}}/>
           </View>
         </View>
+        <Care transfer={r.transfer}/>
         {latest()?<Line id="recovery-list" icon="history" label={t("恢复备份","Recovery points")} hint={expanded()?t("收起","Hide"):d.points().length+t(" 份"," saved")} press={()=>expanded.set(!expanded())}/>:null}
         {expanded()?d.points().map((id,i)=><Line id={"point-"+i} icon="restore" label={date(id)} hint={t("预览","Preview")} disabled={busy()} press={()=>d.maintain("recover",id)}/>):null}
         {d.status()||d.error()?<Text style={{...sub(),color:d.error()?c().danger:c().accent,paddingVertical:8}}>{d.error()||d.status()}</Text>:null}

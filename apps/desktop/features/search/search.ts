@@ -7,8 +7,22 @@ import { createTask } from "../task";
 type SearchRow = Pick<Card, "id" | "title" | "name" | "summary">;
 type SearchPage = { page: number; total: number; pages: number; rows: SearchRow[] };
 
-export function createSearch(db: Notebook, active: () => boolean, guard: (run: () => void) => void) {
+import type {PreferencesStore} from "../settings/preferences";
+export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => boolean, guard: (run: () => void) => void) {
   const query = signal("");
+  const allWords=signal(false),recentQueries=signal<string[]>([]);
+  const key="feedlearn.search.v1:"+db.storagePath();
+  let changed=false;
+  void prefs.getItem(key).then(raw=>{
+    const values=JSON.parse(raw||"[]");
+    if(!changed&&Array.isArray(values))recentQueries.set(values.filter(x=>typeof x==="string").slice(0,6));
+  }).catch(()=>{});
+  function historySearch(q:string){
+    changed=true;
+    recentQueries.set(q?[q,...recentQueries().filter(x=>x!==q)].slice(0,6):[]);
+    void (q?prefs.setItem(key,JSON.stringify(recentQueries())):prefs.removeItem(key)).catch(()=>{});
+  }
+  function toggleWords(){allWords.set(!allWords());setQuery(query());}
   const scope=signal("");
   const page = signal<SearchPage | null>(null);
   const results = computed(() => page()?.rows ?? []);
@@ -29,13 +43,13 @@ export function createSearch(db: Notebook, active: () => boolean, guard: (run: (
     task.cancel();
     query.set(text);
     page.set(null);
-    task.run(() => read(db.beginSearch(text,scope())), text ? 120 : 0);
+    task.run(() => read(db.beginSearch(text,(allWords()?"all:":"")+scope())), text ? 120 : 0);
   }
   function turnPage(delta: number) {
     const data = page();
     if (!active() || !data || task.busy() || data.page + delta < 0 || data.page + delta >= data.pages) return;
     task.run(() => read(db.searchPage(data.page + delta)));
   }
-  return { clear, view: { query, page, searching: task.busy, results, setQuery, turnPage,scope,
+  return { clear, view: { allWords,toggleWords,historySearch,recentQueries,query, page, searching: task.busy, results, setQuery, turnPage,scope,
     filterSource:(value:string)=>{scope.set(value);setQuery(query());} } };
 }

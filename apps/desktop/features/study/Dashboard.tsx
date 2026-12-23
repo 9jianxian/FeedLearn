@@ -1,3 +1,4 @@
+import {Insights} from "../notes/Insights";
 import { computed,Scroll,signal,Text,View,windowSize } from "nsh";
 import { Button,feedback,focusRing,hint,row,palette,Tip } from "../../Ui";
 import { tr, local as t } from "../i18n";
@@ -15,7 +16,7 @@ function Metric(p:{label:string;value:string}){
 export function Dashboard(p:{r:ReturnType<typeof createReader>}){
   const r=p.r,l=r.study.learning;
   const a=r.appearance;
-  const goals=signal(false);
+  const goals=signal(false),weak=signal(false);
   const focus=signal(""),reading=signal(true);
   const selected=computed(()=>l.month().find(d=>d.day===focus())??l.history()[l.period()-1]);
   const today=()=>l.history()[l.period()-1];
@@ -36,7 +37,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
   const compressed=()=>!r.phone && windowSize().height<620;
   const chartHeight=()=>windowSize().height<620?112:narrow()?144:184;
   const heading=()=>({fontWeight:"600" as const,fontSize:compressed()?16:18,color:palette().ink});
-  return <Scroll style={{flex:1}} testID="stats-scroll" contentOffset={p.r.study.scroll.stats.start()} onScroll={p.r.study.scroll.stats.scroll}>
+  return <View style={{flex:1}}>{weak()?<Insights s={r.study} weak close={()=>weak.set(false)}/>:<Scroll style={{flex:1}} testID="stats-scroll" contentOffset={p.r.study.scroll.stats.start()} onScroll={p.r.study.scroll.stats.scroll}>
     <View style={{gap:compressed()?8:16,padding:4}}>
       <View style={{...row,flexWrap:"wrap"}}>
         <Text style={{...heading(),flex:1,minWidth:narrow()?"100%":0}}>{tr("今日阅读")}</Text>
@@ -54,12 +55,12 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         {next()?<Text style={hint()}>{next()}</Text>:null}
       </View>
       <View style={{...row,flexWrap:"wrap"}}>
-        <Text style={{...hint(),flexGrow:1,color:palette().ink}}>{t("阅读 ","Read ")+today().cards+" / "+a.value().readGoal+t("   复习 ","   Review ")+today().reviews+" / "+a.value().reviewGoal}</Text>
+        <Text style={{...hint(),flexGrow:1,color:palette().ink}}>{t("阅读 ","Read ")+today().cards+" / "+a.value().readGoal+t("   复习 ","   Review ")+today().reviews+" / "+a.value().reviewGoal+t("   时长 ","   Time ")+Math.floor(today().seconds/60)+" / "+a.value().timeGoal+t(" 分"," min")}</Text>
         <Button id="daily-goals" label={t("每日目标","Daily goals")} selected={goals()} press={()=>goals.set(!goals())}/>
       </View>
       {goals()?<View style={{gap:8}}>
-        {(["readGoal","reviewGoal"] as const).map((field,i)=><View style={{...row,flexWrap:"wrap"}}>
-          <Text style={{...hint(),flexGrow:1}}>{i?tr("复习次数"):tr("阅读卡片")}</Text>
+        {(["readGoal","reviewGoal","timeGoal"] as const).map((field,i)=><View style={{...row,flexWrap:"wrap"}}>
+          <Text style={{...hint(),flexGrow:1}}>{i===2?t("全文时长（分钟）","Reading minutes"):i?tr("复习次数"):tr("阅读卡片")}</Text>
           {[-5,-1,1,5].map(n=><Button id={field+n} label={(n>0?"+":"")+n} disabled={a.busy()||a.value()[field]+n<1||a.value()[field]+n>999}
             press={()=>void a.change({[field]:a.value()[field]+n})}/>)}
         </View>)}
@@ -77,6 +78,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         </View>
       </View>
       <Text style={hint()}>{tr("活跃 {0} 天 · 打开 {1} 次 · {2} · 复习 {3} 次",l.summary().active,l.summary().opens,duration(l.summary().seconds),l.summary().reviews)}</Text>
+      <Text style={hint()}>{(l.period()===7?t("周报","Week"):t("月报","Month"))+t("   三项目标均达成 ","   All goals met ")+l.history().filter(d=>d.cards>=a.value().readGoal&&d.reviews>=a.value().reviewGoal&&d.seconds>=a.value().timeGoal*60).length+" / "+l.period()+t(" 天   遗忘占比 "," days   Forgot ")+(l.summary().reviews?Math.round(l.summary().ratings[0]*100/l.summary().reviews)+"%":"—")}</Text>
       <View style={{...row,gap:narrow()?2:4,height:chartHeight(),alignItems:"flex-end"}}>
         {(["0%","50%","100%"] as const).map(bottom=>
           <View style={{position:"absolute",bottom,left:0,right:0,height:1,backgroundColor:palette().line}}/> )}
@@ -126,8 +128,9 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         <Text style={{...hint(),color:palette().ink}}>{t("初读 ","First reads ")+(selected().fresh??0)+t(" 张 · 复习 "," · Reviewed ")+selected().reviews+t(" 次 · 评为掌握 "," · Rated learned ")+selected().ratings[2]+t(" 次","")}</Text>
         <Text style={hint()}>{tr("全文时长")+"  "+duration(selected().seconds)}</Text>
       </View>
+      <Button id="weak-history" label={t("查看反复遗忘的卡片","Repeated misses")} press={()=>weak.set(true)}/>
       <Text style={hint()}>{tr("累计打开 {0} 次 · {1} 分钟",l.stats().totals[0],Math.floor(l.stats().totals[1]/60))}</Text>
       <Text style={hint()}>{tr("按本地日期统计，时长仅计入前台全文阅读。进度不含隐藏和归档卡片。")}</Text>
     </View>
-  </Scroll>;
+  </Scroll>}</View>;
 }

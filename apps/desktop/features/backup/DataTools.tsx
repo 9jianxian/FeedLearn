@@ -1,4 +1,5 @@
-import {computed,Scroll,signal,Text,View} from "nsh";
+import {Input} from "nsh/base";
+import {Clipboard,computed,Scroll,signal,Text,View} from "nsh";
 import {Button,hint,palette,row} from "../../Ui";
 import {local as t,tr} from "../i18n";
 import type {createReader} from "../../reader";
@@ -11,7 +12,7 @@ export function date(time:number){
     [d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,"0")).join(":");
 }
 const names:Record<string,string>={
-  startup:"启动",library:"知识库",operation:"操作",import:"导入",folder:"扫描目录",feeds:"订阅刷新",images:"图片缓存",snapshot:"快照",complete:"完整备份",
+  repair:"恢复与索引修复",cleanDelta:"清理远端旧块",exportMarks:"导出批注",backupVault:"备用目录备份",recoverTrash:"回收站恢复",startup:"启动",library:"知识库",operation:"操作",import:"导入",folder:"扫描目录",feeds:"订阅刷新",images:"图片缓存",snapshot:"快照",complete:"完整备份",
   restore:"恢复备份",export:"导出备份",backup:"本机备份",recover:"恢复预览",switch:"切换或另存",delta:"增量同步",sync:"版本比较",list:"远端列表",test:"测试连接",
   upload:"上传",download:"下载",checkUpdate:"检查更新",installUpdate:"请求安装",exportLog:"导出日志",save:"保存连接",forget:"删除连接",load:"载入连接",
   pdf:"导入 PDF",watch:"监控",start:"开始",ok:"完成",cancel:"取消",failed:"失败",permission:"权限不足",storage:"存储异常",network:"网络异常",
@@ -19,6 +20,50 @@ const names:Record<string,string>={
 };
 const label=(key:string)=>t(names[key]??key,key);
 const issue=(result:string)=>!["ok","start","cancel","merged"].includes(result);
+export function Care(p:{transfer:Transfer}){
+  const d=p.transfer.dav,section=signal("");
+  const toggle=(v:string)=>{
+    section.set(section()===v?"":v);
+    if(section()==="files")d.inspectFiles();
+  };
+  const wrap={...row,gap:6,flexWrap:"wrap"} as const;
+  const labels=()=>[t("笔记与索引","Database"),t("附件","Assets"),t("备份","Backups"),t("回收站","Trash"),t("日志","Logs"),t("缓存及其他","Other")];
+  const total=()=>Math.max(1,d.bytes().reduce((n,v)=>n+v,0));
+  return <View style={{gap:10}}>
+    <View style={wrap}>
+      {[["plan",t("备份策略","Policy")],["files",t("空间与回收站","Storage & trash")],["release",t("版本记录","Versions")]].map(([id,label])=>
+        <Button id={"care-"+id} label={label} selected={section()===id} press={()=>toggle(id)}/>)}
+    </View>
+    {section()==="plan"?<View style={{gap:10}}>
+      <Text style={hint()}>{t("使用期间的备份间隔","Backup interval while active")}</Text>
+      <View style={wrap}>{[6,12,24,72,168].map(hours=><Button id={"interval-"+hours} label={hours<24?hours+" h":hours/24+t(" 天"," d")} selected={d.plan().hours===hours} press={()=>d.configure({hours})}/>)}</View>
+      <Text style={hint()}>{t("每个目录保留的份数","Copies kept per folder")}</Text>
+      <View style={wrap}>{[3,7,14,30].map(keep=><Button id={"keep-"+keep} label={String(keep)} selected={d.plan().keep===keep} press={()=>d.configure({keep})}/>)}</View>
+      <View style={wrap}>{[false,true].map(vault=><Button id={vault?"vault":"regular"} label={vault?t("备用目录","Alternate"):t("默认目录","Default")} selected={d.plan().vault===vault} press={()=>d.configure({vault})}/>)}</View>
+      <Text style={hint()}>{(d.plan().vault?"library/recovery-vault/":"library/auto-backups/")+t("  ·  同一设备，异地保存请另行导出。","  ·  Same device. Export for off-device storage.")}</Text>
+    </View>:section()==="files"?<View style={{gap:8}}>
+      {d.bytes().map((v,i)=><View style={row}>
+        <Text style={{...hint(),width:88}}>{labels()[i]}</Text>
+        <View style={{height:4,flex:1,backgroundColor:palette().line}}><View style={{height:4,width:`${100*v/total()}%`,backgroundColor:palette().accent}}/></View>
+        <Text style={{...hint(),width:88,textAlign:"right",fontVariant:"tabular-nums"}}>{(v/1048576).toFixed(2)+" MB"}</Text>
+      </View>)}
+      <Text style={hint()}>{t("回收站保留删除前的整库副本 30 天，恢复到新库。","Pre-deletion snapshots kept for 30 days. Restore into a new library.")}</Text>
+      {d.trash().length?d.trash().map((id,i)=><View style={row}>
+        <Text style={{...hint(),flex:1}}>{date(id)}</Text>
+        <Button id={"trash-"+i} label={t("预览恢复","Preview")} disabled={p.transfer.busy()} press={()=>d.maintain("recoverTrash",id)}/>
+      </View>):<Text style={hint()}>{t("回收站为空","Trash is empty")}</Text>}
+    </View>:section()==="release"?<View style={{gap:6}}>
+      <Text style={hint()}>{"0.22.0   "+t("章节目录、书架分组、批注练习和备份策略","Chapters, shelves, recall and backup settings")}</Text>
+      <Text style={hint()}>{"0.18.1   "+t("图片手势、按日日志","Image gestures and daily logs")}</Text>
+      <Text style={hint()}>{"0.18.0   "+t("增量同步、恢复点、应用更新","Delta sync, recovery and updates")}</Text>
+    </View>:null}
+    {d.update()?.notes?<Text style={{...hint(),userSelect:"text"}}>{d.update()?.notes}</Text>:null}
+    {d.busy()&&d.activity()===t("应用更新","App update")?<Text style={hint()}>{d.percent()?t("下载并校验 ","Downloading ")+d.percent()+"%":t("正在检查发布信息…","Checking release…")}</Text>:null}
+    {d.retry()&&d.retry()!=="delta"?<Button id="retry-care" label={t("重试上次任务","Retry")} disabled={d.busy()} press={()=>{const op=d.retry();if(op&&op!=="delta")d.maintain(op);}}/>:null}
+    {d.review()?<Text style={{...hint(),color:palette().warning}}>{t("远端变化待确认，请在 WebDAV 中重新同步并预览。","Pending remote changes. Sync to preview.")}</Text>:null}
+  </View>;
+}
+
 export function DataTools(p:{transfer:Transfer;disabled:boolean;recovery?:boolean}){
   const d=p.transfer.dav,log=d.log;
   const title=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
@@ -27,11 +72,15 @@ export function DataTools(p:{transfer:Transfer;disabled:boolean;recovery?:boolea
     {p.recovery&&log.opened()?<View style={{height:360}}><LogPanel transfer={p.transfer}/></View>:d.preview()?<View style={{minHeight:320}}><DavPanel transfer={p.transfer}/></View>:<View style={{gap:10}}>
       <Text style={title()}>{t("本机恢复点","Local recovery")}</Text>
       {!p.recovery?<View style={{gap:8}}>
-        <Text style={hint()}>{t("使用期间每天自动备份一次，保留最近 3 份。恢复时会另建知识库。","Daily while in use. Keep three copies. Restore into a new library.")}</Text>
+        <Text style={hint()}>{t("每 ","Every ")+d.plan().hours+t(" 小时，保留 "," hours. Keep ")+d.plan().keep+t(" 份。恢复时另建知识库。"," copies. Restore into a new library.")}</Text>
         <View style={wrap}>
-          <Button id="auto-backup" label={d.enabled()?t("自动备份已开","Daily backup on"):t("自动备份已关","Daily backup off")} selected={d.enabled()} press={()=>void d.auto(!d.enabled())}/>
+          <Button id="auto-backup" label={d.enabled()?t("自动备份已开","Auto backup on"):t("自动备份已关","Auto backup off")} selected={d.enabled()} press={()=>void d.auto(!d.enabled())}/>
           <Button id="backup-now" label={t("立即备份","Back up now")} disabled={p.disabled} press={()=>d.maintain("backup")}/>
         </View>
+      </View>:null}
+      {!p.recovery?<Care transfer={p.transfer}/>:d.points().length?<View style={{gap:10}}>
+        <Text style={hint()}>{t("从最近的可用备份重建搜索索引，预览后再打开副本。当前库不会被修改。","Reindex the newest valid backup in a separate library for preview.")}</Text>
+        <Button id="startup-repair" label={t("查找并修复副本","Find and repair a copy")} disabled={p.disabled} press={()=>d.maintain("repair")}/>
       </View>:null}
       {d.points().length?d.points().map((id,i)=><View style={row}>
         <Text style={{...hint(),flex:1}}>{date(id)}</Text>
@@ -61,7 +110,18 @@ export function LogPanel(p:{transfer:Transfer;workspace?:boolean}){
   const d=p.transfer.dav,log=d.log;
   const errors=signal(false),confirm=signal(false),limit=signal(40);
   const index=()=>log.dates().indexOf(log.selected());
-  const entries=computed(()=>log.entries().filter(e=>!errors()||issue(e.result)));
+  const query=signal(""),level=signal(0),copied=signal("");
+  const severity=(v:string)=>v==="conflict"||v==="interrupted"?1:issue(v)?2:0;
+  const entries=computed(()=>log.entries().filter(e=>(!errors()||issue(e.result))&&(!level()||level()===severity(e.result)+1)&&
+    [label(e.event),e.event,label(e.result),e.result,date(e.time)].join(" ").toLowerCase().includes(query().trim().toLowerCase())));
+  async function copy(report:boolean){
+    const rows=entries();
+    const text=report?["FeedLearn "+d.current+(d.phone?" Android":" Windows"),log.selected()+" · "+rows.length+" events",
+      ...rows.filter(e=>issue(e.result)).slice(0,40).map(e=>[date(e.time),e.event,e.result,e.duration+"ms"].join(" "))].join("\n"):
+      rows.map(e=>[date(e.time),e.event,e.result,e.count,e.duration+"ms"].join(" ")).join("\n");
+    try{copied.set(await Clipboard.writeText(text)==="failed"?tr("复制失败"):tr("已复制"));}
+    catch{copied.set(tr("复制失败"));}
+  }
   function shift(step:number){
     const target=log.dates()[index()+step];
     if(target){log.select(target);limit.set(40);confirm.set(false);}
@@ -84,7 +144,16 @@ export function LogPanel(p:{transfer:Transfer;workspace?:boolean}){
         <Text style={hint()}>{entries().length+t(" 条记录"," events")+(d.phone?"":t("  ·  本机保留 30 天","  ·  Kept locally for 30 days"))}</Text>
       </View>
       <View style={{...row,flexWrap:"wrap"}}>
-        <Button id="log-errors" label={t("只看异常","Errors only")} selected={errors()} press={()=>{errors.set(!errors());limit.set(40);}}/>
+        <Input testID="log-find" placeholder={t("搜索操作、结果、时间","Search events")} value={query()} onChange={e=>{query.set(e.value);limit.set(40);}} style={{flex:1,minWidth:d.phone?"100%":180,height:38,color:palette().ink,backgroundColor:palette().control,paddingHorizontal:9,borderRadius:6}}/>
+        {[t("全部","All"),t("信息","Info"),t("警告","Warn"),t("错误","Error")].map((label,i)=><Button id={"log-level-"+i} label={label} selected={!errors()&&level()===i} press={()=>{errors.set(false);level.set(i);limit.set(40);}}/>)}
+      </View>
+      <View style={{...row,flexWrap:"wrap"}}>
+        <Button id="log-copy" label={t("复制结果","Copy results")} disabled={!entries().length} press={()=>void copy(false)}/>
+        <Button id="log-diagnose" label={t("复制诊断报告","Copy diagnostics")} press={()=>void copy(true)}/>
+        <Text style={hint()}>{copied()}</Text>
+      </View>
+      <View style={{...row,flexWrap:"wrap"}}>
+        <Button id="log-errors" label={t("只看异常","Errors only")} selected={errors()} press={()=>{errors.set(!errors());level.set(0);limit.set(40);}}/>
         {!d.phone?<View style={{flex:1}}/>:null}
         <Button id="log-export" label={t("导出当天","Export day")} disabled={!log.entries().length||p.transfer.busy()} press={()=>d.maintain("exportLog")}/>
         <Button id="log-clear" label={t("清空","Clear")} disabled={!log.dates().length||p.transfer.busy()} press={()=>confirm.set(true)}/>

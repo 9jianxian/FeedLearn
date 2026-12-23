@@ -3,7 +3,7 @@ import {day} from "../study/learning";
 import type {PreferencesStore} from "../settings/preferences";
 
 const key="feedlearn.events.v1";
-export const events=["startup","library","operation","import","folder","feeds","images","snapshot","complete","restore","export","backup","recover","switch","delta","sync","list","test","upload","download","checkUpdate","installUpdate","exportLog","save","forget","load","pdf","watch"] as const;
+export const events=["startup","library","operation","import","folder","feeds","images","snapshot","complete","restore","export","backup","recover","switch","delta","sync","list","test","upload","download","checkUpdate","installUpdate","exportLog","exportMarks","repair","cleanDelta","backupVault","recoverTrash","save","forget","load","pdf","watch"] as const;
 type EventName=typeof events[number];
 const outcomes=["start","ok","cancel","failed","permission","storage","network","conflict","validation","interrupted","merged"] as const;
 type Outcome=typeof outcomes[number];

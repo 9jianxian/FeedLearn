@@ -1,3 +1,4 @@
+import {Match,SearchTools} from "../desktop/features/search/Matches";
 import {List,Text,View} from "nsh";
 import {Input} from "nsh/base";
 import {palette as c,small} from "../desktop/Ui";
@@ -6,18 +7,6 @@ import {Icon} from "../shared/Art";
 import {Action,center,Line,row,Tray} from "./MobileUi";
 import {t,type Props} from "./reader";
 
-function Match(p:{text:string;term:string;titleSize?:number;source?:boolean}){
-  const start=()=>p.text.toLowerCase().indexOf(p.term.toLowerCase());
-  const offset=()=>Math.max(0,start()-12);
-  const end=()=>start()+p.term.length;
-  return <Text style={{...small(),numberOfLines:1,
-    ...(p.titleSize?{fontSize:p.titleSize,fontWeight:"600" as const,color:c().ink}:
-      p.source?{fontSize:13,color:c().accent}:{})}}>
-    {start()<0||!p.term?p.text:(offset()?"…":"")+p.text.slice(offset(),start())}
-    {start()>=0&&p.term?<Text style={{color:c().accent,backgroundColor:c().tint,fontWeight:"600"}}>{p.text.slice(start(),end())}</Text>:null}
-    {start()>=0&&p.term?p.text.slice(end()):""}
-  </Text>;
-}
 
 export function Search(props:Props){
   const p=props.p,r=p.r;
@@ -44,6 +33,7 @@ export function Search(props:Props){
       </View>
       <Text style={{...small(),fontVariant:"tabular-nums",flexShrink:1}}>{r.searching()?tr("正在搜索…"):(r.page()?.total??0)+tr(" 张匹配的卡片")}</Text>
     </View>
+    <SearchTools r={r}/>
     <Tray p={p} kind="search" title={t("搜索范围","Search in")}>
       {scopes().map(([key,label])=><Line id={"scope-search-"+key.split(":")[0]} icon={key==="favorite"?"bookmark":key==="rss"?"rss":"book"}
         label={label} choice active={r.scope()===key} press={()=>{p.closeSheet();r.filterSource(key);}}/>)}
@@ -54,12 +44,12 @@ export function Search(props:Props){
         const q=r.query();r.close();r.openArchives();r.archiveQuery.set(q);
       }}/>:null}
     </View>:<List style={{flex:1}} each={r.searching()?[]:r.results()} estimatedItemSize={96}>
-      {item=><View testID={"hit-"+item().id} role="button" onPress={()=>r.choose("file",item().name,item().id)}
+      {item=><View testID={"hit-"+item().id} role="button" onPress={()=>{if(r.query().trim())r.historySearch(r.query().trim());r.choose("file",item().name,item().id);}}
         pressedStyle={{backgroundColor:c().hover}}
         style={{height:96,gap:4,justifyContent:"center",borderBottomWidth:1,borderColor:c().line}}>
-        <Match text={item().title} term={r.query().trim()} titleSize={16}/>
-        <Match text={item().summary.replace(/\s+/g," ")} term={r.query().trim()}/>
-        <Match text={source(item().id,item().name)} term={r.query().trim()} source/>
+        <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={16}/>
+        <Match text={item().summary.replace(/\s+/g," ")} term={r.query().trim()} multi={r.allWords()}/>
+        <Match text={source(item().id,item().name)} term={r.query().trim()} multi={r.allWords()} source/>
       </View>}
     </List>}
     {pages()>1?<View style={{...row,justifyContent:"space-between"}}>

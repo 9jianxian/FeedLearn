@@ -1,4 +1,5 @@
 //! One immutable block set per collection. Publish the manifest last under a strong ETag.
+mod cleanup;
 use super::{BAD_DATA, Client, Result, file_hash};
 use feedlearn_core::archive::LIMIT;
 use serde::{Deserialize, Serialize};
@@ -110,6 +111,10 @@ impl Store for Client {
         if hash(bytes) != id || bytes.len() > BLOCK {
             return Err(BAD_DATA.into());
         }
+        // An interrupted publisher may have verified the immutable block before losing the connection.
+        if self.get(id).is_ok() {
+            return Ok(());
+        }
         let (s, _, _) =
             self.delta_request(&format!("feedlearn-block-{id}"), Some((bytes, None)), 0)?;
         if !matches!(s, 200 | 201 | 204 | 412) || self.get(id)? != bytes {
@@ -162,6 +167,16 @@ pub fn download(
     remote: &Manifest,
     dest: &Path,
 ) -> Result<usize> {
+    resume_download(client, path, local, remote, dest, None)
+}
+pub fn resume_download(
+    client: &impl Store,
+    path: &Path,
+    local: &Manifest,
+    remote: &Manifest,
+    dest: &Path,
+    mut prior: Option<File>,
+) -> Result<usize> {
     remote.validate()?;
     let offsets: HashMap<_, _> = local
         .blocks
@@ -175,6 +190,8 @@ pub fn download(
     for (i, id) in remote.blocks.iter().enumerate() {
         let data = if let Some(index) = offsets.get(id) {
             local.block(&mut f, *index)?
+        } else if let Some(bytes) = prior.as_mut().and_then(|f| remote.block(f, i).ok()) {
+            bytes
         } else {
             count += 1;
             client.get(id)?
@@ -246,8 +263,32 @@ mod tests {
         assert_eq!(upload(&dav, &b, &second, base.as_ref()).unwrap(), 1);
         assert!(upload(&dav, &a, &first, base.as_ref()).is_err());
         assert_eq!(download(&dav, &a, &first, &second, &out).unwrap(), 1);
-        assert_eq!(std::fs::read(out).unwrap(), data);
+        assert_eq!(std::fs::read(&out).unwrap(), data);
         dav.blocks.borrow_mut().clear();
+        assert_eq!(
+            resume_download(
+                &dav,
+                &a,
+                &first,
+                &second,
+                &dir.path().join("again"),
+                Some(File::open(&out).unwrap())
+            )
+            .unwrap(),
+            0
+        );
+        std::fs::write(&out, b"corrupt").unwrap();
+        assert!(
+            resume_download(
+                &dav,
+                &a,
+                &first,
+                &second,
+                &dir.path().join("broken"),
+                Some(File::open(&out).unwrap())
+            )
+            .is_err()
+        );
         assert!(download(&dav, &a, &first, &second, &dir.path().join("bad")).is_err());
         assert!(
             serde_json::from_str::<Manifest>(r#"{"size":1,"hash":"bad","blocks":["../"]}"#)

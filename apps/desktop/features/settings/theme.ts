@@ -1,4 +1,4 @@
-import { colorScheme,platform } from "nsh";
+import { signal,colorScheme,platform } from "nsh";
 
 const light = {
   surface: "#ffffff", side: "#f6f7f6", raised: "#f8f9f8", control: "#edf0ee", hover: "#e6ebe8",
@@ -29,8 +29,13 @@ const phoneDark:typeof dark={
   paper:["#14191d","#29241f","#152a24"],
 };
 
+export const paperScheme=signal(0);
+const charcoal={...dark,surface:"#242629",side:"#202225",paper:[...dark.paper,"#242629","#000000"]};
+const oled={...phoneDark,surface:"#000000",side:"#090b0b",raised:"#111414",paper:[...phoneDark.paper,"#242629","#000000"]};
 // Read at the binding site so open dialogs and the current card follow a scheme change.
 export function palette() {
+  if(paperScheme()===4)return oled;
+  if(paperScheme()===3)return charcoal;
   if(colorScheme()!=="dark")return light;
   return platform.os==="android"?phoneDark:dark;
 }

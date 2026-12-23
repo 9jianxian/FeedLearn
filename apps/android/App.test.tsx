@@ -28,6 +28,30 @@ test("Android immersive text follows scroll, restores buttons and keeps progress
   expect(app.texts().some(v=>/^[1-9]\d?%$/.test(v))).toBe(true);
 });
 
+test("Android reading tools and shelf folders can be configured",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:760});
+  await app.longPress("id:detail");
+  await app.waitFor("id:shortcut-option-1");
+  await app.press("id:shortcut-option-1");
+  await app.waitUntil(()=>app.storage()["feedlearn.appearance.v1"]?.includes('"shortcut":1'));
+  await app.back();
+  await app.press("id:detail");
+  expect(app.shows("id:full")).toBe(false);
+  await app.press("id:card-more");
+  await app.waitFor("id:menu-detail");
+  await app.press("id:menu-detail");
+  await app.waitFor("id:full");
+  await app.back();
+  await app.press("id:tab-library");
+  await app.press("id:bookshelf");
+  await app.longPress("id:book-0");
+  await app.press("id:shelf-folders");
+  await app.type("id:path-name","学习/写作");
+  await app.press("id:folder-create");
+  await app.waitFor("id:book-0");
+  await app.press("id:shelf-folders");
+  await app.waitFor("id:path-1");
+});
 test("Android bookshelf supports long press, filters, bulk changes and goals",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:760,colorScheme:"dark"});
   await app.press("id:tab-library");
@@ -305,6 +329,10 @@ test("Android picture pinch zooms about the fingers and hold closes without savi
   await app.press("id:zoom-1");
   await app.waitFor("id:zoom-image");
   expect(app.shows("id:photo-save")).toBe(false);
+  await app.drag("id:zoom-stage",{y:165});
+  await app.waitUntil(()=>!app.shows("id:picture-viewer"));
+  await app.press("id:zoom-1");
+  await app.waitFor("id:zoom-image");
   const before=app.layout("id:zoom-image")!.width;
   await app.touch([{id:1,actions:[{type:"down",target:"id:zoom-stage",position:{x:140,y:240}},{type:"move",position:{x:80,y:240}},{type:"pause",duration:720},{type:"up"}]},
     {id:2,actions:[{type:"down",target:"id:zoom-stage",position:{x:200,y:240}},{type:"move",position:{x:260,y:240}},{type:"pause",duration:720},{type:"up"}]}]);

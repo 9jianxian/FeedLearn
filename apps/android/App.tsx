@@ -62,7 +62,7 @@ function Shell(props:Props){
   cleanup(untracked(()=>r.feeds.startSchedule()));
   effect(()=>{
     const active=lifecycle()==="active";
-    untracked(()=>{r.study.windowFocus(active);if(!active)r.position.flush();});
+    untracked(()=>{r.study.windowFocus(active);r.transfer.dav.focus(active);if(!active)r.position.flush();});
   });
   effect(()=>{
     const k=r.controls.keys();

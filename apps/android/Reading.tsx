@@ -14,6 +14,7 @@ import { t,type Props } from "./reader";
 
 import {Action,center,inset,Line,Marker,row,Tray} from "./MobileUi";
 import {draggable,readingGesture} from "./Gestures";
+import {Chapters} from "../desktop/features/reader/Chapters";
 import {FontChoices} from "./Typography";
 
 const regular=()=>false;
@@ -87,6 +88,7 @@ function MenuItems(props:Props){
         <View style={{width:16,height:16,borderRadius:8,backgroundColor:r.shuffled()?"#ffffff":c().muted}}/>
       </View>
     </View>:null}
+    {r.appearance.value().shortcut?<Line id="menu-detail" icon="book" label={tr("阅读全文")} press={pick(r.openDetail)}/>:null}
     <Line id="favorite" icon="bookmark" choice active={r.current()?.favorite}
       label={r.current()?.favorite?tr("取消收藏"):tr("收藏")} press={pick(r.actions.f)}/>
     <Line id="later" icon="clock" choice active={r.current()?.later}
@@ -109,9 +111,17 @@ function Dots(props:{rail?:boolean}){
 
 function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
   const p=props.p,r=p.r,d=props.drag;
+  const shortcut=()=>r.appearance.value().shortcut;
+  const title=()=>[tr("阅读全文"),tr("收藏"),tr("稍后再看")][shortcut()];
+  let held=false;
+  function hold(){
+    if(!d.canPress())return;
+    held=true;
+    [()=>p.sheet.set("font"),r.openDetail,r.actions.f][r.appearance.value().hold]();
+  }
   const idle=linkedSignal(()=>{r.current()?.id;p.sheet();return false;});
   let timer:number|undefined;
-  function wake(){idle.set(false);scheduleFade();}
+  function wake(){held=false;idle.set(false);scheduleFade();}
   function scheduleFade(){
     clearTimeout(timer);
     timer=setTimeout(()=>idle.set(true),2600);
@@ -123,10 +133,10 @@ function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
       transitionProperty:"opacity",transitionDuration:reduceMotion()?0:180,flexDirection:d.rail()?"column":"row",position:"absolute",left:d.position().x+d.margin(),top:d.position().y+8,
     borderRadius:d.rail()?20:24,
     borderWidth:1,borderColor:c().line,backgroundColor:c().surface,boxShadow:"0 2px 8px #00000018"}}>
-    <View testID="detail" role="button" hitSlop={d.rail()?{left:4,right:4}:undefined} accessibilityLabel={tr("阅读全文")} focusVisibleStyle={focusRing()}
-      onPress={e=>{if(d.canPress()||!e.clickCount)r.openDetail();}}
+    <View testID="detail" role="button" hitSlop={d.rail()?{left:4,right:4}:undefined} accessibilityLabel={title()} onLongPress={hold} focusVisibleStyle={focusRing()}
+      onPress={e=>{if(!held&&(d.canPress()||!e.clickCount))[r.openDetail,r.actions.f,r.actions.l][shortcut()]();}}
       pressedStyle={{opacity:0.6}} style={{...center,height:48,width:d.rail()?36:undefined,paddingLeft:d.rail()?0:16,paddingRight:d.rail()?0:12}}>
-      {d.rail()?<Icon name="book" size={20} color={c().accent}/>:<Text style={{color:c().accent,fontSize:16,fontWeight:"600"}}>{t("全文","Read")}</Text>}
+      {d.rail()?<Icon name={shortcut()===1?"bookmark":shortcut()===2?"clock":"book"} size={20} color={c().accent}/>:<Text style={{color:c().accent,fontSize:16,fontWeight:"600"}}>{[t("全文","Read"),tr("收藏"),t("稍后","Later")][shortcut()]}</Text>}
     </View>
     <View style={{height:d.rail()?1:20,width:d.rail()?20:1,backgroundColor:c().border}}/>
     <Popover open={p.sheet()==="actions"} placement={p.dock.anchor().fraction<0.5?"bottom":"top"} align={p.dock.anchor().right?"end":"start"} margin={12} offset={8}
@@ -246,7 +256,7 @@ export function Full(props:Props){
   const r=p.r,s=r.study;
   const swipe=readingGesture(p,true);
   const chapters=()=>r.chapterIndex()>=0&&r.chapterList().length>1;
-  return <View testID="full" onPress={r.barsHidden()?()=>r.hidden.set(false):undefined} style={{flex:1,width:"100%",alignSelf:"center",maxWidth:r.controls.width(),backgroundColor:r.appearance.background()}}>
+  return <View testID="full" onPress={r.barsHidden()?()=>r.hidden.set(false):r.appearance.value().hide?()=>{if(!s.drawer()&&!s.selection()&&!p.sheet()&&!s.tagging())r.hidden.set(true);}:undefined} style={{flex:1,width:"100%",alignSelf:"center",maxWidth:r.controls.width(),backgroundColor:r.appearance.background()}}>
     <View {...swipe.handlers} testID="full-swipe" style={{flex:1,paddingHorizontal:inset()+r.appearance.margin(),transitionProperty:"transform",transitionDuration:reduceMotion()||swipe.offset()?0:140,paddingVertical:12,gap:12,transform:[{translateX:swipe.offset()}]}}>
       {!r.controls.focus()&&!r.barsHidden()?<View style={{...row,gap:8}}>
         <Text style={{flex:1,color:c().ink,fontSize:windowSize().width<390?20:22,lineHeight:32,fontWeight:"600",numberOfLines:2}}>{r.readingTitle()}</Text>
@@ -261,7 +271,7 @@ export function Full(props:Props){
         <Action id="clear-selection" icon="close" label={tr("取消选区")} press={()=>s.selection.set(null)}/>
       </View>:chapters()?<View style={{...row,gap:8}}>
         <Action id="prev-chapter" icon="back" label={tr("上一章")} disabled={r.chapterIndex()===0} press={()=>r.chapter(-1)}/>
-        <Text style={{...small(),fontVariant:"tabular-nums"}}>{r.chapterIndex()+1+" / "+r.chapterList().length}</Text>
+        <Chapters r={r}/>
         <Action id="next-chapter" icon="arrow" label={tr("下一章")} disabled={r.chapterIndex()===r.chapterList().length-1} press={()=>r.chapter(1)}/>
       </View>:null}
       <Action id="focus" icon="focus" active={r.controls.focus()} label={r.controls.focus()?tr("退出专注"):tr("专注")} press={()=>r.controls.focus.set(!r.controls.focus())}/>

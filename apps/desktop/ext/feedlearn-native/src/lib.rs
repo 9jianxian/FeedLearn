@@ -207,6 +207,19 @@ impl Notebook {
         reply(self.recovery.confirm(self.db.as_ref().ok()))
     }
 
+    /// Read one page of history, repeated misses or duplicate candidates.
+    pub fn insights(&self, kind: String, page: i32) -> String {
+        self.read(|db| db.insights(&kind, page))
+    }
+    /// Verified pre-removal snapshots retained for thirty days.
+    pub fn trash_points(&self) -> String {
+        reply(maintenance::trash(&self.directory))
+    }
+    /// Byte estimates by local storage category.
+    pub fn disk_usage(&self) -> String {
+        serde_json::to_string(&maintenance::usage(&self.directory)).unwrap_or_default()
+    }
+
     /// Actual destination of backups and exports.
     pub fn storage_path(&self) -> String {
         self.directory.to_string_lossy().into_owned()
@@ -308,6 +321,18 @@ impl Notebook {
         reply((|| -> Result<(), String> {
             let notes: Vec<feedlearn_core::NoteInfo> = serde_json::from_str(&selection)
                 .map_err(|_| feedlearn_core::Error::InvalidDecision.to_string())?;
+            if !self.directory.as_os_str().is_empty() {
+                let current = self
+                    .db
+                    .as_ref()
+                    .map_err(Clone::clone)?
+                    .notes()
+                    .map_err(|e| e.to_string())?;
+                if notes.is_empty() || notes.iter().any(|n| !current.contains(n)) {
+                    return Err("资料已变化，请重新选择".into());
+                }
+                maintenance::run(&self.directory, "trash", "")?;
+            }
             self.db
                 .as_mut()
                 .map_err(|e| e.clone())?
@@ -1415,13 +1440,21 @@ impl Notebook {
     pub fn restore_points(&self) -> String {
         reply(maintenance::points(&self.directory))
     }
+    /// Download percentage, prior to installer verification.
+    pub fn download_percent(&self) -> i32 {
+        updates::percent()
+    }
+
     /// Schedule local recovery, log export or a user-requested update.
     pub fn start_maintenance(&mut self, action: String, value: String) -> String {
         reply((|| -> Result<(), String> {
             if self.dav.is_some() || self.download.is_some() || self.refresh.is_some() {
                 return Err("请等待当前任务完成".into());
             }
-            if action == "backup" {
+            if action == "installUpdate" {
+                updates::reset();
+            }
+            if action == "backup" || action == "backupVault" {
                 self.db.as_ref().map_err(Clone::clone)?;
             }
             let root = self.directory.clone();
@@ -1471,8 +1504,36 @@ impl Notebook {
             {
                 dav::Completed::Message(value) => Ok(value),
                 dav::Completed::Sync(dir, counts, received, state) => {
+                    let local = self
+                        .db
+                        .as_ref()
+                        .map_err(Clone::clone)?
+                        .notes()
+                        .map_err(|e| e.to_string())?;
+                    let other = Library::open_selected(dir.path())
+                        .and_then(|db| db.notes())
+                        .map_err(|e| e.to_string())?;
+                    let by_name: std::collections::HashMap<_, _> =
+                        local.iter().map(|n| (&n.name, n)).collect();
+                    let mut diff = [0usize; 3];
+                    for n in &other {
+                        if let Some(old) = by_name.get(&n.name) {
+                            if (old.active, old.revision, old.favorites)
+                                != (n.active, n.revision, n.favorites)
+                            {
+                                diff[2] += 1;
+                            }
+                        } else {
+                            diff[1] += 1;
+                        }
+                    }
+                    diff[0] = local.len() + diff[1] - other.len();
                     self.download = Some(dir);
-                    Ok(json!({"preview":counts,"received":received,"deltaState":state}))
+                    Ok(json!({"preview":counts,"received":received,"deltaState":state,"diff":diff}))
+                }
+                dav::Completed::Repaired(dir, counts, stamp) => {
+                    self.download = Some(dir);
+                    Ok(json!({"preview":counts,"repaired":stamp}))
                 }
                 dav::Completed::Preview(dir, counts) => {
                     self.download = Some(dir);

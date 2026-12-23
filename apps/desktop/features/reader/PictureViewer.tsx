@@ -9,7 +9,7 @@ const clamp = (v: number, bound: number) => Math.max(-bound, Math.min(v, bound))
 export function createViewer(write?:(blob:Blob)=>Promise<boolean>,phone=false) {
   const gallery=signal<Photo[]>([]),saving=signal(false),status=signal("");
   const index=()=>gallery().findIndex(item=>item.url===photo()?.url);
-  let tap=0,hold:number|undefined,held=false,swiping=false;
+  let tap=0,hold:number|undefined,held=false,swiping=false,dismissible=false;
   async function save(){
     const current=photo();
     if(phone||!current?.blob||!write||saving())return;
@@ -82,6 +82,7 @@ export function createViewer(write?:(blob:Blob)=>Promise<boolean>,phone=false) {
   function start() {
     pinch=null;
     clearTimeout(hold);held=false;
+    dismissible=phone&&fitting;
     swiping=fitting&&gallery().length>1;
     if(phone||photo()?.blob)hold=setTimeout(()=>{held=true;if(phone)close();else void save();},600);
     dragBase = position();
@@ -107,10 +108,15 @@ export function createViewer(write?:(blob:Blob)=>Promise<boolean>,phone=false) {
     onPanResponderRelease: (_,g)=>{
       stop();
       if(held)return;
+      if(dismissible&&g.dy>92&&g.dy>1.6*Math.abs(g.dx)){close();return;}
       if(swiping&&Math.abs(g.dx)>48&&Math.abs(g.dx)>1.4*Math.abs(g.dy)){turn(g.dx<0?1:-1);return;}
-      if(Math.hypot(g.dx,g.dy)>7){tap=0;return;}
+      if(Math.hypot(g.dx,g.dy)>7){if(dismissible)fit();tap=0;return;}
       const now=Date.now();
-      if(now-tap<320){if(fitting)zoom(2);else fit();tap=0;}else tap=now;
+      if(now-tap<320){const p=photo();
+        if(fitting&&p&&area.width&&p.height/p.width>area.height/area.width){
+          fitting=false;const scale=Math.min(8,area.width/p.width);
+          place(scale,0,Math.max(0,(p.height*scale-area.height)/2));
+        }else if(fitting)zoom(2);else fit();tap=0;}else tap=now;
     },
     onPanResponderTerminate: stop,
   }).panHandlers;
@@ -159,7 +165,7 @@ export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>;phone?
           {!p.phone?<Button id="photo-save" label={t("保存图片","Save image")} disabled={v.saving()} press={()=>void v.save()}/>:null}
           {v.status()?<Text style={small()}>{v.status()}</Text>:null}
         </View>:null}
-        <Text style={{...small(),padding:9,textAlign:"center"}}>{p.phone?t("双指缩放 · 拖动平移 · 长按关闭","Pinch to zoom · Drag to pan · Hold to close"):v.photo()?.blob?t("双击缩放 · 长按保存","Double tap to zoom · Hold to save"):tr("滚轮缩放 · 拖动平移")+" · Esc"}</Text>
+        <Text style={{...small(),padding:9,textAlign:"center"}}>{p.phone?t("双指缩放 · 双击长图铺满 · 下拉或长按关闭","Pinch · Double tap to fit width · Pull down or hold to close"):v.photo()?.blob?t("双击缩放 · 长按保存","Double tap to zoom · Hold to save"):tr("滚轮缩放 · 拖动平移")+" · Esc"}</Text>
       </View>
     </Dialog>
   );

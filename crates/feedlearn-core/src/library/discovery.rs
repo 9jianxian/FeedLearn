@@ -45,6 +45,22 @@ impl Library {
         if q.contains('\0') || q.chars().count() > 512 {
             return Err(Error::InvalidQuery);
         }
+        if let Some(source) = scope.strip_prefix("all:") {
+            let mut words = q.split_whitespace();
+            let mut hits = self.search_in(words.next().unwrap_or(""), source)?;
+            for (index, word) in words.enumerate() {
+                if index >= 11 {
+                    return Err(Error::InvalidQuery);
+                }
+                if hits.ids.is_empty() {
+                    break;
+                }
+                let matches: std::collections::HashSet<_> =
+                    self.search_in(word, source)?.ids.into_iter().collect();
+                hits.ids.retain(|id| matches.contains(id));
+            }
+            return Ok(hits);
+        }
         let (filter, term) = if q.is_empty() {
             ("?1=''", String::new())
         } else if q.chars().count() < 3 {
@@ -236,5 +252,109 @@ impl Library {
             }
         }
         Ok(ranked.into_iter().map(|(_, _, _, r)| r).collect())
+    }
+}
+
+// The UI requests one analysis at a time. Return identifiers, never entire card bodies.
+impl Library {
+    pub fn insights(&self, kind: &str, page: i32) -> Result<Vec<(i64, String, i64)>> {
+        if page < 0 {
+            return Err(Error::InvalidQuery);
+        }
+        let sql = match kind {
+            "history" => {
+                "SELECT s.card_id,s.day,s.seconds FROM study_day s JOIN card c ON s.card_id=c.id WHERE c.archived=0 ORDER BY day DESC,s.opens DESC,c.id DESC"
+            }
+            "weak" => {
+                "SELECT s.card_id,max(s.day),sum(s.forgot) FROM review_day s JOIN card c ON s.card_id=c.id WHERE c.archived=0 AND s.forgot>0 GROUP BY s.card_id HAVING sum(s.forgot)>=2 ORDER BY sum(s.forgot) DESC,max(s.day) DESC,c.id"
+            }
+            "titles" => {
+                "SELECT id,title,n FROM (SELECT id,title,count(*) OVER(PARTITION BY trim(title) COLLATE NOCASE) n FROM card WHERE archived=0 AND trim(title)<>'') WHERE n>1 ORDER BY trim(title) COLLATE NOCASE,id"
+            }
+            "texts" | "files" => return self.duplicate_rows(kind == "files", page),
+            _ => return Err(Error::InvalidQuery),
+        };
+        let mut stmt = self.0.prepare(&format!("{sql} LIMIT 51 OFFSET ?1"))?;
+        Ok(stmt
+            .query_map([i64::from(page) * 50], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn duplicate_rows(&self, files: bool, page: i32) -> Result<Vec<(i64, String, i64)>> {
+        use sha2::{Digest, Sha256};
+        use std::collections::BTreeMap;
+        let mut groups = BTreeMap::<[u8; 32], Vec<i64>>::new();
+        let mut stmt=self.0.prepare("SELECT document_id,id,body,title FROM card WHERE archived=0 ORDER BY document_id,position")?;
+        let mut rows = stmt.query([])?;
+        let mut previous = None;
+        let mut digest = Sha256::new();
+        while let Some(r) = rows.next()? {
+            let doc: i64 = r.get(0)?;
+            let id: i64 = r.get(1)?;
+            let body: String = r.get(2)?;
+            if files {
+                if let Some((prior, first)) = previous
+                    && prior != doc
+                {
+                    groups
+                        .entry(digest.finalize_reset().into())
+                        .or_default()
+                        .push(first);
+                    previous = None;
+                }
+                previous.get_or_insert((doc, id));
+                let title: String = r.get(3)?;
+                for field in [title.trim(), body.trim()] {
+                    digest.update((field.len() as u64).to_le_bytes());
+                    digest.update(field.as_bytes());
+                }
+            } else if !body.trim().is_empty() {
+                groups
+                    .entry(Sha256::digest(body.trim()).into())
+                    .or_default()
+                    .push(id);
+            }
+        }
+        if let Some((_, id)) = previous {
+            groups.entry(digest.finalize().into()).or_default().push(id);
+        }
+        Ok(groups
+            .into_values()
+            .filter(|ids| ids.len() > 1)
+            .enumerate()
+            .flat_map(|(i, ids)| {
+                let count = ids.len() as i64;
+                ids.into_iter()
+                    .map(move |id| (id, (i + 1).to_string(), count))
+            })
+            .skip((page as usize).saturating_mul(50))
+            .take(51)
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod insight_tests {
+    use super::*;
+    #[test]
+    fn combined_search_and_duplicate_groups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut db = Library::open(tmp.path().join("feedlearn.db")).unwrap();
+        db.import("first.md", "# Example\nred apple green", 0)
+            .unwrap();
+        db.import("second.md", "# Example\nred apple green", 0)
+            .unwrap();
+        db.import("third.md", "# Other\nred", 0).unwrap();
+        assert_eq!(db.search_in("green red", "all:notes").unwrap().ids.len(), 2);
+        assert!(db.search("green red").unwrap().ids.is_empty());
+        for kind in ["texts", "titles", "files"] {
+            assert_eq!(db.insights(kind, 0).unwrap().len(), 2, "{kind}");
+            assert!(db.insights(kind, 1).unwrap().is_empty());
+        }
+        assert!(db.insights("weak", 0).unwrap().is_empty());
+        assert!(db.insights("history", 0).unwrap().is_empty());
+        assert!(db.insights("texts", -1).is_err());
     }
 }

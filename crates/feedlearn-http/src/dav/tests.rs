@@ -83,6 +83,9 @@ fn server(
                         assert_eq!(files.insert(name.into(), body).is_some(), replace);
                         (201, vec![])
                     }
+                    "GET" if name.starts_with("feedlearn-block-") && !files.contains_key(name) => {
+                        (404, vec![])
+                    }
                     "GET" => (200, files.get(name).unwrap().clone()),
                     "PROPFIND" => {
                         assert_eq!(name, "");
@@ -114,11 +117,15 @@ fn server(
 #[test]
 fn delta_http_conditional_write_and_verified_block_download() {
     use super::delta::{self, Manifest, Store};
-    let (client, task) = server(12, Some((0, 404)), None);
+    let (client, task) = server(15, Some((0, 404)), None);
     assert!(client.head().unwrap().is_none());
     let first = fixture(b"one");
     let here = Manifest::build(&first).unwrap();
     assert_eq!(delta::upload(&client, &first, &here, None).unwrap(), 1);
+    // A retried immutable block needs exactly one verification GET and no PUT.
+    client
+        .put(&crate::dav::file_hash(&first).unwrap(), b"one")
+        .unwrap();
     let base = client.head().unwrap();
     let next = fixture(b"two");
     let manifest = Manifest::build(&next).unwrap();
@@ -244,4 +251,96 @@ fn interruption_before_publication_preserves_the_local_and_last_published_copy()
     archive::pack(&root.path().join("library"), &after).unwrap();
     assert_eq!(file_hash(&after).unwrap(), hash);
     task.join().unwrap();
+}
+
+#[test]
+fn sweep_fences_writers_and_releases_lock_after_delete_or_failure() {
+    use super::delta::Manifest;
+    for failure in [false, true] {
+        let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = Client::new(
+            &format!("http://{}/dav/", socket.local_addr().unwrap()),
+            "test",
+            "fake",
+        )
+        .unwrap();
+        client.agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .allow_non_standard_methods(true)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(3)))
+            .build()
+            .into();
+        let live = fixture(b"live");
+        let old = fixture(b"old");
+        let mut head = serde_json::to_vec(&Manifest::build(&live).unwrap()).unwrap();
+        let live_name = format!("feedlearn-block-{}", file_hash(&live).unwrap());
+        let old_name = format!("feedlearn-block-{}", file_hash(&old).unwrap());
+        let task = thread::spawn(move || {
+            let mut version = 1;
+            for step in [
+                "LOCK", "GET", "GET", "PROPFIND", "PUT", "GET", "GET", "DELETE", "PUT", "GET",
+                "UNLOCK",
+            ] {
+                let (mut stream, _) = socket.accept().unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let mut parts = line.split_whitespace();
+                assert_eq!(parts.next(), Some(step));
+                let path = parts.next().unwrap().strip_prefix("/dav/").unwrap();
+                let mut headers = HashMap::new();
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                    let (key, value) = header.split_once(':').unwrap();
+                    headers.insert(key.to_lowercase(), value.trim().to_owned());
+                }
+                let mut body = vec![
+                    0;
+                    headers
+                        .get("content-length")
+                        .map(|v| v.parse().unwrap())
+                        .unwrap_or(0)
+                ];
+                reader.read_exact(&mut body).unwrap();
+                if step == "DELETE" || step == "PUT" {
+                    assert_eq!(headers["if"], "(<urn:uuid:demo>)");
+                    assert_eq!(headers["if-match"], format!("\"v{version}\""));
+                }
+                let (status,reply)=match step{
+                    "LOCK"=>{assert_eq!(headers["depth"],"infinity");(200,vec![])},
+                    "GET" if path==live_name=>(200,b"live".to_vec()),
+                    "GET" if path==old_name=>(200,b"old".to_vec()),
+                    "GET"=>{assert_eq!(path,"feedlearn-delta-v1.json");(200,head.clone())},
+                    "PROPFIND"=>(207,format!("<d:multistatus xmlns:d=\"DAV:\"><d:response><d:href>/dav/{live_name}</d:href></d:response><d:response><d:href>/dav/{old_name}</d:href></d:response></d:multistatus>").into_bytes()),
+                    "PUT"=>{assert_eq!(path,"feedlearn-delta-v1.json");head=body;version+=1;(204,vec![])},
+                    "DELETE"=>{
+                        assert_eq!(path,old_name);
+                        assert!(serde_json::from_slice::<Manifest>(&head).is_err());
+                        (if failure{412}else{204},vec![])
+                    },
+                    "UNLOCK"=>{
+                        assert_eq!(headers["lock-token"],"<urn:uuid:demo>");
+                        assert_eq!(serde_json::from_slice::<Manifest>(&head).unwrap().hash,file_hash(&live).unwrap());
+                        (204,vec![])
+                    },
+                    _=>unreachable!()
+                };
+                write!(stream,"HTTP/1.1 {status} Status\r\nConnection: close\r\nETag: \"v{version}\"\r\nLock-Token: <urn:uuid:demo>\r\nContent-Length: {}\r\n\r\n",reply.len()).unwrap();
+                stream.write_all(&reply).unwrap();
+            }
+        });
+        let result = client.cleanup_delta();
+        if failure {
+            assert!(result.is_err())
+        } else {
+            assert_eq!(result.unwrap(), 1);
+        }
+        task.join().unwrap();
+    }
 }

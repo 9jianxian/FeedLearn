@@ -14,6 +14,7 @@ pub(super) type Job = JoinHandle<Result<Completed>>;
 pub(super) enum Completed {
     Message(Value),
     Preview(tempfile::TempDir, [i64; 2]),
+    Repaired(tempfile::TempDir, [i64; 2], u64),
     Sync(tempfile::TempDir, [i64; 2], usize, &'static str),
 }
 #[derive(Deserialize)]
@@ -199,6 +200,9 @@ pub(super) fn start(root: PathBuf, action: String, raw: &str, version: String) -
         .name("webdav".into())
         .spawn(move || {
             let message = |v| Ok(Completed::Message(v));
+            if action == "cleanDelta" {
+                return message(json!({"cleaned":client.cleanup_delta()?}));
+            }
             if action == "test" || action == "list" {
                 return message(json!({"ids":client.list()?}));
             }
@@ -301,7 +305,25 @@ fn incremental(
     }
     let incoming = work.join("incoming.zip");
     let (manifest, _) = remote.as_ref().ok_or("未找到远端清单")?;
-    let received = delta::download(client, &snapshot, &here, manifest, &incoming)?;
+    let partial = root.join(".feedlearn-delta.partial");
+    if partial.is_symlink() {
+        return Err(LOCAL.into());
+    }
+    let prior = std::fs::File::open(&partial).ok();
+    let received =
+        match delta::resume_download(client, &snapshot, &here, manifest, &incoming, prior) {
+            Ok(count) => {
+                let _ = std::fs::remove_file(&partial);
+                count
+            }
+            Err(err) => {
+                let have = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
+                if std::fs::metadata(&incoming).is_ok_and(|m| m.len() > have) {
+                    let _ = std::fs::rename(&incoming, &partial);
+                }
+                return Err(err);
+            }
+        };
     let stage = tempfile::Builder::new()
         .prefix(".delta-")
         .tempdir_in(root)

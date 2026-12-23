@@ -13,7 +13,7 @@ type Tab="cards"|"marks"|"labels"|"stats";
 const empty:Index={arrivals:[],labels:[],members:[],marks:[],today:[0,0,0],total:[0,0]};
 
 export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefined,
-    jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void){
+    jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void,dirty:()=>void=()=>{}){
   const learning=createLearning(db);
   const opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
   const scroll={cards:listPosition(),marks:listPosition(),labels:listPosition(),stats:listPosition()};
@@ -43,7 +43,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   const id=signal(0),kind=signal<"tag"|"folder">("tag"),name=signal(""),color=signal(0),remove=signal("");
   const onlyNotes=signal(false),onlyFavorite=signal(false);
   function change(command:object){
-    return read<number>(db.studyChange(JSON.stringify(command)));
+    const result=read<number>(db.studyChange(JSON.stringify(command)));dirty();return result;
   }
   function run(action:()=>void){
     error.set("");
@@ -258,7 +258,18 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     });
   }
 
-  return {prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  function insights(kind:string,page:number){
+    error.set("");
+    try{return read<[number,string,number][]>(db.insights(kind,page));}
+    catch(e){error.set(reason(e));return [];}
+  }
+  function practice(card:number,rating:number){
+    try{
+      const due=learning.submit(card,rating);
+      dirty();refresh();flash(due);error.set("");return true;
+    }catch(e){error.set(reason(e));return false;}
+  }
+  return {practice,insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }

@@ -1,3 +1,4 @@
+import { Chapters } from "./Chapters";
 import { effect,PanResponder,signal,Text,View,windowSize } from "nsh";
 import { Button,IconButton,row,hint,palette,Tip } from "../../Ui";
 import type { createReader } from "../../reader";
@@ -58,21 +59,23 @@ export function KeyOptions(p:{controls:Controls;phone?:boolean}){
 export function ReadingTools(p:{r:Reader;tight:()=>boolean}){
   const r=p.r,s=r.study,c=r.controls;
   const narrow=()=>p.tight()||windowSize().width<1020;
-  return <View style={{...row,gap:r.phone?4:6,flexWrap:"wrap",justifyContent:"center"}}>
+  return <View style={{...row,gap:narrow()?2:6,flexWrap:"wrap",justifyContent:"center"}}>
     {s.selection()?<View style={{...row,gap:3}}>
       <Button id="highlight" primary label={s.match()?tr("取消高亮"):tr("高亮")} press={()=>s.match()?s.unhighlight(s.match()!):s.annotate(true)}/>
       <View role="button" onPress={()=>s.selection.set(null)} style={{padding:3,cursor:"pointer"}} tooltip={<Tip label={tr("取消选区")}/>}>
         <Text style={hint()}>×</Text>
       </View>
     </View>:null}
-    <Button id="add-memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} primary={s.drawer()} press={()=>s.drawer()?s.hideDrawer():s.showDrawer()}/>
+    {narrow()?<IconButton id="add-memo" icon="memo" label={tr("批注")} press={()=>s.drawer()?s.hideDrawer():s.showDrawer()}/>:
+    <Button id="add-memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} primary={s.drawer()} press={()=>s.drawer()?s.hideDrawer():s.showDrawer()}/>}
     {!(p.tight()&&s.selection()) && r.chapterIndex()>=0 && r.chapterList().length>1?<View style={{...row,gap:4}}>
       <Button id="prev-chapter" label={narrow()?"‹":tr("上一章")} disabled={r.chapterIndex()===0} press={()=>r.chapter(-1)}/>
+      <Chapters r={r}/>
       <Button id="next-chapter" label={narrow()?"›":tr("下一章")} disabled={r.chapterIndex()===r.chapterList().length-1} press={()=>r.chapter(1)}/>
     </View>:null}
-    {p.tight()?<IconButton id="focus" icon="focus" label={c.focus()?tr("退出专注"):tr("专注")} press={()=>c.focus.set(!c.focus())}/>:
+    {narrow()?<IconButton id="focus" icon="focus" label={c.focus()?tr("退出专注"):tr("专注")} press={()=>c.focus.set(!c.focus())}/>:
       <Button id="focus" label={c.focus()?tr("退出专注"):tr("专注")} primary={c.focus()} press={()=>c.focus.set(!c.focus())}/>}
-    {r.phone?null:p.tight()?<IconButton id="fullscreen" icon="fullScreen" label={tr("全屏")+" · "+c.label("fullscreen")} press={c.fullscreen}/>:
+    {r.phone?null:narrow()?<IconButton id="fullscreen" icon="fullScreen" label={tr("全屏")+" · "+c.label("fullscreen")} press={c.fullscreen}/>:
       <View tooltip={<Tip label={c.label("fullscreen")}/>}><Button id="fullscreen" label={tr("全屏")} press={c.fullscreen}/></View>}
   </View>;
 }

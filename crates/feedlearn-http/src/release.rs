@@ -10,6 +10,7 @@ const LIMIT: u64 = 160 * 1024 * 1024;
 type Result<T> = std::result::Result<T, String>;
 #[derive(Deserialize)]
 struct Release {
+    body: Option<String>,
     tag_name: String,
     prerelease: bool,
     draft: bool,
@@ -23,6 +24,7 @@ struct Asset {
     browser_download_url: String,
 }
 pub struct Update {
+    pub notes: String,
     pub version: String,
     pub digest: String,
     pub size: u64,
@@ -74,6 +76,12 @@ fn select(release: Release, current: &str, android: bool) -> Result<Option<Updat
         }
         return Ok(Some(Update {
             version: next.into(),
+            notes: release
+                .body
+                .unwrap_or_default()
+                .chars()
+                .take(2400)
+                .collect(),
             digest: digest.to_ascii_lowercase(),
             size: item.size,
             url: item.browser_download_url,
@@ -81,7 +89,7 @@ fn select(release: Release, current: &str, android: bool) -> Result<Option<Updat
     }
     Err("新版本尚未提供本平台的安装包".into())
 }
-fn get(url: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+fn get(url: &str, limit: u64, progress: impl Fn(u64)) -> Result<Option<Vec<u8>>> {
     let client = ureq::Agent::config_builder()
         .https_only(true)
         .max_redirects(0)
@@ -99,13 +107,23 @@ fn get(url: &str, limit: u64) -> Result<Option<Vec<u8>>> {
         match response.status().as_u16() {
             404 if url.as_str() == API => return Ok(None),
             200 => {
-                return response
-                    .into_body()
-                    .with_config()
-                    .limit(limit)
-                    .read_to_vec()
-                    .map(Some)
-                    .map_err(|_| BAD.into());
+                use std::io::Read;
+                let mut body = response.into_body();
+                let mut stream = body.as_reader().take(limit + 1);
+                let mut data = Vec::new();
+                let mut block = [0; 32768];
+                loop {
+                    let n = stream.read(&mut block).map_err(|_| BAD)?;
+                    if n == 0 {
+                        break;
+                    }
+                    data.extend_from_slice(&block[..n]);
+                    if data.len() as u64 > limit {
+                        return Err(BAD.into());
+                    }
+                    progress(data.len() as u64);
+                }
+                return Ok(Some(data));
             }
             301 | 302 | 303 | 307 | 308 => {
                 let next = response
@@ -136,7 +154,7 @@ fn get(url: &str, limit: u64) -> Result<Option<Vec<u8>>> {
     Err(BAD.into())
 }
 pub fn latest(current: &str, android: bool) -> Result<Option<Update>> {
-    let Some(raw) = get(API, 2 * 1024 * 1024)? else {
+    let Some(raw) = get(API, 2 * 1024 * 1024, |_| {})? else {
         return Err("未找到公开发布的正式版本".into());
     };
     select(
@@ -157,7 +175,10 @@ impl Update {
         Ok(())
     }
     pub fn download(&self) -> Result<Vec<u8>> {
-        let data = get(&self.url, self.size)?.ok_or(BAD)?;
+        self.download_with(|_| {})
+    }
+    pub fn download_with(&self, progress: impl Fn(u64)) -> Result<Vec<u8>> {
+        let data = get(&self.url, self.size, progress)?.ok_or(BAD)?;
         self.verify(&data)?;
         Ok(data)
     }
@@ -169,6 +190,7 @@ mod tests {
     fn platform_channel_and_digest_are_mandatory() {
         let make = || Release {
             tag_name: "v0.20.1".into(),
+            body: Some("Notes".into()),
             draft: false,
             prerelease: false,
             assets: vec![Asset {
@@ -182,6 +204,7 @@ mod tests {
             }],
         };
         let asset = select(make(), "0.9.0", true).unwrap().unwrap();
+        assert_eq!(asset.notes, "Notes");
         asset.verify(b"abc").unwrap();
         assert!(asset.verify(b"abd").is_err());
         assert!(select(make(), "0.20.1", true).unwrap().is_none());

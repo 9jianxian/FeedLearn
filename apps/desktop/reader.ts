@@ -174,7 +174,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   const links = signal(new Set<number>());
   const folderItem = signal<number | null>(null);
   const reviewed = signal(new Map<number, { choices: Map<number, number | null>; retained: Set<number>; counts: ReviewCounts }>());
-  const lookup = createSearch(db, () => overlay() === "search", guard);
+  const lookup = createSearch(db,prefs, () => overlay() === "search", guard);
   const session = signal(new Map<number,string>());
   const draft = signal<Draft | null>(null);
   const body = signal("");
@@ -272,7 +272,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     cards.set(readIndex().cards);
     if(old!==current()?.id && overlay()==="detail")close();
     if(!overlay() && current())ensureSummary(current()!);
-  },flash);
+  },flash,()=>transfer.dav.changed());
   const documents=computed(()=>{
     const groups=new Map<string,Card[]>();
     for(const card of cards()){
@@ -417,6 +417,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   function resetCards(list: Card[]) {
     batch(() => {
       cards.set(list);
+      transfer.dav.changed();
       summaries.set({ byId: new Map() });
     });
   }
@@ -539,6 +540,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     guard(() => {
       const pos = index();
       read(db.mark(c.id, key, !c[key]));
+      transfer.dav.changed();
       if(key==="favorite"||key==="mastered")feedback();
       cards.set(cards().map((item) => (item.id === c.id ? {...item,[key]:!c[key]} : item)));
       const left = visible();
@@ -558,6 +560,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     if(!c||c.dismissed||study.opened())return;
     guard(()=>{
       const nextReview=study.learning.submit(c.id,rating);
+      transfer.dav.changed();
       if(rating===2&&visible().length===1)feedback();
       const smart=mode()==="smart";
       batch(()=>{

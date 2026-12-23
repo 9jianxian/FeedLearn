@@ -8,8 +8,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 type Result<T> = std::result::Result<T, String>;
-fn directory(root: &Path) -> Result<PathBuf> {
-    let path = root.join("auto-backups");
+fn directory(root: &Path, folder: &str) -> Result<PathBuf> {
+    let path = root.join(folder);
     if !root.is_absolute() || !root.is_dir() || root.is_symlink() || path.is_symlink() {
         return Err("无法访问本机备份目录".into());
     }
@@ -18,11 +18,69 @@ fn directory(root: &Path) -> Result<PathBuf> {
 fn name(id: u64) -> String {
     format!("feedlearn-{id}.zip")
 }
-pub fn points(root: &Path) -> Result<Vec<u64>> {
+fn prune_trash(root: &Path) -> Result<()> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis() as u64;
+    let dir = directory(root, "trash")?;
+    for prior in list(root, "trash")? {
+        if now.saturating_sub(prior) >= 30 * 86400000 {
+            fs::remove_file(dir.join(name(prior))).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+pub fn trash(root: &Path) -> Result<Vec<u64>> {
     if root.as_os_str().is_empty() {
         return Ok(vec![]);
     }
-    let dir = directory(root)?;
+    prune_trash(root)?;
+    list(root, "trash")
+}
+pub fn points(root: &Path) -> Result<Vec<u64>> {
+    let mut ids = list(root, "auto-backups")?;
+    ids.extend(list(root, "recovery-vault")?);
+    ids.sort_unstable_by(|a, b| b.cmp(a));
+    Ok(ids)
+}
+fn size(dir: &Path, depth: u8) -> u64 {
+    if depth == 0 || dir.is_symlink() {
+        return 0;
+    }
+    if dir.is_file() {
+        return dir.metadata().map(|m| m.len()).unwrap_or(0);
+    }
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|f| size(&f.path(), depth - 1))
+        .sum()
+}
+pub fn usage(root: &Path) -> [u64; 6] {
+    let mut out = [0; 6];
+    if !root.is_absolute() || root.is_symlink() {
+        return out;
+    }
+    for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+        let index = match entry.file_name().to_str().unwrap_or_default() {
+            "feedlearn.db" | "feedlearn.db-wal" | "feedlearn.db-shm" => 0,
+            "assets" | "images" | "media" => 1,
+            "auto-backups" | "recovery-vault" => 2,
+            "trash" => 3,
+            "logs" => 4,
+            _ => 5,
+        };
+        out[index] += size(&entry.path(), 8);
+    }
+    out
+}
+fn list(root: &Path, folder: &str) -> Result<Vec<u64>> {
+    if root.as_os_str().is_empty() {
+        return Ok(vec![]);
+    }
+    let dir = directory(root, folder)?;
     if !dir.exists() {
         return Ok(vec![]);
     }
@@ -44,12 +102,15 @@ pub fn points(root: &Path) -> Result<Vec<u64>> {
     Ok(ids)
 }
 pub fn run(root: &Path, op: &str, value: &str) -> Result<Completed> {
-    if op == "exportLog" {
-        if value.len() > 16 * 1024 * 1024 || !value.is_ascii() {
+    if matches!(op, "exportLog" | "exportMarks") {
+        let notes = op == "exportMarks";
+        #[cfg(any(windows, target_os = "android"))]
+        let ext = if notes { "md" } else { "log" };
+        if value.len() > 16 * 1024 * 1024 || (!notes && !value.is_ascii()) {
             return Err("无效日志".into());
         }
         #[cfg(target_os = "android")]
-        let saved = !super::android::call(json!({"op":"log"}), value.as_bytes())?.is_empty();
+        let saved = !super::android::call(json!({"op":ext}), value.as_bytes())?.is_empty();
         #[cfg(windows)]
         let saved = if let Some(folder) = super::folders::pick_folder()? {
             use std::io::Write;
@@ -57,7 +118,7 @@ pub fn run(root: &Path, op: &str, value: &str) -> Result<Completed> {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis();
-            let mut file = fs::File::create_new(folder.join(format!("FeedLearn-{time}.log")))
+            let mut file = fs::File::create_new(folder.join(format!("FeedLearn-{time}.{ext}")))
                 .map_err(|e| e.to_string())?;
             file.write_all(value.as_bytes())
                 .and_then(|_| file.sync_all())
@@ -73,22 +134,55 @@ pub fn run(root: &Path, op: &str, value: &str) -> Result<Completed> {
     if op == "checkUpdate" || op == "installUpdate" {
         return super::updates::run(op, value).map(Completed::Message);
     }
-    let dir = directory(root)?;
+    if op == "repair" {
+        for id in points(root)? {
+            if let Ok(Completed::Preview(stage, counts)) = run(root, "recover", &id.to_string())
+                && let Ok(mut copy) = feedlearn_core::Library::open_selected(stage.path())
+                && copy.rebuild_search().is_ok()
+            {
+                drop(copy);
+                return Ok(Completed::Repaired(stage, counts, id));
+            }
+        }
+        return Err("未找到可校验的恢复点，原库保持不变".into());
+    }
+    let folder = if op == "backupVault"
+        || (op == "recover"
+            && list(root, "recovery-vault")?
+                .iter()
+                .any(|v| v.to_string() == value))
+    {
+        "recovery-vault"
+    } else if matches!(op, "trash" | "recoverTrash") {
+        "trash"
+    } else {
+        "auto-backups"
+    };
+    let dir = directory(root, folder)?;
     let stage = tempfile::Builder::new()
         .prefix(".recovery-")
         .tempdir_in(root)
         .map_err(|e| e.to_string())?;
     match op {
-        "recover" => {
+        "recover" | "recoverTrash" => {
             let id = value.parse::<u64>().map_err(|_| "无效的备份编号")?;
-            if !points(root)?.contains(&id) {
+            if !list(root, folder)?.contains(&id) {
                 return Err("备份不存在".into());
             }
             let counts =
                 archive::unpack(&dir.join(name(id)), stage.path()).map_err(|e| e.to_string())?;
             Ok(Completed::Preview(stage, counts))
         }
-        "backup" => {
+        "backup" | "backupVault" | "trash" => {
+            let retain = if value.is_empty() {
+                3
+            } else {
+                value
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| matches!(n, 3 | 7 | 14 | 30))
+                    .ok_or("无效的保留数量")?
+            };
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let temp = tempfile::tempdir_in(&dir).map_err(|e| e.to_string())?;
             let zip = temp.path().join("point.zip");
@@ -103,9 +197,13 @@ pub fn run(root: &Path, op: &str, value: &str) -> Result<Completed> {
                 return Err("备份正在写入".into());
             }
             fs::rename(zip, dest).map_err(|e| e.to_string())?;
-            for prior in points(root)?.into_iter().skip(3) {
-                if prior != id {
-                    let _ = fs::remove_file(dir.join(name(prior)));
+            if op == "trash" {
+                prune_trash(root)?;
+            } else {
+                for prior in list(root, folder)?.into_iter().skip(retain) {
+                    if prior != id {
+                        let _ = fs::remove_file(dir.join(name(prior)));
+                    }
                 }
             }
             Ok(Completed::Message(json!({"point":id})))
@@ -127,8 +225,21 @@ mod tests {
         for _ in 0..4 {
             run(&root, "backup", "").unwrap();
         }
+        run(&root, "trash", "").unwrap();
+        let recycle = trash(&root).unwrap();
+        assert_eq!(recycle.len(), 1);
+        fs::write(root.join("trash/feedlearn-1.zip"), b"expired").unwrap();
+        fs::write(root.join("trash/other.zip"), b"untouched").unwrap();
+        assert_eq!(trash(&root).unwrap(), recycle);
+        assert!(root.join("trash/other.zip").exists());
+        assert!(usage(&root)[3] > 0);
+        assert!(run(&root, "recoverTrash", &recycle[0].to_string()).is_ok());
+        assert!(run(&root, "backup", "0").is_err());
         let ids = points(&root).unwrap();
         assert_eq!(ids.len(), 3);
+        run(&root, "backupVault", "7").unwrap();
+        let ids = points(&root).unwrap();
+        assert_eq!(ids.len(), 4);
         drop(db);
         fs::write(&file, b"damaged").unwrap();
         assert!(run(&root, "backup", "").is_err());
@@ -139,6 +250,12 @@ mod tests {
             panic!()
         };
         assert_eq!(counts, [1, 1]);
+        fs::write(root.join("recovery-vault").join(name(ids[0])), b"damaged").unwrap();
+        let Completed::Repaired(_, counts, id) = run(&root, "repair", "1").unwrap() else {
+            panic!()
+        };
+        assert_eq!(counts, [1, 1]);
+        assert_eq!(id, ids[1]);
         assert_eq!(fs::read(file).unwrap(), b"damaged");
     }
 }

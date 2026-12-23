@@ -4,7 +4,8 @@ import { List,Scroll,Text,View,signal } from "nsh";
 import { Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Button,SelectBox,hint,row,palette } from "../../Ui";
-import { tr } from "../i18n";
+import {PromptTools,Practice,Related,markdown} from "./Practice";
+import { local as t,tr } from "../i18n";
 import type { Study } from "./study";
 import type { createReader } from "../../reader";
 
@@ -101,6 +102,7 @@ export function Editor(p:{s:Study}){
     {mark.quote?<Scroll style={{maxHeight:125}}><Text style={{color:palette().ink,lineHeight:22,userSelect:"text"}}>{mark.quote}</Text></Scroll>:null}
     <Input testID="memo-input" autoFocus multiline placeholder={tr("写下批注")} value={draft()}
       onChange={e=>s.writeDraft(mark,e.value)} style={{...field(),paddingVertical:12}}/>
+    <PromptTools s={s} mark={mark}/>
     {s.hasDraft(mark)?<Text style={hint()}>{tr("草稿已暂存至本次会话")}</Text>:null}
     <View style={{...row,flexWrap:"wrap"}}>
       <Button id="memo-save" primary label={tr("保存")} disabled={!draft().trim()&&(!mark.quote||!mark.anchor) || draft().length>4096} press={()=>s.saveMark(draft())}/>
@@ -120,13 +122,19 @@ export function Drafts(p:{s:Study;card?:number}){
       </View>)}
   </View>;
 }
-function Marks(p:{s:Study}){
-  const s=p.s;
+function Marks(p:{s:Study;r:ReturnType<typeof createReader>}){
+  const s=p.s,mode=signal(0);
   return <View style={{flex:1,gap:10}}>
     <View style={row}>
       <Input testID="memo-find" placeholder={tr("搜索摘录、批注或来源")} value={s.query()} onChange={e=>{s.scroll.marks.reset();s.query.set(e.value);}} style={field()}/>
       <Button id="memo-only" label={tr("仅看批注")} primary={s.onlyNotes()} press={()=>{s.scroll.marks.reset();s.onlyNotes.set(!s.onlyNotes());}}/>
     </View>
+    <View style={{...row,gap:6,flexWrap:"wrap"}}>
+      <Button id="marks-practice" label={t("回想练习","Recall")} selected={mode()===1} press={()=>mode.set(mode()===1?0:1)}/>
+      <Button id="marks-links" label={t("双向链接","Links")} selected={mode()===2} press={()=>mode.set(mode()===2?0:2)}/>
+      <Button id="marks-export" label={t("导出 MD","Export MD")} disabled={!s.results().length||p.r.transfer.busy()} press={()=>p.r.transfer.dav.exportMarks(markdown(s.results(),s.byId()))}/>
+    </View>
+    {mode()===1?<Practice s={s} close={()=>mode.set(0)}/>:mode()===2?<Related s={s}/>:<View style={{flex:1,gap:8}}>
     {s.newDrafts().length?<Scroll style={{maxHeight:98}}><Drafts s={s}/></Scroll>:null}
     {!s.results().length?<Text style={hint()}>{tr("在全文中选中文字即可高亮或批注。")}</Text>:null}
     <List contentOffset={s.scroll.marks.start()} onScroll={s.scroll.marks.scroll} each={s.results()} estimatedItemSize={102} style={{flex:1}}>
@@ -141,6 +149,7 @@ function Marks(p:{s:Study}){
           press={()=>s.erase("m"+m().id,{op:"remove",id:m().id,card:m().card})}/>
       </View>}
     </List>
+    </View>}
   </View>;
 }
 
@@ -148,6 +157,6 @@ export function StudyPanel(p:{r:ReturnType<typeof createReader>}){
   const s=p.r.study;
   return <View style={{flex:1,gap:12}}>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
-      {s.tab()==="labels"?<Labels s={s} phone={p.r.phone}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s} phone={p.r.phone}/>:<Dashboard r={p.r}/>}
+      {s.tab()==="labels"?<Labels s={s} phone={p.r.phone}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s} r={p.r}/>):s.tab()==="cards"?<Cards s={s} phone={p.r.phone}/>:<Dashboard r={p.r}/>}
     </View>;
 }

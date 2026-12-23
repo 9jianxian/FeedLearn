@@ -14,6 +14,7 @@ export function DavPanel(p: { transfer: Transfer }) {
   return <View style={{flex:1}}>{d.preview()?<View style={{gap:16}}>
     <Text style={{fontSize:16,color:palette().ink}}>{d.summary()||tr("完整备份已通过校验")}</Text>
     <Text style={hint()}>{tr("{0} 份笔记 · {1} 张卡片",d.preview()?.[0]??0,d.preview()?.[1]??0)}</Text>
+    {d.diff().length?<Text style={hint()}>{t("仅本地 ","Local only ")+d.diff()[0]+t(" · 仅远端 "," · Remote only ")+d.diff()[1]+t(" · 同名笔记版本或统计不同 "," · Names with different revisions or counts ")+d.diff()[2]}</Text>:null}
     <Text style={hint()}>{tr("恢复到新目录，原库保留。切换后自动刷新关闭，请重新配置 WebDAV。仅打开可信备份。")}</Text>
     <View style={{...row,flexWrap:"wrap"}}>
       <Button id="dav-discard" label={tr("取消")} press={d.discard}/>
@@ -27,11 +28,11 @@ export function DavPanel(p: { transfer: Transfer }) {
         {d.confirm() ? (
           <View style={{ gap: 14 }}>
             <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>
-              {d.confirm()==="delta"?t("开始增量同步？","Start incremental sync?"):d.confirm() === "upload" ? tr("上传当前知识库？") : d.confirm() === "save" ? tr("在本机保存此连接？") : tr("删除本机保存的连接？")}
+              {d.confirm()==="cleanDelta"?t("清理远端未引用的数据块？","Clean up unused remote blocks?"):d.confirm()==="delta"?t("开始增量同步？","Start incremental sync?"):d.confirm() === "upload" ? tr("上传当前知识库？") : d.confirm() === "save" ? tr("在本机保存此连接？") : tr("删除本机保存的连接？")}
             </Text>
             {d.confirm() !== "forget" ? <Text style={{ ...hint(), userSelect: "text" }}>{d.user().trim() + "  ·  " + d.address().trim()}</Text> : null}
             <Text style={{ ...hint(), fontSize: 14, lineHeight: 22 }}>
-              {d.confirm()==="delta"?t("首次上传整个知识库，之后只传变化的数据块。服务端可读取笔记和附件，并保留旧块。远端更新会先预览。","First sync sends the whole library. Later syncs transfer changed blocks. The server can read and retain them. Preview remote changes first."):d.confirm() === "upload" ? tr("将上传完整 ZIP，包含笔记、记录、订阅地址、附件和图片缓存。服务端可读取内容，每次新增一个版本。")
+              {d.confirm()==="cleanDelta"?t("仅用于 FeedLearn 专用目录。请暂停其他设备同步。将独占锁定目录，核对当前清单，永久删除最多 100 个未使用的旧块。保留完整备份。若中断，请等待锁过期后重新清理。","Dedicated folder only. Pause other devices. Locks the folder and permanently deletes up to 100 unused blocks after verifying the snapshot. Full backups are kept. Retry after lock expiry if interrupted."):d.confirm()==="delta"?t("首次上传整个知识库，之后只传变化的数据块。服务端可读取笔记和附件，并保留旧块。远端更新会先预览。","First sync sends the whole library. Later syncs transfer changed blocks. The server can read and retain them. Preview remote changes first."):d.confirm() === "upload" ? tr("将上传完整 ZIP，包含笔记、记录、订阅地址、附件和图片缓存。服务端可读取内容，每次新增一个版本。")
                 : d.confirm() === "save" ? d.phone ? tr("使用 Android 密钥库加密保存，不随备份上传。") : tr("连接信息通过当前 Windows 用户加密后写入本机数据库，替换之前的连接，不随备份上传。")
                   : d.confirm()==="forget"?tr("只删除此设备上 FeedLearn 保存的 WebDAV 连接。不会删除服务器中的备份。"):""}
             </Text>
@@ -65,6 +66,19 @@ export function DavPanel(p: { transfer: Transfer }) {
               <Button id="dav-save" label={tr("保存连接")} disabled={d.saved()} press={() => d.request("save")} />
               <Button id="dav-forget" label={tr("忘记连接")} press={() => d.request("forget")} />
             </View>
+            <View style={{gap:8,borderTopWidth:1,borderColor:palette().line,paddingVertical:12}}>
+              <Text style={hint()}>{t("自动同步会在启动、返回前台和修改后，将本库内容传到已保存的 HTTPS 目录。远端变化需预览确认。","Automatically send this library to the saved HTTPS endpoint on launch, resume and edits. Remote changes require review.")}</Text>
+              <View style={{...row,flexWrap:"wrap"}}>
+                <Button id="auto-delta" label={d.plan().sync?t("关闭自动同步","Disable auto sync"):t("开启自动同步","Enable auto sync")} selected={d.plan().sync}
+                  disabled={!d.plan().sync&&(!d.saved()||!/^https:\/\//i.test(d.address()))} press={()=>d.configure({sync:!d.plan().sync})}/>
+                {d.retry()==="delta"?<Button id="delta-retry" label={t("重试","Retry")} press={()=>{if(!d.saved()&&!d.address())d.account("load");d.request("delta");}}/>:null}
+              </View>
+              <Text style={hint()}>{(d.review()?t("待确认","Review"):d.pending()?t("待同步","Pending"):t("上次同步","Last sync"))+"  ·  "+(d.plan().last?new Date(d.plan().last).toLocaleString():t("暂无记录","Never"))}</Text>
+            </View>
+            <View style={{...row,flexWrap:"wrap"}}>
+              <Button id="dav-clean" disabled={blocked()||d.http()} label={t("清理远端旧块","Clean unused blocks")} press={()=>d.request("cleanDelta")}/>
+              <Text style={hint()}>{t("需要 HTTPS、独占锁与强 ETag","Requires HTTPS, exclusive locks and strong ETags")}</Text>
+            </View>
             {d.ids().length ? <View style={{ height: 1, backgroundColor: palette().line }} /> : null}
             {d.ids().map(id => (
               <View style={row}>
@@ -82,8 +96,8 @@ export function DavPanel(p: { transfer: Transfer }) {
         <View style={row}>
           <Button id="dav-cancel" label={tr("取消")} press={() => d.confirm.set("")} />
           <View style={{ flex: 1 }} />
-          <Button id="dav-confirm" label={d.confirm()==="delta"?t("确认同步","Sync now"):d.confirm() === "upload" ? tr("确认上传") : d.confirm() === "save" ? tr("确认保存") : tr("确认删除")}
-            primary danger={d.confirm() === "forget"} press={d.proceed} />
+          <Button id="dav-confirm" label={d.confirm()==="cleanDelta"?t("确认清理","Delete unused blocks"):d.confirm()==="delta"?t("确认同步","Sync now"):d.confirm() === "upload" ? tr("确认上传") : d.confirm() === "save" ? tr("确认保存") : tr("确认删除")}
+            primary danger={d.confirm() === "forget"||d.confirm()==="cleanDelta"} press={d.proceed} />
         </View>
       ) : (
         <View style={{ ...row, flexWrap: "wrap" }}>

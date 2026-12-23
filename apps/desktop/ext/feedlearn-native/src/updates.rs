@@ -1,3 +1,11 @@
+use std::sync::atomic::{AtomicI32, Ordering};
+static PERCENT: AtomicI32 = AtomicI32::new(0);
+pub fn reset() {
+    PERCENT.store(0, Ordering::Relaxed);
+}
+pub fn percent() -> i32 {
+    PERCENT.load(Ordering::Relaxed)
+}
 use serde_json::{Value, json};
 pub fn run(op: &str, raw: &str) -> Result<Value, String> {
     let [current, expected, digest]: [String; 3] =
@@ -7,13 +15,15 @@ pub fn run(op: &str, raw: &str) -> Result<Value, String> {
     };
     if op == "checkUpdate" {
         return Ok(
-            json!({"update":{"version":next.version,"size":next.size,"digest":next.digest}}),
+            json!({"update":{"notes":next.notes,"version":next.version,"size":next.size,"digest":next.digest}}),
         );
     }
     if expected != next.version || digest != next.digest {
         return Err("发布版本已变化，请重新检查".into());
     }
-    let bytes = next.download()?;
+    let bytes = next.download_with(|done| {
+        PERCENT.store((done * 100 / next.size).min(100) as i32, Ordering::Relaxed)
+    })?;
     launch(&bytes)?;
     Ok(json!({"installer":true}))
 }

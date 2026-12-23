@@ -531,7 +531,7 @@ mount(() => {
       defaultSize={{ width: 1120, height: 800 }}
       minSize={{ width: 890, height: 660 }}
       closeOnPress={!windows}
-      onFocusChange={e=>reader.study.windowFocus(e.focused)}
+      onFocusChange={e=>{reader.study.windowFocus(e.focused);reader.transfer.dav.focus(e.focused);}}
       onClosePress={({ reason }) => {
         if (!windows) return;
         if (reason === "system") quit();

@@ -7,11 +7,11 @@ import { read, reason } from "../native";
 type Counts = [number,number];
 import type { EventLog } from "./log";
 import type { PreferencesStore } from "../settings/preferences";
-type Release={version:string;digest:string;size:number};
-type Maintenance="backup"|"recover"|"checkUpdate"|"installUpdate"|"exportLog";
-type DavResult = {point?:number;update?:Release|false;installer?:boolean;log?:boolean;delta?:number;received?:number;deltaState?:string; cancelled?:boolean; exported?:boolean; ids?: string[]; uploaded?: string; preview?: Counts; state?: "upload"|"download"|"first"|"same"|"conflict" };
+type Release={notes:string;version:string;digest:string;size:number};
+type Maintenance="repair"|"exportMarks"|"recoverTrash"|"backupVault"|"backup"|"recover"|"checkUpdate"|"installUpdate"|"exportLog";
+type DavResult = {repaired?:number;cleaned?:number;diff?:number[];point?:number;update?:Release|false;installer?:boolean;log?:boolean;delta?:number;received?:number;deltaState?:string; cancelled?:boolean; exported?:boolean; ids?: string[]; uploaded?: string; preview?: Counts; state?: "upload"|"download"|"first"|"same"|"conflict" };
 type DavAccount = "save" | "load" | "forget";
-type DavTask = "delta" | "test" | "sync" | "list" | "download" | "upload";
+type DavTask = "cleanDelta" | "delta" | "test" | "sync" | "list" | "download" | "upload";
 
 export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,report: (text: string) => void, restored?:(path:string,open:boolean)=>Promise<void>) {
   const visible = signal(false), busy = signal(false), saved = signal(false);
@@ -20,7 +20,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   const preview = signal<Counts|null>(null);
   const http = () => /^http:/i.test(address().trim());
   let version = "";
-  const confirm = signal<"delta" | "upload" | "save" | "forget" | "">("");
+  const confirm = signal<"cleanDelta"|"delta" | "upload" | "save" | "forget" | "">("");
   const ids = signal<string[]>([]);
   let generation = 0;
   const activity=signal(""),summary=signal(""),update=signal<Release|null>(null);
@@ -33,26 +33,76 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     catch(e){log.error("recover",e);error.set(reason(e));return [];}
   }
   const points=signal<number[]>(readPoints());
+  if(persistent){try{read(db.trashPoints());}catch(e){log.error("recoverTrash",e);}}
   void prefs.getItem(autoKey).then(v=>{if(!touched)enabled.set(v!=="off");autoReady=true;}).catch(e=>{log.error("backup",e);enabled.set(false);});
   async function auto(on:boolean){
     touched=true;
     try{await prefs.setItem(autoKey,on?"on":"off");enabled.set(on);autoReady=true;}
     catch(e){error.set(reason(e));log.error("backup",e);}
   }
+  const policyKey="feedlearn.maintenance.v2:"+db.storagePath();
+  const plan=signal({hours:24,keep:3,vault:false,sync:false,last:0});
+  const pending=signal(false),review=signal(false),percent=signal(0),retry=signal<Maintenance|"delta"|"">("");
+  const trash=signal<number[]>([]),bytes=signal<number[]>([]),diff=signal<number[]>([]);
+  let foreground=true,ready=false,next=Date.now()+20000,revision=0,attempts=0;
+  let writes=Promise.resolve();
+  function configure(patch:Partial<ReturnType<typeof plan>>){
+    const value={...plan(),...patch};
+    ready=true;
+    plan.set(value);
+    writes=writes.then(()=>prefs.setItem(policyKey,JSON.stringify(value))).catch(e=>{
+      error.set(reason(e));log.error("operation",e);
+      if(value.sync)plan.set({...plan(),sync:false});
+    });
+    if(patch.sync!==undefined){pending.set(patch.sync);attempts=0;next=Date.now()+15000;}
+  }
+  void prefs.getItem(policyKey).then(raw=>{
+    if(raw&&!ready){
+      const v=JSON.parse(raw);
+      plan.set({hours:[6,12,24,72,168].includes(v.hours)?v.hours:24,keep:[3,7,14,30].includes(v.keep)?v.keep:3,
+        vault:v.vault===true,sync:v.sync===true,last:Number.isSafeInteger(v.last)?v.last:0});
+      pending.set(plan().sync);
+    }
+    ready=true;
+  }).catch(e=>{log.error("operation",e);ready=true;});
+  function inspectFiles(){
+    try{trash.set(read<number[]>(db.trashPoints()));bytes.set(JSON.parse(db.diskUsage()));}
+    catch(e){error.set(reason(e));}
+  }
+  function changed(){
+    revision++;
+    if(plan().sync&&!pending()){pending.set(true);next=Date.now()+45000;}
+  }
+  function focus(active:boolean){
+    if(active&&!foreground&&plan().sync){pending.set(true);next=Math.max(Date.now()+10000,plan().last+60000);}
+    foreground=active;
+  }
   function schedule(blocked:()=>boolean){
     let timer:number;
+    let backupRetry=0;
     function check(){
-      const due=persistent&&autoReady&&enabled()&&Date.now()-(points()[0]??0)>=86400000;
-      const deferred=due&&(busy()||!!preview()||blocked());
-      if(due&&!deferred)maintain("backup");
-      timer=setTimeout(check,deferred?60000:3600000);
+      const now=Date.now();
+      if(persistent&&ready&&foreground&&!busy()&&!preview()&&!blocked()&&!visible()&&!confirm()){
+        if(autoReady&&enabled()&&now>=backupRetry&&now-(points()[0]??0)>=plan().hours*3600000){
+          backupRetry=now+3600000;maintain("backup");
+        }else if(plan().sync&&pending()&&!review()&&now>=next){
+          next=now+300000;
+          try{
+            const a=read<{address:string;user:string}>(db.davAccount("load",""));
+            if(!a||!/^https:\/\//i.test(a.address))throw new Error(t("请重新保存 HTTPS 连接","Save an HTTPS connection again"));
+            start("delta","",JSON.stringify({...a,password:"",saved:true,http:false}));
+          }catch(e){configure({sync:false});log.error("delta",e);error.set(reason(e));report(reason(e));}
+        }
+      }
+      timer=setTimeout(check,15000);
     }
     timer=setTimeout(check,30000);
     return ()=>clearTimeout(timer);
   }
   function maintain(op:Maintenance,id=0){
     if(busy()||preview())return;
-    const value=op==="recover"?String(id):op==="exportLog"?log.dump():JSON.stringify([current,update()?.version??"",update()?.digest??""]);
+    if(op==="backup"&&plan().vault)op="backupVault";
+    const value=op==="backup"||op==="backupVault"?String(plan().keep):op==="recover"||op==="recoverTrash"?String(id):op==="exportLog"?log.dump():JSON.stringify([current,update()?.version??"",update()?.digest??""]);
     start(op,value);
   }
 
@@ -77,6 +127,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     if (busy()) return;
     error.set(""); status.set(""); confirm.set("");
     try {
+      if(action!=="load")configure({sync:false,last:0});
       const result = read<{ address: string; user: string } | null>(
         db.davAccount(action, action === "save" ? connection() : ""),
       );
@@ -89,7 +140,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   }
   function discard(){
     db.discardDownload();
-    preview.set(null);summary.set("");
+    preview.set(null);summary.set("");diff.set([]);
   }
   async function accept(change:boolean){
     if(busy())return;
@@ -115,7 +166,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
       return;
     }
     version=id;
-    if(action==="save"||action==="forget"||action==="upload"||action==="delta") confirm.set(action);
+    if(action==="save"||action==="forget"||action==="upload"||action==="delta"||action==="cleanDelta") confirm.set(action);
     else start(action);
   }
   function proceed(){
@@ -123,12 +174,14 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     if(action==="save"||action==="forget")account(action);
     else if(action)start(action);
   }
-  function start(action: DavTask|"export"|"restore"|Maintenance,value="") {
+  function start(action: DavTask|"export"|"restore"|Maintenance,value="",automatic="") {
     if (busy()) return;
-    const token = generation,started=Date.now();
+    const token = generation,started=Date.now(),initial=revision;
+    retry.set("");percent.set(0);diff.set([]);
+    if(action==="delta")review.set(false);
     log.add(action,"start");
     summary.set("");
-    const task=action==="backup"?t("本机备份","Local backup"):action==="recover"||action==="restore"?t("恢复备份","Restore backup"):
+    const task=action==="repair"?t("恢复并重建索引","Recover and rebuild index"):action==="cleanDelta"?t("清理远端旧块","Clean up remote blocks"):action==="exportMarks"?t("导出批注","Export notes"):action==="backup"||action==="backupVault"?t("本机备份","Local backup"):action==="recover"||action==="recoverTrash"||action==="restore"?t("恢复备份","Restore backup"):
       action==="exportLog"?t("导出日志","Export log"):action==="export"?t("导出备份","Export backup"):
       action==="checkUpdate"||action==="installUpdate"?t("应用更新","App update"):action==="delta"?t("增量同步","Incremental sync"):"WebDAV";
     activity.set(task);
@@ -138,19 +191,31 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     status.set(value||action==="delta"?task+" · "+tr("处理中…"):action==="export"||action==="restore"?tr("处理中…"):action==="sync"?tr("正在比较本地与远端…"):action==="test"?tr("正在测试连接…"):action === "list" ? tr("正在读取版本列表…") : action === "upload" ? tr("正在上传并回读校验…") : tr("正在下载并校验…"));
     function failed(e: unknown) {
       log.error(action,e,started);
+      if(action==="delta"){
+        retry.set("delta");pending.set(true);attempts++;
+        next=Date.now()+Math.min(3600000,60000*2**Math.min(6,attempts-1));
+      }else if(action==="installUpdate"||action==="checkUpdate"||action==="backup"||action==="backupVault")retry.set(action);
       outcome.set("failed");
       busy.set(false); status.set("");
+      if(action==="exportMarks")report(reason(e));
       if (token === generation) error.set(reason(e));
       else report(reason(e));
     }
     function poll() {
       try {
         const result = read<DavResult | null>(db.pollDav());
-        if (!result) { setTimeout(poll, 200); return; }
+        if (!result) { if(action==="installUpdate")percent.set(db.downloadPercent());setTimeout(poll, 200); return; }
         outcome.set(result.cancelled?"cancel":result.deltaState==="conflict"?"conflict":"ok");
         busy.set(false); status.set("");
         log.add(action,result.cancelled?"cancel":result.deltaState==="conflict"?"conflict":result.deltaState==="merged"?"merged":"ok",result.delta??result.received??0,started);
         if(result.point)points.set(readPoints());
+        if(result.delta!==undefined){configure({last:Date.now()});attempts=0;pending.set(revision!==initial);next=Date.now()+60000;}
+        if(result.deltaState){
+          review.set(true);pending.set(true);
+          if(automatic)report(t("远端有更新，请在数据管理中预览","Review remote changes in Data management"));
+        }
+        if(result.diff)diff.set(result.diff);
+        if(action==="exportMarks")report(result.cancelled?t("已取消导出","Export cancelled"):t("已导出 Markdown 批注","Markdown exported"));
         if(result.update!==undefined)update.set(result.update||null);
         if (token !== generation) {
           if (result.preview) db.discardDownload();
@@ -159,8 +224,10 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
           return;
         }
         if(result.cancelled)return;
+        if(result.repaired)summary.set(t("已校验恢复点并重建索引 · ","Verified and reindexed · ")+new Date(result.repaired).toLocaleString());
+        if(result.cleaned!==undefined){status.set(t("已清理远端旧块 ","Unused blocks removed ")+result.cleaned);return;}
         if(result.point){status.set(t("本机备份已校验","Local backup verified"));return;}
-        if(result.log){status.set(t("日志已导出","Log exported"));return;}
+        if(result.log){status.set(action==="exportMarks"?t("已导出 Markdown 批注","Markdown exported"):t("日志已导出","Log exported"));return;}
         if(result.update!==undefined){status.set(result.update?t("可更新至 ","Available ")+result.update.version:t("已是最新版本","Up to date"));return;}
         if(result.installer){status.set(t("请在系统安装器中确认","Confirm in the system installer"));return;}
         if(result.delta!==undefined){status.set(result.delta?t("已上传变化块 ","Changed blocks uploaded ")+result.delta:tr("本地与远端已同步"));return;}
@@ -189,9 +256,13 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     try {
       if(value)read(db.startMaintenance(action,value));
       else if(action==="export"||action==="restore")read(db.phoneArchive(action==="restore"));
-      else read(db.startDav(action, connection(), version));
+      else read(db.startDav(action, automatic||connection(), version));
       setTimeout(poll, 120);
     } catch (e) { failed(e); }
   }
-  return { log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
+  function exportMarks(markdown:string){
+    if(busy()||preview()){report(t("请先完成数据任务","Finish pending tasks first"));return;}
+    start("exportMarks",markdown);
+  }
+  return { plan,configure,pending,review,percent,retry,trash,bytes,diff,inspectFiles,focus,changed,exportMarks,log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
 }
