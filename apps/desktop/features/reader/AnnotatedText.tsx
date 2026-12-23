@@ -1,4 +1,4 @@
-import { Clipboard,computed,effect,signal,Text,View } from "nsh";
+import { Clipboard,computed,effect,platform,signal,Text,View,windowSize } from "nsh";
 import { TextView,type TextViewBlock,type TextViewInline,type TextViewCodeBlock,type TextViewDocument,type TextViewRef,type TextViewStyles } from "nsh/base";
 import { row,palette,Button,hint } from "../../Ui";
 import { tr } from "../i18n";
@@ -9,6 +9,10 @@ export function quoteRange(text:string,m:Mark){
   const start=text.startsWith(m.quote,m.start)?m.start:text.indexOf(m.quote);
   if(start<0 || (start!==m.start && text.indexOf(m.quote,start+1)>=0))return null;
   return {start,end:start+m.quote.length};
+}
+
+export function wideCode(code:string){
+  return platform.os==="android"&&code.split("\n").some(line=>line.length*9>windowSize().width-80);
 }
 
 function Code(p:{block:TextViewCodeBlock;styles:TextViewStyles}){
@@ -26,8 +30,12 @@ function Code(p:{block:TextViewCodeBlock;styles:TextViewStyles}){
       {lines().length>14?<Button id="code-toggle" label={expanded()?tr("收起代码"):tr("展开代码")} press={()=>expanded.set(!expanded())}/>:null}
       <Button id="code-copy" label={copy()||tr("复制代码")} press={()=>void copyAll()}/>
     </View>
-    <TextView selectable document={{blocks:[{type:"codeBlock",code:shown(),language:p.block.language}]}}
-      styles={p.styles} codeBlockLanguageLabel={false}/>
+    <View onTouchStart={e=>{
+      if(wideCode(shown()))e.stopPropagation();
+    }}>
+      <TextView selectable document={{blocks:[{type:"codeBlock",code:shown(),language:p.block.language}]}}
+        styles={p.styles} codeBlockLanguageLabel={false}/>
+    </View>
   </View>;
 }
 // TextView reports a URL, not a character offset, on a native context-menu click.

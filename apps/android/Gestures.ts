@@ -1,0 +1,101 @@
+import {batch,PanResponder,reduceMotion,signal,Storage} from "nsh";
+import type {Phone} from "./reader";
+
+const clamp=(n:number,limit:number)=>Math.max(0,Math.min(limit,n));
+const key="feedlearn.android.dock.v1";
+
+export function createDock(){
+  const anchor=signal({right:true,fraction:1});
+  let touched=false;
+  void Storage.getItem(key).then(raw=>{
+    if(!raw||touched)return;
+    const saved=JSON.parse(raw);
+    if(typeof saved?.right==="boolean"&&Number.isFinite(saved.fraction))
+      anchor.set({right:saved.right,fraction:clamp(saved.fraction,1)});
+  }).catch(()=>{}); // A missing display preference must never block reading.
+  function snap(right:boolean,fraction:number){
+    touched=true;
+    anchor.set({right,fraction});
+    void Storage.setItem(key,JSON.stringify(anchor())).catch(()=>{});
+  }
+  return {anchor,snap};
+}
+
+// Coordinates are relative to the reading area, excluding the app bars and system insets.
+export function draggable(dock:ReturnType<typeof createDock>){
+  const size=signal({width:112,height:50});
+  const area=signal({width:0,height:0});
+  const rail=()=>dock.anchor().fraction<0.94&&area().height>=240;
+  // Leave Android's back gesture outside the center of both drag targets.
+  const margin=()=>rail()?16:8;
+  const available=()=>({x:Math.max(0,area().width-size().width-margin()*2),y:Math.max(0,area().height-size().height-16)});
+  const drag=signal<{x:number;y:number}|null>(null);
+  const position=()=>drag()??{x:dock.anchor().right?available().x:0,y:dock.anchor().fraction*available().y};
+  let start={x:0,y:0},moved=false,cancelled=false;
+  const point=(x:number,y:number)=>({x:clamp(start.x+x,available().x),y:clamp(start.y+y,available().y)});
+  const handlers=PanResponder.create({
+    onStartShouldSetPanResponderCapture:(e,g)=>{
+      moved=false;cancelled=g.numberActiveTouches>1;
+      start={x:position().x-e.pageX,y:position().y-e.pageY};
+      return false;
+    },
+    onMoveShouldSetPanResponderCapture:(_,g)=>!cancelled&&g.numberActiveTouches===1&&Math.hypot(g.dx,g.dy)>7,
+    onPanResponderGrant:()=>{moved=true;},
+    onPanResponderMove:(e,g)=>{
+      if(g.numberActiveTouches>1)cancelled=true;
+      if(!cancelled)drag.set(point(e.pageX,e.pageY));
+    },
+    onPanResponderTerminationRequest:()=>false,
+    onPanResponderTerminate:()=>{drag.set(null);cancelled=true;},
+    onPanResponderRelease:e=>{
+      const end=point(e.pageX,e.pageY),space=available();
+      batch(()=>{
+        if(!cancelled)dock.snap(end.x>=space.x/2,space.y?end.y/space.y:1);
+        drag.set(null);
+      });
+    },
+  }).panHandlers;
+  return {handlers,area,size,position,rail,margin,canPress:()=>!moved&&!cancelled};
+}
+
+export function readingGesture(p:Phone,full=false){
+  const r=p.r,offset=signal(0);
+  const allowed=()=>p.tab()!=="review"&&r.mode()!=="smart"&&!p.sheet()&&!p.tasks.opened()&&!r.study.tagging()&&!r.study.drawer()
+    &&!r.pictures.viewer.photo()&&!r.study.opened()&&(full?r.overlay()==="detail"&&!r.study.selection()&&!r.original.url():!r.overlay());
+  function turn(step:number){
+    if(!full)return r.move(step);
+    const next=r.index()+step;
+    if(r.visible().length<2||r.sequential()&&!r.shuffled()&&(next<0||next>=r.visible().length))return;
+    const focused=r.controls.focus();
+    batch(()=>{
+      r.close();
+      r.move(step);
+      if(!r.overlay()){r.openDetail();r.controls.focus.set(focused);}
+    });
+  }
+  let cancelled=false,started=false,x=0,y=0;
+  const handlers=PanResponder.create({
+    onMoveShouldSetPanResponderCapture:(_,g)=>{
+      if(g.numberActiveTouches!==1||Math.abs(g.dy)>12&&Math.abs(g.dy)>Math.abs(g.dx))cancelled=true;
+      return started&&!cancelled&&allowed()&&Math.abs(g.dx)>10&&Math.abs(g.dx)>1.35*Math.abs(g.dy);
+    },
+    onPanResponderMove:(_,g)=>{
+      if(g.numberActiveTouches>1)cancelled=true;
+      if(!reduceMotion())offset.set(cancelled?0:clamp(g.dx/5+20,40)-20);
+    },
+    onPanResponderTerminate:()=>{cancelled=true;offset.set(0);},
+    onPanResponderRelease:e=>{
+      offset.set(0);
+      // The responder is granted after a few pixels. Count those pixels on quick swipes too.
+      const dx=e.pageX-x,dy=e.pageY-y;
+      if(started&&!cancelled&&allowed()&&Math.abs(dx)>=44&&Math.abs(dx)>1.35*Math.abs(dy))turn(dx<0?1:-1);
+    },
+  }).panHandlers;
+  return {offset,handlers:{...handlers,
+    // A child can keep its own horizontal scroll by stopping the initial touch.
+    onTouchStartCapture:()=>{started=false;},
+    onTouchStart:(e:{pageX:number;pageY:number;touches:unknown[]})=>{
+      started=true;cancelled=e.touches.length!==1;x=e.pageX;y=e.pageY;
+    },
+  }};
+}

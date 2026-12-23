@@ -10,12 +10,14 @@ test("Android import preview, reading, marks, source and chapters",async()=>{
   const data=new TextEncoder().encode("# 移动阅读\n## 第一节\n这是第一段。\n## 第二节\n这是第二段。");
   app.onPick(()=>[{name:"便携.md",data}]);
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("id:confirm");
   expect(app.texts()).toContain("1.  第一节");
   await app.press("id:cancel");
   await app.press("id:tab-library");
   expect(app.texts()).not.toContain("便携.md");
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("id:confirm");
   await app.press("id:confirm");
   await app.waitFor("第一节");
@@ -61,7 +63,9 @@ test("Android narrow screen, library, review and settings",async()=>{
   await app.press("id:doc-0");
   await app.waitFor("id:chapter-current");
   await app.press("id:chapter-1");
+  await app.press("id:more-filters");
   await app.waitFor("id:sequence");
+  await app.back();
   await app.press("id:tab-review");
   await app.waitFor("id:reveal");
   expect(app.shows("id:rate-2")).toBe(false);
@@ -97,6 +101,7 @@ test("Android rejects malformed UTF-8 without changing the current note",async()
   const app=await open("./App.tsx",{platform:"android",width:360,height:720});
   app.onPick(()=>[{name:"bad.md",data:new Uint8Array([255,254,245])}]);
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("请使用 UTF-8 编码保存笔记");
   expect(app.shows("id:confirm")).toBe(false);
   await app.press("id:dismiss");
@@ -131,11 +136,13 @@ test("Android preview blocks removal of a chapter and keeps the original body",a
   let source="# First\n第一段\n# Second\n保留第二段";
   app.onPick(()=>[{name:"draft.md",data:new TextEncoder().encode(source)}]);
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("id:confirm");
   await app.press("id:confirm");
   await app.waitFor("First");
   source="# First\n第一段";
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("同名更新涉及归档或匹配冲突，已保留旧卡。请进入更新审查。");
   expect(app.shows("id:confirm")).toBe(false);
   await app.back();
@@ -184,6 +191,7 @@ test("Android opens all library sections and batch actions without desktop menus
   expect(app.texts()).toContain("1 / 6");
   app.onPick(()=>[{name:"managed.md",data:new TextEncoder().encode("# Managed\nThis is imported.")}]);
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("id:confirm");
   await app.press("id:confirm");
   await app.press("id:tab-library");
@@ -229,6 +237,7 @@ test("Android PDF uses shared page preview and original page controls",async()=>
   app.onPick(()=>[{name:"mobile.pdf",data}]);
   await app.waitFor("id:import");
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("id:pdf-card-0");
   await app.press("id:save");
   await app.waitFor("mobile.pdf");
@@ -262,11 +271,13 @@ test("Android confirms a chapter removal only in detailed review and restores fr
   app.onPick(()=>[{name:"restore.md",data:new TextEncoder().encode(body)}]);
   await app.waitFor("id:import");
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("id:confirm");
   await app.press("id:confirm");
   await app.waitFor("One");
   body="# One\nFirst section";
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("id:advanced");
   expect(app.shows("id:confirm")).toBe(false);
   await app.press("id:advanced");
@@ -322,6 +333,7 @@ test("Android management panels and confirmation buttons fit a narrow phone",asy
   await app.press("id:filter-feed");
   app.onPick(()=>[{name:"narrow.md",data:new TextEncoder().encode("# Example\nOnly a sample.")}]);
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("id:advanced");
   await app.press("id:advanced");
   inside("save");
@@ -377,10 +389,11 @@ test("Android horizontal content keeps the swipe and the title still changes car
   app.onPick(()=>[{name:"table.md",data}]);
   await app.waitFor("id:import");
   await app.press("id:import");
+  await app.press("id:import-file");
   await app.waitFor("id:confirm");
   await app.press("id:confirm");
   await app.waitFor("Table");
-  await app.drag("id:excerpt",{x:-112,y:0});
+  await app.drag("id:horizontal-block-0",{x:-112,y:0});
   expect(app.shows("Table")).toBe(true);
   await app.drag("id:swipe-heading",{x:-112,y:0});
   await app.waitFor("Text");
@@ -390,4 +403,83 @@ test("Android horizontal content keeps the swipe and the title still changes car
   expect(app.shows("id:full")).toBe(false);
   await app.press("id:detail");
   await app.waitFor("id:full");
+});
+
+test("Android swipe from body on a card with code, then in full text",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  await app.waitFor("id:import");
+  const data=new TextEncoder().encode("# First\nBefore\n\n~~~js\nconst x = 1;\n~~~\n\nAfter\n# Second\nSome text");
+  app.onPick(()=>[{name:"code.md",data}]);
+  await app.press("id:import");
+  await app.press("id:import-file");
+  await app.waitFor("id:confirm");
+  await app.press("id:confirm");
+  await app.waitFor("First");
+  await app.press("id:card-more");
+  await app.press("id:shuffle");
+  expect(app.shows("First")&&app.shows("id:shuffle-on")).toBe(true);
+  await app.press("id:next");
+  expect(app.shows("Second")).toBe(true);
+  await app.press("id:shuffle");
+  expect(app.shows("Second")&&app.shows("2 / 2")).toBe(true);
+  await app.press("id:prev");
+  await app.back();
+  await app.drag("id:excerpt",{x:-95,y:25});
+  expect(app.shows("Second")).toBe(true);
+  await app.press("id:detail");
+  await app.drag("id:detail-scroll",{x:110,y:15});
+  expect(app.shows("First")&&app.shows("id:full")).toBe(true);
+  await app.drag("id:detail-scroll",{x:-120,y:-8});
+  expect(app.shows("Second")&&app.shows("id:full")).toBe(true);
+});
+
+test("Android dock follows either button and snaps inside the reading area",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  await app.waitFor("id:detail");
+  const tool=()=>app.layout("id:floating-tools")!;
+  const initial=tool();
+  expect(initial.x>180).toBe(true);
+  await app.drag("id:detail",{x:-191,y:-203});
+  expect(app.shows("id:full")).toBe(false);
+  expect(tool().x===16&&tool().y<initial.y-130).toBe(true);
+  const left=tool();
+  expect(left.width<=40&&app.layout("id:excerpt")!.x>=left.x+left.width).toBe(true);
+  await app.press("id:detail");
+  await app.waitFor("id:full");
+  expect(app.shows("id:tasks")).toBe(false);
+  await app.back();
+  expect(Math.abs(tool().y-left.y)<1&&tool().x===16).toBe(true);
+  await app.drag("id:card-more",{x:169,y:148});
+  expect(tool().x>180&&tool().x+tool().width===344).toBe(true);
+  expect(app.layout("id:excerpt")!.x+app.layout("id:excerpt")!.width<=tool().x).toBe(true);
+  expect(app.shows("id:pager")).toBe(false);
+  await app.press("id:card-more");
+  await app.waitFor("id:pager");
+});
+
+test("Android home keeps two actions and opens import destinations",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:320,height:640});
+  await app.waitFor("id:search");
+  expect(app.shows("id:tasks")||app.shows("id:shuffle")).toBe(false);
+  await app.press("id:card-more");
+  await app.waitFor("id:shuffle");
+  await app.waitFor("id:shuffle-off");
+  await app.press("id:shuffle");
+  await app.waitFor("id:shuffle-on");
+  await app.press("id:shuffle");
+  await app.waitFor("id:shuffle-off");
+  await app.back();
+  for(const [choice,target] of [["folder","folder-browse"],["feed","feed-url"]]){
+    await app.press("id:import");
+    for(const id of ["file","folder","feed","backup"])expect(app.shows("id:import-"+id)).toBe(true);
+    await app.press("id:import-"+choice);
+    await app.waitFor("id:"+target);
+    await app.back();
+  }
+  await app.press("id:import");
+  await app.back();
+  expect(app.shows("id:import-file")).toBe(false);
+  await app.press("id:tab-library");
+  await app.press("id:tasks");
+  await app.waitFor("id:task-popup");
 });

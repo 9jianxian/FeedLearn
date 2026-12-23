@@ -56,7 +56,7 @@ export function Library(props:Props){
           <Text style={{...small(),numberOfLines:1}}>{r.current()?.name}</Text>
         </View>:null}
       <Section title={t("资料目录","Documents")+"   "+entries().length}/>
-      {!entries().length?<Action id="empty-library" primary label={tr("导入文件")} press={()=>void r.pick()}/>:null}
+      {!entries().length?<Action id="empty-library" primary label={tr("导入文件")} press={()=>p.sheet.set("import")}/>:null}
     <List testID="documents" style={{flex:1}} each={entries()} estimatedItemSize={56}>
       {(item,i)=><Line id={item().path?"tree-"+i():"doc-"+(i()-current().children.size)}
         icon={item().path?"folder":p.docs().get(item().file)?.[0]?.rss?"rss":"file"}

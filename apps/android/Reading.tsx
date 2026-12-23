@@ -1,4 +1,4 @@
-import { PanResponder,reduceMotion,signal,Scroll,Text,View,windowSize } from "nsh";
+import { Scroll,Text,View,windowSize } from "nsh";
 import { Popover } from "nsh/base";
 import { MarkdownBody } from "../desktop/features/reader/MarkdownBody";
 import { NoteText } from "../desktop/features/reader/NoteText";
@@ -10,9 +10,10 @@ import { scopes,type ReviewScope } from "../desktop/features/study/learning";
 import { tr } from "../desktop/features/i18n";
 import { palette as c,focusRing,ReadingProgress,small } from "../desktop/Ui";
 import { Icon,type Glyph } from "../shared/Art";
-import { t,type Phone,type Props } from "./reader";
+import { t,type Props } from "./reader";
 
 import {Action,center,inset,Line,Marker,row,Tray} from "./MobileUi";
+import {draggable,readingGesture} from "./Gestures";
 import {FontChoices} from "./Typography";
 
 const regular=()=>false;
@@ -28,7 +29,7 @@ export function RangePicker(props:Props){
   const p=props.p;
   const r=p.r,learning=r.study.learning;
   const review=()=>p.tab()==="review";
-  const label=()=>review()?tr(scopes[learning.scope()]):r.mode()==="file"?t("顺序阅读","In order"):
+  const label=()=>review()?tr(scopes[learning.scope()]):r.mode()==="file"?(r.shuffled()?t("本篇卡片","This document"):t("顺序阅读","In order")):
     r.mode()==="feed"?t("全部卡片","All cards"):tr(filters.find(([key])=>r.mode()===key)?.[1]??"全部");
   return <View style={{...row,flex:1}}>
     <View testID={review()?"review-range":"more-filters"} role="button" accessibilityLabel={label()}
@@ -38,9 +39,9 @@ export function RangePicker(props:Props){
       <Icon name="down" color={c().muted} size={16}/>
     </View>
     <View style={{flex:1}}/>
-    {!review()?r.mode()==="file"?<Action id="sequence" icon="book" label={t("本篇目录","Contents")} press={()=>p.chapters(r.source())}/>:
-      <Action id="shuffle" icon="shuffle" label={tr("随机浏览")} active={!!r.shuffled()} press={r.shuffle}/>:null}
     <Tray p={p} kind="filters" title={t("阅读范围","Read from")}>
+      {r.mode()==="file"?<Line id="sequence" icon="book" label={t("本篇目录","Contents")}
+        press={()=>{p.closeSheet();p.chapters(r.source());}}/>:null}
       {filters.map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
         active={id===r.mode()} choice press={()=>p.choose(id)}/>)}
     </Tray>
@@ -49,31 +50,6 @@ export function RangePicker(props:Props){
         label={tr(scopes[id])} active={id===learning.scope()} choice press={()=>p.review(id)}/>)}
     </Tray>
   </View>;
-}
-
-// Reserve the system back edges. Horizontal tables, images and code own their gestures.
-function cardGesture(p:Phone,offset:(x:number)=>void){
-  const r=p.r;
-
-  const allowed=()=>p.tab()==="read"&&!p.sheet()&&!p.tasks.opened()&&!r.study.tagging()&&!r.overlay();
-  const ownsSwipe=()=>r.pictures.active(r.current()?.id)||/(?:^|\n)\s*(?:~~~|```|\||[^\n]+\t)/.test(r.current()?.summary??"");
-  let cancelled=false;
-  const handlers=PanResponder.create({
-    onMoveShouldSetPanResponder:(_,g)=>g.numberActiveTouches===1 && g.x0>24 && g.x0<windowSize().width-24 &&
-      Math.abs(g.dx)>16 && Math.abs(g.dx)>2*Math.abs(g.dy) && allowed(),
-    onPanResponderGrant:()=>{cancelled=false;},
-    onPanResponderMove:(_,g)=>{
-      if(g.numberActiveTouches>1)cancelled=true;
-      if(!reduceMotion())offset(cancelled?0:Math.max(-16,Math.min(16,g.dx/6)));
-    },
-    onPanResponderTerminate:()=>{cancelled=true;offset(0);},
-    onPanResponderRelease:(_,g)=>{
-      offset(0);
-      if(cancelled||!allowed()||Math.abs(g.dx)<56||Math.abs(g.dx)<2*Math.abs(g.dy))return;
-      r.move(g.dx<0?1:-1);
-    },
-  }).panHandlers;
-  return {handlers,ownsSwipe};
 }
 
 function Summary(props:Props){
@@ -101,6 +77,16 @@ function MenuItems(props:Props){
   const r=p.r,s=r.study;
   const pick=(fn:()=>void)=>()=>{p.closeSheet();fn();};
   return <View>
+    {p.tab()==="read"?<View testID="shuffle" role="switch" accessibilityLabel={t("随机阅读","Shuffle")}
+      accessibilityState={{checked:!!r.shuffled()}} onPress={r.shuffle} pressedStyle={{backgroundColor:c().hover}}
+      focusVisibleStyle={focusRing()} style={{...row,gap:12,paddingHorizontal:12,minHeight:48}}>
+      <Icon name="shuffle" size={20} color={r.shuffled()?c().accent:c().muted}/>
+      <Text style={{fontSize:16,color:c().ink,flex:1}}>{t("随机阅读","Shuffle")}</Text>
+      <View testID={r.shuffled()?"shuffle-on":"shuffle-off"} style={{width:40,height:24,padding:4,borderRadius:12,
+        backgroundColor:r.shuffled()?c().fill:c().border,alignItems:r.shuffled()?"flex-end":"flex-start"}}>
+        <View style={{width:16,height:16,borderRadius:8,backgroundColor:r.shuffled()?"#ffffff":c().muted}}/>
+      </View>
+    </View>:null}
     <Line id="favorite" icon="bookmark" choice active={r.current()?.favorite}
       label={r.current()?.favorite?tr("取消收藏"):tr("收藏")} press={pick(r.actions.f)}/>
     <Line id="later" icon="clock" choice active={r.current()?.later}
@@ -115,35 +101,29 @@ function MenuItems(props:Props){
   </View>;
 }
 
-function Dots(){
-  return <View style={{...row,...center,width:48,height:48,gap:4}}>
+function Dots(props:{rail?:boolean}){
+  return <View style={{...row,...center,width:props.rail?36:48,height:48,gap:4}}>
     {[0,1,2].map(()=><View style={{width:4,height:4,borderRadius:2,backgroundColor:c().body}}/>)}
   </View>;
 }
 
-function FloatingTools(props:Props){
-  const p=props.p,r=p.r;
-  // Only a deliberate press starting on the separate button can enter full text.
-  let x=0,y=0,moved=false;
-  function track(px:number,py:number){
-    if(Math.hypot(px-x,py-y)>8)moved=true;
-  }
-  return <View testID="floating-tools" style={{...row,position:"absolute",right:16,bottom:12,
-    borderRadius:24,borderWidth:1,borderColor:c().line,backgroundColor:c().surface,boxShadow:"0 2px 8px #00000018"}}>
-    <View testID="detail" role="button" accessibilityLabel={tr("阅读全文")} focusVisibleStyle={focusRing()}
-      onTouchStartCapture={e=>{x=e.pageX;y=e.pageY;moved=e.touches.length!==1;}}
-      onTouchMoveCapture={e=>track(e.pageX,e.pageY)} onTouchEndCapture={e=>track(e.pageX,e.pageY)}
-      onTouchCancelCapture={()=>{moved=true;}}
-      onPress={e=>{if(!moved||!e.clickCount)r.openDetail();}}
-      pressedStyle={{opacity:0.6}} style={{...center,height:48,paddingLeft:16,paddingRight:12}}>
-      <Text style={{color:c().accent,fontSize:16,fontWeight:"600"}}>{t("全文","Read")}</Text>
+function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
+  const p=props.p,r=p.r,d=props.drag;
+  return <View {...d.handlers} testID="floating-tools" onLayout={e=>d.size.set(e.bounds.size)}
+    style={{...row,flexDirection:d.rail()?"column":"row",position:"absolute",left:d.position().x+d.margin(),top:d.position().y+8,
+    borderRadius:d.rail()?20:24,
+    borderWidth:1,borderColor:c().line,backgroundColor:c().surface,boxShadow:"0 2px 8px #00000018"}}>
+    <View testID="detail" role="button" hitSlop={d.rail()?{left:4,right:4}:undefined} accessibilityLabel={tr("阅读全文")} focusVisibleStyle={focusRing()}
+      onPress={e=>{if(d.canPress()||!e.clickCount)r.openDetail();}}
+      pressedStyle={{opacity:0.6}} style={{...center,height:48,width:d.rail()?36:undefined,paddingLeft:d.rail()?0:16,paddingRight:d.rail()?0:12}}>
+      {d.rail()?<Icon name="book" size={20} color={c().accent}/>:<Text style={{color:c().accent,fontSize:16,fontWeight:"600"}}>{t("全文","Read")}</Text>}
     </View>
-    <View style={{height:20,width:1,backgroundColor:c().border}}/>
-    <Popover open={p.sheet()==="actions"} placement="top" align="end" margin={12} offset={8}
-      onOpenChange={e=>{if(e.open)p.sheet.set("actions");else if(p.sheet()==="actions")p.closeSheet();}}
+    <View style={{height:d.rail()?1:20,width:d.rail()?20:1,backgroundColor:c().border}}/>
+    <Popover open={p.sheet()==="actions"} placement={p.dock.anchor().fraction<0.5?"bottom":"top"} align={p.dock.anchor().right?"end":"start"} margin={12} offset={8}
+      onOpenChange={e=>{if(e.open){if(d.canPress())p.sheet.set("actions");}else if(p.sheet()==="actions")p.closeSheet();}}
       popupStyle={{backgroundColor:c().surface,borderWidth:1,borderColor:c().line,borderRadius:16,padding:8,boxShadow:"0 4px 16px #00000020"}}
       trigger={<View testID="card-more" role="button" accessibilityLabel={t("更多操作","More actions")}
-        focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.5}}><Dots/></View>}>
+        focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.5}}><Dots rail={d.rail()}/></View>}>
       <View style={{width:224}}>
         <View testID="pager" style={{...row,justifyContent:"space-between",paddingHorizontal:8,borderBottomWidth:1,borderColor:c().line}}>
           <Action id="prev" icon="back" label={tr("上一张")} press={r.actions.up}/>
@@ -159,13 +139,14 @@ function FloatingTools(props:Props){
 function CardBody(props:Props){
   const p=props.p;
   const r=p.r;
-  const offset=signal(0);
-  const gesture=cardGesture(p,offset.set);
+  const gesture=readingGesture(p),offset=gesture.offset,drag=draggable(p.dock);
   const review=()=>p.tab()==="review";
   const recalling=()=>review()&&!p.revealed();
   const displayName=()=>r.current()?.rss?r.current()?.name.replace(/^RSS\/\d+\s*·\s*/,""):
     r.current()?.name.split(/[\\/]/).pop();
-  const width=()=>windowSize().width-inset()*2;
+  const left=()=>!review()&&drag.rail()&&!p.dock.anchor().right?60:inset();
+  const right=()=>!review()&&drag.rail()&&p.dock.anchor().right?60:inset();
+  const width=()=>windowSize().width-left()-right();
   const cjk=()=>/^[\u3000-\u9fff，。、？！]+$/.test(r.readingTitle());
   const font=()=>{
     if(short())return 20;
@@ -185,8 +166,8 @@ function CardBody(props:Props){
     return cjk()&&!heading().includes("\n")&&n*font()>width()&&n*font()<width()*1.45
       ?Math.ceil(n*0.55)*font()+4:undefined;
   };
-  return <View style={{flex:1,paddingHorizontal:inset(),paddingTop:short()?0:12,backgroundColor:r.appearance.background()}}>
-    <View style={{...row,gap:8}}>
+  return <View onLayout={e=>drag.area.set(e.bounds.size)} style={{flex:1,paddingTop:short()?0:12,backgroundColor:r.appearance.background()}}>
+    <View style={{...row,gap:8,paddingLeft:left(),paddingRight:right()}}>
       <View testID="source" role="button" accessibilityLabel={r.current()?.name} pressedStyle={{opacity:0.6}}
         style={{...row,flex:1,gap:8,minHeight:44}} onPress={()=>p.page.set("source")}>
         <Marker/>
@@ -194,15 +175,16 @@ function CardBody(props:Props){
         <Icon name="right" size={14} color={c().muted}/>
       </View>
       <CardTags s={r.study}/>
+      {!review()&&r.shuffled()?<Icon name="shuffle" color={c().accent} size={16}/>:null}
       {!review()?<Text style={{...small(),fontVariant:"tabular-nums"}}>{r.index()+1+" / "+r.visible().length}</Text>:null}
       {review()&&!recalling()?<View testID="card-more" role="button" accessibilityLabel={t("更多操作","More actions")}
         onPress={()=>p.sheet.set("actions")} pressedStyle={{opacity:0.5}}><Dots/></View>:null}
     </View>
-    <View {...gesture.ownsSwipe()?{}:gesture.handlers} testID="card-swipe"
-      style={{flex:1,justifyContent:recalling()?"center":"flex-start",overflow:"hidden",
+    <View {...gesture.handlers} testID="card-swipe"
+      style={{flex:1,paddingLeft:left(),paddingRight:right(),justifyContent:recalling()?"center":"flex-start",overflow:"hidden",
         transform:[{translateX:offset()}],transitionProperty:"transform",transitionDuration:offset()?0:140,transitionTimingFunction:"ease-out"}}>
       {recalling()?<Text style={{...small(),marginBottom:12}}>{r.recommendation()}</Text>:null}
-      <View {...gesture.ownsSwipe()?gesture.handlers:{}} testID="swipe-heading">
+      <View testID="swipe-heading">
         <Text testID="card-title" style={{fontSize:font(),lineHeight:short()?28:36,fontWeight:"600",maxWidth:titleWidth(),
           marginTop:short()?0:8,marginBottom:short()?4:20,numberOfLines:short()?1:3,color:c().ink}}>{heading()}</Text>
       </View>
@@ -216,7 +198,7 @@ function CardBody(props:Props){
         <Icon name="arrow" color={c().accent} size={16}/>
       </View>
     </View>:null}
-    {review()?<Tray p={p} kind="actions" title={r.readingTitle()}><MenuItems p={p}/></Tray>:<FloatingTools p={p}/>}
+    {review()?<Tray p={p} kind="actions" title={r.readingTitle()}><MenuItems p={p}/></Tray>:<FloatingTools p={p} drag={drag}/>}
     <FontChoices p={p}/>
   </View>;
 }
@@ -237,7 +219,7 @@ export function Reading(props:Props){
       <Icon name={review()?"review":"book"} color={c().accent} size={32}/>
       <Text style={{color:c().ink,fontSize:22,fontWeight:"600"}}>{review()&&r.current()?tr("本轮已完成"):tr("这里还没有卡片")}</Text>
       {review()?<Action id="again" label={tr("综合回顾")} primary press={()=>p.review("all")}/>:
-        r.mode()==="feed"?<Action id="empty-import" primary label={tr("导入文件")} press={()=>void r.pick()}/>:
+        r.mode()==="feed"?<Action id="empty-import" primary label={tr("导入文件")} press={()=>p.sheet.set("import")}/>:
         <Action id="return" label={tr("返回全部卡片")} press={()=>p.choose("feed")}/>}
     </View>:<View style={{flex:1}}>
       <CardBody p={p}/>
@@ -253,11 +235,12 @@ export function Reading(props:Props){
 export function Full(props:Props){
   const p=props.p;
   const r=p.r,s=r.study;
+  const swipe=readingGesture(p,true);
   const chapters=()=>r.chapterIndex()>=0&&r.chapterList().length>1;
   return <View testID="full" style={{flex:1,width:"100%",alignSelf:"center",maxWidth:r.controls.width(),backgroundColor:r.appearance.background()}}>
-    <View style={{flex:1,paddingHorizontal:inset(),paddingVertical:12,gap:12}}>
+    <View {...swipe.handlers} testID="full-swipe" style={{flex:1,paddingHorizontal:inset(),paddingVertical:12,gap:12,transform:[{translateX:swipe.offset()}]}}>
       {!r.controls.focus()?<View style={{...row,gap:8}}>
-        <Text style={{flex:1,color:c().ink,fontSize:22,lineHeight:32,fontWeight:"600",numberOfLines:2}}>{r.readingTitle()}</Text>
+        <Text style={{flex:1,color:c().ink,fontSize:windowSize().width<390?20:22,lineHeight:32,fontWeight:"600",numberOfLines:2}}>{r.readingTitle()}</Text>
         <CardTags s={s}/>
       </View>:null}
       <DetailPanel r={r} compact={regular}/>

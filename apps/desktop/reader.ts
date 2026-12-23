@@ -223,7 +223,13 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     for (const card of cards()) if (!card.rss) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
     return Array.from(counts, ([name, count]) => ({ name, count }));
   });
-  const visible = computed(()=>queue(cards(),mode(),source(),sequential(),shuffled(),session()));
+  const visible = computed(()=>{
+    const order=shuffled();
+    const list=queue(cards(),mode(),source(),sequential(),phone?null:order,session());
+    // Phone random reading permutes only the current scope, including ranked streams and PDF sections.
+    if(phone&&order&&mode()!=="smart")list.sort((a,b)=>(order.get(a.id)??1)-(order.get(b.id)??1));
+    return list;
+  });
   const positions = computed(() =>
     new Map(visible().map((card, i) => [card.id, i] as const)),
   );
@@ -490,7 +496,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     if (overlay() || study.opened()) return;
     position.interrupt();
     const n = visible().length;
-    if (sequential() && (index() + step < 0 || index() + step >= n)) {
+    if (sequential() && !(phone&&shuffled()) && (index() + step < 0 || index() + step >= n)) {
       flash(step > 0 ? tr("已读到本篇末尾") : tr("已到本篇开头"));
       return;
     }
@@ -1253,6 +1259,13 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   const transfer = createTransfer(db, {refreshing, flash, notify, guard},phone?.restored);
   const imageCache = createImageCache(db, transfer.inspect);
   function shuffle() {
+    if(phone&&mode()!=="smart"){
+      const id=current()?.id;
+      if(id===undefined)return;
+      const order=shuffled()?null:new Map(visible().map(c=>[c.id,c.id===id?-1:Math.random()]));
+      batch(()=>{selected.set(id);shuffled.set(order);});
+      return;
+    }
     if (sequential()) return choose("file", source(), null, true);
     if(mode()==="smart")return startReview(study.learning.scope());
     if (mode() === "mixed" || mode() === "articles") return choose(mode());

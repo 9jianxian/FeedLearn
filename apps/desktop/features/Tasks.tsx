@@ -78,7 +78,7 @@ export function TaskToast(p:{tasks:Tasks}){
   </View>;
 }
 
-function TaskCenter(p:{tasks:ReturnType<typeof createTasks>}){
+export function TaskCenter(p:{tasks:ReturnType<typeof createTasks>}){
   const t=p.tasks;
   return <View testID="task-popup" style={{width:Math.min(362,windowSize().width-24),gap:12,padding:16}}>
       <View style={row}><Text style={{fontSize:16,fontWeight:"700",color:palette().ink,flex:1}}>{tr("后台任务")}</Text>

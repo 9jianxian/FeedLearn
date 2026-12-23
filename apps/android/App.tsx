@@ -1,12 +1,13 @@
 import {cleanup,computed,effect,Image,keymap,lifecycle,mount,safeArea,Text,untracked,View} from "nsh";
+import {Sheet} from "nsh/base";
 import {BackHandler} from "nsh/mobile";
-import {TaskButton,TaskToast} from "../desktop/features/Tasks";
+import {TaskButton,TaskCenter,TaskToast} from "../desktop/features/Tasks";
 import {PictureViewer} from "../desktop/features/reader/PictureViewer";
 import {dialogLayout} from "../desktop/features/dialogs";
 import {palette as c,feedback,focusRing,small} from "../desktop/Ui";
 import {Icon,type Glyph} from "../shared/Art";
 import {createLibraries,phone,t,type Props,type Tab,type Libraries} from "./reader";
-import {Action,center,compact,row,inset} from "./MobileUi";
+import {Action,center,compact,row,inset,Line,Tray} from "./MobileUi";
 import {Full,Reading,RangePicker} from "./Reading";
 import {Library,Chapters,Source} from "./Library";
 import {Panel,Settings} from "./Panels";
@@ -27,6 +28,20 @@ function Bottom(props:Props){
   </View>;
 }
 
+function ImportSheet(props:Props){
+  const p=props.p,r=p.r;
+  const select=(fn:()=>void)=>()=>{p.closeSheet();fn();};
+  const busy=()=>r.transfer.busy()||r.imageCache.busy()||r.folder.scanning()||r.notes.images.busy();
+  return <Tray p={p} kind="import" title={t("导入","Import")}>
+    <Line id="import-file" icon="file" label={t("笔记或 PDF","Note or PDF")} hint="MD / TXT / PDF" press={select(()=>void r.pick())}/>
+    <Line id="import-folder" icon="folder" label={t("本地文件夹","Local folder")} press={select(r.folder.open)}/>
+    <Line id="import-feed" icon="rss" label={t("添加订阅","Add feed")} hint="RSS / Atom" press={select(r.feeds.open)}/>
+    <View style={{height:1,backgroundColor:c().line,marginVertical:8}}/>
+    <Line id="import-backup" icon="backup" label={t("从备份恢复","Restore backup")} hint="ZIP" disabled={busy()}
+      press={select(()=>{r.openSettings("data");if(r.overlay()==="settings")r.transfer.dav.local(true);})}/>
+  </Tray>;
+}
+
 function Shell(props:Props){
   const p=props.p;
   const r=p.r;
@@ -34,6 +49,7 @@ function Shell(props:Props){
   const full=()=>r.overlay()==="detail"&&!r.study.opened();
   const canImport=()=>main()&&(p.tab()==="read"||p.tab()==="library");
   const reading=()=>main()&&(p.tab()==="read"||p.tab()==="review");
+  const noTaskIcon=()=>full()||main()&&p.tab()==="read";
   const size=()=>r.appearance.value().size;
   const {dialogTitle}=dialogLayout(r,compact);
   const title=computed(()=>r.study.opened()?dialogTitle():full()?t("全文","Full text"):
@@ -56,7 +72,7 @@ function Shell(props:Props){
       [k.enter]:action(r.openDetail),[k.left]:()=>{if(!p.sheet())r.chapter(-1);},[k.right]:()=>{if(!p.sheet())r.chapter(1);},
       [k.again]:rate(0),[k.unsure]:rate(1),[k.known]:rate(2),[k.escape]:()=>{p.back();},
       [k.tasks]:()=>{if(!p.sheet())p.tasks.open();},[k.search]:action(r.search),[k.manage]:action(()=>r.study.open("cards",true)),
-      [k.settings]:()=>{if(main()&&!p.sheet())p.navigate("settings");},[k.importFile]:()=>{if(canImport()&&!p.sheet())void r.pick();},
+      [k.settings]:()=>{if(main()&&!p.sheet())p.navigate("settings");},[k.importFile]:()=>{if(canImport()&&!p.sheet())p.sheet.set("import");},
     },{when:"notEditing"});
   });
   return <View style={{flex:1}}>
@@ -66,9 +82,9 @@ function Shell(props:Props){
       {reading()?<RangePicker p={p}/>:<Text style={{flex:1,fontSize:main()?24:16,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}
       {main()&&p.tab()==="review"?<Action id="stats" icon="chart" label={t("阅读统计","Statistics")} press={()=>r.study.open("stats")}/>:null}
       {canImport()?<Action id="search" icon="search" label={t("搜索","Search")} press={r.search}/>:null}
-      {canImport()?<Action id="import" icon="import" label={t("导入笔记","Import")} press={()=>void r.pick()}/>:null}
+      {canImport()?<Action id="import" icon="import" label={t("导入笔记","Import")} press={()=>p.sheet.set("import")}/>:null}
       {full()?<Action id="font" label={"Aa "+size()} press={()=>p.sheet.set("font")}/>:null}
-      <TaskButton tasks={p.tasks} workspace={p.tasks.inPanel()}/>
+      {!noTaskIcon()?<TaskButton tasks={p.tasks} workspace={p.tasks.inPanel()}/>:null}
     </View>:null}
     {!main()&&!full()?<View style={{height:1,marginBottom:12,backgroundColor:c().line}}/>:null}
     {r.notice()&&main()?<Text style={{...small(),backgroundColor:c().control,padding:8,numberOfLines:2}}>{r.notice()}</Text>:null}
@@ -77,6 +93,11 @@ function Shell(props:Props){
       p.tab()==="library"?<Library p={p}/>:p.tab()==="settings"?<Settings p={p}/>:<Reading p={p}/>}
     {main()?<Bottom p={p}/>:null}
     {main()||full()?<TaskToast tasks={p.tasks}/>:null}
+    <ImportSheet p={p}/>
+    {noTaskIcon()?<Sheet open={p.tasks.opened()} onOpenChange={e=>{if(!e.open)p.tasks.close();}}
+      closeOnSwipe popupStyle={{backgroundColor:c().surface,alignItems:"center",paddingBottom:16+safeArea().bottom}}>
+      <TaskCenter tasks={p.tasks}/>
+    </Sheet>:null}
     <PictureViewer viewer={r.pictures.viewer} phone/>
   </View>;
 }

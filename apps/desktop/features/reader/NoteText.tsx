@@ -1,8 +1,8 @@
-import { signal, Text, View } from "nsh";
+import { colorScheme,computed,platform,signal,Text,View } from "nsh";
 import { TextView, type TextViewInline, type TextViewBlock, type TextViewStyles } from "nsh/base";
 import { palette, small } from "../../Ui";
 import { tr } from "../i18n";
-import { AnnotatedText } from "./AnnotatedText";
+import { AnnotatedText,wideCode } from "./AnnotatedText";
 import type { Study } from "../study/study";
 
 // TextView reads static HTML into native text nodes. Images are always
@@ -65,6 +65,26 @@ export function noteDocument(text:string) {
   return doc;
 }
 
+// Native Markdown defaults do not all inherit the Android paper and text colors.
+function readingStyles(base:TextViewStyles):TextViewStyles{
+  if(platform.os!=="android")return base;
+  const c=palette();
+  if(colorScheme()!=="dark")return {...base,
+    codeBlock:[base.codeBlock,{backgroundColor:c.side,borderColor:c.line}],
+    codeBlockCode:[base.codeBlockCode,{color:c.ink}],
+  };
+  return {...base,
+    heading:{color:c.ink},strong:{color:c.ink},listMarker:{color:c.muted},
+    link:{color:c.accent},highlight:{color:"#ffefbd",backgroundColor:"#61451d"},
+    code:{color:"#b5f3d7",backgroundColor:c.control},keyboard:{color:c.ink,backgroundColor:c.control},
+    codeBlock:[base.codeBlock,{backgroundColor:c.side,borderColor:c.border}],
+    codeBlockCode:[base.codeBlockCode,{color:c.body,filter:"brightness(1.4)"}],
+    blockquote:[base.blockquote,{color:c.body,borderLeftColor:c.accent,backgroundColor:c.side}],
+    tableGrid:{borderColor:c.border},tableCell:{color:c.body,backgroundColor:c.side,borderColor:c.border},
+    tableHeaderCell:{color:c.ink,backgroundColor:c.control},
+  };
+}
+
 export function NoteText(p:{markdown:string; selectable?:boolean; styles:TextViewStyles; openWeb:(url:string)=>Promise<boolean>;study?:Study;block?:string}) {
   const failed=signal("");
   async function follow(raw:string) {
@@ -73,10 +93,29 @@ export function NoteText(p:{markdown:string; selectable?:boolean; styles:TextVie
     failed.set(await p.openWeb(url)?"":url);
   }
   const extended=()=>/[<^~]|==/.test(p.markdown);
+  const styles=computed(()=>readingStyles(p.styles));
+  // Keep the original document intact when selection offsets or footnotes span blocks.
+  const parts=computed(()=>{
+    if(platform.os!=="android"||p.study||!/[|`~]/.test(p.markdown))return null;
+    const doc=noteDocument(p.markdown);
+    if(doc.footnotes?.length)return null;
+    const groups:{scroll:boolean;blocks:TextViewBlock[]}[]=[];
+    for(const block of doc.blocks){
+      const scroll=block.type==="table"||block.type==="codeBlock"&&wideCode(block.code);
+      if(!groups.length||groups[groups.length-1].scroll!==scroll)groups.push({scroll,blocks:[]});
+      groups[groups.length-1].blocks.push(block);
+    }
+    return groups.some(g=>g.scroll)?groups:null;
+  });
   return <View>
-    {p.study?<AnnotatedText study={p.study} block={p.block??"md"} styles={p.styles} document={noteDocument(p.markdown)} link={url=>void follow(url)}/>:
+    {p.study?<AnnotatedText study={p.study} block={p.block??"md"} styles={styles()} document={noteDocument(p.markdown)} link={url=>void follow(url)}/>:
+    parts()?parts()!.map((part,i)=><View testID={part.scroll?"horizontal-block-"+i:undefined}
+      onTouchStart={e=>{if(part.scroll)e.stopPropagation();}}>
+      <TextView selectable={p.selectable} document={{blocks:part.blocks}} styles={styles()}
+        links="report" onLinkPress={event=>void follow(event.url)}/>
+    </View>):
     <TextView selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
-      markdown={extended()?undefined:p.markdown} options={options} styles={p.styles}
+      markdown={extended()?undefined:p.markdown} options={options} styles={styles()}
       links="report" onLinkPress={event=>void follow(event.url)} />}
     {failed()?<Text style={{...small(),color:palette().warning,userSelect:"text"}}>{tr("无法打开链接")+" · "+failed()}</Text>:null}
   </View>;

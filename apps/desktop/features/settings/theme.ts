@@ -1,4 +1,4 @@
-import { colorScheme } from "nsh";
+import { colorScheme,platform } from "nsh";
 
 const light = {
   surface: "#ffffff", side: "#f6f7f6", raised: "#f8f9f8", control: "#edf0ee", hover: "#e6ebe8",
@@ -20,7 +20,17 @@ const dark: typeof light = {
   dim: "#04090dac", paper: ["#1b1f25", "#302b24", "#1d302b"],
 };
 
+const phoneDark:typeof dark={
+  ...dark,
+  surface:"#14191d", side:"#1c2227", raised:"#232b30", control:"#2a3339", hover:"#344049",
+  ink:"#f6f8fa", body:"#e3e9ec", muted:"#bdcbd1", faint:"#a9b9c1",
+  line:"#39444b", border:"#54616b", strongBorder:"#73b7a3",
+  accent:"#88e8c2", tint:"#1d4339", fill:"#076b4a", fillHover:"#065a3f",
+  paper:["#14191d","#29241f","#152a24"],
+};
+
 // Read at the binding site so open dialogs and the current card follow a scheme change.
 export function palette() {
-  return colorScheme() === "dark" ? dark : light;
+  if(colorScheme()!=="dark")return light;
+  return platform.os==="android"?phoneDark:dark;
 }

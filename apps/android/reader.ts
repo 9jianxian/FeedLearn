@@ -1,4 +1,5 @@
 import { batch,computed,linkedSignal,signal,Storage } from "nsh";
+import {createDock} from "./Gestures";
 import process from "process";
 import { createReader,type Card,type Mode } from "../desktop/reader";
 import { createDeviceSettings } from "../desktop/features/settings/device";
@@ -51,9 +52,9 @@ export function phone(libraries:Libraries){
   const r=createReader(root,{restored:libraries.restored,scope:name||"mobile",
     selected:mode=>{revealed.set(false);tab.set(mode==="smart"?"review":"read");}});
   const device=createDeviceSettings({tray:()=>{},quit:()=>{}},r.prefs,true);
-  const tasks=createTasks(r);
+  const tasks=createTasks(r),dock=createDock();
   const folder=signal(""),managing=signal(false);
-  const sheet=signal<""|"filters"|"scopes"|"actions"|"font"|"flags"|"assign"|"remove"|"search">("");
+  const sheet=signal<""|"filters"|"scopes"|"actions"|"font"|"flags"|"assign"|"remove"|"search"|"import">("");
   const closeSheet=()=>sheet.set("");
   const page=signal<"source"|"chapters"|"">(""), document=signal("");
   const advanced=linkedSignal(()=>{r.draft();return false;});
@@ -117,7 +118,7 @@ export function phone(libraries:Libraries){
     return true;
   }
   function rate(n:number){r.rate(n);revealed.set(false);}
-  return {r,device,libraries,tasks,tab,folder,managing,sheet,closeSheet,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
+  return {r,device,libraries,tasks,dock,tab,folder,managing,sheet,closeSheet,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
 }
 export type Phone=ReturnType<typeof phone>;
 export type Props={p:Phone};
