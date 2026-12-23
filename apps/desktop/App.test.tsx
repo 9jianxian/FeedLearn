@@ -47,14 +47,40 @@ test("calendar fills inactive days across the year and summary cache remains bou
   expect(map.get(5999)).toBe("5999");
 });
 
+test("short excerpts keep the full text link nearby and the pager fixed",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  const note="# 短章\n只写一行。\n# 长章\n"+"一段足够长的正文。".repeat(180);
+  app.onPick(()=>[{name:"节选.md",data:new TextEncoder().encode(note)}]);
+  await app.press("id:import-menu");
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("确认导入");
+  await app.waitFor("短章");
+  const excerpt=app.layout("id:summary")!;
+  const link=app.layout("id:detail")!;
+  const next=app.layout("id:next")!;
+  expect(excerpt.height>0 && excerpt.height<100 && link.y>=excerpt.y+excerpt.height-1).toBe(true);
+  expect(link.y-excerpt.y<110).toBe(true);
+  const progress=()=>app.layout("id:reading-progress")!.width;
+  const start=progress();
+  await app.press("id:next");
+  await app.waitFor("长章");
+  expect(progress()>start).toBe(true);
+  expect(app.layout("id:next")!.y).toBe(next.y);
+  expect(app.layout("id:detail")!.y+link.height<=next.y).toBe(true);
+});
+
 test("reader review feedback advances and opens the matching practice queue from statistics",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
   await app.press("id:nav-smart");
   await app.waitFor("id:rate-0");
   await app.press("id:rate-0");
   await app.waitFor("已评 1");
+  const rated=app.layout("id:reading-progress")!.width;
+  expect(rated>0).toBe(true);
   await app.keyboard.press("3");
   await app.waitFor("已评 2");
+  expect(app.layout("id:reading-progress")!.width>rated).toBe(true);
   await app.press("id:review-stats");
   await app.waitFor("学习趋势");
   await app.press("id:period-30");

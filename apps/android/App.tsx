@@ -3,7 +3,7 @@ import {BackHandler} from "nsh/mobile";
 import {TaskButton,TaskToast} from "../desktop/features/Tasks";
 import {PictureViewer} from "../desktop/features/reader/PictureViewer";
 import {dialogLayout} from "../desktop/features/dialogs";
-import {palette as c,small} from "../desktop/Ui";
+import {palette as c,feedback,focusRing,small} from "../desktop/Ui";
 import {Icon,type Glyph} from "../shared/Art";
 import {createLibraries,phone,t,type Props,type Tab,type Libraries} from "./reader";
 import {Action,center,compact,Full,Reading,row} from "./Reading";
@@ -16,11 +16,12 @@ const tabs=():[Tab,Glyph,string][]=>[["read","book",t("阅读","Read")],["review
 
 function Bottom(props:Props){
   const p=props.p;
-  return <View style={{...row,paddingVertical:5,borderTopWidth:1,borderColor:c().line}}>
+  return <View style={{...row,paddingVertical:4,borderTopWidth:1,borderColor:c().line}}>
     {tabs().map(([id,icon,label])=><View testID={"tab-"+id} role="button" accessibilityLabel={label}
-      onPress={()=>p.navigate(id)} style={{...center,flex:1,minHeight:56,gap:3}}>
-      <View style={{...center,width:60,height:32,borderRadius:18,backgroundColor:p.tab()===id?c().tint:"transparent"}}>
-        <Icon name={icon} size={21} color={p.tab()===id?c().accent:c().muted}/>
+      accessibilityState={{selected:p.tab()===id}} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.64}}
+      onPress={()=>p.navigate(id)} style={{...center,...feedback,flex:1,minHeight:56,gap:4}}>
+      <View style={{...center,width:48,height:32,borderRadius:8,backgroundColor:p.tab()===id?c().tint:"transparent"}}>
+        <Icon name={icon} size={20} color={p.tab()===id?c().accent:c().muted}/>
       </View>
       <Text style={{fontSize:13,fontWeight:p.tab()===id?"600":"400",color:p.tab()===id?c().accent:c().muted}}>{label}</Text>
     </View>)}
@@ -59,10 +60,10 @@ function Shell(props:Props){
     },{when:"notEditing"});
   });
   return <View style={{flex:1}}>
-    {!full()||!r.controls.focus()?<View style={{...row,minHeight:54,paddingLeft:main()?16:3,paddingRight:7,gap:4}}>
+    {!full()||!r.controls.focus()?<View style={{...row,minHeight:56,paddingLeft:main()?16:4,paddingRight:8,gap:4}}>
       {!main()?<Action id="back" icon="back" label={t("返回","Back")} press={p.back}/>:p.tab()==="read"?
-        <Image src={logo} style={{width:27,height:27,marginRight:5}}/>:null}
-      <Text style={{flex:1,fontSize:main()?21:16,fontWeight:"700",color:c().ink,numberOfLines:1}}>{title()}</Text>
+        <Image src={logo} style={{width:28,height:28,marginRight:4}}/>:null}
+      <Text style={{flex:1,fontSize:main()?20:16,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>
       {canImport()?<Action id="search" icon="search" label={t("搜索","Search")} press={r.search}/>:null}
       {canImport()?<Action id="import" icon="import" label={t("导入笔记","Import")} press={()=>void r.pick()}/>:null}
       {full()?<Action id="font" label={"Aa "+size()} press={()=>void r.appearance.change({size:size()>=21?15:size()+2})}/>:null}

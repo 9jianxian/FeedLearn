@@ -1,6 +1,6 @@
 import { computed, List, signal, Text, View, type ListRef } from "nsh";
 import { Icon } from "../../Art";
-import { inlineRow as row, palette, small, Tip } from "../../Ui";
+import { inlineRow as row, palette, small, Tip, focusRing } from "../../Ui";
 import type { createReader } from "../../reader";
 import { tr } from "../i18n";
 import { Input } from "nsh/base";
@@ -192,14 +192,16 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
     {outline.filtering()?<View style={{...row,gap:3}}>
       <Input autoFocus testID="tree-filter" value={outline.query()} placeholder={tr("筛选目录")} onChange={e=>outline.query.set(e.value)}
         style={{flex:1,height:32,paddingHorizontal:6,backgroundColor:palette().surface,color:palette().ink,borderRadius:5}}/>
-      <View role="button" testID="tree-clear" onPress={()=>{outline.query.set("");outline.filtering.set(false);}} style={{padding:5,cursor:"pointer"}}><Icon name="close" color={palette().body} size={15}/></View>
+      <View role="button" testID="tree-clear" onPress={()=>{outline.query.set("");outline.filtering.set(false);}} style={{padding:5,cursor:"pointer"}}><Icon name="close" color={palette().body} size={16}/></View>
     </View>:null}
     <List testID="source-list" ref={node => outline.bind(node)} style={{ flex: 1 }}
       each={outline.rows()} estimatedItemSize={compact() ? 32 : 36}>
       {(item, i) => (
-        <View style={{ ...row, height: compact() ? 32 : item().depth ? 34 : 38, borderRadius: 6,
-          paddingLeft: 3 + Math.min(item().depth, 6) * (compact() ? 7 : 11),
-          paddingRight: 7, gap: 2, backgroundColor: active(item()) ? palette().tint : palette().side }}>
+        <View style={{ ...row, height: compact() ? 32 : 36, borderRadius: 8,
+          paddingLeft: 4 + Math.min(item().depth, 6) * (compact() ? 8 : 12),
+          paddingRight: 8, gap: 2, backgroundColor: current(item()) ? palette().control : palette().side }}>
+          {current(item()) || (active(item()) && !item().open) ?
+            <View testID={current(item())?"toc-current-item":"source-current"} style={{position:"absolute",left:0,width:2,height:20,borderRadius:1,backgroundColor:palette().accent}}/> : null}
           {item().branch && !item().file && !item().folder ? (
             <View role="button" testID={"toc-toggle-" + i()} accessibilityLabel={item().open ? tr("收起章节") : tr("展开章节")}
               style={{ width: 20, height: 30, alignItems: "center", justifyContent: "center", cursor: "pointer" }}
@@ -209,25 +211,24 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
           ) : null}
           <View testID={(item().folder ? "dir-" : item().file ? "source-" : "toc-") + i()} role="button"
             onContextMenu={e=>outline.menu(item(),e.pagePosition)}
+            focusVisibleStyle={focusRing()} accessibilityState={{selected:active(item())}}
             accessibilityLabel={item().file || item().folder || item().title} onPress={() => press(item())}
             tooltip={<Tip label={item().file || item().folder || item().title}/>}
-            style={{ ...row, flex: 1, height: "100%", cursor: "pointer", gap: 5, borderRadius: 5 }}
+            style={{ ...row, flex: 1, height: "100%", cursor: "pointer", gap: 4, borderRadius: 6 }}
             hoverStyle={{ backgroundColor: palette().control }}>
             {item().folder || item().file ? (
-              <Icon name={!item().branch ? "file" : item().open ? "down" : "right"} color={palette().muted} size={15} />
+              <Icon name={!item().branch ? "file" : item().open ? "down" : "right"} color={palette().muted} size={16} />
             ) : !item().branch ? (
-              <View style={{ width: 2, height: 15, marginHorizontal: 9, borderRadius: 1,
-                backgroundColor: active(item()) ? palette().accent : palette().line }} />
+              <View style={{ width: 2, height: 16, marginHorizontal: 9, borderRadius: 1,
+                backgroundColor: palette().line }} />
             ) : null}
-            {item().folder ? <Icon name="folder" size={15} color={palette().muted} /> : null}
+            {item().folder ? <Icon name="folder" size={16} color={palette().muted} /> : null}
             <Text style={{ flex: 1, numberOfLines: 1, fontSize: compact() ? 12 : item().depth ? 13 : 14,
               fontWeight: active(item()) || item().folder || (item().branch && !item().file) ? "600" : "400",
               color: active(item()) ? palette().accent : palette().body }}>
               {item().title}
             </Text>
-            {current(item()) ? <View testID="toc-current-item" style={{ width: 6, height: 6, borderRadius: 3,
-              backgroundColor: palette().accent }} /> : null}
-            {item().file||item().folder?<Text style={{...small(),fontSize:11}}>{outline.percent(item().file||item().folder)}</Text>:null}
+            {item().file||item().folder?<Text style={{...small(),fontSize:12,fontVariant:"tabular-nums"}}>{outline.percent(item().file||item().folder)}</Text>:null}
           </View>
         </View>
       )}

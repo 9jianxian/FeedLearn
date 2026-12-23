@@ -47,14 +47,21 @@ test("Android narrow screen, library, review and settings",async()=>{
   expect(app.layout("id:next")!.x+app.layout("id:next")!.width<=320).toBe(true);
   await app.press("id:tab-library");
   await app.press("id:doc-0");
+  await app.waitFor("id:chapter-current");
   await app.press("id:chapter-1");
   await app.waitFor("id:sequence");
   await app.press("id:tab-review");
   await app.waitFor("id:reveal");
   expect(app.shows("id:rate-2")).toBe(false);
   await app.press("id:reveal");
+  const ratings=[0,1,2].map(i=>app.layout("id:rate-"+i)!);
+  for(const [i,rect] of ratings.entries()){
+    expect(rect.height>=44 && rect.width>=80 && rect.x>=0 && rect.x+rect.width<=320.5).toBe(true);
+    if(i)expect(rect.x>=ratings[i-1].x+ratings[i-1].width).toBe(true);
+  }
   await app.press("id:rate-2");
   await app.waitFor("本轮已完成 1 / 6");
+  expect(Math.abs(app.layout("id:reading-progress")!.width*6-app.layout("id:reading-track")!.width)<4).toBe(true);
   await app.press("id:tab-settings");
   await app.press("id:font-21");
   await app.back();
@@ -254,7 +261,7 @@ test("Android management panels and confirmation buttons fit a narrow phone",asy
   for(const [entry,targets] of [
     ["library-folder","folder-browse"],["library-feeds","feed-url feed-add feed-auto"],
     ["study-labels","label-name label-save"],["study-cards","study-find study-all batch-add"],
-    ["library-archive","archive-query"],
+    ["library-archive","archive-query"],["study-stats","stats-time stats-count period-7 period-30"],
   ]){
     await app.press("id:"+entry);
     await app.waitFor("id:mobile-panel");

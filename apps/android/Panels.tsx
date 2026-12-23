@@ -24,8 +24,8 @@ export function Settings(props:Props){
   const p=props.p;
   const r=p.r,d=p.device;
   return <Scroll style={{flex:1}}>
-    <View style={{paddingHorizontal:14,gap:6,paddingBottom:20}}>
-      <Text style={{...small(),paddingLeft:10,color:c().accent}}>{t("外观与语言","Appearance and language")}</Text>
+    <View style={{paddingHorizontal:12,gap:4,paddingBottom:20}}>
+      <Text style={{...small(),paddingLeft:12,marginBottom:4}}>{t("外观与语言","Appearance and language")}</Text>
       <View style={{...row,flexWrap:"wrap"}}>
         {(["system","light","dark"] as const).map((scheme,i)=><Action id={"theme-"+scheme} active={d.value().scheme===scheme}
           label={[t("跟随系统","System"),t("浅色","Light"),t("深色","Dark")][i]} press={()=>void d.save({scheme})}/>)}
@@ -35,7 +35,7 @@ export function Settings(props:Props){
         <Action id="lang-en" active={d.value().lang==="en"} label="English" press={()=>void d.save({lang:"en"})}/>
       </View>
       <View style={{height:1,backgroundColor:c().line,marginVertical:8}}/>
-      <View style={{...row,paddingHorizontal:10,gap:5}}>
+      <View style={{...row,paddingHorizontal:12,gap:4}}>
         <Text style={small()}>{t("字号","Size")}</Text>
         {[15,17,19,21].map(size=><Action id={"font-"+size} active={r.appearance.value().size===size} label={String(size)}
           press={()=>void r.appearance.change({size})}/>)}
@@ -44,7 +44,7 @@ export function Settings(props:Props){
       <Line id="reading" icon="book" label={t("阅读排版","Typography")} press={()=>r.openSettings("reading")}/>
       <Line id="images" icon="photos" label={tr("图片与缓存")} press={()=>r.openSettings("images")}/>
       <Line id="mix" icon="stream" label={tr("来源配额")} press={r.editQuota}/>
-      <View style={{height:1,backgroundColor:c().line,marginVertical:5}}/>
+      <View style={{height:1,backgroundColor:c().line,marginVertical:8}}/>
       <Line id="data" icon="backup" label={t("数据管理与 WebDAV","Data and WebDAV")} press={()=>r.openSettings("data")}/>
       <Line id="keys" icon="keys" label={t("外接键盘快捷键","Keyboard shortcuts")} press={()=>r.openSettings("keys")}/>
       <Text style={{...small(),padding:12}}>FeedLearn · Android 0.16.1</Text>

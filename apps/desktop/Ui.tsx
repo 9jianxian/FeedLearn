@@ -6,9 +6,21 @@ import { palette } from "./features/settings/theme";
 export { palette };
 export const handset=()=>platform.os==="android" && windowSize().width<650;
 
+export const feedback = {
+  transitionProperty: "background-color, opacity", transitionDuration: 140, transitionTimingFunction: "ease-out",
+} as const;
+export const focusRing = () => ({ outlineWidth: 2, outlineOffset: 1, outlineColor: palette().accent });
+
+export function ReadingProgress(p: { position: number; total: number }) {
+  const percent = () => Math.min(100, Math.max(0, 100 * p.position / Math.max(1, p.total)));
+  return <View testID="reading-track" style={{height:2,backgroundColor:palette().line}}>
+    <View testID="reading-progress" style={{height:2,width:`${percent()}%`,backgroundColor:palette().accent}}/>
+  </View>;
+}
+
 export const popupSurface = () => ({
   backgroundColor:palette().surface,borderColor:palette().line,borderWidth:1,borderRadius:10,
-  boxShadow:"0 6px 20px #10272c24",cursor:"default",
+  boxShadow:"0 8px 24px #00000016",cursor:"default",
 } as const);
 
 export function Tip(p:{label:string}) {
@@ -20,20 +32,21 @@ export function Tip(p:{label:string}) {
 
 export function IconButton(p:{id:string;label:string;icon:Glyph;press:()=>void}) {
   return <View role="button" testID={p.id} accessibilityLabel={p.label} onPress={p.press}
-    tooltip={<Tip label={p.label}/>} style={{...box,width:34,height:34,borderRadius:6}}
+    tooltip={<Tip label={p.label}/>} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.72}}
+    style={{...box,...feedback,width:handset()?44:36,height:handset()?44:36,borderRadius:8}}
     hoverStyle={{backgroundColor:palette().hover}}>
-    <Icon name={p.icon} size={19} color={palette().ink}/>
+    <Icon name={p.icon} size={18} color={palette().ink}/>
   </View>;
 }
 export const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
-export const hint = () => ({ color: palette().muted, fontSize: 13, lineHeight: 19 } as const);
+export const hint = () => ({ color: palette().muted, fontSize: 13, lineHeight: 20 } as const);
 
 export function SelectBox(p: { id: string; title: string; checked: boolean; press: () => void }) {
   return (
     <View testID={p.id} role="button" accessibilityLabel={(p.checked ? tr("取消选择 ") : tr("选择 ")) + p.title}
-      onPress={p.press} style={{ ...box, width: handset()?40:30, height: handset()?44:34, borderRadius: 5, cursor: "pointer" }}
+      onPress={p.press} style={{ ...box, width: handset()?40:32, height: handset()?44:36, borderRadius: 6, cursor: "pointer" }}
       hoverStyle={{ backgroundColor: palette().hover }}>
-      <View style={{ ...box, width: 17, height: 17, borderWidth: 1, borderRadius: 4,
+      <View style={{ ...box, width: 16, height: 16, borderWidth: 1, borderRadius: 4,
         borderColor: p.checked ? palette().accent : palette().faint,
         backgroundColor: p.checked ? palette().fill : palette().surface }}>
         {p.checked ? <Icon name="tick" color="#fff" size={14} /> : null}
@@ -43,17 +56,18 @@ export function SelectBox(p: { id: string; title: string; checked: boolean; pres
 }
 
 export function Button(p: {
-  id: string; label: string; press: () => void; primary?: boolean; danger?: boolean; disabled?: boolean;
+  id: string; label: string; press: () => void; primary?: boolean; selected?: boolean; danger?: boolean; disabled?: boolean;
 }) {
   return (
-    <View testID={p.id} role="button" accessibilityLabel={p.label}
-      onPress={() => { if (!p.disabled) p.press(); }}
+    <View testID={p.id} role="button" accessibilityLabel={p.label} focusable={!p.disabled}
+      accessibilityState={{selected:p.selected}} focusVisibleStyle={focusRing()}
+      pressedStyle={{opacity:p.disabled?1:0.76}} onPress={() => { if (!p.disabled) p.press(); }}
       hoverStyle={{ backgroundColor: p.disabled ? palette().raised : p.danger ? "#9c3027" : p.primary ? palette().fillHover : palette().hover }}
-      style={{ height: handset()?40:34, paddingHorizontal: handset()?8:11, borderRadius: handset()?9:6, borderWidth:1,
-        borderColor:p.disabled?palette().line:p.danger?"#b83c31":p.primary?palette().fill:palette().border, alignItems: "center", justifyContent: "center",
+      style={{ ...feedback, height: handset()?44:36, paddingHorizontal: handset()?8:12, borderRadius: 8, borderWidth:1,
+        borderColor:p.disabled?palette().line:p.danger?"#b83c31":p.primary?palette().fill:p.selected?palette().strongBorder:palette().border, alignItems: "center", justifyContent: "center",
         cursor: p.disabled ? "default" : "pointer",
-        backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : palette().surface }}>
-      <Text style={{ fontSize: 13, fontWeight: "500", color: p.disabled ? palette().faint : p.primary || p.danger ? "#fff" : palette().ink }}>
+        backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : p.selected ? palette().tint : palette().surface }}>
+      <Text style={{ fontSize: 13, fontWeight: "500", color: p.disabled ? palette().muted : p.primary || p.danger ? "#fff" : p.selected ? palette().accent : palette().ink }}>
         {p.label}
       </Text>
     </View>
@@ -67,14 +81,14 @@ export function HeadingLevel(p:{markdownLevel:()=>number; selectLevel:(level:num
   return <View style={{...row,gap:4,flexWrap:"wrap"}}>
     <Text style={small()}>{tr("分卡起始标题")}</Text>
     {[0,1,2,3,4,5,6].map(level=><Button id={"heading-"+level} label={level?"H"+level:tr("自动识别")}
-      primary={p.markdownLevel()===level} press={()=>p.selectLevel(level)}/>)}
+      selected={p.markdownLevel()===level} press={()=>p.selectLevel(level)}/>)}
   </View>;
 }
 
 export function Tag(p: { label: string; color: string; background: string }) {
   return (
-    <View style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: p.background }}>
-      <Text style={{ fontSize: 12, fontWeight: "600", color: p.color }}>{p.label}</Text>
+    <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: p.background }}>
+      <Text style={{ fontSize: 12, fontWeight: "500", color: p.color }}>{p.label}</Text>
     </View>
   );
 }
@@ -95,7 +109,7 @@ export function StateTags(p: {
     { on: p.card.lastRead !== null, label: p.card.lastRead !== null ? tr("已读") : tr("未读") },
   ];
   return (
-    <View style={{ ...inlineRow, flexWrap: "wrap", gap: 5 }}>
+    <View style={{ ...inlineRow, flexWrap: "wrap", gap: 4 }}>
       {p.card.archived ? <Tag label={tr("归档旧卡")} color={palette().success} background={palette().successBg} /> : null}
       {flags.map((flag) => (
         <Tag

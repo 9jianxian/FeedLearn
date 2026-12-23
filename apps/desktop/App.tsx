@@ -31,7 +31,7 @@ import { Dialog } from "nsh/base";
 import { Application, Tray, Window } from "nsh/desktop";
 import process from "process";
 import { NotesPanel } from "./NotesPanel";
-import { Button, Tip, hint, inlineRow as row, box, small, palette } from "./Ui";
+import { Button, Tip, hint, feedback, focusRing, inlineRow as row, box, small, palette } from "./Ui";
 import logo from "./icon.svg";
 import { Icon, type Glyph } from "./Art";
 import { createReader, type Mode } from "./reader";
@@ -110,7 +110,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const active = (mode: Mode) => mode === "feed" ? stream() : r.mode() === mode;
   const tab = (mode: Mode, label: string, short: string) => (
     <View testID={"feed-" + mode} role="button" accessibilityLabel={label} onPress={() => r.choose(mode)}
-      style={{ height: compact() ? 49 : 55, justifyContent: "center", cursor: "pointer",
+      accessibilityState={{selected:r.mode()===mode}} focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().raised}}
+      style={{ ...feedback, height: compact() ? 47 : 55, justifyContent: "center", cursor: "pointer",
         borderBottomWidth: 2, borderColor: r.mode() === mode ? palette().accent : palette().surface }}>
       <Text style={{ color: r.mode() === mode ? palette().accent : palette().muted, fontWeight: r.mode() === mode ? "600" : "400", fontSize: compact() ? 13 : 15 }}>
         {compact() ? short : label}
@@ -124,7 +125,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const sideVisible=()=>!r.study.drawer()&&!p.device.value().collapsed&&!r.controls.focus();
   const sideWidth=()=>{
     const width=windowSize().width;
-    const preferred=r.controls.sidebar()||(compact()?164:outline.hasOpen()&&width>=1000?264:214);
+    const preferred=r.controls.sidebar()||(compact()?164:outline.hasOpen()&&width>=1000?264:216);
     // At 150% scaling the minimum window has just 593 logical pixels.
     return Math.min(Math.max(164,width-(compact()?430:570)),preferred);
   };
@@ -134,7 +135,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const sidebarToggle = () => (
     <View testID="toggle-sidebar" tooltip={<Tip label={tr("切换侧栏")+" · "+r.controls.label("sidebar")}/>} role="button" onPress={toggleSidebar}
       accessibilityLabel={p.device.value().collapsed ? tr("展开侧栏") : tr("收起侧栏")}
-      style={{ ...box, width: 30, height: 32, borderRadius: 6 }} hoverStyle={{ backgroundColor: palette().control }}>
+      style={{ ...box, width: 32, height: 32, borderRadius: 8 }} hoverStyle={{ backgroundColor: palette().control }}>
       <Icon name="sidebar" color={palette().muted} size={18} />
     </View>
   );
@@ -145,7 +146,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const manage = (id: string, label: string, icon: Glyph, open: () => void) => (
     <View role="button" testID={id} accessibilityLabel={label} onPress={() => fromSidebar(open)}
       hoverStyle={{ backgroundColor: palette().hover }}
-      style={{ ...row, flex: 1, flexDirection: "column", justifyContent: "center", gap: 4, cursor: "pointer", height: 48, borderRadius: 7 }}>
+      style={{ ...row, flex: 1, flexDirection: "column", justifyContent: "center", gap: 4, cursor: "pointer", height: 48, borderRadius: 8 }}>
       <Icon name={icon} size={compact() ? 16 : 18} color={palette().muted} />
       <Text style={{ color: palette().body, fontSize: 12, numberOfLines: 1 }}>{label}</Text>
     </View>
@@ -175,23 +176,24 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: palette().surface }}>
       {sideVisible() ? <View testID="sidebar" style={{ width:sideWidth(), backgroundColor: palette().side, borderRightWidth: 1,
-        borderColor: palette().line, paddingHorizontal: compact() ? 9 : 13 }}>
-        <View style={{ ...row, gap: compact()?5:10, height: compact() ? 49 : 65, paddingLeft: compact()?2:9 }}>
-          <Image src={logo} style={{ width: compact() ? 21 : 28, height: compact() ? 21 : 28 }} />
-          <Text testID="brand" style={{ flex:1,numberOfLines:1,color: palette().ink, fontWeight: "700", fontSize: compact() ? 15 : 19 }}>FeedLearn</Text>
+        borderColor: palette().line, paddingHorizontal: compact() ? 8 : 12 }}>
+        <View style={{ ...row, gap: 8, height: compact() ? 48 : 64, paddingLeft: compact()?4:12 }}>
+          <Image src={logo} style={{ width: compact() ? 20 : 28, height: compact() ? 20 : 28 }} />
+          <Text testID="brand" style={{ flex:1,numberOfLines:1,color: palette().ink, fontWeight: "600", fontSize: compact() ? 15 : 18 }}>FeedLearn</Text>
         </View>
         {nav().slice(0,4).map((n) => (
           <View
-            testID={"nav-" + n.mode}
+            testID={"nav-" + n.mode} role="button" accessibilityLabel={n.label}
+            accessibilityState={{selected:active(n.mode)}} focusVisibleStyle={focusRing()}
             onPress={() => { r.notice.set(""); r.choose(n.mode); }}
             style={{
               ...row,
-              gap: compact() ? 9 : 12,
-              height: compact() ? 25 : windowSize().height < 730 ? 34 : 38,
+              ...feedback, gap: 8,
+              height: compact() ? 28 : windowSize().height < 730 ? 32 : 36,
               cursor: "pointer",
               paddingHorizontal: compact() ? 8 : 12,
               marginBottom: compact() ? 0 : 2,
-              borderRadius: 6,
+              borderRadius: 8,
               backgroundColor: active(n.mode) ? palette().tint : palette().side,
             }}
             hoverStyle={{ backgroundColor: palette().control }}
@@ -207,7 +209,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             >
               {n.label}
             </Text>
-            <Text style={{ ...small(), color: active(n.mode) ? palette().accent : palette().muted }}>
+            <Text style={{ ...small(), fontVariant:"tabular-nums" }}>
               {String(counts()[n.mode]??0)}
             </Text>
           </View>
@@ -215,17 +217,17 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         <View style={{...row,justifyContent:"space-between",paddingHorizontal:6}}>
           {nav().slice(4).map(n=><View testID={"nav-"+n.mode} role="button" accessibilityLabel={n.label}
             tooltip={<Tip label={n.label+"  "+(counts()[n.mode]??0)}/>} onPress={()=>r.choose(n.mode)}
-            hoverStyle={{backgroundColor:palette().hover}} style={{...box,height:compact()?28:36,flex:1,borderRadius:6,
+            hoverStyle={{backgroundColor:palette().hover}} style={{...box,height:compact()?28:36,flex:1,borderRadius:8,
               backgroundColor:active(n.mode)?palette().tint:palette().side}}>
-            <Icon name={n.icon} color={active(n.mode)?palette().accent:palette().muted} size={17}/>
+            <Icon name={n.icon} color={active(n.mode)?palette().accent:palette().muted} size={18}/>
           </View>)}
         </View>
         <View
           style={{
             height: 1,
             backgroundColor: palette().line,
-            marginHorizontal: compact() ? 8 : 10,
-            marginVertical: compact() ? 6 : windowSize().height < 730 ? 9 : 16,
+            marginHorizontal: 8,
+            marginVertical: compact() ? 4 : windowSize().height < 730 ? 8 : 16,
           }}
         />
         <View
@@ -233,8 +235,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             ...row,
             justifyContent: "space-between",
             marginLeft: compact() ? 8 : 12,
-            marginRight: compact() ? 3 : 6,
-            marginBottom: compact() ? 4 : 7,
+            marginRight: compact() ? 4 : 8,
+            marginBottom: compact() ? 4 : 8,
           }}
         >
           <View testID="tree-menu" role="button" onPress={()=>outline.menu(undefined)} tooltip={<Tip label={tr("筛选目录")}/>}
@@ -245,8 +247,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           {r.current() && !r.current()?.rss ? (
             <View testID="toc-locate" role="button" accessibilityLabel={tr("定位当前卡片")} onPress={outline.locate}
               tooltip={<Tip label={tr("定位当前卡片")}/>}
-              style={{...box, width: 25, height: 25, borderRadius: 5}} hoverStyle={{backgroundColor: palette().control}}>
-              <Icon name="locate" size={16} color={palette().accent} />
+              style={{...box, width: 24, height: 24, borderRadius: 6}} hoverStyle={{backgroundColor: palette().control}}>
+              <Icon name="locate" size={16} color={palette().muted} />
             </View>
           ) : null}
           {outline.hasOpen() ? (
@@ -265,7 +267,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             hoverStyle={{ backgroundColor: palette().control }}
             style={{ ...row, gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, cursor: "pointer" }}
           >
-            <Icon name="archive" color={palette().accent} size={16} />
+            <Icon name="archive" color={palette().muted} size={16} />
           </View>
         </View>
         <SourceTree r={r} outline={outline} compact={compact} />
@@ -279,7 +281,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
       {sideVisible()?<SidebarGrip controls={r.controls} size={sideWidth}/>:null}
       {fullText() ? (
         <View testID="detail-page" onContextMenu={e=>r.readingMenu(e.pagePosition)} style={{ flex: 1, backgroundColor: r.appearance.background() }}>
-          <View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 50 : 56, paddingHorizontal: compact() ? 12 : 24,
+          <View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 48 : 56, paddingHorizontal: compact() ? 12 : 24,
             borderBottomWidth: 1, borderColor: palette().line }}>
             {!r.study.drawer()?sidebarToggle():null}
             <View testID="close" role="button" accessibilityLabel={tr("返回卡片")} onPress={r.close}
@@ -298,8 +300,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             </View>
           </View>
           <View style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: r.controls.width(),
-            paddingHorizontal: compact() ? 18 : 38, paddingVertical: compact() ? 14 : 26, gap: 12 }}>
-            {r.original.url() || r.original.busy() ? null : <View style={{...row,gap:8}}><Text style={{ flex:1,color: palette().ink, fontSize: compact() ? 20 : 26, lineHeight: compact() ? 27 : 35,
+            paddingHorizontal: compact() ? 20 : 36, paddingVertical: compact() ? 12 : 24, gap: 12 }}>
+            {r.original.url() || r.original.busy() ? null : <View style={{...row,gap:8}}><Text style={{ flex:1,color: palette().ink, fontSize: compact() ? 20 : 26, lineHeight: compact() ? 28 : 36,
               fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.readingTitle()}</Text><CardTags s={r.study}/></View>}
             {r.study.focus()?.quote?<Text style={{...hint(),color:palette().accent,numberOfLines:2}}>{tr("摘录")+" · "+r.study.focus()!.quote}</Text>:null}
             {r.notice()?<Text style={hint()}>{r.notice()}</Text>:null}
@@ -308,8 +310,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         </View>
       ) : (
       <View style={{ flex: 1 }}>
-        <View style={{ ...row, height: compact() ? 50 : 56, borderBottomWidth: 1, borderColor: palette().line,
-          paddingHorizontal: compact() ? 10 : 18, gap: compact() ? 6 : 10 }}>
+        <View style={{ ...row, height: compact() ? 48 : 56, borderBottomWidth: 1, borderColor: palette().line,
+          paddingHorizontal: compact() ? 12 : 20, gap: compact() ? 4 : 8 }}>
           {sidebarToggle()}
           <View style={{ ...row, flex: 1, gap: compact() ? 10 : 16 }}>
               {tab("feed", tr("全部"), tr("全部"))}
@@ -317,14 +319,16 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               {tab("articles", tr("订阅文章"), tr("订阅"))}
               {tab("mixed", tr("混合阅读"), tr("混合"))}
           </View>
-          <View testID="search" tooltip={<Tip label={tr("搜索卡片")+" · "+r.controls.label("search")}/>} role="button" onPress={r.search} accessibilityLabel={tr("搜索卡片")}
+          <View testID="search" tooltip={<Tip label={tr("搜索卡片")+" · "+r.controls.label("search")}/>} role="button" onPress={r.search} accessibilityLabel={tr("搜索卡片")} focusVisibleStyle={focusRing()}
             hoverStyle={{ backgroundColor: palette().control }}
-            style={{ ...row, width: compact() ? 32 : 145, justifyContent: "center", gap: 8,
-              cursor: "pointer", backgroundColor: palette().raised, paddingHorizontal: compact() ? 4 : 11,
-              height: compact() ? 31 : 34, borderRadius: 7 }}>
+            style={{ ...row, width: compact() ? 32 : 156, justifyContent: "center", gap: 8,
+              cursor: "pointer", backgroundColor: palette().raised, paddingHorizontal: compact() ? 4 : 12,
+              height: compact() ? 32 : 36, borderRadius: 8 }}>
             <Icon name="search" color={palette().muted} size={16} />
             {!compact() ? <Text style={{ ...small(), flex: 1 }}>{language() === "en" ? tr("搜索") : tr("搜索卡片")}</Text> : null}
-            {!compact() && r.controls.label("search").length<=7 ? <Text style={{ color: palette().muted, fontSize: 12 }}>{r.controls.label("search")}</Text> : null}
+            {!compact() && r.controls.label("search").length<=7 ? <View style={{borderWidth:1,borderColor:palette().border,backgroundColor:palette().surface,borderRadius:4,paddingHorizontal:4,paddingVertical:2}}>
+              <Text style={{ color: palette().muted, fontSize: 12 }}>{r.controls.label("search")}</Text>
+            </View> : null}
           </View>
           <TaskButton tasks={tasks}/>
         </View>

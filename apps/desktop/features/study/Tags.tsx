@@ -1,7 +1,7 @@
 import { Text,View,Scroll,windowSize } from "nsh";
 import { Popover,Input } from "nsh/base";
 import { Icon } from "../../Art";
-import { Button,IconButton,box,popupSurface,hint,row,palette,Tip } from "../../Ui";
+import { Button,IconButton,box,focusRing,handset,popupSurface,hint,row,palette,Tip } from "../../Ui";
 import { tr } from "../i18n";
 import type { Study } from "./study";
 
@@ -17,14 +17,14 @@ export function CardTags(p:{s:Study}){
   const s=p.s;
   const chosen=(id:number)=>s.tags().some(t=>t[0]===id);
   const limit=()=>windowSize().width<960?1:2;
-  return <Popover placement="bottom" align="end" offset={7} margin={10} popupStyle={popupSurface()}
+  return <Popover placement="bottom" align="end" offset={8} margin={12} popupStyle={popupSurface()}
     open={!!s.tagging()} onOpenChange={e=>e.open?s.openTags():s.closeTags()}
-    trigger={<View role="button" testID="card-tags" accessibilityLabel={tr("本卡标签")}
+    trigger={<View role="button" testID="card-tags" focusVisibleStyle={focusRing()} accessibilityLabel={tr("本卡标签")}
     tooltip={<Tip label={tr("本卡标签")+(s.tags().length?" · "+s.tags().map(t=>t[2]).join("、"):"")}/>}
     hoverStyle={{backgroundColor:palette().hover}}
-    style={{...row,gap:5,paddingHorizontal:7,height:windowSize().width<650?38:27,borderRadius:7,cursor:"pointer",backgroundColor:palette().control}}>
-    <Icon name="tag" size={15} color={palette().body}/>
-    {!s.tags().length?<Text style={{fontSize:13,color:palette().body}}>{tr("标签")}</Text>:null}
+    style={{...row,gap:4,paddingHorizontal:8,height:handset()?44:28,borderRadius:8,cursor:"pointer",backgroundColor:s.tags().length?palette().control:"transparent"}}>
+    <Icon name="tag" size={16} color={palette().muted}/>
+    {!s.tags().length?<Text style={{fontSize:13,color:palette().muted}}>{tr("标签")}</Text>:null}
     {s.tags().slice(0,limit()).map(t=><View style={{...row,gap:4}}>
       <View style={{width:9,height:9,borderRadius:5,backgroundColor:colors[t[3]]}}/>
       <Text style={{maxWidth:80,numberOfLines:1,fontSize:13,color:palette().ink}}>{t[2]}</Text>
