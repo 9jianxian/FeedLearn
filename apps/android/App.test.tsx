@@ -379,6 +379,46 @@ test("Android data controls, image privacy, search and annotations",async()=>{
   await app.waitFor("Remember this");
 });
 
+test("Android note editor keeps save above the keyboard in both entry points",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:340,height:700,keyboardHeight:280,safeArea:{top:24,bottom:16,left:0,right:0}});
+  await app.press("id:detail");
+  await app.press("id:add-memo");
+  await app.waitFor("id:memo-input");
+  await app.type("id:memo-input","One idea");
+  function check(){
+    const save=app.layout("id:memo-save")!;
+    expect(save.height>=48&&save.width>=120).toBe(true);
+    expect(Math.abs(save.x+save.width/2-170)<3).toBe(true);
+    expect(save.y+save.height<=420&&save.y+save.height>=380).toBe(true);
+    expect(app.layout("id:memo-input")!.height>64).toBe(true);
+    expect(app.shows("id:insert-blank")).toBe(false);
+    expect(app.shows("id:insert-link")).toBe(false);
+    expect(app.shows("id:memo-discard")).toBe(false);
+  }
+  check();
+  await app.press("id:memo-tools");
+  await app.waitFor("id:insert-link");
+  await app.press("id:memo-tools");
+  expect(app.value("id:memo-input")).toBe("One idea");
+  await app.back();
+  await app.press("id:draft-0");
+  await app.press("id:memo-save");
+  await app.waitFor("One idea");
+  await app.press("id:all-memos");
+  await app.press("id:memo-edit-1");
+  await app.waitFor("id:memo-input");
+  check();
+  await app.press("id:memo-tools");
+  await app.press("id:insert-blank");
+  await app.waitFor("id:memo-input");
+  expect(app.value("id:memo-input")).toBe("One idea\n{{答案}}");
+  await app.press("id:memo-tools");
+  await app.press("id:memo-discard");
+  await app.waitFor("确认放弃草稿");
+  await app.press("id:memo-discard");
+  await app.waitFor("One idea");
+});
+
 test("Android picture pinch zooms about the fingers and hold closes without saving",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:740});
   const data=samplePdf(["BT /F 12 Tf 40 700 Td (Before) Tj ET q 200 0 0 320 30 350 cm /Fig Do Q BT /F 12 Tf 40 300 Td (After) Tj ET"]);

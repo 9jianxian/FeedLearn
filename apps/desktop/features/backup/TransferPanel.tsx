@@ -1,5 +1,5 @@
 import { local as t,tr } from "../i18n";
-import { Scroll, Text, View } from "nsh";
+import { Clipboard, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "../../reader";
 
@@ -113,14 +113,47 @@ export function DavPanel(p: { transfer: Transfer }) {
 }
 
 export function BackupActions(p:{transfer:Transfer;disabled:boolean}){
-  const t=p.transfer;
-  return <View style={{gap:10}}>
-    <Text style={{color:palette().ink,fontSize:15,fontWeight:"600"}}>{tr("知识库备份")}</Text>
-    <Text style={hint()}>{tr("完整备份保留附件。数据库快照只保存文字与记录。")}</Text>
-    <View style={{...row,flexWrap:"wrap"}}>
-      <Button id="backup-images" label={tr("完整备份（含图片）")} disabled={p.disabled} press={t.complete}/>
-      <Button id="snapshot" label={tr("数据库快照")} disabled={p.disabled} press={t.backup}/>
-      <Button id="webdav" label={t.dav.busy()?tr("WebDAV 处理中…"):tr("WebDAV 同步")} primary disabled={p.disabled} press={()=>t.dav.visible.set(true)}/>
+  const compact=()=>windowSize().height<610;
+  const store=p.transfer,result=store.localResult,copied=signal("");
+  async function copy(){
+    const path=result()?.path;
+    if(!path)return;
+    try{
+      const status=await Clipboard.writeText(path);
+      if(result()?.path===path)copied.set(status==="failed"?tr("复制失败"):tr("已复制"));
+    }catch{if(result()?.path===path)copied.set(tr("复制失败"));}
+  }
+  function save(kind:"snapshot"|"complete"){
+    copied.set("");
+    store.saveLocal(kind);
+  }
+  const title=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
+  return <View style={{gap:12}}>
+    <View style={row}>
+      <View style={{flex:1,gap:4}}>
+        <Text style={title()}>{t("手动备份","Manual backups")}</Text>
+        <Text style={hint()}>{compact()?t("完整备份含附件。","Full backups include attachments."):t("完整备份含附件，快照只存数据库。两者都保存在当前库目录。","Full backups include attachments. Snapshots contain only the database. Both are saved in the current library folder.")}</Text>
+      </View>
+      <Button id="backup-images" label={t("完整备份","Full backup")} disabled={p.disabled} press={()=>save("complete")}/>
+      <Button id="snapshot" label={tr("数据库快照")} disabled={p.disabled} press={()=>save("snapshot")}/>
+    </View>
+    {result()?<View style={{padding:12,gap:8,borderRadius:8,backgroundColor:result()?.error?palette().warningBg:palette().tint}}>
+      <View style={row}>
+        <Text style={{...title(),flex:1,color:result()?.error?palette().danger:palette().accent}}>
+          {result()?.error?t("备份失败","Backup failed"):result()?.kind==="complete"?t("完整备份已创建","Full backup created"):t("数据库快照已创建","Snapshot created")}
+        </Text>
+        {result()?.path?<Button id="local-backup-copy" label={copied()||t("复制路径","Copy path")} press={()=>void copy()}/>:null}
+        <Button id="local-backup-dismiss" label={t("收起","Dismiss")} press={()=>result.set(null)}/>
+      </View>
+      {result()?.error?<Text testID="local-backup-error" style={{...hint(),color:palette().danger,userSelect:"text"}}>{result()?.error}</Text>:
+        <Text testID="local-backup-path" style={{...hint(),color:palette().ink,userSelect:"text"}}>{result()?.path}</Text>}
+    </View>:null}
+    <View style={{...row,borderTopWidth:1,borderColor:palette().line,paddingTop:12}}>
+      <View style={{flex:1,gap:4}}>
+        <Text style={title()}>{t("跨设备同步","Device sync")}</Text>
+        {!compact()?<Text style={hint()}>{t("连接 WebDAV，比较版本或同步知识库。","Connect to WebDAV to compare versions or sync your library.")}</Text>:null}
+      </View>
+      <Button id="webdav" label={store.dav.busy()?tr("WebDAV 处理中…"):tr("WebDAV 同步")} disabled={p.disabled} press={()=>store.dav.visible.set(true)}/>
     </View>
   </View>;
 }

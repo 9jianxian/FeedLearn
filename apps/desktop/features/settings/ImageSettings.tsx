@@ -1,42 +1,50 @@
 import { Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Button, Tip, hint, palette, row } from "../../Ui";
-import { tr } from "../i18n";
+import { local as t,tr } from "../i18n";
 import type { createReader } from "../../reader";
 import { CacheStorage } from "./CacheStorage";
 import type { Scope } from "./imageCache";
 
-const heading=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
+const heading=()=>({fontSize:16,fontWeight:"600",color:palette().ink} as const);
 export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
   const c=p.r.imageCache, store=p.r.transfer, progress=c.progress;
   const tab=(id:Scope,label:string)=><Button id={"scope-"+id} label={label} selected={c.scope()===id} press={()=>c.mode(id)}/>;
   const toggle=(card:boolean)=>{
     const value=card?c.preview:c.automatic;
     const title=()=>card?tr("卡片自动加载在线图片"):tr("全文自动加载在线图片");
-    return <View style={{...row,paddingVertical:9,borderBottomWidth:1,borderColor:palette().line}}>
-      <View style={{flex:1,gap:5}}>
-        <Text style={heading()}>{title()}</Text>
-        <Text style={hint()}>{card?tr("翻到卡片时加载预览中的图片。"):tr("打开文章时加载正文图片。")}</Text>
-      </View>
-      <View role="button" testID={card?"images-preview":"images-auto"} accessibilityLabel={title()+" · "+(value()?tr("开启"):tr("关闭"))}
-        onPress={()=>c.change(!value(),card)}
+    return <View role="switch" testID={card?"row-images-preview":"row-images-auto"} accessibilityLabel={title()} accessibilityState={{checked:value()}} onPress={()=>c.change(!value(),card)}
+      style={{...row,minHeight:52,paddingVertical:8,cursor:"pointer"}}>
+      <Text style={{flex:1,fontSize:15,color:palette().ink}}>{title()}</Text>
+      <View testID={card?"images-preview":"images-auto"}
         style={{width:44,height:25,borderRadius:13,padding:3,cursor:"pointer",alignItems:value()?"flex-end":"flex-start",backgroundColor:value()?palette().fill:palette().faint}}>
         <View style={{width:19,height:19,borderRadius:10,backgroundColor:"#ffffff"}}/>
       </View>
     </View>;
   };
   return <Scroll testID="image-settings" style={{flex:1}}>
-    <View style={{gap:12,paddingVertical:3}}>
-      {toggle(true)}
-      {toggle(false)}
-      <Text style={{...hint(),padding:12,borderRadius:9,color:palette().blue,backgroundColor:palette().blueBg}}>{tr("仅本机生效。自动加载和批量缓存会访问图片网站，对方可看到你的 IP 地址。")}</Text>
-      {c.error()?<Text style={{...hint(),color:palette().danger}}>{c.error()}</Text>:null}
-      <View style={{borderTopWidth:1,borderColor:palette().line,paddingTop:14,gap:10}}>
-        <Text style={heading()}>{tr("批量缓存")}</Text>
-        <View style={{...row,flexWrap:"wrap"}}>
-          {tab("all",tr("全部"))}{tab("folder",tr("文件夹"))}{tab("note",tr("笔记"))}{tab("article",tr("文章与章节"))}
+    <View style={{gap:20,paddingBottom:24}}>
+      <View style={{gap:4}}>
+        <Text style={heading()}>{t("在线图片","Online images")}</Text>
+        {toggle(true)}
+        {toggle(false)}
+        <Text style={hint()}>{t("只在本机生效。自动加载和离线下载会向图片网站发送请求，对方可见你的 IP 地址。","These settings apply to this device. Loading and downloading images reveals your IP address to the image host.")}</Text>
+      </View>
+      <View style={{padding:16,borderRadius:12,gap:8,backgroundColor:palette().raised}}>
+        <CacheStorage transfer={store}/>
+      </View>
+      <View style={{gap:12}}>
+        <View style={row}>
+          <Text style={{...heading(),flex:1}}>{t("离线阅读","Offline reading")}</Text>
+          {c.available()?<Button id="cache-audit" disabled={c.busy()} label={t("检查缓存","Check cache")} press={()=>c.manage("audit")}/>:null}
         </View>
-        <Text style={hint()}>{tr("包含子文件夹、折叠内容和订阅文章。仅缓存 HTTPS 图片，已有缓存直接复用。")}</Text>
+        {c.available()?<View style={{gap:8}}>
+          <Text style={hint()}>{t("下载所选范围内的 HTTPS 图片，已有缓存会复用。检查缓存无需联网。","Download HTTPS images in the selected scope. Existing downloads are reused. Checking works offline.")}</Text>
+          <View style={{...row,gap:6,flexWrap:"wrap"}}>
+            {tab("all",tr("全部"))}{tab("folder",tr("文件夹"))}{tab("note",tr("笔记"))}{tab("article",tr("文章与章节"))}
+          </View>
+        </View>:null}
+        {c.error()?<Text style={{...hint(),color:palette().danger}}>{c.error()}</Text>:null}
         {progress()?<View testID="cache-result" style={{backgroundColor:palette().side,borderRadius:8,padding:12,gap:7}}>
           <View style={row}>
             <Text style={{...hint(),flex:1,numberOfLines:1}}>{(progress()!.cancelled?tr("已停止"):c.busy()?tr("处理中…"):progress()!.audit?tr("检查完成"):progress()!.purge?tr("清理完成"):tr("缓存完成"))+" · "+(c.active()||tr("全部"))}</Text>
@@ -70,13 +78,6 @@ export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
           <Text style={hint()}>{(c.page()+1)+" / "+c.pages()}</Text>
           <Button id="cache-next" label={tr("下一页")} disabled={c.page()+1>=c.pages()} press={()=>c.page.set(c.page()+1)}/>
         </View>:null}
-      </View>
-      <View style={{borderTopWidth:1,borderColor:palette().line,paddingTop:14,gap:9}}>
-        <View style={row}>
-          <Text style={{...heading(),flex:1}}>{tr("图片存储")}</Text>
-          <Button id="cache-audit" disabled={c.busy()||!c.available()} label={tr("离线检查缓存")} press={()=>c.manage("audit")}/>
-        </View>
-        <CacheStorage transfer={store}/>
       </View>
     </View>
   </Scroll>;

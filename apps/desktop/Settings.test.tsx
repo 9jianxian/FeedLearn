@@ -146,6 +146,22 @@ test("settings reject out-of-range values and keep malformed preferences recover
   expect(JSON.parse(damaged.storage()[key])).toEqual({ size: 18, spacing: 1, paper: 0 });
 });
 
+test("manual backup failures keep the data page and open section intact",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:890,height:660});
+  await app.press("id:settings");
+  await app.waitFor("id:settings-data");
+  await app.press("id:settings-data");
+  await app.press("id:care-plan");
+  await app.waitFor("id:interval-12");
+  for(const action of ["backup-images","snapshot"]){
+    await app.press("id:"+action);
+    expect(app.shows("id:interval-12")).toBe(true);
+    await app.waitFor("id:local-backup-error");
+    await app.press("id:local-backup-dismiss");
+    expect(app.shows("id:webdav")).toBe(true);
+  }
+});
+
 test("settings reuse refresh and backup, and editing a future mix preserves the current card", async () => {
   const app = await open("./App.tsx", screen);
   await app.press("id:next");

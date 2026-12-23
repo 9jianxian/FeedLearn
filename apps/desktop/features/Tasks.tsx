@@ -14,7 +14,6 @@ export function createTasks(r:ReturnType<typeof createReader>){
     if(c.busy()||cache)add(tr("图片与缓存"),(c.busy()?tr("处理中…"):cache?.cancelled?tr("已停止"):tr("已完成"))+
       " "+(cache?.done??0)+"/"+(cache?.total??0)+" · "+tr("失败 {0}",cache?.failed??0),c.busy()?c.cancel:undefined,c.busy(),
         !(r.overlay()==="settings"&&r.settingsPage()==="images"));
-    if(c.scanning())add(tr("图片与缓存"),tr("检查中…"));
     if(r.folder.scanning())add(tr("文件夹管理"),file?file.completed+"/"+file.total:tr("检查中…"),r.folder.reset,true,r.overlay()!=="folder");
     else if(r.folder.scanError())add(tr("文件夹管理"),r.folder.scanError(),undefined,false);
     else if(r.folder.scan())add(tr("文件夹管理"),tr("扫描完成，请到文件夹管理确认同步"),undefined,false);

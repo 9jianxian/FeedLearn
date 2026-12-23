@@ -1308,7 +1308,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   }
   const storage = createStorage(db);
   if(failure)storage.discover();
-  const transfer = createTransfer(db,prefs,log, {refreshing, flash, notify, guard},phone?.restored);
+  const transfer = createTransfer(db,prefs,log, {refreshing, flash},phone?.restored);
   const imageCache = transfer.imageCache;
   function shuffle() {
     if(phone&&mode()!=="smart"){

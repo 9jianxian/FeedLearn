@@ -85,6 +85,7 @@ export function phone(libraries:Libraries){
     else if(r.pictures.viewer.photo())r.pictures.viewer.close();
     else if(tasks.opened())tasks.close();
     else if(s.tagging())s.closeTags();
+    else if(s.editing())s.editing.set(null);
     else if(s.opened())s.close();
     else if(s.drawer())s.hideDrawer();
     else if(r.controls.focus())r.controls.focus.set(false);

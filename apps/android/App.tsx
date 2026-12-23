@@ -1,5 +1,5 @@
 import {DataTools} from "../desktop/features/backup/DataTools";
-import {Scroll,cleanup,computed,effect,Image,keymap,lifecycle,mount,safeArea,signal,Text,untracked,UrlScheme,View} from "nsh";
+import {Scroll,cleanup,computed,effect,Image,keymap,keyboardFrame,lifecycle,mount,safeArea,signal,Text,untracked,UrlScheme,View} from "nsh";
 import {Application} from "nsh/desktop";
 import {Sheet} from "nsh/base";
 import {BackHandler} from "nsh/mobile";
@@ -100,8 +100,8 @@ function Shell(props:Props){
       [k.settings]:()=>{if(main()&&!p.sheet())p.navigate("settings");},[k.importFile]:()=>{if(canImport()&&!p.sheet())p.sheet.set("import");},
     },{when:"notEditing"});
   });
-  return <View style={{flex:1}}>
-    {!full()||!r.controls.focus()&&!r.barsHidden()?<View style={{...row,minHeight:56,paddingLeft:main()?inset():4,paddingRight:8,gap:0,backgroundColor:reading()||full()?r.appearance.background():main()&&p.tab()==="settings"?c().side:c().surface}}>
+  return <View style={{flex:1,paddingBottom:r.study.editing()?Math.max(0,keyboardFrame().height-Math.max(12,safeArea().bottom)):0}}>
+    {!full()||!r.study.drawer()&&!r.controls.focus()&&!r.barsHidden()?<View style={{...row,minHeight:56,paddingLeft:main()?inset():4,paddingRight:8,gap:0,backgroundColor:reading()||full()?r.appearance.background():main()&&p.tab()==="settings"?c().side:c().surface}}>
       {!main()?<Action id="back" icon="back" label={t("返回","Back")} press={p.back}/>:reading()?
         <Image src={logo} style={{width:24,height:24,marginRight:8}}/>:null}
       {reading()?<RangePicker p={p}/>:<Text style={{flex:1,fontSize:main()?25:18,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}

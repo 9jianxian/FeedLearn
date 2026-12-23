@@ -4,7 +4,7 @@ import { local,tr } from "../i18n";
 import { Scroll, Text, View } from "nsh";
 import { Application } from "nsh/desktop";
 import { DataTools,LogPanel } from "../backup/DataTools";
-import { BackupActions, DavPanel } from "../backup/TransferPanel";
+import { DavPanel } from "../backup/TransferPanel";
 import { Button, hint, palette, row } from "../../Ui";
 import {catalog as pages} from "./catalog";
 import { GeneralOptions } from "./GeneralOptions";
@@ -24,9 +24,9 @@ function LibraryOptions(p: { r: Reader }) {
   const storage = r.storage;
   const blocked = () => storage.busy() || r.transfer.busy() || r.imageCache.busy();
   return (
-    <Scroll style={{ flex: 1 }}>
-      <View style={{ gap: 14 }}>
-        <View style={{gap:10,backgroundColor:palette().blueBg,padding:14,borderRadius:10}}>
+    <Scroll testID="data-scroll" style={{ flex: 1 }}>
+      <View style={{gap:16,paddingBottom:24}}>
+        <View style={{gap:8}}>
         <View style={row}>
           <Text style={{ ...label(), flex: 1 }}>{tr("当前知识库目录")}</Text>
           <Button id="portable-storage" label={tr("程序目录")} disabled={blocked()} press={() => storage.preset(true)} />
@@ -34,11 +34,8 @@ function LibraryOptions(p: { r: Reader }) {
         </View>
         <Text style={{ ...hint(), userSelect: "text" }}>{r.transfer.directory || tr("临时知识库")}</Text>
         </View>
-        <BackupActions transfer={r.transfer} disabled={blocked()} />
-        <DataTools transfer={r.transfer} disabled={blocked()}/>
         <NearbyLibraries storage={storage} disabled={blocked()}/>
         {r.imageCache.busy()?<Text style={hint()}>{tr("请先完成或取消图片缓存任务")}</Text>:null}
-        <View style={{ height: 1, backgroundColor: palette().line }} />
         {r.transfer.busy() ? <Text style={hint()}>{tr("请等待刷新和备份完成")}</Text> : null}
         {storage.choice() ? (
           <View style={{ padding: 14, backgroundColor: palette().raised, borderRadius: 9, gap: 12 }}>
@@ -54,8 +51,9 @@ function LibraryOptions(p: { r: Reader }) {
                 press={() => { if (storage.confirm()) Application.restart(); }} />
             </View>
           </View>
-        ) : <Text style={hint()}>{tr("选择专用文件夹，应用将在其中创建 library 子目录。也可以选择已有知识库。")}</Text>}
+        ) : null}
         {storage.error() ? <Text style={{ ...hint(), color: palette().danger, userSelect: "text" }}>{storage.error()}</Text> : null}
+        <DataTools transfer={r.transfer} disabled={blocked()}/>
       </View>
     </Scroll>
   );

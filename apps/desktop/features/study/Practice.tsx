@@ -32,7 +32,7 @@ export function markdown(marks:Mark[],cards:Map<number,Card>){
   }).join("\n\n---\n\n")+"\n";
 }
 
-export function PromptTools(p:{s:Study;mark:Mark}){
+export function PromptTools(p:{s:Study;mark:Mark;done:()=>void}){
   const s=p.s,q=signal(""),picker=signal(false);
   const matches=computed(()=>picker()?[...s.byId().values()].filter(c=>!c.dismissed&&c.id!==p.mark.card&&
     (c.name+" "+c.title).toLowerCase().includes(q().toLowerCase())).slice(0,6):[]);
@@ -40,16 +40,19 @@ export function PromptTools(p:{s:Study;mark:Mark}){
     const memo=s.draftText(p.mark);
     s.writeDraft(p.mark,memo+(memo?"\n":"")+text);
     picker.set(false);
+    p.done();
   }
   return <View style={{gap:6}}>
     <View style={{...row,flexWrap:"wrap"}}>
-      <Button id="insert-blank" label={t("挖空","Cloze")} press={()=>append("{{"+(p.mark.quote||t("答案","Answer"))+"}}")}/>
-      <Button id="insert-link" label={t("关联卡片","Link card")} selected={picker()} press={()=>picker.set(!picker())}/>
+      <View style={{flex:1}}><Button id="insert-blank" label={t("插入填空","Insert blank")} press={()=>append("{{"+(p.mark.quote||t("答案","Answer"))+"}}")}/></View>
+      <View style={{flex:1}}><Button id="insert-link" label={t("关联卡片","Link card")} selected={picker()} press={()=>picker.set(!picker())}/></View>
     </View>
+    <Text style={hint()}>{picker()?t("选择另一张卡片，可在“双向链接”中相互跳转。","Choose a card to navigate between the two in Links."):t("回想练习会隐藏双花括号里的答案。","Recall hides the answer inside double braces.")}</Text>
     {picker()?<View style={{gap:4}}>
       <Input testID="link-query" value={q()} onChange={e=>q.set(e.value)} placeholder={t("输入标题或来源","Title or source")} style={{height:36,paddingHorizontal:8,backgroundColor:palette().control,color:palette().ink}}/>
-      <Scroll style={{maxHeight:118}}>{matches().map((c,i)=>
-        <View role="button" testID={"link-pick-"+i} onPress={()=>append(reference(c))} style={{height:40,justifyContent:"center",cursor:"pointer"}}>
+      {!matches().length?<Text style={hint()}>{t("没有匹配的其他卡片","No matching cards")}</Text>:null}
+      <Scroll style={{maxHeight:132}}>{matches().map((c,i)=>
+        <View role="button" testID={"link-pick-"+i} onPress={()=>append(reference(c))} style={{height:44,justifyContent:"center",cursor:"pointer"}}>
           <Text style={{...hint(),color:palette().accent,numberOfLines:1}}>{c.title+" · "+c.name}</Text>
         </View>)}</Scroll>
     </View>:null}
@@ -67,7 +70,7 @@ export function Related(p:{s:Study}){
       {links().map(c=><View role="button" testID={"linked-"+c.id} onPress={()=>s.locate(c.id)} style={{paddingVertical:10,cursor:"pointer"}}>
         <Text style={{fontSize:16,color:palette().accent}}>{c.title+" · "+c.name}</Text>
       </View>)}
-      {!links().length?<Text style={hint()}>{t("在批注编辑器里选择「关联卡片」添加链接。","Choose Link card in the annotation editor.")}</Text>:null}
+      {!links().length?<Text style={hint()}>{t("编辑批注时，点“更多”再选“关联卡片”。","In the editor, choose More, then Link card.")}</Text>:null}
       <Text style={{...hint(),paddingTop:12,borderTopWidth:1,borderColor:palette().line}}>{t("切换笔记","Choose another note")}</Text>
       {choices().slice(0,100).map(i=><View role="button" onPress={()=>id.set(i)} style={{paddingVertical:10,cursor:"pointer"}}>
         <Text style={{color:palette().body,fontSize:15}}>{s.byId().get(i)?.title}</Text>
@@ -99,7 +102,7 @@ export function Practice(p:{s:Study;close:()=>void}){
         <View style={{...row,flexWrap:"wrap"}}>{(["忘记了","有印象","已掌握"] as const).map((title,i)=>
           <Button id={"practice-rate-"+i} label={tr(title)} press={()=>rate(i)}/>)}</View>
       </View>:<Button id="practice-show" primary label={t("查看答案","Show answer")} press={()=>shown.set(true)}/>}
-    </View>:<Text style={hint()}>{deck.length?t("本轮练习完成","Session complete"):t("在批注里用 {{答案}} 标记挖空内容，或为摘录写下批注。","Use {{answer}} in a note, or annotate an excerpt.")}</Text>}
+    </View>:<Text style={hint()}>{deck.length?t("本轮练习完成","Session complete"):t("编辑批注时，点“更多”插入填空，或为摘录写下批注。","Use {{answer}} in a note, or annotate an excerpt.")}</Text>}
     <Button id="practice-close" label={t("返回批注","Back to notes")} press={p.close}/>
   </View>;
 }

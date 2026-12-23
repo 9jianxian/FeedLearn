@@ -9,12 +9,12 @@ export function CardNotes(p:{s:Study;phone?:boolean}){
   return <View testID="card-notes" style={{flex:p.phone?1:undefined,width:p.phone?"100%":Math.min(344,Math.max(226,windowSize().width*.3)),
     backgroundColor:palette().raised,borderLeftWidth:1,borderColor:palette().line}}>
     <View style={{...row,height:56,paddingHorizontal:15,borderBottomWidth:1,borderColor:palette().line}}>
-      <Text style={{fontSize:16,color:palette().ink,fontWeight:"700",flex:1}}>{tr("本卡批注")+"  "+s.marks().length}</Text>
+      <Text style={{fontSize:16,color:palette().ink,fontWeight:"700",flex:1}}>{p.phone&&s.editing()?tr("写下批注"):tr("本卡批注")+"  "+s.marks().length}</Text>
       <IconButton id="drawer-close" label={tr("关闭")} icon="close" press={s.hideDrawer}/>
     </View>
     <View style={{flex:1,padding:14,gap:12}}>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
-      {s.editing()?<Editor s={s}/>:<View style={{flex:1,gap:10}}>
+      {s.editing()?<Editor s={s} phone={p.phone}/>:<View style={{flex:1,gap:10}}>
         <Scroll style={{flex:1}}>
           <Drafts s={s} card={s.marks()[0]?.card??s.readingId()}/>
           {s.marks().map(m=><View style={{paddingVertical:12,gap:8,borderBottomWidth:1,borderColor:palette().line}}>

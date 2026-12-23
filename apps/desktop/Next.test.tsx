@@ -75,6 +75,8 @@ test("custom image cache limits are validated and shared with storage management
   await app.waitFor("id:settings-images");
   await app.press("id:settings-images");
   await app.waitFor("缓存上限 · 256 MiB");
+  expect(app.shows("id:cache-limit")).toBe(false);
+  await app.press("id:edit-cache");
   for(const value of ["-1","1.5","2147483648","1e3"]){
     await app.type("id:cache-limit",value);
     await app.waitFor("id:cache-invalid");
@@ -98,6 +100,7 @@ test("custom image cache limits are validated and shared with storage management
   expect(app.shows("id:empty-trash")).toBe(false);
   await app.press("id:settings-images");
   await app.waitFor("缓存上限 · 不限制");
+  await app.press("id:edit-cache");
   await app.press("id:cache-64");
   await app.waitFor("缓存上限 · 64 MiB");
 });

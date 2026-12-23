@@ -1,10 +1,11 @@
 import {Input} from "nsh/base";
-import {Clipboard,computed,Scroll,signal,Text,View} from "nsh";
-import {Button,hint,palette,row} from "../../Ui";
+import {Clipboard,computed,effect,Scroll,signal,Text,untracked,View} from "nsh";
+import {Icon,type Glyph} from "../../Art";
+import {Button,focusRing,hint,palette,row} from "../../Ui";
 import {local as t,tr} from "../i18n";
 import type {createReader} from "../../reader";
 import {CacheStorage,size} from "../settings/CacheStorage";
-import {DavPanel} from "./TransferPanel";
+import {BackupActions,DavPanel} from "./TransferPanel";
 
 type Transfer=ReturnType<typeof createReader>["transfer"];
 export function date(time:number){
@@ -22,14 +23,51 @@ const names:Record<string,string>={
 };
 const label=(key:string)=>t(names[key]??key,key);
 const issue=(result:string)=>!["ok","start","cancel","merged"].includes(result);
-export function Care(p:{transfer:Transfer}){
-  const d=p.transfer.dav,section=signal(""),selection=signal<number[]>([]);
-  const toggle=(v:string)=>{
-    section.set(section()===v?"":v);
+const wrap={...row,gap:8,flexWrap:"wrap"} as const;
+const divider=()=>({borderTopWidth:1,borderColor:palette().line,paddingTop:12,gap:12});
+const title=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
+
+function Disclosure(p:{id:string;label:string;detail?:string;icon:Glyph;phone:boolean;open:boolean;press:()=>void}){
+  return <View testID={p.id} role="button" accessibilityLabel={p.label} accessibilityState={{expanded:p.open}}
+    focusVisibleStyle={focusRing()} onPress={p.press} pressedStyle={{opacity:0.7}} hoverStyle={{backgroundColor:palette().hover}}
+    style={{...row,gap:12,paddingHorizontal:p.phone?12:4,minHeight:p.phone?56:44,cursor:"pointer",borderRadius:8}}>
+    <View style={{width:p.phone?32:20,alignItems:"center"}}><Icon name={p.icon} size={18} color={palette().muted}/></View>
+    <Text style={{flex:1,color:palette().ink,fontSize:p.phone?16:15}}>{p.label}</Text>
+    {p.detail?<Text style={{...hint(),fontVariant:"tabular-nums"}}>{p.detail}</Text>:null}
+    <Icon name={p.open?"up":"down"} color={palette().muted} size={16}/>
+  </View>;
+}
+
+export function BackupPlan(p:{transfer:Transfer}){
+  const d=p.transfer.dav,open=signal(false);
+  return <View>
+    <View style={row}>
+      <View style={{flex:1}}><Disclosure id="care-plan" phone={d.phone} label={t("备份策略","Backup policy")} icon="clock" open={open()} press={()=>open.set(!open())}
+      detail={d.plan().hours+" h · "+d.plan().keep+t(" 份"," copies")}/></View>
+      {!d.phone?<Button id="auto-backup" label={d.enabled()?t("自动备份已开","Auto backup on"):t("自动备份已关","Auto backup off")} selected={d.enabled()} press={()=>void d.auto(!d.enabled())}/>:null}
+    </View>
+    {open()?<View style={{gap:10,paddingVertical:8}}>
+      <Text style={hint()}>{t("使用期间的备份间隔","Backup interval while active")}</Text>
+      <View style={wrap}>{[6,12,24,72,168].map(hours=><Button id={"interval-"+hours} label={hours<24?hours+" h":hours/24+t(" 天"," d")} selected={d.plan().hours===hours} press={()=>d.configure({hours})}/>)}</View>
+      <Text style={hint()}>{t("每个目录保留的份数","Copies kept per folder")}</Text>
+      <View style={wrap}>{[3,7,14,30].map(keep=><Button id={"keep-"+keep} label={String(keep)} selected={d.plan().keep===keep} press={()=>d.configure({keep})}/>)}</View>
+      <View style={wrap}>{[false,true].map(vault=><Button id={vault?"vault":"regular"} label={vault?t("备用目录","Alternate"):t("默认目录","Default")} selected={d.plan().vault===vault} press={()=>d.configure({vault})}/>)}</View>
+      <Text style={hint()}>{(d.plan().vault?"library/recovery-vault/":"library/auto-backups/")+t("  ·  同一设备，异地保存请另行导出。","  ·  Same device. Export for off-device storage.")}</Text>
+    </View>:null}
+  </View>;
+}
+
+export function StoragePanel(p:{transfer:Transfer}){
+  const d=p.transfer.dav,open=signal(false),selection=signal<number[]>([]);
+  const toggle=()=>{
+    open.set(!open());
     selection.set([]);
-    if(section()==="files")p.transfer.inspectStorage();
+    if(open())p.transfer.inspectStorage();
   };
-  const wrap={...row,gap:6,flexWrap:"wrap"} as const;
+  effect(()=>{
+    const result=p.transfer.localResult();
+    if(result?.path&&untracked(open))untracked(p.transfer.inspectStorage);
+  });
   const labels=()=>[t("笔记与索引","Database"),t("附件","Assets"),t("备份","Backups"),t("回收站","Trash"),t("日志","Logs"),t("其他","Other"),t("图片缓存","Image cache")];
   const amounts=computed(()=>{
     const values=d.bytes().slice(),cached=p.transfer.usage().cached;
@@ -37,20 +75,9 @@ export function Care(p:{transfer:Transfer}){
     return values;
   });
   const total=()=>amounts().reduce((n,v)=>n+v,0);
-  const divider=()=>({borderTopWidth:1,borderColor:palette().line,paddingTop:12,marginTop:5,gap:8});
-  return <View style={{gap:10}}>
-    <View style={wrap}>
-      {[["plan",t("备份策略","Policy")],["files",t("空间与回收站","Storage & trash")],["release",t("版本记录","Versions")]].map(([id,label])=>
-        <Button id={"care-"+id} label={label} selected={section()===id} press={()=>toggle(id)}/>)}
-    </View>
-    {section()==="plan"?<View style={{gap:10}}>
-      <Text style={hint()}>{t("使用期间的备份间隔","Backup interval while active")}</Text>
-      <View style={wrap}>{[6,12,24,72,168].map(hours=><Button id={"interval-"+hours} label={hours<24?hours+" h":hours/24+t(" 天"," d")} selected={d.plan().hours===hours} press={()=>d.configure({hours})}/>)}</View>
-      <Text style={hint()}>{t("每个目录保留的份数","Copies kept per folder")}</Text>
-      <View style={wrap}>{[3,7,14,30].map(keep=><Button id={"keep-"+keep} label={String(keep)} selected={d.plan().keep===keep} press={()=>d.configure({keep})}/>)}</View>
-      <View style={wrap}>{[false,true].map(vault=><Button id={vault?"vault":"regular"} label={vault?t("备用目录","Alternate"):t("默认目录","Default")} selected={d.plan().vault===vault} press={()=>d.configure({vault})}/>)}</View>
-      <Text style={hint()}>{(d.plan().vault?"library/recovery-vault/":"library/auto-backups/")+t("  ·  同一设备，异地保存请另行导出。","  ·  Same device. Export for off-device storage.")}</Text>
-    </View>:section()==="files"?<View style={{gap:8}}>
+  return <View>
+    <Disclosure id="care-files" phone={d.phone} label={t("空间与回收站","Storage & trash")} icon="archive" open={open()} press={toggle}/>
+    {open()?<View style={{gap:12,paddingVertical:8}}>
       <View style={row}>
         <Text style={{flex:1,fontSize:16,fontWeight:"600",color:palette().ink}}>{t("已用空间 ","Used ")+size(total())}</Text>
         <Button id="refresh-storage" label={t("刷新","Refresh")} disabled={p.transfer.locked()} press={()=>{selection.set([]);p.transfer.inspectStorage();}}/>
@@ -81,13 +108,29 @@ export function Care(p:{transfer:Transfer}){
           </View>)}
         </View>:<Text style={hint()}>{t("回收站为空","Trash is empty")}</Text>}
       </View>
-    </View>:section()==="release"?<View style={{gap:6}}>
+    </View>:null}
+  </View>;
+}
+
+export function Versions(p:{transfer:Transfer}){
+  const d=p.transfer.dav,open=signal(false);
+  return <View>
+    <Disclosure id="care-release" phone={d.phone} icon="history" label={t("版本记录","Version history")} open={open()} press={()=>open.set(!open())}/>
+    {open()?<View style={{gap:8,paddingVertical:8}}>
+      <Text style={hint()}>{"0.23.2   "+t("优化批注编辑与备份、缓存管理","Simpler notes, backups and image settings")}</Text>
       <Text style={hint()}>{"0.23.1   "+t("自定义图片缓存上限与回收站管理","Custom cache limits and trash management")}</Text>
       <Text style={hint()}>{"0.23.0   "+t("书架、回顾、搜索与设置改版","Updated shelves, review, search and settings")}</Text>
       <Text style={hint()}>{"0.22.0   "+t("章节目录、书架分组、批注练习和备份策略","Chapters, shelves, recall and backup settings")}</Text>
       <Text style={hint()}>{"0.18.1   "+t("图片手势、按日日志","Image gestures and daily logs")}</Text>
       <Text style={hint()}>{"0.18.0   "+t("增量同步、恢复点、应用更新","Delta sync, recovery and updates")}</Text>
     </View>:null}
+  </View>;
+}
+
+export function CareStatus(p:{transfer:Transfer}){
+  const d=p.transfer.dav;
+  return <View style={{gap:8}}>
+    {d.status()||d.error()?<Text style={{...hint(),color:d.error()?palette().danger:palette().accent,userSelect:"text"}}>{d.error()||d.status()}</Text>:null}
     {d.update()?.notes?<Text style={{...hint(),userSelect:"text"}}>{d.update()?.notes}</Text>:null}
     {d.busy()&&d.activity()===t("应用更新","App update")?<Text style={hint()}>{d.percent()?t("下载并校验 ","Downloading ")+d.percent()+"%":t("正在检查发布信息…","Checking release…")}</Text>:null}
     {d.retry()&&d.retry()!=="delta"?<Button id="retry-care" label={t("重试上次任务","Retry")} disabled={d.busy()} press={()=>{const op=d.retry();if(op&&op!=="delta")d.maintain(op);}}/>:null}
@@ -97,34 +140,45 @@ export function Care(p:{transfer:Transfer}){
 
 export function DataTools(p:{transfer:Transfer;disabled:boolean;recovery?:boolean}){
   const d=p.transfer.dav,log=d.log;
-  const title=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
-  const wrap={...row,flexWrap:"wrap"} as const;
+  const expanded=signal(false);
+  const latest=()=>d.points()[0];
   return <View style={{gap:12}}>
-    {p.recovery&&log.opened()?<View style={{height:360}}><LogPanel transfer={p.transfer}/></View>:d.preview()?<View style={{minHeight:320}}><DavPanel transfer={p.transfer}/></View>:<View style={{gap:10}}>
-      <Text style={title()}>{t("本机恢复点","Local recovery")}</Text>
-      {!p.recovery?<View style={{gap:8}}>
-        <Text style={hint()}>{t("每 ","Every ")+d.plan().hours+t(" 小时，保留 "," hours. Keep ")+d.plan().keep+t(" 份。恢复时另建知识库。"," copies. Restore into a new library.")}</Text>
-        <View style={wrap}>
-          <Button id="auto-backup" label={d.enabled()?t("自动备份已开","Auto backup on"):t("自动备份已关","Auto backup off")} selected={d.enabled()} press={()=>void d.auto(!d.enabled())}/>
-          <Button id="backup-now" label={t("立即备份","Back up now")} disabled={p.disabled} press={()=>d.maintain("backup")}/>
+    {p.recovery&&log.opened()?<View style={{height:360}}><LogPanel transfer={p.transfer}/></View>:d.preview()?<View style={{minHeight:320}}><DavPanel transfer={p.transfer}/></View>:<View style={{gap:12}}>
+      {!p.recovery?<View style={{gap:4}}>
+        <View style={{...row,gap:12,padding:12,borderRadius:12,backgroundColor:palette().tint}}>
+          <View style={{flex:1,gap:4}}>
+            <Text style={{...title(),fontSize:17}}>{t("本机恢复点","Local recovery")}</Text>
+            <Text style={hint()}>{latest()?t("最近备份 ","Last backup ")+date(latest()):t("备份后可从这里恢复到新库。","Back up here to restore into a new library.")}</Text>
+          </View>
+          <Button id="backup-now" primary label={t("创建恢复点","Create restore point")} disabled={p.disabled} press={()=>d.maintain("backup")}/>
         </View>
-      </View>:null}
-      {!p.recovery?<Care transfer={p.transfer}/>:d.points().length?<View style={{gap:10}}>
+        <BackupPlan transfer={p.transfer}/>
+        {latest()?<Disclosure id="recovery-list" label={t("恢复备份","Restore backup")} phone={false} icon="history" detail={d.points().length+t(" 份"," copies")}
+          open={expanded()} press={()=>expanded.set(!expanded())}/>:null}
+      </View>:d.points().length?<View style={{gap:10}}>
+        <Text style={title()}>{t("本机恢复点","Local recovery")}</Text>
         <Text style={hint()}>{t("从最近的可用备份重建搜索索引，预览后再打开副本。当前库不会被修改。","Reindex the newest valid backup in a separate library for preview.")}</Text>
         <Button id="startup-repair" label={t("查找并修复副本","Find and repair a copy")} disabled={p.disabled} press={()=>d.maintain("repair")}/>
       </View>:null}
-      {d.points().length?d.points().map((id,i)=><View style={row}>
+      {p.recovery||expanded()?d.points().length?d.points().map((id,i)=><View style={row}>
         <Text style={{...hint(),flex:1}}>{date(id)}</Text>
         <Button id={"point-"+i} label={t("预览恢复","Preview")} disabled={p.disabled} press={()=>d.maintain("recover",id)}/>
-      </View>):<Text style={hint()}>{t("暂无本机备份","No local backups yet")}</Text>}
-      {!p.recovery?<View style={{gap:8}}>
-        <View style={row}>
-          <Text style={{...title(),flex:1}}>{"FeedLearn "+d.current}</Text>
-          <Button id="check-update" label={t("检查更新","Check for updates")} disabled={p.disabled} press={()=>d.maintain("checkUpdate")}/>
+      </View>):<Text style={hint()}>{t("暂无本机备份","No local backups yet")}</Text>:null}
+      <CareStatus transfer={p.transfer}/>
+      {!p.recovery?<View style={divider()}>
+        <BackupActions transfer={p.transfer} disabled={p.disabled}/>
+        <View style={{borderTopWidth:1,borderColor:palette().line}}>
+          <StoragePanel transfer={p.transfer}/>
         </View>
-        {d.update()?<Button id="install-update" label={t("下载并安装 ","Download and install ")+d.update()?.version+" · "+Math.ceil((d.update()?.size??0)/1048576)+" MB"} disabled={p.disabled} press={()=>d.maintain("installUpdate")}/>:null}
+        <View style={divider()}>
+          <View style={row}>
+            <Text style={{...title(),flex:1}}>{"FeedLearn "+d.current}</Text>
+            <Button id="check-update" label={t("检查更新","Check for updates")} disabled={p.disabled} press={()=>d.maintain("checkUpdate")}/>
+          </View>
+          {d.update()?<Button id="install-update" label={t("下载并安装 ","Download and install ")+d.update()?.version+" · "+Math.ceil((d.update()?.size??0)/1048576)+" MB"} disabled={p.disabled} press={()=>d.maintain("installUpdate")}/>:null}
+          <Versions transfer={p.transfer}/>
+        </View>
       </View>:null}
-      {d.status()||d.error()?<Text style={{...hint(),color:d.error()?palette().danger:palette().accent,userSelect:"text"}}>{d.error()||d.status()}</Text>:null}
       <View style={{...row,paddingTop:12,borderTopWidth:1,borderColor:palette().line}}>
         <View style={{flex:1,gap:4}}>
           <Text style={title()}>{t("运行日志","Activity log")}</Text>

@@ -78,6 +78,23 @@ fn size(dir: &Path, depth: u8) -> u64 {
         .map(|f| size(&f.path(), depth - 1))
         .sum()
 }
+// Manual copies live beside the database and are never part of restore-point rotation.
+fn manual_copy(entry: &fs::DirEntry, name: &str) -> bool {
+    let Some((stamp, ext)) = name
+        .strip_prefix("feedlearn-")
+        .and_then(|s| s.split_once('.'))
+    else {
+        return false;
+    };
+    if stamp.is_empty() || !stamp.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    match ext {
+        "db" => local_entry(&entry.path(), false),
+        "complete" => local_entry(&entry.path(), true),
+        _ => false,
+    }
+}
 pub fn usage(root: &Path) -> [u64; 6] {
     let mut out = [0; 6];
     if !root.is_absolute() || root.is_symlink() {
@@ -88,6 +105,7 @@ pub fn usage(root: &Path) -> [u64; 6] {
             "feedlearn.db" | "feedlearn.db-wal" | "feedlearn.db-shm" => 0,
             "assets" | "images" | "media" => 1,
             "auto-backups" | "recovery-vault" => 2,
+            name if manual_copy(&entry, name) => 2,
             "trash" => 3,
             "logs" => 4,
             _ => 5,
@@ -234,6 +252,21 @@ pub fn run(root: &Path, op: &str, value: &str) -> Result<Completed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn storage_counts_manual_backups_separately_from_unrelated_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let copy = root.join("feedlearn-123.complete/library");
+        fs::create_dir_all(&copy).unwrap();
+        fs::write(copy.join("feedlearn.db"), b"copy").unwrap();
+        fs::write(root.join("feedlearn-456.db"), b"snapshot").unwrap();
+        fs::write(root.join("feedlearn.db"), b"live").unwrap();
+        fs::write(root.join("feedlearn-test.db"), b"other").unwrap();
+        fs::write(root.join("feedlearn-123.db.tmp"), b"temp").unwrap();
+        fs::write(root.join("feedlearn-789.complete"), b"file").unwrap();
+        assert_eq!(usage(root), [4, 0, 12, 0, 0, 13]);
+        assert!(points(root).unwrap().is_empty());
+    }
     #[test]
     fn discard_trash_keeps_new_snapshots_backups_and_unrecognized_files() {
         let temp = tempfile::tempdir().unwrap();

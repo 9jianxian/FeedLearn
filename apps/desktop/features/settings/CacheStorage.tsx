@@ -13,7 +13,7 @@ export function size(bytes:number){
 }
 export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transfer"];inStorage?:boolean}){
   const store=p.transfer,usage=store.usage;
-  const editing=signal(!p.inStorage),draft=signal(""),confirm=signal<number|"clear"|null>(null);
+  const editing=signal(false),draft=signal(""),confirm=signal<number|"clear"|null>(null);
   const valid=()=>/^\d+$/.test(draft().trim())&&Number(draft())<=2147483647;
   const limit=(v:number)=>v?v+" MiB":t("不限制","Unlimited");
   function apply(value:number|"clear"){
@@ -25,12 +25,18 @@ export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transf
     if(value>0&&usage().cached>value*mib)confirm.set(value);
     else apply(value);
   }
-  return <View style={{gap:9}}>
+  return <View style={{gap:8}}>
+    {store.storageError()?<Text style={{...hint(),color:palette().danger}}>{store.storageError()}</Text>:null}
     <View style={{...row,flexWrap:"wrap"}}>
-      <Text testID="cache-current" style={{fontSize:14,color:palette().ink,fontWeight:"600"}}>{t("缓存上限 · ","Cache limit · ")+limit(usage().limit)}</Text>
-      {p.inStorage?<Button id="edit-cache" selected={editing()} label={editing()?t("收起","Close"):t("调整上限","Edit limit")} press={()=>{confirm.set(null);editing.set(!editing());}}/>:null}
+      <Text testID="cache-current" style={{flex:1,fontSize:15,color:palette().ink,fontWeight:"600"}}>{t("缓存上限 · ","Cache limit · ")+limit(usage().limit)}</Text>
+      <Button id="edit-cache" selected={editing()} label={editing()?t("收起","Close"):t("调整上限","Edit limit")} press={()=>{confirm.set(null);editing.set(!editing());draft.set("");}}/>
     </View>
-    {!p.inStorage?<Text style={hint()}>{t("永久副本 ","Saved copies ")+size(usage().saved)+t("  ·  图片缓存 ","  ·  Image cache ")+size(usage().cached)}</Text>:null}
+    {!p.inStorage&&(usage().saved>0||usage().cached>0)?<View style={{gap:8}}>
+      {usage().limit&&usage().cached?<View style={{height:5,borderRadius:3,backgroundColor:palette().line}}>
+        <View style={{height:5,borderRadius:3,backgroundColor:palette().accent,width:`${Math.min(100,100*usage().cached/(usage().limit*mib))}%`}}/>
+      </View>:null}
+      {usage().saved?<Text style={hint()}>{t("永久副本 ","Saved copies ")+size(usage().saved)+t("，不计入缓存。"," are excluded from the cache.")}</Text>:null}
+    </View>:null}
     {confirm()!==null?<View style={{gap:8}}>
       <Text style={{...hint(),color:palette().warning}}>{confirm()==="clear"?
         t("清空 ","Clear ")+size(usage().cached)+t(" 图片缓存？再次查看需要联网。永久副本和备份会保留。"," of cached images? Viewing them again needs a connection. Saved copies and backups are kept."):
@@ -41,8 +47,8 @@ export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transf
       </View>
     </View>:<View style={{gap:9}}>
       {editing()?<View style={{gap:8}}>
-        <View style={{...row,gap:5,flexWrap:"wrap"}}>
-          {[64,256,512,1024,0].map(v=><Button id={"cache-"+v} disabled={store.locked()} selected={usage().limit===v} label={limit(v)} press={()=>choose(v)}/>)}
+        <View style={{...row,gap:8,flexWrap:"wrap"}}>
+          {[64,256,512,1024,0].map(v=><Button id={"cache-"+v} disabled={store.locked()} selected={usage().limit===v} label={v?String(v):limit(v)} press={()=>choose(v)}/>)}
         </View>
         <View style={row}>
           <Input testID="cache-limit" placeholder={t("自定义上限","Custom limit")} value={draft()} onChange={e=>draft.set(e.value)}
@@ -50,12 +56,12 @@ export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transf
           <Text style={hint()}>MiB</Text>
           <Button id="save-cache-limit" primary disabled={store.locked()||!valid()} label={t("应用","Apply")} press={()=>{if(valid())choose(Number(draft()));}}/>
         </View>
-        {draft()&&!valid()?<Text testID="cache-invalid" style={{...hint(),color:palette().warning}}>{t("请输入 0 至 2147483647 的整数","Enter an integer from 0 to 2147483647")}</Text>:
+        {draft()&&!valid()?<Text testID="cache-invalid" style={{...hint(),color:palette().warning}}>{t("请输入非负整数，最大值为 2147483647。","Enter a whole number from 0 to 2147483647.")}</Text>:
           <Text style={hint()}>{t("0 表示不限制。超出上限时，优先移除较早的缓存。","0 means unlimited. Older images are removed first when the limit is exceeded.")}</Text>}
       </View>:null}
       <View style={{...row,flexWrap:"wrap"}}>
-        <Button id="clear-images" disabled={store.locked()||!usage().cached} label={t("清空图片缓存","Clear image cache")} press={()=>confirm.set("clear")}/>
-        <Text style={hint()}>{usage().cached?t("可清理 ","Reclaimable ")+size(usage().cached):t("暂无缓存","No cached images")}</Text>
+        <Text style={{...hint(),flex:1}}>{usage().cached?t("已用 ","Used ")+size(usage().cached):t("暂无缓存","No cached images")}</Text>
+        <Button id="clear-images" disabled={store.locked()||!usage().cached} label={t("清空图片缓存","Clear image cache")} press={()=>{editing.set(false);confirm.set("clear");}}/>
       </View>
     </View>}
   </View>;

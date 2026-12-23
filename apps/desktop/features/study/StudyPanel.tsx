@@ -1,6 +1,6 @@
 import { colors,Tones } from "./Tags";
 import { Dashboard } from "./Dashboard";
-import { List,Scroll,Text,View,signal } from "nsh";
+import { Keyboard,List,Scroll,Text,View,signal } from "nsh";
 import { Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Icon } from "../../Art";
@@ -96,20 +96,54 @@ function Cards(p:{s:Study;phone:boolean}){
     </View>
   </View>;
 }
-export function Editor(p:{s:Study}){
+export function Editor(p:{s:Study;phone?:boolean}){
   const s=p.s,mark=s.editing()!,draft=()=>s.draftText(mark);
-  return <View style={{flex:1,gap:14}}>
-    <Text style={hint()}>{s.byId().get(mark.card)?.title??""}</Text>
-    {mark.quote?<Scroll style={{maxHeight:125}}><Text style={{color:palette().body,backgroundColor:palette().raised,padding:12,lineHeight:23,userSelect:"text"}}>{mark.quote}</Text></Scroll>:null}
-    <Input testID="memo-input" autoFocus multiline placeholder={tr("写下批注")} value={draft()}
-      onChange={e=>s.writeDraft(mark,e.value)} style={{...field(),paddingVertical:12}}/>
-    <PromptTools s={s} mark={mark}/>
-    {s.hasDraft(mark)?<Text style={hint()}>{tr("草稿已暂存至本次会话")}</Text>:null}
-    <View style={{...row,flexWrap:"wrap"}}>
-      <Button id="memo-save" primary label={tr("保存")} disabled={!draft().trim()&&(!mark.quote||!mark.anchor) || draft().length>4096} press={()=>s.saveMark(draft())}/>
-      <Button id="memo-back" label={s.hasDraft(mark)?tr("稍后继续"):tr("取消")} press={()=>s.editing.set(null)}/>
-      {s.hasDraft(mark)?<Button id="memo-discard" label={tr("放弃草稿")} danger press={()=>s.discardDraft(mark)}/>:null}
+  const more=signal(false),discard=signal(false);
+  const disabled=()=>!draft().trim()&&(!mark.quote||!mark.anchor)||draft().length>4096;
+  const closeTools=()=>{more.set(false);discard.set(false);};
+  const toggleTools=()=>{
+    if(more()){closeTools();return;}
+    if(p.phone)Keyboard.dismiss();
+    more.set(true);
+  };
+  const tools=()=> <View style={{gap:12,padding:12,borderRadius:8,backgroundColor:palette().surface}}>
+    <PromptTools s={s} mark={mark} done={closeTools}/>
+    {p.phone&&s.hasDraft(mark)?<Button id="memo-discard" danger={discard()} label={discard()?t("确认放弃草稿","Confirm discard"):tr("放弃草稿")}
+      press={()=>discard()?s.discardDraft(mark):discard.set(true)}/>:null}
+  </View>;
+  return <View style={{flex:1,gap:p.phone?8:12}}>
+    <Text style={{...hint(),numberOfLines:1}}>{s.byId().get(mark.card)?.title??""}</Text>
+    {mark.quote?<Scroll style={{maxHeight:p.phone?64:112}}>
+      <Text style={{color:palette().body,borderLeftWidth:3,borderColor:palette().strongBorder,paddingLeft:12,lineHeight:22,userSelect:"text"}}>{mark.quote}</Text>
+    </Scroll>:null}
+    {more()&&p.phone?<View style={{flex:1,gap:8}}>
+      <Scroll style={{flex:1}}>
+        <Text style={{fontSize:16,lineHeight:24,color:palette().body,padding:12}}>{draft()||tr("写下批注")}</Text>
+      </Scroll>
+      <Scroll style={{maxHeight:"80%"}}>{tools()}</Scroll>
+    </View>:
+      <Input testID="memo-input" autoFocus multiline placeholder={tr("写下批注")} value={draft()}
+        onChange={e=>s.writeDraft(mark,e.value)} style={{flex:1,padding:12,fontSize:p.phone?16:15,borderRadius:8,
+          backgroundColor:palette().side,color:palette().ink}}/>}
+    {!p.phone&&more()?<Scroll style={{maxHeight:"48%"}}>{tools()}</Scroll>:null}
+    <View style={row}>
+      <Text style={{...hint(),flex:1,numberOfLines:1}}>{s.hasDraft(mark)?tr("草稿已暂存至本次会话"):""}</Text>
+      <Text style={{...hint(),color:draft().length>4096?palette().danger:palette().muted,fontVariant:"tabular-nums"}}>{draft().length+" / 4096"}</Text>
     </View>
+    {p.phone?<View style={{...row,gap:8}}>
+      <View style={{width:80}}><Button id="memo-back" label={s.hasDraft(mark)?t("稍后继续","Later"):tr("取消")} press={()=>s.editing.set(null)}/></View>
+      <View testID="memo-save" role="button" accessibilityLabel={tr("保存")} disabled={disabled()} accessibilityState={{disabled:disabled()}}
+        onPress={()=>{if(!disabled())s.saveMark(draft());}} pressedStyle={{opacity:0.8}}
+        style={{flex:1,alignItems:"center",justifyContent:"center",height:48,borderRadius:8,backgroundColor:disabled()?palette().control:palette().fill}}>
+        <Text style={{fontSize:16,fontWeight:"600",color:disabled()?palette().muted:"#ffffff"}}>{tr("保存")}</Text>
+      </View>
+      <View style={{width:80}}><Button id="memo-tools" label={more()?t("继续写","Write"):t("更多","More")} selected={more()} press={toggleTools}/></View>
+    </View>:<View style={{...row,flexWrap:"wrap"}}>
+      <Button id="memo-save" primary label={tr("保存")} disabled={disabled()} press={()=>s.saveMark(draft())}/>
+      <Button id="memo-back" label={s.hasDraft(mark)?tr("稍后继续"):tr("取消")} press={()=>s.editing.set(null)}/>
+      <Button id="memo-tools" label={t("更多","More")} selected={more()} press={toggleTools}/>
+      {s.hasDraft(mark)?<Button id="memo-discard" label={tr("放弃草稿")} danger press={()=>s.discardDraft(mark)}/>:null}
+    </View>}
   </View>;
 }
 export function Drafts(p:{s:Study;card?:number}){
@@ -158,6 +192,6 @@ export function StudyPanel(p:{r:ReturnType<typeof createReader>}){
   const s=p.r.study;
   return <View style={{flex:1,gap:12}}>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
-      {s.tab()==="labels"?<Labels s={s} phone={p.r.phone}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s} r={p.r}/>):s.tab()==="cards"?<Cards s={s} phone={p.r.phone}/>:<Dashboard r={p.r}/>}
+      {s.tab()==="labels"?<Labels s={s} phone={p.r.phone}/>:s.tab()==="marks"?(s.editing()?<Editor s={s} phone={p.r.phone}/>:<Marks s={s} r={p.r}/>):s.tab()==="cards"?<Cards s={s} phone={p.r.phone}/>:<Dashboard r={p.r}/>}
     </View>;
 }

@@ -227,7 +227,9 @@ test("right click on the highlighted run removes just the highlight and keeps it
 test("task notifications follow running background work, not stored results",()=>{
   const busy=signal(false),screen=signal(""),quiet=()=>false;
   const refreshing=signal(false),scanning=signal(false);
-  const cache={busy,progress:()=>({done:1,total:3,failed:0}),scanning:quiet,cancel:()=>busy.set(false)};
+  // Looking up available images when opening settings is local page state.
+  const scanningTargets=signal(false);
+  const cache={busy,progress:()=>({done:1,total:3,failed:0}),scanning:scanningTargets,cancel:()=>busy.set(false)};
   const tasks=createTasks({
     imageCache:cache,overlay:screen,settingsPage:()=>"images",imports:{progress:quiet,busy:quiet},pdf:{progress:quiet},
     notes:{images:{busy:quiet}},folder:{watch:{busy:quiet},progress:quiet,scanning,reset:()=>scanning.set(false),scan:quiet,scanError:()=>""},
@@ -235,6 +237,9 @@ test("task notifications follow running background work, not stored results",()=
   } as unknown as Parameters<typeof createTasks>[0]);
   expect(tasks.list().length).toBe(2);
   expect(tasks.running().length).toBe(0);
+  scanningTargets.set(true);
+  expect(tasks.running().length).toBe(0);
+  scanningTargets.set(false);
   busy.set(true);
   expect(tasks.background()[0].info.includes("1/3")).toBe(true);
   screen.set("settings");
