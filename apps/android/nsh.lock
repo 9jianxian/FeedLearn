@@ -2,10 +2,10 @@
   "version": 2,
   "packages": [
     {
-      "name": "feedlearn-mobile",
-      "version": "0.15.0",
-      "path": "ext/feedlearn-mobile",
-      "module": "feedlearn-mobile"
+      "name": "feedlearn-native",
+      "version": "0.14.1",
+      "path": "../desktop/ext/feedlearn-native",
+      "module": "feedlearn-native"
     }
   ]
 }

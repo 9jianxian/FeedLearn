@@ -31,7 +31,7 @@ export function CardTags(p:{s:Study}){
     </View>)}
     {s.tags().length>limit()?<Text style={hint()}>{"+"+(s.tags().length-limit())}</Text>:null}
   </View>}>
-    <View testID="tag-popup" style={{width:410,maxHeight:windowSize().height-36,padding:16,gap:10}}>
+    <View testID="tag-popup" style={{width:Math.min(410,windowSize().width-28),maxHeight:windowSize().height-36,padding:16,gap:10}}>
       <View style={row}>
         <Text style={{flex:1,color:palette().ink,fontWeight:"700",fontSize:19}}>{tr("本卡标签")}</Text>
         <IconButton id="tags-close" icon="close" label={tr("关闭")} press={s.closeTags}/>
@@ -44,7 +44,7 @@ export function CardTags(p:{s:Study}){
             style={{...row,paddingHorizontal:10,height:34,borderWidth:1,borderRadius:6,cursor:"pointer",
               borderColor:chosen(t[0])?colors[t[2]]:palette().line,backgroundColor:chosen(t[0])?colors[t[2]]+"20":palette().surface}}>
             <View style={{width:11,height:11,borderRadius:6,backgroundColor:colors[t[2]]}}/>
-            <Text style={{maxWidth:286,fontSize:14,numberOfLines:1,color:palette().ink}}>{t[1]}</Text>
+            <Text style={{maxWidth:Math.min(286,windowSize().width-108),fontSize:14,numberOfLines:1,color:palette().ink}}>{t[1]}</Text>
             {chosen(t[0])?<Icon name="tick" size={16} color={palette().ink}/>:null}
           </View>)}
         </View>

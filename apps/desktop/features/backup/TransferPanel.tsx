@@ -18,7 +18,7 @@ export function DavPanel(p: { transfer: Transfer }) {
     <View style={{...row,flexWrap:"wrap"}}>
       <Button id="dav-discard" label={tr("取消")} press={d.discard}/>
       <Button id="dav-copy" label={tr("另存为独立库")} disabled={blocked()} press={()=>d.accept(false)}/>
-      <Button id="dav-switch" label={tr("打开并重启")} primary disabled={blocked()} press={()=>d.accept(true)}/>
+      <Button id="dav-switch" label={d.phone?tr("切换知识库"):tr("打开并重启")} primary disabled={blocked()} press={()=>d.accept(true)}/>
     </View>
     {d.error()?<Text style={{...hint(),color:palette().danger,userSelect:"text"}}>{d.error()}</Text>:null}
   </View> : (
@@ -32,7 +32,7 @@ export function DavPanel(p: { transfer: Transfer }) {
             {d.confirm() !== "forget" ? <Text style={{ ...hint(), userSelect: "text" }}>{d.user().trim() + "  ·  " + d.address().trim()}</Text> : null}
             <Text style={{ ...hint(), fontSize: 14, lineHeight: 22 }}>
               {d.confirm() === "upload" ? tr("将上传完整 ZIP，包含笔记、记录、订阅地址、附件和图片缓存。服务端可读取内容，每次新增一个版本。")
-                : d.confirm() === "save" ? tr("连接信息通过当前 Windows 用户加密后写入本机数据库，替换之前的连接，不随备份上传。")
+                : d.confirm() === "save" ? d.phone ? tr("使用 Android 密钥库加密保存，不随备份上传。") : tr("连接信息通过当前 Windows 用户加密后写入本机数据库，替换之前的连接，不随备份上传。")
                   : d.confirm()==="forget"?tr("只删除此设备上 FeedLearn 保存的 WebDAV 连接。不会删除服务器中的备份。"):""}
             </Text>
           </View>

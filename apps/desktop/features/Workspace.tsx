@@ -1,12 +1,11 @@
 import { TaskButton,TaskToast,type Tasks } from "./Tasks";
-import { batch, Image, Scroll, Text, View, windowSize, fontScale } from "nsh";
-import { Icon,logo,type Glyph } from "../Art";
+import { Image, Scroll, Text, View, windowSize, fontScale } from "nsh";
+import logo from "../icon.svg";
+import { Icon } from "../Art";
 import { IconButton, row, palette, Tip } from "../Ui";
 import { tr } from "./i18n";
-import type { createReader } from "../reader";
-
-type Reader=ReturnType<typeof createReader>;
-export type Entry={id:string;title:string;icon:Glyph;active:boolean;go:()=>void};
+import type { Entry } from "./LibraryEntries";
+export { libraryEntries,type Entry } from "./LibraryEntries";
 export function Workspace(p:{group:string;title:string;entries:Entry[];back:()=>void;study?:boolean;tasks:Tasks;children?:ReturnType<typeof View>}){
   const small=()=>windowSize().width<850;
   const inset=()=>small()?14:windowSize().width<990?22:34;
@@ -41,30 +40,4 @@ export function Workspace(p:{group:string;title:string;entries:Entry[];back:()=>
     </View>
     <TaskToast tasks={p.tasks}/>
   </View>;
-}
-
-export function libraryEntries(r:Reader,study=false):Entry[]{
-  const s=r.study;
-  function go(run:()=>void){
-    // Commit the route change together. The shared dialog stays mounted.
-    batch(()=>{
-      if(study)s.close();
-      if(r.overlay())r.close();
-      run();
-    });
-  }
-  const source=(id:string,title:string,icon:Glyph,run:()=>void):Entry=>({
-    id:"library-"+id,title,icon,active:!study&&r.overlay()===id,go:()=>{if(study||r.overlay()!==id)go(run);}
-  });
-  const tab=(id:ReturnType<typeof s.tab>,title:string,icon:Glyph):Entry=>({
-    id:"study-"+id,title,icon,active:study&&s.tab()===id,go:()=>{if(study){if(s.tab()!==id)s.show(id);}else go(()=>s.open(id));}
-  });
-  return [
-    source("notes",tr("笔记管理"),"library",r.notes.open),
-    source("folder",tr("文件夹管理"),"folder",r.folder.open),
-    source("feeds",tr("订阅管理"),"rss",r.feeds.open),
-    source("archive",tr("归档卡片"),"archive",()=>r.openArchives()),
-    tab("cards",tr("卡片管理"),"stream"),tab("labels",tr("标签与收藏夹"),"bookmark"),
-    tab("marks",tr("高亮与批注"),"edit"),tab("stats",tr("阅读统计"),"chart"),
-  ];
 }

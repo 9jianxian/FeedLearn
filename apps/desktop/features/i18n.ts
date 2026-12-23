@@ -3,6 +3,11 @@ import { signal } from "nsh";
 export const language = signal<"zh" | "en">("zh");
 
 const english = {
+  "切换知识库":"Switch library",
+  "使用 Android 密钥库加密保存，不随备份上传。":"Encrypted using Android Keystore. Excluded from backups.",
+  "完整备份已导出":"Full backup exported",
+  "请使用 UTF-8 编码保存笔记":"Please save the note in UTF-8",
+  "已另存为独立库，可在数据管理中切换":"Saved as a separate library. Switch libraries under Data.",
   "下一张（备用）":"Next card (alternate)",
   "切换全屏":"Toggle full screen",
   "切换侧栏":"Toggle sidebar",

@@ -22,7 +22,7 @@ function validated(value: Partial<Appearance> | null): Appearance {
   };
 }
 
-export function createAppearance(storage:PreferencesStore) {
+export function createAppearance(storage:PreferencesStore, phone=false) {
   const value = signal(defaults);
   const busy = signal(true);
   const error = signal("");
@@ -30,6 +30,10 @@ export function createAppearance(storage:PreferencesStore) {
     try {
       const saved = await storage.getItem(key);
       if (saved) value.set(validated(JSON.parse(saved)));
+      else if(phone){
+        const size=Number(await storage.getItem("feedlearn.mobile.font"));
+        if([15,17,19,21].includes(size))value.set({...defaults,size});
+      }
     } catch {
       error.set(tr("无法读取本机排版，已使用默认值。"));
     } finally {

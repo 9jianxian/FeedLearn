@@ -12,7 +12,7 @@ const button = () => ({ borderRadius: 7, paddingHorizontal: 13, height: 36, curs
 const labels = () => ({
   added: tr("新增"), changed: tr("更新"), moved: tr("移动"), skipped: tr("跳过"), missing: tr("缺失"), unchanged: tr("未变"),
 });
-export function FolderPanel(p: { folder: Folder }) {
+export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
   const f = p.folder;
   return (
     <View style={{ flex: 1, gap: 12 }}>
@@ -37,7 +37,7 @@ export function FolderPanel(p: { folder: Folder }) {
             style={{ ...button(), height: 44, backgroundColor: palette().fill }}>
             <Text style={{ color: "#fff", fontSize: 15, fontWeight: "600" }}>{tr("选择本地文件夹")}</Text>
           </View>
-          <View style={row}>
+          {!p.phone?<View style={row}>
             <Input testID="folder-path" value={f.path()} onChange={(e) => f.path.set(e.value)}
               placeholder={tr("或粘贴文件夹完整路径")}
               style={{ flex: 1, height: 38, paddingHorizontal: 12, borderWidth: 1, borderColor: palette().border, borderRadius: 7, color: palette().ink }} />
@@ -47,7 +47,7 @@ export function FolderPanel(p: { folder: Folder }) {
             }} style={button()}>
               <Text style={{ color: f.path().trim() ? palette().accent : palette().muted }}>{tr("扫描")}</Text>
             </View>
-          </View>
+          </View>:null}
           <View style={row}>
             <Text style={{ color: palette().ink, fontWeight: "600", flex:1 }}>{tr("已添加的文件夹")}</Text>
             {f.watch.enabled().size?<Button id="watch-now" label={f.watch.busy()?tr("检查中…"):tr("立即检查")} disabled={f.watch.busy()} press={()=>f.watch.check()}/>:null}

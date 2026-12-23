@@ -92,7 +92,13 @@ fn protect(bytes: &[u8], encrypt: bool) -> Result<Zeroizing<Vec<u8>>> {
         Ok(copy)
     }
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+fn protect(bytes: &[u8], encrypt: bool) -> Result<Zeroizing<Vec<u8>>> {
+    super::android::call(json!({"op":if encrypt {"seal"} else {"open"}}), bytes)
+        .map(Zeroizing::new)
+        .map_err(|_| "本机密钥不可用，请重新输入连接信息".into())
+}
+#[cfg(not(any(windows, target_os = "android")))]
 fn protect(_: &[u8], _: bool) -> Result<Zeroizing<Vec<u8>>> {
     Err("只在 Windows 上支持保存连接".into())
 }

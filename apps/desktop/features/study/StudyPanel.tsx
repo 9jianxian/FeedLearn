@@ -1,6 +1,6 @@
 import { colors,Tones } from "./Tags";
 import { Dashboard } from "./Dashboard";
-import { List,Scroll,Text,View } from "nsh";
+import { List,Scroll,Text,View,signal } from "nsh";
 import { Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Button,SelectBox,hint,row,palette } from "../../Ui";
@@ -35,16 +35,21 @@ function Labels(p:{s:Study}){
   </View>;
 }
 
-function Cards(p:{s:Study}){
+function Cards(p:{s:Study;phone:boolean}){
   const s=p.s;
+  const sheet=signal<{label:string;onSelect:()=>void}[]>([]);
+  function menu(items:ReturnType<typeof sheet>){
+    if(p.phone)sheet.set(items);
+    else void Menu.popup(items);
+  }
   function flags(){
     const entries=[["favorite",tr("收藏"),tr("取消收藏")],["later",tr("稍后再看"),tr("移出稍后再看")],["mastered",tr("掌握"),tr("取消掌握")],["dismissed",tr("隐藏"),tr("恢复显示")]];
-    void Menu.popup(entries.flatMap(([field,yes,no])=>[
+    menu(entries.flatMap(([field,yes,no])=>[
       {label:yes,onSelect:()=>s.flag(field,true)},{label:no,onSelect:()=>s.flag(field,false)}]));
   }
   function assign(add:boolean){
     if(!s.data().labels.length){s.show("labels");return;}
-    void Menu.popup(s.data().labels.map(l=>({label:(l[1]==="tag"?"# ":"▸ ")+l[2],onSelect:()=>s.assign(l[0],add)})));
+    menu(s.data().labels.map(l=>({label:(l[1]==="tag"?"# ":"▸ ")+l[2],onSelect:()=>s.assign(l[0],add)})));
   }
   return <View style={{flex:1,gap:9}}>
     <View style={row}>
@@ -68,7 +73,10 @@ function Cards(p:{s:Study}){
       {s.scope.outside()?<Button id="study-keep" label={tr("移除筛选外 {0} 项",s.scope.outside())}
         press={()=>s.picked.set(new Set(s.scope.within()))}/>:null}
     </View>
-    <List testID="study-rows" contentOffset={s.scroll.cards.start()} onScroll={s.scroll.cards.scroll} style={{flex:1}} each={s.rows()} estimatedItemSize={61}>
+    {sheet().length?<Scroll style={{flex:1}}>
+      <Button id="batch-cancel" label={tr("取消")} press={()=>sheet.set([])}/>
+      {sheet().map((item,i)=><Button id={"batch-choice-"+i} label={item.label} press={()=>{sheet.set([]);item.onSelect();}}/>)}
+    </Scroll>:<List testID="study-rows" contentOffset={s.scroll.cards.start()} onScroll={s.scroll.cards.scroll} style={{flex:1}} each={s.rows()} estimatedItemSize={61}>
       {c=><View style={{...row,height:61,borderBottomWidth:1,borderColor:palette().line}}>
         <SelectBox id={"study-select-"+c().id} title={c().title} checked={s.picked().has(c().id)} press={()=>s.toggle(s.picked,c().id)}/>
         <View role="button" testID={"study-card-"+c().id} style={{flex:1,gap:4,cursor:"pointer"}} onPress={()=>s.locate(c().id)}>
@@ -78,7 +86,7 @@ function Cards(p:{s:Study}){
         {s.selectedLabels().get(c().id)?.size?<Text style={{...hint(),color:palette().accent,maxWidth:190,numberOfLines:2}}>
           {s.data().labels.filter(l=>s.selectedLabels().get(c().id)?.has(l[0])).map(l=>l[2]).join(" · ")}</Text>:null}
       </View>}
-    </List>
+    </List>}
     <View style={{...row,flexWrap:"wrap"}}>
       <Button id="batch-flag" primary label={tr("批量标记")} disabled={!s.picked().size||!!s.scope.outside()} press={flags}/>
       <Button id="batch-add" label={tr("添加标签或收藏夹")} disabled={!s.picked().size||!!s.scope.outside()} press={()=>assign(true)}/>
@@ -140,6 +148,6 @@ export function StudyPanel(p:{r:ReturnType<typeof createReader>}){
   const s=p.r.study;
   return <View style={{flex:1,gap:12}}>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
-      {s.tab()==="labels"?<Labels s={s}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s}/>:<Dashboard r={p.r}/>}
+      {s.tab()==="labels"?<Labels s={s}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s} phone={p.r.phone}/>:<Dashboard r={p.r}/>}
     </View>;
 }

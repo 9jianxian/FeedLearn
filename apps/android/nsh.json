@@ -1,12 +1,12 @@
 {
   "name": "FeedLearn",
   "id": "io.github.9jianxian.feedlearn",
-  "version": "0.15.0",
-  "build": 48,
+  "version": "0.16.0",
+  "build": 49,
   "icon": "icon.svg",
-  "android": { "targetSdk": 36, "allowBackup": false },
-  "capabilities": { "picker": true },
+  "android": { "targetSdk": 36, "allowBackup": false, "libraries": [".nsh/phone.aar"] },
+  "capabilities": { "picker": true, "clipboard": true, "openUrl": { "schemes": ["https", "http"] } },
   "dependencies": {
-    "feedlearn-mobile": { "path": "ext/feedlearn-mobile" }
+    "feedlearn-native": { "path": "../desktop/ext/feedlearn-native" }
   }
 }

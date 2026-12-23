@@ -46,6 +46,8 @@ impl Worker {
                     let root = if path.is_empty() {
                         pick_folder()?
                     } else {
+                        #[cfg(target_os = "android")]
+                        super::android::refresh(&path)?;
                         Some(PathBuf::from(path))
                     };
                     root.map(|root| {
@@ -143,7 +145,11 @@ pub(super) fn pick_path(folder: bool) -> Result<Option<PathBuf>, String> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+pub(super) fn pick_path(folder: bool) -> Result<Option<PathBuf>, String> {
+    super::android::pick(folder)
+}
+#[cfg(not(any(windows, target_os = "android")))]
 pub(super) fn pick_path(_folder: bool) -> Result<Option<PathBuf>, String> {
     Err("请直接输入完整路径".into())
 }

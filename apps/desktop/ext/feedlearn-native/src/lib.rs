@@ -1,3 +1,5 @@
+#[cfg(target_os = "android")]
+mod android;
 mod cache;
 mod dav;
 #[cfg(windows)]
@@ -1316,6 +1318,24 @@ impl Notebook {
             &action,
             &zeroize::Zeroizing::new(connection),
         ))
+    }
+
+    /// Share the same staging, preview and confirmation path as WebDAV.
+    pub fn phone_archive(&mut self, restore: bool) -> String {
+        #[cfg(target_os = "android")]
+        return reply((|| -> Result<(), String> {
+            if self.dav.is_some() || self.refresh.is_some() || self.download.is_some() {
+                return Err("请等待当前操作结束".into());
+            }
+            self.db.as_ref().map_err(Clone::clone)?;
+            self.dav = Some(android::archive(self.directory.clone(), restore)?);
+            Ok(())
+        })());
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = restore;
+            reply::<()>(Err("请在安卓设备上使用系统文档选择器".into()))
+        }
     }
 
     /// Build and verify the complete archive in a worker, including committed WAL changes.

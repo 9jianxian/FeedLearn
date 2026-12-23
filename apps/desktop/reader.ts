@@ -84,7 +84,7 @@ type Refresh = { total: number; completed: number; added: number; failed: number
 export type Mode = "mixed" | "articles" | "notes" | "smart" | "later" | "feed" | "favorite" | "mastered" | "dismissed" | "history" | "file";
 type Flag = "later" | "favorite" | "mastered" | "dismissed";
 
-export function createReader(directory = process.dataDir ?? "") {
+export function createReader(directory = process.dataDir ?? "", phone?: { restored:(path:string,open:boolean)=>Promise<void>; scope:string; selected:(mode:Mode)=>void }) {
   const db = new Notebook(directory);
   const prefs=preferences(db);
   const markdownLevel = signal(0);
@@ -133,7 +133,7 @@ export function createReader(directory = process.dataDir ?? "") {
   const selected = signal<number | null>(initial.current);
   const message = signal("");
   const sequential = signal(false);
-  const appearance = createAppearance(prefs);
+  const appearance = createAppearance(prefs,!!phone);
   const settingsPage = signal<"general" | "reading" | "mix" | "images" | "data" | "keys">("general");
   const quota = signal(3);
   const overlay = signal<
@@ -249,7 +249,7 @@ export function createReader(directory = process.dataDir ?? "") {
     if (!card?.summary || card.rss || !/\.pdf$/i.test(card.name)) return null;
     return pdfSection(cards(), card, card.summary, id => read<string>(db.summary(id)), 800);
   });
-  const position=createPosition(prefs,db.storagePath(),()=>flash(tr("未能保存阅读位置")));
+  const position=createPosition(prefs,phone?.scope??db.storagePath(),()=>flash(tr("未能保存阅读位置")));
   const controls=readingControls(prefs,flash);
   const study=createStudy(db,cards,current,c=>{
     choose("file",c.name,c.id);
@@ -427,7 +427,7 @@ export function createReader(directory = process.dataDir ?? "") {
       notice.set("");
       if (settingsPage() === "images") imageCache.close();
       if (page === "images") imageCache.open();
-      if (page === "data") storage.discover();
+      if (page === "data" && !phone) storage.discover();
       settingsPage.set(page);
       overlay.set("settings");
     });
@@ -458,6 +458,7 @@ export function createReader(directory = process.dataDir ?? "") {
       source.set(name);
       sequential.set(ordered);
       mode.set(which);
+      phone?.selected(which);
       selected.set(id);
       shuffled.set(null);
     });
@@ -660,7 +661,7 @@ export function createReader(directory = process.dataDir ?? "") {
       try {
         text = new TextDecoder("utf-8", { fatal: true }).decode(await picked.file.arrayBuffer());
       } catch {
-        throw new Error(tr("无法读取文本，请确认文件使用 UTF-8 编码"));
+        throw new Error(phone?tr("请使用 UTF-8 编码保存笔记"):tr("无法读取文本，请确认文件使用 UTF-8 编码"));
       }
       previewNote(picked.name, text);
     } catch (e) {
@@ -775,7 +776,7 @@ export function createReader(directory = process.dataDir ?? "") {
       resetCards(shelf.cards);
       archiveCount.set(read<number>(db.archiveCount()));
       const c = shelf.cards.find((card) => card.id === id);
-      choose("file", c?.name ?? data.name, id);
+      choose("file", c?.name ?? data.name, id, !!phone);
       const restored = counts.restored ? tr("、恢复 {0}", counts.restored) : "";
       flash(
         data.revision
@@ -1249,7 +1250,7 @@ export function createReader(directory = process.dataDir ?? "") {
   }
   const storage = createStorage(db);
   if(failure)storage.discover();
-  const transfer = createTransfer(db, {refreshing, flash, notify, guard});
+  const transfer = createTransfer(db, {refreshing, flash, notify, guard},phone?.restored);
   const imageCache = createImageCache(db, transfer.inspect);
   function shuffle() {
     if (sequential()) return choose("file", source(), null, true);
@@ -1270,7 +1271,7 @@ export function createReader(directory = process.dataDir ?? "") {
     move(1);
   }
   return {
-    failure,archiveScroll,
+    phone:!!phone,failure,archiveScroll,
     appearance, settingsPage, openSettings, imageCache, openWeb, prefs, position,study,controls,chapter,chapterList,chapterIndex,
     storage,
     notes,

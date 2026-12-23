@@ -1,4 +1,4 @@
-import { computed,linkedSignal,signal,Text,View,Scroll } from "nsh";
+import { computed,linkedSignal,windowSize,signal,Text,View,Scroll } from "nsh";
 import { Popover } from "nsh/base";
 import { Button,IconButton,popupSurface,box,row,palette,hint,Tip } from "../Ui";
 import { Icon } from "../Art";
@@ -80,7 +80,7 @@ export function TaskToast(p:{tasks:Tasks}){
 
 function TaskCenter(p:{tasks:ReturnType<typeof createTasks>}){
   const t=p.tasks;
-  return <View testID="task-popup" style={{width:362,gap:12,padding:16}}>
+  return <View testID="task-popup" style={{width:Math.min(362,windowSize().width-24),gap:12,padding:16}}>
       <View style={row}><Text style={{fontSize:16,fontWeight:"700",color:palette().ink,flex:1}}>{tr("后台任务")}</Text>
         <IconButton icon="close" id="tasks-close" label={tr("关闭")} press={t.close}/></View>
       {!t.list().length?<Text style={hint()}>{tr("暂无后台任务")}</Text>:null}

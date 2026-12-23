@@ -32,7 +32,8 @@ import { Application, Tray, Window } from "nsh/desktop";
 import process from "process";
 import { NotesPanel } from "./NotesPanel";
 import { Button, Tip, hint, inlineRow as row, box, small, palette } from "./Ui";
-import { Icon, logo, type Glyph } from "./Art";
+import logo from "./icon.svg";
+import { Icon, type Glyph } from "./Art";
 import { createReader, type Mode } from "./reader";
 
 const nav = (): { mode: Mode; icon: Glyph; label: string }[] => [

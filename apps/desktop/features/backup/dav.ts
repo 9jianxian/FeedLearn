@@ -5,11 +5,11 @@ import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 
 type Counts = [number,number];
-type DavResult = { ids?: string[]; uploaded?: string; preview?: Counts; state?: "upload"|"download"|"first"|"same"|"conflict" };
+type DavResult = { cancelled?:boolean; exported?:boolean; ids?: string[]; uploaded?: string; preview?: Counts; state?: "upload"|"download"|"first"|"same"|"conflict" };
 type DavAccount = "save" | "load" | "forget";
 type DavTask = "test" | "sync" | "list" | "download" | "upload";
 
-export function createDav(db: Notebook, report: (text: string) => void) {
+export function createDav(db: Notebook, report: (text: string) => void, restored?:(path:string,open:boolean)=>Promise<void>) {
   const visible = signal(false), busy = signal(false), saved = signal(false);
   const address = signal(""), user = signal(""), password = signal("");
   const status = signal(""), error = signal("");
@@ -53,13 +53,18 @@ export function createDav(db: Notebook, report: (text: string) => void) {
     db.discardDownload();
     preview.set(null);
   }
-  function accept(change:boolean){
+  async function accept(change:boolean){
+    if(busy())return;
+    busy.set(true);
     try {
-      const path=read<string>(db.acceptDownload(change));
+      const path=read<string>(db.acceptDownload(!restored&&change));
       preview.set(null);
-      if(change) Application.restart();
+      if(restored){
+        await restored(path,change);
+        status.set(tr("已另存为独立库，可在数据管理中切换"));
+      }else if(change) Application.restart();
       else status.set(tr("已另存为独立知识库，当前库保持不变\n\n")+path);
-    }catch(e){error.set(reason(e));}
+    }catch(e){error.set(reason(e));}finally{busy.set(false);}
   }
   function request(action: DavTask | "save" | "forget", id=""){
     if (busy()) return;
@@ -76,11 +81,11 @@ export function createDav(db: Notebook, report: (text: string) => void) {
     if(action==="save"||action==="forget")account(action);
     else if(action)start(action);
   }
-  function start(action: DavTask) {
+  function start(action: DavTask|"export"|"restore") {
     if (busy()) return;
     const token = generation;
     busy.set(true); error.set(""); confirm.set("");
-    status.set(action==="sync"?tr("正在比较本地与远端…"):action==="test"?tr("正在测试连接…"):action === "list" ? tr("正在读取版本列表…") : action === "upload" ? tr("正在上传并回读校验…") : tr("正在下载并校验…"));
+    status.set(action==="export"||action==="restore"?tr("处理中…"):action==="sync"?tr("正在比较本地与远端…"):action==="test"?tr("正在测试连接…"):action === "list" ? tr("正在读取版本列表…") : action === "upload" ? tr("正在上传并回读校验…") : tr("正在下载并校验…"));
     function failed(e: unknown) {
       busy.set(false); status.set("");
       if (token === generation) error.set(reason(e));
@@ -96,6 +101,8 @@ export function createDav(db: Notebook, report: (text: string) => void) {
           if (result.uploaded) report(tr("WebDAV 备份已上传并校验"));
           return;
         }
+        if(result.cancelled)return;
+        if(result.exported){status.set(tr("完整备份已导出"));return;}
         if (result.ids) {
           ids.set(result.ids);
           const state=result.state;
@@ -112,9 +119,10 @@ export function createDav(db: Notebook, report: (text: string) => void) {
       } catch (e) { failed(e); }
     }
     try {
-      read(db.startDav(action, connection(), version));
+      if(action==="export"||action==="restore")read(db.phoneArchive(action==="restore"));
+      else read(db.startDav(action, connection(), version));
       setTimeout(poll, 120);
     } catch (e) { failed(e); }
   }
-  return { visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
+  return { phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
 }

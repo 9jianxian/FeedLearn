@@ -25,6 +25,14 @@ pub fn allowed(db: &Library, permissions: &BTreeSet<String>) -> Result<Vec<Strin
         .collect())
 }
 fn inspect(reader: &Library, root: String, cancel: &AtomicBool) -> Report {
+    #[cfg(target_os = "android")]
+    if super::android::refresh(&root).is_err() {
+        return Report {
+            root,
+            changes: 0,
+            unavailable: true,
+        };
+    }
     let scan = reader.scan_folder(Path::new(&root), cancel);
     let changes = scan
         .as_ref()

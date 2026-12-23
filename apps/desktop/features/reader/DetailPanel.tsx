@@ -23,7 +23,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       </Text>
       {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
         <View style={{ gap: 6 }}>
-          <View style={{ ...row, gap: 10 }}>
+          <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10 }}>
             {r.original.url() ? (
               <Button id="pdf-text" label={tr("返回文字")} press={r.original.clear} />
             ) : (
@@ -40,7 +40,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             {!r.original.stored() ? <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : tr("关联后将在本机记住原件路径")}</Text> : null}
           </View>
           {r.original.url() && r.original.span() ? (
-            <View style={{ ...row, gap: 10 }}>
+            <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10 }}>
               <Button id="pdf-prev-page" label={tr("上一页")} disabled={r.original.offset() === 0}
                 press={() => void r.original.open(false, r.original.offset() - 1)} />
               <Text style={small()}>{displayTrail(r.current())}</Text>

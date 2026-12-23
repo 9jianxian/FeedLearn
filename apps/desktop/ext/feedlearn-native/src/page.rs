@@ -123,7 +123,11 @@ pub(super) fn start(
         .map_err(|_| "无法启动原页预览".into())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+pub(super) fn render(bytes: &[u8], index: u32, rect: Option<[f32; 4]>) -> Result<Vec<u8>, ()> {
+    super::android::page(bytes, index, rect).map_err(|_| ())
+}
+#[cfg(not(any(windows, target_os = "android")))]
 pub(super) fn render(_: &[u8], _: u32, _: Option<[f32; 4]>) -> Result<Vec<u8>, ()> {
     Err(())
 }

@@ -21,6 +21,8 @@ try {
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         cargo clippy --manifest-path $manifest --all-targets --locked -- -D warnings
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cargo test --manifest-path $manifest --locked
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
         nsh check $dir
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         nsh test $dir
@@ -46,6 +48,15 @@ try {
         Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue
     }
     $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384'
+    # Package the private picker activity and Android platform services from source.
+    $java = Join-Path $dir '.nsh/services'
+    New-Item -ItemType Directory -Path "$java/io/feedlearn" -Force | Out-Null
+    javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$env:ANDROID_HOME/platforms/android-36/android.jar" -d $java "$dir/platform/Mobile.java"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    jar --create --file "$java/classes.jar" -C $java io
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    jar --create --file "$dir/.nsh/phone.aar" -C $java classes.jar -C "$dir/platform" AndroidManifest.xml
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $out = 'release/android'
     nsh package $dir --target android --abi arm64-v8a --out $out
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -55,6 +66,20 @@ try {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     & "$buildTools/zipalign.exe" -c -P 16 4 $apk[0].FullName
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    # Check the actual packaged manifest. NSH prefixes numeric package segments.
+    $config = Get-Content -LiteralPath "$dir/nsh.json" -Raw | ConvertFrom-Json
+    $badging = & "$buildTools/aapt.exe" dump badging $apk[0].FullName
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $expected = "package: name='io.github.a9jianxian.feedlearn' versionCode='$($config.build)' versionName='$($config.version)'"
+    if (!$badging[0].StartsWith($expected) -or $badging -notcontains "native-code: 'arm64-v8a'") {
+        throw 'Wrong package ID, version or ABI'
+    }
+    $tree = & "$buildTools/aapt.exe" dump xmltree $apk[0].FullName AndroidManifest.xml
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    if (!($tree -match '"io\.feedlearn\.Mobile"') -or ($badging -match 'MANAGE_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE')) {
+        throw 'Check private document picker or storage permissions'
+    }
+    Write-Host $expected
     Get-FileHash -LiteralPath $apk[0].FullName -Algorithm SHA256
 } finally {
     foreach ($name in $saved.Keys) {

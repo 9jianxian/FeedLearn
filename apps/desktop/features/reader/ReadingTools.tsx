@@ -17,7 +17,7 @@ export function SidebarGrip(p:{controls:Controls;size:()=>number}){
   return <View {...drag} testID="sidebar-grip" style={{width:5,cursor:"col-resize",backgroundColor:palette().side}} hoverStyle={{backgroundColor:palette().accent}}/>;
 }
 
-export function KeyOptions(p:{controls:Controls}){
+export function KeyOptions(p:{controls:Controls;phone?:boolean}){
   const c=p.controls, recording=signal<Command|null>(null), conflict=signal("");
   effect(()=>{
     const cmd=recording();
@@ -37,8 +37,8 @@ export function KeyOptions(p:{controls:Controls}){
       <Text style={{...hint(),flex:1}}>{tr("点击按键后按下新组合，自动保存。编辑文字时暂停快捷键。")}</Text>
       <Button id="keys-default" label={tr("恢复默认")} press={()=>{select(null);c.reset();}}/>
     </View>
-    <Text style={hint()}>{tr("F11 仍可全屏。系统保留的按键不能录制。")}</Text>
-    {commands.map(k=><View style={{gap:5}}>
+    {!p.phone?<Text style={hint()}>{tr("F11 仍可全屏。系统保留的按键不能录制。")}</Text>:null}
+    {commands.filter(k=>!p.phone||k!=="fullscreen"&&k!=="sidebar").map(k=><View style={{gap:5}}>
       <View style={{...row,minHeight:36}}>
         <Text style={{flex:1,color:palette().ink,fontSize:14}}>{tr(labels[k])}</Text>
         {recording()===k?<Button id="key-cancel" label={tr("取消")} press={()=>select(null)}/>:null}
@@ -72,7 +72,7 @@ export function ReadingTools(p:{r:Reader;tight:()=>boolean}){
     </View>:null}
     {p.tight()?<IconButton id="focus" icon="focus" label={c.focus()?tr("退出专注"):tr("专注")} press={()=>c.focus.set(!c.focus())}/>:
       <Button id="focus" label={c.focus()?tr("退出专注"):tr("专注")} primary={c.focus()} press={()=>c.focus.set(!c.focus())}/>}
-    {p.tight()?<IconButton id="fullscreen" icon="fullScreen" label={tr("全屏")+" · "+c.label("fullscreen")} press={c.fullscreen}/>:
+    {r.phone?null:p.tight()?<IconButton id="fullscreen" icon="fullScreen" label={tr("全屏")+" · "+c.label("fullscreen")} press={c.fullscreen}/>:
       <View tooltip={<Tip label={c.label("fullscreen")}/>}><Button id="fullscreen" label={tr("全屏")} press={c.fullscreen}/></View>}
   </View>;
 }

@@ -8,9 +8,9 @@ export function createTransfer(db: Notebook, host: {
   refreshing: () => boolean;
   notify: (text: string) => void; flash: (text: string) => void;
   guard: (run: () => void) => void;
-}) {
+}, restored?:(path:string,open:boolean)=>Promise<void>) {
   const { notify, flash, refreshing, guard } = host;
-  const dav = createDav(db, flash);
+  const dav = createDav(db, flash,restored);
   const usage = signal({saved:0,cached:0,count:0,limit:256});
   function inspect(limit = -1) {
     guard(() => usage.set(read<ReturnType<typeof usage>>(db.imageUsage(limit))));

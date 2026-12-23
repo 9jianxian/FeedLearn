@@ -1,0 +1,242 @@
+package io.feedlearn;
+
+import android.app.Activity;
+import android.content.*;
+import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.pdf.PdfRenderer;
+import android.net.Uri;
+import android.os.*;
+import android.provider.DocumentsContract;
+import android.provider.DocumentsContract.Document;
+import android.security.keystore.*;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.crypto.*;
+import javax.crypto.spec.GCMParameterSpec;
+
+/** Android services called from the Rust adapter. Only the chooser runs on the UI thread. */
+public final class Mobile extends Activity {
+    private static final long MIB = 1024L * 1024L;
+    private static final String KEY = "feedlearn.dav.v1";
+    private static final Object MIRROR = new Object();
+    private static final Map<String, BlockingQueue<Uri>> requests = new ConcurrentHashMap<>();
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (!requests.containsKey(getIntent().getStringExtra("id"))) { finish(); return; }
+        if (state != null) return;
+        String op = getIntent().getStringExtra("op");
+        Intent intent;
+        if ("folder".equals(op)) {
+            intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        } else if ("export".equals(op)) {
+            intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "FeedLearn-" + System.currentTimeMillis() + ".zip");
+        } else {
+            intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("pdf".equals(op) ? "application/pdf" : "*/*");
+        }
+        try { startActivityForResult(intent, 1); }
+        catch (ActivityNotFoundException e) { deliver(Uri.EMPTY); }
+    }
+
+    private void deliver(Uri uri) {
+        BlockingQueue<Uri> q = requests.get(getIntent().getStringExtra("id"));
+        if (q != null) q.offer(uri);
+        finish();
+    }
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        deliver(uri != null && "content".equals(uri.getScheme()) ? uri : Uri.EMPTY);
+    }
+
+    private static Uri choose(Context c, String op) throws Exception {
+        if (Looper.myLooper() == Looper.getMainLooper()) throw new IOException();
+        String id = UUID.randomUUID().toString();
+        BlockingQueue<Uri> q = new ArrayBlockingQueue<>(1);
+        requests.put(id, q);
+        try {
+            c.startActivity(new Intent(c, Mobile.class).putExtra("id", id).putExtra("op", op)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Uri result = q.poll(10, TimeUnit.MINUTES);
+            if (result == null) throw new IOException();
+            return result;
+        } finally { requests.remove(id); }
+    }
+
+    private static synchronized byte[] protect(byte[] input, boolean encrypt) throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        if (encrypt && !store.containsAlias(KEY)) {
+            KeyGenerator gen = KeyGenerator.getInstance("AES", "AndroidKeyStore");
+            gen.init(new KeyGenParameterSpec.Builder(KEY, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+            gen.generateKey();
+        }
+        Key key = store.getKey(KEY, null);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        if (!encrypt) {
+            if (input.length < 28) throw new IOException();
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, input, 0, 12));
+            return cipher.doFinal(input, 12, input.length - 12);
+        }
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            byte[] iv = cipher.getIV(), data = cipher.doFinal(input);
+            if (iv.length != 12) throw new IOException();
+            byte[] out = Arrays.copyOf(iv, 12 + data.length);
+            System.arraycopy(data, 0, out, 12, data.length);
+            return out;
+        } finally { Arrays.fill(input, (byte)0); }
+    }
+
+    private static byte[] render(JSONObject request) throws Exception {
+        try (ParcelFileDescriptor file = ParcelFileDescriptor.open(new File(request.getString("file")), ParcelFileDescriptor.MODE_READ_ONLY);
+             PdfRenderer pdf = new PdfRenderer(file);
+             PdfRenderer.Page page = pdf.openPage(request.getInt("index"))) {
+            JSONArray rect = request.optJSONArray("rect");
+            float x = 0, y = 0, w = page.getWidth(), h = page.getHeight();
+            if (rect != null) {
+                x = w * (float)rect.getDouble(0);
+                y = h * (float)rect.getDouble(1);
+                w *= (float)rect.getDouble(2);
+                h *= (float)rect.getDouble(3);
+            }
+            if (!(w > 0 && h > 0 && h/w >= .1 && h/w <= 10)) throw new IOException();
+            float scale = Math.min((rect == null ? 1800 : 1500) / w, (rect == null ? 2800 : 2000) / h);
+            Bitmap bmp = Bitmap.createBitmap(Math.round(scale*w), Math.round(scale*h), Bitmap.Config.ARGB_8888);
+            try {
+                bmp.eraseColor(Color.WHITE);
+                Matrix transform = new Matrix();
+                transform.setScale(scale,scale);
+                transform.postTranslate(-x*scale,-y*scale);
+                page.render(bmp, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                ByteArrayOutputStream png = new ByteArrayOutputStream();
+                if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, png) || png.size() > 16*MIB) throw new IOException();
+                return png.toByteArray();
+            } finally { bmp.recycle(); }
+        }
+    }
+
+    private static long copy(InputStream from, OutputStream to, long limit) throws IOException {
+        if (from == null || to == null) throw new IOException();
+        byte[] buffer = new byte[65536];
+        long size = 0;
+        for (int n; (n=from.read(buffer)) != -1;) {
+            if ((size+=n) > limit) throw new IOException();
+            to.write(buffer,0,n);
+        }
+        return size;
+    }
+
+    private static final class Mirror {
+        final ContentResolver resolver;
+        final Uri tree;
+        long available = 1024*MIB;
+        int entries = 0;
+        Mirror(ContentResolver r, Uri uri) { resolver = r; tree = uri; }
+        void scan(String parent, File dir, int depth) throws Exception {
+            if (depth > 32 || !dir.mkdir()) throw new IOException();
+            Uri list = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent);
+            String[] cols = { Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE };
+            try (Cursor cursor = resolver.query(list,cols,null,null,null)) {
+                if (cursor == null || cursor.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING)) throw new IOException();
+                while (cursor.moveToNext()) {
+                    String id = cursor.getString(0), name = cursor.getString(1);
+                    if (++entries > 20000 || name == null || name.isEmpty() || name.contains("/") || name.contains("\\")
+                            || name.equals(".") || name.equals("..")) throw new IOException();
+                    File target = new File(dir,name);
+                    if (Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
+                        scan(id,target,depth+1);
+                    } else if (name.toLowerCase(Locale.ROOT).matches(".*[.](txt|md|markdown|png|jpg|jpeg|gif|webp)")) {
+                        if (!target.createNewFile()) throw new IOException();
+                        try (InputStream in = resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree,id));
+                             OutputStream out = new FileOutputStream(target)) {
+                            available -= copy(in,out,Math.min(available,32*MIB));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void discard(File dir) {
+        File[] children = dir.listFiles();
+        if (children != null) for (File child : children) discard(child);
+        dir.delete();
+    }
+    private static byte[] path(File file) { return file.getAbsolutePath().getBytes(StandardCharsets.UTF_8); }
+
+    // Only published, private mirrors may be refreshed. Never traverse an arbitrary restored path.
+    private static byte[] mirror(Context c, Uri uri, String previous) throws Exception {
+        synchronized (MIRROR) {
+            SharedPreferences grants = c.getSharedPreferences("trees", Context.MODE_PRIVATE);
+            if (previous != null) {
+                String saved = grants.getString(previous, null);
+                if (saved == null) throw new IOException();
+                uri = Uri.parse(saved);
+            }
+            File parent = new File(c.getFilesDir(),"trees/" + UUID.nameUUIDFromBytes(uri.toString().getBytes(StandardCharsets.UTF_8)));
+            if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException();
+            String id = DocumentsContract.getTreeDocumentId(uri);
+            String leaf = id.substring(Math.max(id.lastIndexOf('/'),id.lastIndexOf(':'))+1);
+            if (leaf.isEmpty() || leaf.contains("\\") || leaf.startsWith(".")) leaf = "Notes";
+            File root = new File(parent,leaf), temp = new File(parent,".new"), old = new File(parent,".old");
+            if (previous != null && !previous.equals(root.getAbsolutePath())) throw new IOException();
+            if (old.exists() && !root.exists() && !old.renameTo(root)) throw new IOException();
+            discard(temp);
+            discard(old);
+            try {
+                new Mirror(c.getContentResolver(),uri).scan(id,temp,0);
+                if (root.exists() && !root.renameTo(old)) throw new IOException();
+                if (!temp.renameTo(root)) { old.renameTo(root); throw new IOException(); }
+                discard(old);
+                if (!grants.edit().putString(root.getAbsolutePath(),uri.toString()).commit()) throw new IOException();
+                return path(root);
+            } finally { discard(temp); }
+        }
+    }
+
+    public static byte[] run(Context context, String raw, byte[] bytes) throws Exception {
+        JSONObject command = new JSONObject(raw);
+        String op = command.getString("op");
+        switch (op) {
+            case "open": case "seal": return protect(bytes, op.equals("seal"));
+            case "cache": return path(context.getCacheDir());
+            case "render": return render(command);
+            case "refresh": return mirror(context,null,command.getString("root"));
+        }
+        Uri uri = choose(context,op);
+        if (Uri.EMPTY.equals(uri)) return new byte[0];
+        ContentResolver resolver = context.getContentResolver();
+        if ("folder".equals(op)) {
+            resolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            return mirror(context,uri,null);
+        }
+        if ("pdf".equals(op)) {
+            File file = File.createTempFile("linked-", ".pdf", context.getCacheDir());
+            try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(file)) {
+                copy(in,out,128*MIB);
+                return path(file);
+            } catch (Exception e) { file.delete(); throw e; }
+        }
+        File zip = new File(command.getString("file"));
+        if ("export".equals(op)) {
+            try (InputStream in = new FileInputStream(zip); OutputStream out = resolver.openOutputStream(uri,"wt")) {
+                copy(in,out,Long.MAX_VALUE);
+            }
+        } else if ("restore".equals(op)) {
+            try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(zip)) {
+                copy(in,out,8L*1024*MIB);
+            }
+        } else throw new IOException();
+        return new byte[]{1};
+    }
+}

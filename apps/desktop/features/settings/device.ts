@@ -18,7 +18,7 @@ function decode(text: string | null): Preferences {
   };
 }
 
-export function createDeviceSettings(host: { tray: () => void; quit: () => void }, storage:PreferencesStore) {
+export function createDeviceSettings(host: { tray: () => void; quit: () => void }, storage:PreferencesStore, phone=false) {
   const value = signal(defaults);
   const prompt = signal(false);
   const remember = signal(false);
@@ -35,7 +35,8 @@ export function createDeviceSettings(host: { tray: () => void; quit: () => void 
   }
   async function load() {
     try {
-      const saved = decode(await storage.getItem(key));
+      const raw=await storage.getItem(key);
+      const saved = !raw && phone ? {...defaults,scheme:"system" as const} : decode(raw);
       setColorScheme(saved.scheme);
       language.set(saved.lang ?? "zh");
       value.set(saved);

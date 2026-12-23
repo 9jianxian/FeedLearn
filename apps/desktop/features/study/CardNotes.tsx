@@ -4,9 +4,9 @@ import { tr } from "../i18n";
 import { Drafts,Editor } from "./StudyPanel";
 import type { Study } from "./study";
 
-export function CardNotes(p:{s:Study}){
+export function CardNotes(p:{s:Study;phone?:boolean}){
   const s=p.s;
-  return <View testID="card-notes" style={{width:Math.min(344,Math.max(226,windowSize().width*.3)),
+  return <View testID="card-notes" style={{flex:p.phone?1:undefined,width:p.phone?"100%":Math.min(344,Math.max(226,windowSize().width*.3)),
     backgroundColor:palette().raised,borderLeftWidth:1,borderColor:palette().line}}>
     <View style={{...row,height:56,paddingHorizontal:15,borderBottomWidth:1,borderColor:palette().line}}>
       <Text style={{fontSize:16,color:palette().ink,fontWeight:"700",flex:1}}>{tr("本卡批注")+"  "+s.marks().length}</Text>

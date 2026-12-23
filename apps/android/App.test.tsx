@@ -1,3 +1,5 @@
+import { registry } from "./reader";
+import { samplePdf } from "../desktop/pdfFixture";
 import { expect,open,test } from "nsh/test";
 import { createPosition } from "../shared/position";
 import { decodeShelf } from "../shared/library";
@@ -104,10 +106,139 @@ test("Android preview blocks removal of a chapter and keeps the original body",a
   await app.waitFor("First");
   source="# First\n第一段";
   await app.press("id:import");
-  await app.waitFor("同名更新涉及归档或匹配冲突，已保留旧卡。请改名后另行导入。");
+  await app.waitFor("同名更新涉及归档或匹配冲突，已保留旧卡。请进入更新审查。");
   expect(app.shows("id:confirm")).toBe(false);
   await app.back();
   await app.press("id:next");
   await app.press("id:detail");
   await app.waitFor("保留第二段");
+});
+
+test("Android only activates known private libraries",()=>{
+  for(const name of ["../library","/absolute","other","feedlearn-7.restored/..","feedlearn-12.restored"]){
+    let blocked=false;
+    try{registry(JSON.stringify({active:name,copies:name==="feedlearn-12.restored"?[]:[name]}));}
+    catch{blocked=true;}
+    expect(blocked).toBe(true);
+  }
+  const name="feedlearn-7.restored";
+  expect(registry(JSON.stringify({active:name,copies:[name]})).active).toBe(name);
+});
+
+test("Android opens all library sections and batch actions without desktop menus",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:390,height:812});
+  await app.waitFor("id:tab-library");
+  await app.press("id:tab-library");
+  for(const [section,target] of [["library-notes","note-file"],["library-folder","folder-browse"],
+    ["library-feeds","feed-url"],["study-labels","label-name"],["study-marks","memo-find"],["study-stats","stats-scroll"]]){
+    await app.press("id:"+section);
+    await app.waitFor("id:"+target);
+    await app.back();
+  }
+  await app.press("id:study-cards");
+  await app.press("id:study-all");
+  await app.press("id:batch-flag");
+  await app.waitFor("id:batch-choice-0");
+  await app.press("id:batch-choice-0");
+  await app.back();
+  await app.press("id:tab-read");
+  await app.press("id:filter-favorite");
+  expect(app.texts()).toContain("1 / 6");
+  app.onPick(()=>[{name:"managed.md",data:new TextEncoder().encode("# Managed\nThis is imported.")}]);
+  await app.press("id:import");
+  await app.waitFor("id:confirm");
+  await app.press("id:confirm");
+  await app.press("id:tab-library");
+  await app.press("id:library-notes");
+  await app.waitFor("id:note-list");
+  await app.waitFor("managed.md");
+});
+
+test("Android data controls, image privacy, search and annotations",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  await app.waitFor("id:tab-settings");
+  await app.press("id:tab-settings");
+  await app.press("id:images");
+  await app.waitFor("id:images-preview");
+  await app.back();
+  await app.press("id:data");
+  await app.waitFor("id:restore");
+  expect(app.shows("id:export")).toBe(true);
+  await app.press("id:dav");
+  await app.type("id:dav-address","http://example.org/dav/");
+  await app.waitFor("id:dav-http-warning");
+  await app.back();
+  await app.back();
+  await app.press("id:tab-read");
+  await app.press("id:search");
+  await app.waitFor("id:query");
+  await app.back();
+  await app.press("id:detail");
+  await app.press("id:add-memo");
+  await app.type("id:memo-input","Remember this");
+  await app.press("id:memo-save");
+  await app.waitFor("Remember this");
+});
+
+test("Android PDF uses shared page preview and original page controls",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:412,height:840});
+  const data=samplePdf(["BT /F 12 Tf (First page) Tj ET","BT /F 12 Tf (Final page) Tj ET"]);
+  app.onPick(()=>[{name:"mobile.pdf",data}]);
+  await app.waitFor("id:import");
+  await app.press("id:import");
+  await app.waitFor("id:pdf-card-0");
+  await app.press("id:save");
+  await app.waitFor("mobile.pdf");
+  await app.press("id:detail");
+  await app.waitFor("id:pdf-original");
+});
+
+test("Android narrow screen tags are shared across summary and detail",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:320,height:640});
+  await app.waitFor("id:card-tags");
+  await app.press("id:card-tags");
+  await app.waitFor("id:tag-popup");
+  expect(app.layout("id:tag-popup")!.width<=320).toBe(true);
+  await app.type("id:tag-name","Practice");
+  await app.press("id:tone-2");
+  await app.press("id:tag-create");
+  await app.waitFor("id:tag-1");
+  await app.press("id:tags-close");
+  await app.press("id:detail");
+  await app.waitFor("Practice");
+  await app.press("id:card-tags");
+  await app.press("id:tag-1");
+  await app.press("id:tags-close");
+  await app.back();
+  expect(app.shows("Practice")).toBe(false);
+});
+
+test("Android confirms a chapter removal only in detailed review and restores from archive",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:390,height:844});
+  let body="# One\nFirst section\n# Two\nSecond section";
+  app.onPick(()=>[{name:"restore.md",data:new TextEncoder().encode(body)}]);
+  await app.waitFor("id:import");
+  await app.press("id:import");
+  await app.waitFor("id:confirm");
+  await app.press("id:confirm");
+  await app.waitFor("One");
+  body="# One\nFirst section";
+  await app.press("id:import");
+  await app.waitFor("id:advanced");
+  expect(app.shows("id:confirm")).toBe(false);
+  await app.press("id:advanced");
+  await app.waitFor("id:save");
+  await app.press("id:save");
+  await app.waitFor("id:tab-library");
+  await app.press("id:tab-library");
+  await app.press("id:library-archive");
+  await app.waitFor("Two");
+  await app.press("id:archive-all");
+  await app.press("id:archive-restore-many");
+  await app.press("id:archive-restore-many");
+  await app.waitFor("id:archive-empty");
+  await app.back();
+  await app.press("id:tab-read");
+  await app.press("id:next");
+  await app.waitFor("Two");
 });
