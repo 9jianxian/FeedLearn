@@ -1,9 +1,9 @@
 import type { Tasks } from "../Tasks";
 import { Workspace } from "../Workspace";
-import { tr } from "../i18n";
+import { local,tr } from "../i18n";
 import { Scroll, Text, View } from "nsh";
 import { Application } from "nsh/desktop";
-import { DataTools } from "../backup/DataTools";
+import { DataTools,LogPanel } from "../backup/DataTools";
 import { BackupActions, DavPanel } from "../backup/TransferPanel";
 import { Button, hint, palette, row } from "../../Ui";
 import { type Glyph } from "../../Art";
@@ -71,16 +71,16 @@ function LibraryOptions(p: { r: Reader }) {
 export function SettingsPanel(p: { r: Reader; device: DeviceSettings; tasks:Tasks }) {
   const r = p.r;
   return (
-    <Workspace tasks={p.tasks} group={tr("设置")} title={pages().find(page=>page.id===r.settingsPage())?.label??""}
+    <Workspace tasks={p.tasks} group={tr("设置")} title={r.transfer.dav.log.opened()?local("运行日志","Activity log"):pages().find(page=>page.id===r.settingsPage())?.label??""}
       entries={pages().map(page=>({id:"settings-"+page.id,title:page.label,icon:page.icon,
-        active:r.settingsPage()===page.id,go:()=>r.openSettings(page.id)}))} back={r.close}>
+        active:r.settingsPage()===page.id,go:()=>page.id==="data"&&r.transfer.dav.log.opened()?r.transfer.dav.log.opened.set(false):r.openSettings(page.id)}))} back={()=>r.transfer.dav.log.opened()?r.transfer.dav.log.opened.set(false):r.close()}>
       <View style={{flex:1}}>
         {r.settingsPage() === "general" ? <GeneralOptions device={p.device} /> : null}
         {r.settingsPage() === "reading" ? <ReadingOptions r={r} /> : null}
         {r.settingsPage() === "keys" ? <Scroll style={{flex:1}}><KeyOptions controls={r.controls}/></Scroll> : null}
         {r.settingsPage() === "mix" ? <Scroll style={{ flex: 1 }}><QuotaPanel r={r} /></Scroll> : null}
         {r.settingsPage() === "images" ? <ImageSettings r={r} /> : null}
-        {r.settingsPage() === "data" ? r.transfer.dav.visible() || r.transfer.dav.preview() ? <DavPanel transfer={r.transfer}/> : <LibraryOptions r={r} /> : null}
+        {r.settingsPage() === "data" ? r.transfer.dav.log.opened()?<LogPanel transfer={r.transfer} workspace/>:r.transfer.dav.visible() || r.transfer.dav.preview() ? <DavPanel transfer={r.transfer}/> : <LibraryOptions r={r} /> : null}
       </View>
     </Workspace>
   );

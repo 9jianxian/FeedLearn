@@ -6,13 +6,13 @@ import { tr,local as t } from "../i18n";
 type Photo = { url: string; width: number; height: number; title?: string;blob?:Blob };
 const clamp = (v: number, bound: number) => Math.max(-bound, Math.min(v, bound));
 
-export function createViewer(write?:(blob:Blob)=>Promise<boolean>) {
+export function createViewer(write?:(blob:Blob)=>Promise<boolean>,phone=false) {
   const gallery=signal<Photo[]>([]),saving=signal(false),status=signal("");
   const index=()=>gallery().findIndex(item=>item.url===photo()?.url);
   let tap=0,hold:number|undefined,held=false,swiping=false;
   async function save(){
     const current=photo();
-    if(!current?.blob||!write||saving())return;
+    if(phone||!current?.blob||!write||saving())return;
     saving.set(true);
     try{
       const success=await write(current.blob);
@@ -58,10 +58,32 @@ export function createViewer(write?:(blob:Blob)=>Promise<boolean>) {
     place(scale, x + (old.x-x)*ratio, y + (old.y-y)*ratio);
   }
   let dragBase = { scale: 1, x: 0, y: 0 };
+  type Touch={locationX:number;locationY:number};
+  let pinch:{distance:number;x:number;y:number;scale:number;left:number;top:number}|null=null;
+  function stretch(touches:Touch[]){
+    if(!phone||touches.length<2)return false;
+    clearTimeout(hold);held=true;swiping=false;tap=0;
+    const [a,b]=touches;
+    const distance=Math.hypot(a.locationX-b.locationX,a.locationY-b.locationY);
+    if(distance<2)return true;
+    const x=(a.locationX+b.locationX-area.width)/2,y=(a.locationY+b.locationY-area.height)/2;
+    if(!pinch){
+      const old=position();
+      pinch={distance,x,y,scale:old.scale,left:old.x,top:old.y};
+      return true;
+    }
+    const scale=Math.min(8,Math.max(fitScale(),pinch.scale*distance/pinch.distance));
+    if(scale<=fitScale()){fit();return true;}
+    fitting=false;
+    // The point under the original midpoint follows both fingers.
+    place(scale,x+(pinch.left-pinch.x)*scale/pinch.scale,y+(pinch.top-pinch.y)*scale/pinch.scale);
+    return true;
+  }
   function start() {
+    pinch=null;
     clearTimeout(hold);held=false;
     swiping=fitting&&gallery().length>1;
-    if(photo()?.blob)hold=setTimeout(()=>{held=true;void save();},600);
+    if(phone||photo()?.blob)hold=setTimeout(()=>{held=true;if(phone)close();else void save();},600);
     dragBase = position();
     dragging.set(true);
   }
@@ -71,11 +93,14 @@ export function createViewer(write?:(blob:Blob)=>Promise<boolean>) {
       place(dragBase.scale, dragBase.x + dx, dragBase.y + dy);
     }
   }
-  const stop = () => { clearTimeout(hold);dragging.set(false); };
+  const stop = () => { pinch=null;clearTimeout(hold);dragging.set(false); };
   const panHandlers = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderGrant: start,
-    onPanResponderMove: (_e,g) => {
+    onPanResponderStart:e=>{stretch(e.touches);},
+    onPanResponderEnd:e=>{if(e.touches.length<2)pinch=null;},
+    onPanResponderMove: (e,g) => {
+      if(stretch(e.touches))return;
       if(g.numberActiveTouches>1){clearTimeout(hold);swiping=false;held=true;return;}
       if(Math.hypot(g.dx,g.dy)>7){clearTimeout(hold);if(!swiping&&!held)move(g.dx,g.dy);}
     },
@@ -125,16 +150,16 @@ export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>;phone?
             <Image src={v.photo()!.url} style={{width:"100%",height:"100%"}} />
           </View> : null}
         </View>
-        {v.photo()?.blob?<View style={{...inlineRow,gap:6,justifyContent:"center",flexWrap:"wrap",paddingTop:6}}>
+        {v.photo()?.blob&&(!p.phone||v.gallery().length>1)?<View style={{...inlineRow,gap:6,justifyContent:"center",flexWrap:"wrap",paddingTop:6}}>
           {v.gallery().length>1?<View style={inlineRow}>
             <Button id="photo-prev" label="‹" disabled={!v.index()} press={()=>v.turn(-1)}/>
             <Text style={small()}>{(v.index()+1)+" / "+v.gallery().length}</Text>
             <Button id="photo-next" label="›" disabled={v.index()+1>=v.gallery().length} press={()=>v.turn(1)}/>
           </View>:null}
-          <Button id="photo-save" label={t("保存图片","Save image")} disabled={v.saving()} press={()=>void v.save()}/>
+          {!p.phone?<Button id="photo-save" label={t("保存图片","Save image")} disabled={v.saving()} press={()=>void v.save()}/>:null}
           {v.status()?<Text style={small()}>{v.status()}</Text>:null}
         </View>:null}
-        <Text style={{...small(),padding:9,textAlign:"center"}}>{v.photo()?.blob?t("双击缩放 · 长按保存","Double tap to zoom · Hold to save"):p.phone?tr("双指缩放 · 拖动平移"):tr("滚轮缩放 · 拖动平移")+" · Esc"}</Text>
+        <Text style={{...small(),padding:9,textAlign:"center"}}>{p.phone?t("双指缩放 · 拖动平移 · 长按关闭","Pinch to zoom · Drag to pan · Hold to close"):v.photo()?.blob?t("双击缩放 · 长按保存","Double tap to zoom · Hold to save"):tr("滚轮缩放 · 拖动平移")+" · Esc"}</Text>
       </View>
     </Dialog>
   );

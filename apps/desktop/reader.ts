@@ -124,7 +124,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     failure = e instanceof Error ? e.message : String(e);
     initial = { cards: [], current: null };
   }
-  const log=createLog(prefs,failure?"failed":"ok");
+  const log=createLog(prefs,failure?"failed":"ok",db.storagePath()?
+    (op,today,date,value)=>read<string>(db.dailyLog(op,today,date,value)):undefined);
   const cards = signal<Card[]>(initial.cards);
   // Summaries for visited cards stay outside the index. Updating the card
   // array here would re-filter all 10,000 cards on every page turn.
@@ -302,7 +303,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       return activated ?? (await openUrl(url)).opened;
     } catch { return false; }
   }
-  const pictures = createPictures(db, original.link, openWeb);
+  const pictures = createPictures(db, original.link, openWeb,!!phone);
   const imports = imageImport(db);
   const cacheFeed = signal(false);
   function previewPictures(card: Card) {

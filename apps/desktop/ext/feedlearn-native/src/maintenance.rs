@@ -45,7 +45,7 @@ pub fn points(root: &Path) -> Result<Vec<u64>> {
 }
 pub fn run(root: &Path, op: &str, value: &str) -> Result<Completed> {
     if op == "exportLog" {
-        if value.len() > 128 * 1024 || !value.is_ascii() {
+        if value.len() > 16 * 1024 * 1024 || !value.is_ascii() {
             return Err("无效日志".into());
         }
         #[cfg(target_os = "android")]

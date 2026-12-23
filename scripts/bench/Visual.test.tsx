@@ -396,6 +396,12 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-settings-reading.png");
   await app.press("id:settings-data");
   await app.screenshot(shots + "windows-settings-data.png");
+  await app.press("id:event-log");
+  await app.waitFor("id:log-panel");
+  await app.screenshot(shots + "windows-log.png");
+  await app.press("id:log-errors");
+  await app.press("id:close");
+  await app.waitFor("id:webdav");
   await app.press("id:settings-images");
   await app.waitFor("id:clear-images");
   await app.wait(350);
@@ -515,5 +521,5 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:zoom-image");
   await app.wait(500);
   await app.screenshot(shots + "windows-mermaid-viewer.png");
-  console.log("BENCH_OK visual 70");
+  console.log("BENCH_OK visual 71");
 }, 120000);

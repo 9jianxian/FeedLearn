@@ -97,6 +97,7 @@ export function phone(libraries:Libraries){
     else if(r.overlay()==="preview"&&r.pendingOpen())r.pendingOpen.set(false);
     else if(r.overlay()==="preview"&&r.reviewDetail())r.closeReviewDetail();
     else if(r.overlay()==="archiveDetail")r.backToArchives();
+    else if(r.overlay()==="settings"&&d.log.opened())d.log.opened.set(false);
     else if(r.overlay()==="settings"&&d.confirm())d.confirm.set("");
     else if(r.overlay()==="settings"&&d.preview())d.discard();
     else if(r.overlay()==="settings"&&d.visible())d.clear();

@@ -257,6 +257,7 @@ test("Android data controls, image privacy, search and annotations",async()=>{
   await app.press("id:images");
   await app.waitFor("id:images-preview");
   await app.back();
+  expect(app.shows("id:keys")).toBe(false);
   await app.press("id:data");
   await app.waitFor("id:restore");
   expect(app.shows("id:export")).toBe(true);
@@ -265,7 +266,9 @@ test("Android data controls, image privacy, search and annotations",async()=>{
   await app.press("id:event-log");
   await app.press("id:log-errors");
   await app.waitFor("id:log-export");
-  await app.press("id:event-log");
+  expect(app.shows("id:event-log")).toBe(false);
+  await app.press("id:back");
+  await app.waitFor("id:event-log");
   await app.press("id:dav");
   await app.waitFor("id:dav-delta");
   await app.type("id:dav-address","http://example.org/dav/");
@@ -286,6 +289,34 @@ test("Android data controls, image privacy, search and annotations",async()=>{
   await app.type("id:memo-input","Remember this");
   await app.press("id:memo-save");
   await app.waitFor("Remember this");
+});
+
+test("Android picture pinch zooms about the fingers and hold closes without saving",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:740});
+  const data=samplePdf(["BT /F 12 Tf 40 700 Td (Before) Tj ET q 200 0 0 320 30 350 cm /Fig Do Q BT /F 12 Tf 40 300 Td (After) Tj ET"]);
+  app.onPick(()=>[{name:"Crops.pdf",data}]);
+  await app.press("id:import");
+  await app.press("id:import-file");
+  await app.waitFor("id:image-link");
+  await app.press("id:save");
+  await app.waitFor("id:detail");
+  await app.press("id:detail");
+  await app.waitFor("id:zoom-1");
+  await app.press("id:zoom-1");
+  await app.waitFor("id:zoom-image");
+  expect(app.shows("id:photo-save")).toBe(false);
+  const before=app.layout("id:zoom-image")!.width;
+  await app.touch([{id:1,actions:[{type:"down",target:"id:zoom-stage",position:{x:140,y:240}},{type:"move",position:{x:80,y:240}},{type:"pause",duration:720},{type:"up"}]},
+    {id:2,actions:[{type:"down",target:"id:zoom-stage",position:{x:200,y:240}},{type:"move",position:{x:260,y:240}},{type:"pause",duration:720},{type:"up"}]}]);
+  await app.waitUntil(()=>app.layout("id:zoom-image")!.width>before*1.5);
+  const enlarged=app.layout("id:zoom-image")!;
+  await app.touch([{id:1,actions:[{type:"down",target:"id:zoom-stage",position:{x:80,y:240}},{type:"move",position:{x:160,y:240}},{type:"up"}]},
+    {id:2,actions:[{type:"down",target:"id:zoom-stage",position:{x:260,y:240}},{type:"move",position:{x:180,y:240}},{type:"up"}]}]);
+  await app.waitUntil(()=>app.layout("id:zoom-image")!.width<enlarged.width);
+  expect(Math.abs(app.layout("id:zoom-image")!.width-before)<1).toBe(true);
+  await app.touch([{id:1,actions:[{type:"down",target:"id:zoom-stage"},{type:"pause",duration:750},{type:"up"}]}]);
+  await app.waitUntil(()=>!app.shows("id:picture-viewer"));
+  expect(app.shows("id:detail-scroll")).toBe(true);
 });
 
 test("Android PDF uses shared page preview and original page controls",async()=>{

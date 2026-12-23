@@ -58,6 +58,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
 
   function clear() {
     generation++;
+    log.opened.set(false);
     if (preview()) discard();
     address.set(""); user.set(""); password.set(""); saved.set(false);
     ids.set([]); confirm.set(""); error.set(""); if(!busy()) status.set("");

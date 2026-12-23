@@ -2,24 +2,49 @@ import { expect, open, test } from "nsh/test";
 import {createLog} from "./features/backup/log";
 
 test("reader event log strips private data, rotates, persists and clears",async()=>{
-  let saved=JSON.stringify([{time:1,event:"delta",result:"ok",duration:2,count:3,extra:"private"},
-    {time:1,event:"private",result:"ok",duration:2,count:3}]);
-  const prefs={restricted:false,getItem:async()=>saved,setItem:async(_key:string,value:string)=>{saved=value;},removeItem:async()=>{}};
-  const log=createLog(prefs);
-  log.error("feeds",new Error("HTTP 403 https://private.invalid/private"));
+  const time=Date.now();
+  let saved=JSON.stringify([{time,event:"delta",result:"ok",duration:2,count:3,extra:"private"},
+    {time,event:"private",result:"ok",duration:2,count:3}]);
+  const prefs={restricted:false,getItem:async()=>saved,setItem:async()=>{},removeItem:async()=>{saved="";}};
+  const files=new Map<string,string>();
+  const store:import("./features/backup/log").LogStore=(op,today,date,value)=>{
+    if(op==="append")files.set(date,(files.get(date)??"")+value+"\n");
+    if(op==="list")return [...files.keys()].join("\n");
+    if(op==="clear")files.clear();
+    return files.get(date)??"";
+  };
+  const log=createLog(prefs,"ok",store);
   await log.flush();
-  expect(log.entries().length).toBe(2);
-  expect(saved.includes("private")).toBe(false);
+  log.error("feeds",new Error("HTTP 403 https://private.invalid/private"));
+  log.show();
+  expect(log.entries().length).toBe(3);
+  expect(saved).toBe("");
+  expect(log.dump().includes("private")).toBe(false);
   expect(log.dump().includes("feeds permission")).toBe(true);
   for(let i=0;i<310;i++)log.add("backup","ok",i);
   await log.flush();
-  const copy=createLog(prefs);
+  const copy=createLog(prefs,"ok",store);
   await copy.flush();
-  expect(copy.entries().length).toBe(300);
-  expect(copy.entries()[0].count).toBe(309);
+  copy.show();
+  expect(copy.entries().length).toBe(314);
+  expect(copy.entries().some(e=>e.count===309)).toBe(true);
+  expect(files.size).toBe(1);
+  // Older devices used one unscoped list. Migrate recent entries once and discard expired rows.
+  const now=new Date();
+  const before=(n:number)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()-n,12).getTime();
+  saved=JSON.stringify([29,30].map(n=>({time:before(n),event:"backup",result:"ok",duration:4,count:n})));
+  const migrated=createLog(prefs,"ok",store);
+  await migrated.flush();
+  migrated.show();
+  expect(migrated.dates().length).toBe(2);
+  expect(migrated.dump().includes("backup ok 29 4")).toBe(false);
+  migrated.select(migrated.dates()[1]);
+  expect(migrated.entries().length).toBe(1);
+  expect(migrated.dump().includes("backup ok 29 4")).toBe(true);
+  expect(saved).toBe("");
   copy.clear();
   await copy.flush();
-  expect(saved).toBe("[]");
+  expect(files.size).toBe(0);
 });
 
 const key = "feedlearn.appearance.v1";

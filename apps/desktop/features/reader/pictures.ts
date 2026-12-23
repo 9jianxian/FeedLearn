@@ -18,7 +18,7 @@ export function richMarkdown(doc: string, text: string) {
       || />[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
 }
 
-export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>, openWeb:(url:string)=>Promise<boolean>) {
+export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>, openWeb:(url:string)=>Promise<boolean>, phone=false) {
   const blocks = signal<Block[]>([]);
   const closed = signal(new Set<number>());
   function toggle(index:number) {
@@ -60,7 +60,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       const result=read<boolean|null>(db.pollSavedPicture());
       if(result!==null)return result;
     }
-  });
+  },phone);
   const diagrams = signal(new Map<number, Photo>());
   const diagramBusy = signal(-1);
   const diagramFailed = signal(new Set<number>());

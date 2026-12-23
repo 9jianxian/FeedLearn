@@ -5,6 +5,7 @@ mod dav;
 #[cfg(windows)]
 mod device;
 mod folders;
+mod logs;
 mod maintenance;
 mod media;
 mod page;
@@ -1406,6 +1407,10 @@ impl Notebook {
         }
     }
 
+    /// Append or browse strictly dated log files under the active library.
+    pub fn daily_log(&self, op: String, today: String, day: String, value: String) -> String {
+        reply(logs::run(&self.directory, &op, &today, &day, &value))
+    }
     /// List verified local backup timestamps even if opening the library failed.
     pub fn restore_points(&self) -> String {
         reply(maintenance::points(&self.directory))

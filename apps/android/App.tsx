@@ -55,7 +55,7 @@ function Shell(props:Props){
   const size=()=>r.appearance.value().size;
   const {dialogTitle}=dialogLayout(r,compact);
   const title=computed(()=>r.study.opened()?dialogTitle():full()?t("全文","Full text"):
-    r.overlay()==="settings"?({reading:t("阅读排版","Typography"),images:t("图片与缓存","Images and cache"),data:r.transfer.dav.visible()?"WebDAV":t("数据管理","Data"),mix:t("来源配额","Source mix"),keys:t("外接键盘快捷键","Keyboard shortcuts"),general:t("外观与语言","Appearance and language")})[r.settingsPage()]:r.overlay()?dialogTitle():
+    r.overlay()==="settings"?({reading:t("阅读排版","Typography"),images:t("图片与缓存","Images and cache"),data:r.transfer.dav.log.opened()?t("运行日志","Activity log"):r.transfer.dav.visible()?"WebDAV":t("数据管理","Data"),mix:t("来源配额","Source mix"),keys:t("设置","Settings"),general:t("外观与语言","Appearance and language")})[r.settingsPage()]:r.overlay()?dialogTitle():
     p.page()==="source"?t("卡片来源","Source"):p.page()==="chapters"?p.document():
     p.tab()==="read"?"FeedLearn":tabs().find(([id])=>id===p.tab())?.[2]);
   BackHandler.on("press",p.back);
