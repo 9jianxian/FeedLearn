@@ -22,7 +22,7 @@ export function CardTags(p:{s:Study}){
     trigger={<View role="button" testID="card-tags" accessibilityLabel={tr("本卡标签")}
     tooltip={<Tip label={tr("本卡标签")+(s.tags().length?" · "+s.tags().map(t=>t[2]).join("、"):"")}/>}
     hoverStyle={{backgroundColor:palette().hover}}
-    style={{...row,gap:5,paddingHorizontal:7,height:27,borderRadius:5,cursor:"pointer",backgroundColor:palette().control}}>
+    style={{...row,gap:5,paddingHorizontal:7,height:windowSize().width<650?38:27,borderRadius:7,cursor:"pointer",backgroundColor:palette().control}}>
     <Icon name="tag" size={15} color={palette().body}/>
     {!s.tags().length?<Text style={{fontSize:13,color:palette().body}}>{tr("标签")}</Text>:null}
     {s.tags().slice(0,limit()).map(t=><View style={{...row,gap:4}}>
@@ -54,7 +54,7 @@ export function CardTags(p:{s:Study}){
           style={{height:36,flex:1,backgroundColor:palette().side,paddingHorizontal:10,borderRadius:6,color:palette().ink,fontSize:14}}/>
         <Button id="tag-create" primary label={tr("新建并应用")} disabled={!s.name().trim()} press={()=>s.tag()}/>
       </View>
-      <View style={row}>
+      <View style={{...row,flexWrap:"wrap"}}>
         <Tones s={s}/>
         <View style={{flex:1}}/>
         <Button id="tags-manage" label={tr("管理标签")} press={()=>{s.closeTags();s.open("labels");}}/>

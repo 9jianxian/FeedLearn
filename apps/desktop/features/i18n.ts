@@ -3,6 +3,7 @@ import { signal } from "nsh";
 export const language = signal<"zh" | "en">("zh");
 
 const english = {
+  "双指缩放 · 拖动平移":"Pinch to zoom · Drag to move",
   "切换知识库":"Switch library",
   "使用 Android 密钥库加密保存，不随备份上传。":"Encrypted using Android Keystore. Excluded from backups.",
   "完整备份已导出":"Full backup exported",

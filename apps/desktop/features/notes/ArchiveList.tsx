@@ -120,9 +120,9 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         </View>
       ) : (
-        <List contentOffset={r.archiveScroll.start()} onScroll={r.archiveScroll.scroll} each={r.archiveResults()} style={{ flex: 1 }} estimatedItemSize={compact() ? 64 : 76}>
+        <List contentOffset={r.archiveScroll.start()} onScroll={r.archiveScroll.scroll} each={r.archiveResults()} style={{ flex: 1 }} estimatedItemSize={r.phone ? 108 : compact() ? 64 : 76}>
           {(item) => (
-            <View style={{ ...row, height: compact() ? 64 : 76 }}>
+            <View style={{ ...row, height: r.phone ? 108 : compact() ? 64 : 76 }}>
             <SelectBox id={"archive-check-" + item().id} title={item().title} checked={checks.checked().has(item().id)}
               press={() => { r.restoreError.set(""); r.restorePrompt.set(false); checks.toggle(item().id); }} />
             <View
@@ -132,7 +132,7 @@ export function ArchiveList(p: { r: ReturnType<typeof createReader>; compact: ()
               onPress={() => r.openArchived(item().id)}
               hoverStyle={{ backgroundColor: palette().control }}
               style={{
-                flex: 1, height: compact() ? 64 : 76,
+                flex: 1, height: r.phone ? 108 : compact() ? 64 : 76,
                 gap: 4,
                 paddingHorizontal: 8,
                 paddingVertical: 6,

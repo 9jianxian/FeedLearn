@@ -24,7 +24,32 @@ public final class Mobile extends Activity {
     private static final long MIB = 1024L * 1024L;
     private static final String KEY = "feedlearn.dav.v1";
     private static final Object MIRROR = new Object();
-    private static final Map<String, BlockingQueue<Uri>> requests = new ConcurrentHashMap<>();
+    private static final Map<String, CompletableFuture<Selection>> requests = new ConcurrentHashMap<>();
+
+    // A temporary SAF grant belongs to this Activity. Keep it alive until the
+    // worker owns an open stream or a persistent tree grant, never the whole copy.
+    private static final class Selection implements AutoCloseable {
+        final Uri uri;
+        private Mobile owner;
+        Selection(Uri uri, Mobile owner) { this.uri = uri; this.owner = owner; }
+        @Override public void close() {
+            Mobile activity = owner;
+            owner = null;
+            if (activity != null) activity.runOnUiThread(new Runnable() {
+                @Override public void run() { activity.finish(); }
+            });
+        }
+        InputStream read(ContentResolver resolver) throws IOException {
+            InputStream stream = resolver.openInputStream(uri);
+            close();
+            return stream;
+        }
+        OutputStream write(ContentResolver resolver) throws IOException {
+            OutputStream stream = resolver.openOutputStream(uri, "wt");
+            close();
+            return stream;
+        }
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -46,9 +71,8 @@ public final class Mobile extends Activity {
     }
 
     private void deliver(Uri uri) {
-        BlockingQueue<Uri> q = requests.get(getIntent().getStringExtra("id"));
-        if (q != null) q.offer(uri);
-        finish();
+        CompletableFuture<Selection> result = requests.get(getIntent().getStringExtra("id"));
+        if (result == null || !result.complete(new Selection(uri, this))) finish();
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
@@ -56,17 +80,18 @@ public final class Mobile extends Activity {
         deliver(uri != null && "content".equals(uri.getScheme()) ? uri : Uri.EMPTY);
     }
 
-    private static Uri choose(Context c, String op) throws Exception {
+    private static Selection choose(Context c, String op) throws Exception {
         if (Looper.myLooper() == Looper.getMainLooper()) throw new IOException();
         String id = UUID.randomUUID().toString();
-        BlockingQueue<Uri> q = new ArrayBlockingQueue<>(1);
+        CompletableFuture<Selection> q = new CompletableFuture<>();
         requests.put(id, q);
         try {
             c.startActivity(new Intent(c, Mobile.class).putExtra("id", id).putExtra("op", op)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            Uri result = q.poll(10, TimeUnit.MINUTES);
-            if (result == null) throw new IOException();
-            return result;
+            return q.get(10, TimeUnit.MINUTES);
+        } catch (Exception error) {
+            if (!q.cancel(false)) q.getNow(null).close();
+            throw error;
         } finally { requests.remove(id); }
     }
 
@@ -183,7 +208,7 @@ public final class Mobile extends Activity {
                 if (saved == null) throw new IOException();
                 uri = Uri.parse(saved);
             }
-            File parent = new File(c.getFilesDir(),"trees/" + UUID.nameUUIDFromBytes(uri.toString().getBytes(StandardCharsets.UTF_8)));
+            File parent = new File(c.getFilesDir().getCanonicalFile(),"trees/" + UUID.nameUUIDFromBytes(uri.toString().getBytes(StandardCharsets.UTF_8)));
             if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException();
             String id = DocumentsContract.getTreeDocumentId(uri);
             String leaf = id.substring(Math.max(id.lastIndexOf('/'),id.lastIndexOf(':'))+1);
@@ -209,31 +234,41 @@ public final class Mobile extends Activity {
         String op = command.getString("op");
         switch (op) {
             case "open": case "seal": return protect(bytes, op.equals("seal"));
-            case "cache": return path(context.getCacheDir());
+            case "cache": return path(context.getCacheDir().getCanonicalFile());
             case "render": return render(command);
             case "refresh": return mirror(context,null,command.getString("root"));
         }
-        Uri uri = choose(context,op);
-        if (Uri.EMPTY.equals(uri)) return new byte[0];
+        try (Selection selected = choose(context,op)) {
+            if (Uri.EMPTY.equals(selected.uri)) return new byte[0];
+            return transfer(context, command, op, selected);
+        } catch (Exception error) {
+            android.util.Log.w("FeedLearn", op + " failed: " + error.getClass().getSimpleName());
+            throw error;
+        }
+    }
+
+    private static byte[] transfer(Context context, JSONObject command, String op, Selection selected) throws Exception {
+        Uri uri = selected.uri;
         ContentResolver resolver = context.getContentResolver();
         if ("folder".equals(op)) {
             resolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            selected.close();
             return mirror(context,uri,null);
         }
         if ("pdf".equals(op)) {
-            File file = File.createTempFile("linked-", ".pdf", context.getCacheDir());
-            try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(file)) {
+            File file = File.createTempFile("linked-", ".pdf", context.getCacheDir().getCanonicalFile());
+            try (InputStream in = selected.read(resolver); OutputStream out = new FileOutputStream(file)) {
                 copy(in,out,128*MIB);
                 return path(file);
             } catch (Exception e) { file.delete(); throw e; }
         }
         File zip = new File(command.getString("file"));
         if ("export".equals(op)) {
-            try (InputStream in = new FileInputStream(zip); OutputStream out = resolver.openOutputStream(uri,"wt")) {
+            try (InputStream in = new FileInputStream(zip); OutputStream out = selected.write(resolver)) {
                 copy(in,out,Long.MAX_VALUE);
             }
         } else if ("restore".equals(op)) {
-            try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(zip)) {
+            try (InputStream in = selected.read(resolver); OutputStream out = new FileOutputStream(zip)) {
                 copy(in,out,8L*1024*MIB);
             }
         } else throw new IOException();

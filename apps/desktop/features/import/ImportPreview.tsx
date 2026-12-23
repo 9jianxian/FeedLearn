@@ -94,7 +94,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
       {r.draft()?.revision && r.review() ? (
         r.pendingOpen() ? (
           <View testID="pending-list" style={{ flex: 1, gap: 10 }}>
-            <View style={{ ...row, justifyContent: "space-between" }}>
+            <View style={{ ...row, flexWrap:"wrap",justifyContent: "space-between" }}>
               <View testID="pending-back" role="button"
                 onPress={() => r.inspected() ? r.inspected.set(null) : r.pendingOpen.set(false)}
                 style={{ cursor: "pointer", paddingVertical: 6 }}>
@@ -144,7 +144,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
           </View>
         ) : r.expandedReview() !== null && r.reviewDetail() ? (
           <View testID="review-detail" style={{ flex: 1, gap: compact() ? 6 : 10, overflow: "hidden" }}>
-            <View style={{ ...row, justifyContent: "space-between" }}>
+            <View style={{ ...row, flexWrap:"wrap",justifyContent: "space-between" }}>
               <View
                 testID="review-back"
                 role="button"
@@ -270,7 +270,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                           }}
                           style={{ height: 36, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: palette().line, color: palette().ink }}
                         />
-                        <View style={{ ...row, justifyContent: "space-between" }}>
+                        <View style={{ ...row, flexWrap:"wrap",justifyContent: "space-between" }}>
                           <View role="button" testID="candidate-prev" onPress={() => setPage(r.candidatePage() - 1)}
                             style={{ ...box, height: 32, width: 64 }}>
                             <Text style={{ color: r.candidatePage() ? palette().accent : palette().muted }}>{tr("上一页")}</Text>
@@ -300,7 +300,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                             backgroundColor: selected ? palette().side : palette().side,
                           }}
                         >
-                          <View style={{ ...row, justifyContent: "space-between", gap: 8 }}>
+                          <View style={{ ...row, flexWrap:"wrap",justifyContent: "space-between", gap: 8 }}>
                             <Text style={{ flex: 1, fontSize: compact() ? 13 : 14, fontWeight: "700", color: palette().ink, numberOfLines: 2 }}>
                               {"#" + card.id + "  " + card.title}
                             </Text>
@@ -452,11 +452,11 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
           </Scroll>
         </View>
       ) : (
-        <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={compact() ? 28 : 36}>
+        <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={r.phone?46:compact() ? 28 : 36}>
           {(item, i) => (
             <View testID={"draft-item-"+i()} role="button" onPress={()=>r.openReviewDetail(i())}
               accessibilityLabel={tr("预览")+" "+item()} hoverStyle={{backgroundColor:palette().control}}
-              style={{...row, height:compact()?28:36, cursor:"pointer",borderRadius:6,paddingHorizontal:6}}>
+              style={{...row, height:r.phone?46:compact()?28:36, cursor:"pointer",borderRadius:6,paddingHorizontal:6}}>
               <Text style={{ flex:1, color: palette().ink, fontSize: compact() ? 13 : 15, numberOfLines: 1 }}>
                 {i() + 1 + ".  " + item()}
               </Text>
@@ -465,7 +465,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
           )}
         </List>
       )}
-      <View style={{ ...row, gap: 10, justifyContent: "flex-end" }}>
+      <View style={{ ...row,flexWrap:"wrap", gap: 8, justifyContent: "flex-end" }}>
         {r.undoChoices() ? <Button id="undo-batch" label={tr("撤销批量选择")} press={r.undoBatch} /> : null}
         <View style={{ flex: 1 }} />
         <Button id="review-cancel" label={tr("取消")} press={dismiss} />

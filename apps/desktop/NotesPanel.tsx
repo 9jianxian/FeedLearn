@@ -3,7 +3,7 @@ import { ImageProgress } from "./features/import/ImageProgress";
 import { computed,windowSize,List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./Art";
-import { Button, SelectBox, Tip, hint, row, palette } from "./Ui";
+import { Button, handset, SelectBox, Tip, hint, row, palette } from "./Ui";
 import type { createReader } from "./reader";
 
 type Notes = ReturnType<typeof createReader>["notes"];
@@ -75,13 +75,13 @@ function LibraryList(p:Props) {
             <Text style={{ ...hint(), flex: 1, textAlign: "right" }}>{n.filtered().length + tr(" 份笔记")}</Text>
           </View>
           {n.filtered().length ? (
-            <List testID="note-list" contentOffset={n.scroll.start()} onScroll={n.scroll.scroll} each={n.filtered()} style={{ flex: 1 }} estimatedItemSize={85}>
+            <List testID="note-list" contentOffset={n.scroll.start()} onScroll={n.scroll.scroll} each={n.filtered()} style={{ flex: 1 }} estimatedItemSize={handset()?142:85}>
               {(item, i) => (
-                <View style={{ ...row, height: 85, gap: windowSize().width<840?3:10,backgroundColor:n.checked().has(item().id)?palette().tint:palette().surface, borderTopWidth: 1, borderColor: palette().line }}>
+                <View style={{ ...row, flexWrap:handset()?"wrap":"nowrap", minHeight:handset()?132:85,paddingVertical:handset()?7:0, gap: windowSize().width<840?3:10,backgroundColor:n.checked().has(item().id)?palette().tint:palette().surface, borderTopWidth: 1, borderColor: palette().line }}>
                   <SelectBox id={"note-select-" + i()} title={item().name} checked={n.checked().has(item().id)} press={() => n.select(item().id)} />
                   <View role="button" testID={"note-open-" + i()} accessibilityLabel={tr("阅读") + " " + title(item())} onPress={() => n.read(item())}
                     hoverStyle={{ backgroundColor: palette().hover }}
-                    style={{ flex: 1, gap: 2, cursor: "pointer" }}>
+                    style={{ flex: 1, minWidth:handset()?"80%":0,gap: 2, cursor: "pointer" }}>
                     <View style={row}>
                       <Icon name={item().root ? "folder" : "file"} color={palette().muted} size={15} />
                       <Text style={{ flex: 1, color: palette().ink, fontSize: 15, fontWeight: "600", numberOfLines: 1 }}>{title(item())}</Text>
@@ -102,7 +102,7 @@ function LibraryList(p:Props) {
                   <View role="button" testID={"note-delete-" + i()} accessibilityLabel={tr("删除 ") + item().name}
                     tooltip={<Tip label={tr("删除 ")+title(item())}/>}
                     onPress={() => n.deleting.set([item()])} hoverStyle={{ backgroundColor: palette().dangerBg }}
-                    style={{ height: 34, width: 34, borderRadius: 6, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                    style={{ height: handset()?40:34, width: handset()?40:34, borderRadius: 6, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
                     <Icon name="trash" size={17} color={palette().danger} />
                   </View>
                 </View>
@@ -110,9 +110,9 @@ function LibraryList(p:Props) {
             </List>
           ) : <View style={{ flex: 1, justifyContent: "center" }}><Text style={{ ...hint(), textAlign: "center" }}>{tr("没有匹配的笔记")}</Text></View>}
           {n.scope.outside()?<Button id="note-keep" label={tr("移除筛选外 {0} 项",n.scope.outside())} press={()=>n.checked.set(new Set(n.scope.within()))}/>:null}
-          <View style={{ ...row, paddingTop: 10, borderTopWidth: 1, borderColor: palette().line }}>
+          <View style={{ ...row, flexWrap:"wrap", paddingTop: 10, borderTopWidth: 1, borderColor: palette().line }}>
             <Button id="note-all" label={n.allChecked() ? tr("取消全选") : tr("全选结果")} disabled={!n.filtered().length} press={n.toggleAll} />
-            <Text style={{ ...hint(), flex: 1 }}>{n.checked().size ? tr("已选 ") + n.checked().size + tr(" 份") : tr("仅管理导入的笔记")}</Text>
+            <Text style={{ ...hint(), flex: 1,minWidth:handset()?70:0 }}>{n.checked().size ? tr("已选 ") + n.checked().size + tr(" 份") : tr("仅管理导入的笔记")}</Text>
             {n.checked().size ? <Button id="note-clear" label={tr("清空选择")} press={() => n.checked.set(new Set())} /> : null}
             <Button id="note-remove" label={tr("删除所选")} disabled={!n.checked().size||!!n.scope.outside()} danger press={n.confirm} />
           </View>
@@ -149,7 +149,7 @@ function NoteImages(p:{notes:Notes}) {
         <Button id="images-network" label={images.network()?tr("允许联网下载"):tr("仅本地和缓存")}
           primary={images.network()} disabled={busy()} press={()=>images.change(true,!images.network())}/>
         <Text style={{...hint(),flex:1}}>{info().hosts?.join(", ")}</Text></View>:null}
-      <View style={row}>
+      <View style={{...row,flexWrap:"wrap"}}>
         {!info().original ? <Button id="images-copy" primary disabled={busy()} label={busy()?tr("加载中…"):info().pdf?tr("保存 PDF 副本"):tr("保存插图副本")} press={()=>void n.switchImages(true)}/>:null}
         {info().pdf && images.error() ? <Button id="images-choose" disabled={busy()} label={tr("重新选择原件")} press={()=>void n.switchImages(true,true)}/>:null}
         {info().saved || info().save || info().original || info().partial ? <Button id="images-link" disabled={busy()} danger={n.linking()}

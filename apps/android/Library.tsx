@@ -26,12 +26,16 @@ export function Library(props:Props){
     for(const part of folder().split("/"))if(part)f=f.children.get(part)??tree();
     return f;
   });
+  const entries=computed(()=>[
+    ...Array.from(current().children.values(),f=>({title:f.title,path:f.path,file:"",count:0})),
+    ...current().files.map(f=>({title:f.name.split("/").pop()!,path:"",file:f.name,count:f.count})),
+  ]);
   return <View style={{flex:1,paddingHorizontal:12}}>
-    {!folder()?<View style={{...row,flexWrap:"wrap",paddingVertical:7,gap:6}}>
+    {!folder()?<View style={{...row,flexWrap:"wrap",paddingVertical:7,gap:8,justifyContent:"space-between"}}>
       {libraryEntries(r).map(e=><View role="button" testID={e.id} onPress={e.go}
-        style={{...row,gap:7,width:"48%",paddingHorizontal:10,height:45,backgroundColor:c().control,borderRadius:10}}>
+        style={{...row,gap:7,width:"48%",paddingHorizontal:10,minHeight:48,backgroundColor:c().raised,borderWidth:1,borderColor:c().line,borderRadius:12}}>
         <Icon name={e.icon} color={c().accent} size={17}/>
-        <Text style={{fontSize:14,color:c().ink,numberOfLines:1,flex:1}}>{e.title}</Text>
+        <Text style={{fontSize:14,color:c().ink,numberOfLines:2,flex:1}}>{e.title}</Text>
       </View>)}
     </View>:<Line id="parent" icon="back" label={folder()} press={()=>folder.set(folder().split("/").slice(0,-1).join("/"))}/>}
     <View style={{...row,paddingLeft:10}}>
@@ -39,11 +43,13 @@ export function Library(props:Props){
       <Action id="locate" label={t("定位当前卡片","Locate card")} icon="locate" disabled={!r.current()}
         press={()=>p.chapters(r.current()!.name)}/>
     </View>
-    <Scroll style={{flex:1}}>
-      {Array.from(current().children.values()).map((f,i)=><Line id={"tree-"+i} icon="folder" label={f.title} press={()=>folder.set(f.path)}/>)}
-      {current().files.map((f,i)=><Line id={"doc-"+i} icon={p.docs().get(f.name)?.[0]?.rss?"rss":"file"}
-        label={f.name.split("/").pop()!} hint={String(f.count)} active={r.current()?.name===f.name} press={()=>p.chapters(f.name)}/>)}
-    </Scroll>
+    <List testID="documents" style={{flex:1}} each={entries()} estimatedItemSize={53}>
+      {(item,i)=><Line id={item().path?"tree-"+i():"doc-"+(i()-current().children.size)}
+        icon={item().path?"folder":p.docs().get(item().file)?.[0]?.rss?"rss":"file"}
+        label={item().title} hint={item().file?String(item().count):undefined}
+        active={r.current()?.name===item().file}
+        press={()=>item().path?folder.set(item().path):p.chapters(item().file)}/>}
+    </List>
   </View>;
 }
 
@@ -64,7 +70,8 @@ export function Chapters(props:Props){
         style={{flex:1,height:40,color:c().ink,backgroundColor:c().control,borderRadius:8,paddingHorizontal:12}}/>
       <Action id="jump-current" label={t("定位当前卡片","Locate card")} icon="locate" press={locate}/>
     </View>
-    <List ref={v=>{list=v;}} style={{flex:1}} each={cards()} estimatedItemSize={66}>
+    <List ref={v=>{list=v;}} style={{flex:1}} each={cards()} estimatedItemSize={66}
+      initialScrollIndex={Math.max(0,cards().findIndex(card=>card.id===p.r.current()?.id)-2)}>
       {(card,i)=><View testID={"chapter-"+i()} role="button" onPress={()=>p.jump(card())}
         style={{height:66,paddingHorizontal:10,justifyContent:"center",borderRadius:9,gap:5,
           backgroundColor:card().id===p.r.current()?.id?c().tint:c().surface}}>

@@ -30,10 +30,10 @@ export function ReadingOptions(p: { r: Reader }) {
   return (
     <Scroll testID="reading-options" style={{ flex: 1 }}>
       <View style={{ gap: 18, paddingVertical: 3 }}>
-        <View style={{...row,flexWrap:"wrap"}}>
+        {!p.r.phone?<View style={{...row,flexWrap:"wrap"}}>
           <Text style={label()}>{tr("正文宽度")}</Text>
           {[680,800,960,1200].map(n=><Button id={"width-"+n} label={n+" px"} primary={p.r.controls.width()===n} press={()=>p.r.controls.setWidth(n)}/>)}
-        </View>
+        </View>:null}
         <View style={{ backgroundColor: a.background(), padding: 19, gap: 8, borderRadius: 10, borderWidth: 1, borderColor: palette().line }}>
           <Text style={{ ...hint(), color: palette().accent }}>{tr("排版预览")}</Text>
           <Text testID="reading-preview" style={{ ...a.type(false), color: palette().ink }}>

@@ -58,7 +58,7 @@ export function KeyOptions(p:{controls:Controls;phone?:boolean}){
 export function ReadingTools(p:{r:Reader;tight:()=>boolean}){
   const r=p.r,s=r.study,c=r.controls;
   const narrow=()=>p.tight()||windowSize().width<1020;
-  return <View style={{...row,gap:6}}>
+  return <View style={{...row,gap:r.phone?4:6,flexWrap:"wrap",justifyContent:"center"}}>
     {s.selection()?<View style={{...row,gap:3}}>
       <Button id="highlight" primary label={s.match()?tr("取消高亮"):tr("高亮")} press={()=>s.match()?s.unhighlight(s.match()!):s.annotate(true)}/>
       <View role="button" onPress={()=>s.selection.set(null)} style={{padding:3,cursor:"pointer"}} tooltip={<Tip label={tr("取消选区")}/>}>

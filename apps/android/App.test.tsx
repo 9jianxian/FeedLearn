@@ -242,3 +242,48 @@ test("Android confirms a chapter removal only in detailed review and restores fr
   await app.press("id:next");
   await app.waitFor("Two");
 });
+
+test("Android management panels and confirmation buttons fit a narrow phone",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:320,height:640});
+  const inside=(id:string)=>{
+    const rect=app.layout("id:"+id)!;
+    expect(rect.width>0&&rect.height>0&&rect.x>=0&&rect.x+rect.width<=320.5).toBe(true);
+  };
+  await app.waitFor("id:tab-library");
+  await app.press("id:tab-library");
+  for(const [entry,targets] of [
+    ["library-folder","folder-browse"],["library-feeds","feed-url feed-add feed-auto"],
+    ["study-labels","label-name label-save"],["study-cards","study-find study-all batch-add"],
+    ["library-archive","archive-query"],
+  ]){
+    await app.press("id:"+entry);
+    await app.waitFor("id:mobile-panel");
+    inside("mobile-panel");
+    for(const id of targets.split(" "))inside(id);
+    if(entry==="library-feeds"){
+      await app.press("id:feed-auto");
+      await app.back();
+      await app.waitFor("id:feed-url");
+    }
+    await app.back();
+  }
+  await app.press("id:tab-read");
+  await app.press("id:more-filters");
+  await app.press("id:filter-history");
+  expect(app.shows("id:filter-dismissed")).toBe(false);
+  await app.press("id:filter-feed");
+  app.onPick(()=>[{name:"narrow.md",data:new TextEncoder().encode("# Example\nOnly a sample.")}]);
+  await app.press("id:import");
+  await app.waitFor("id:advanced");
+  await app.press("id:advanced");
+  inside("save");
+  await app.press("id:save");
+  await app.waitFor("id:tab-library");
+  await app.press("id:tab-library");
+  await app.press("id:library-notes");
+  await app.waitFor("id:note-delete-0");
+  for(const id of ["note-open-0","note-images-0","note-reimport-0","note-delete-0","note-remove"])inside(id);
+  await app.press("id:note-images-0");
+  await app.back();
+  await app.waitFor("id:note-list");
+});

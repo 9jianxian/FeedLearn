@@ -21,16 +21,16 @@ export function PdfOptions(p: { r: ReturnType<typeof createReader> }) {
       <Text style={{ ...hint(), color: palette().accent, numberOfLines: 1 }}>
         {f.filename() + tr("   /   共 ") + info.pages + tr(" 页")}
       </Text>
-      <View style={row}>
+      <View style={{...row,flexWrap:"wrap"}}>
         <Text style={{ color: palette().ink, width: 68 }}>{tr("导入页码")}</Text>
         <Input testID="pdf-range" value={f.pages()} placeholder={tr("留空导入全部，例 1-5,8,12-20")}
-          onChange={e => { f.pages.set(e.value); f.warning.set(""); }} style={{ ...field(), flex: 1 }} />
+          onChange={e => { f.pages.set(e.value); f.warning.set(""); }} style={{ ...field(), flex: 1,minWidth:p.r.phone?180:0 }} />
         {info.empty.length || info.failed.length ? (
           <Button id="pdf-exclude-skipped" label={tr("排除跳过页")} disabled={!f.selected()} press={f.excludeSkipped} />
         ) : null}
         <Button id="pdf-all" label={tr("全部页")} press={() => { f.pages.set(""); f.warning.set(""); }} />
       </View>
-      <View style={row}>
+      <View style={{...row,flexWrap:"wrap"}}>
         <Text style={{ color: palette().ink, width: 68 }}>{info.chapters.length && f.sentences() ? tr("备用上限") : tr("每卡上限")}</Text>
         <Input testID="pdf-length" value={f.length()} onChange={e => f.length.set(e.value)}
           style={{ ...field(), width: 78 }} />
@@ -61,8 +61,8 @@ export function PdfOptions(p: { r: ReturnType<typeof createReader> }) {
         </View>
       )}
       {f.warning() ? <Text style={{ ...hint(), color: palette().warning }}>{f.warning()}</Text> : null}
-      <View style={row}>
-        <Text style={{ ...hint(), flex: 1 }}>{f.selected() ? tr("将解析 ") + (f.selected()!.size || info.pages) + tr(" 页") : tr("范围无效")}</Text>
+      <View style={{...row,flexWrap:"wrap"}}>
+        <Text style={{ ...hint(), flex: 1,minWidth:p.r.phone?100:0 }}>{f.selected() ? tr("将解析 ") + (f.selected()!.size || info.pages) + tr(" 页") : tr("范围无效")}</Text>
         <Button id="pdf-default" label={tr("恢复默认")} press={() => f.reset()} />
         <Button id="pdf-return" label={p.r.draft() ? tr("返回") : tr("取消")} press={p.r.returnPdf} />
         <Button id="pdf-apply" label={tr("重新预览")} primary press={f.apply} />

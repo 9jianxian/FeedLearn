@@ -9,17 +9,17 @@ import type { Study } from "./study";
 import type { createReader } from "../../reader";
 
 const field=()=>({height:36,flex:1,backgroundColor:palette().side,borderRadius:6,paddingHorizontal:10,fontSize:14,color:palette().ink});
-function Labels(p:{s:Study}){
+function Labels(p:{s:Study;phone:boolean}){
   const s=p.s;
   return <View style={{flex:1,gap:12}}>
-    <View style={row}>
+    <View style={{...row,flexWrap:"wrap"}}>
       <Button id="label-tag" label={tr("标签")} primary={s.kind()==="tag"} press={()=>s.resetLabel()}/>
       <Button id="label-folder" label={tr("收藏夹")} primary={s.kind()==="folder"} press={()=>{s.resetLabel();s.kind.set("folder");}}/>
-      <Input testID="label-name" value={s.name()} onChange={e=>s.name.set(e.value)} placeholder={s.kind()==="tag"?tr("标签名称"):tr("用 / 分级，例如 技术/Linux")} style={field()}/>
+      <Input testID="label-name" value={s.name()} onChange={e=>s.name.set(e.value)} placeholder={s.kind()==="tag"?tr("标签名称"):tr("用 / 分级，例如 技术/Linux")} style={{...field(),minWidth:p.phone?162:0}}/>
       <Button id="label-save" label={s.id()?tr("保存"):tr("新建")} primary disabled={!s.name().trim()} press={s.saveLabel}/>
       {s.id()?<Button id="label-cancel" label={tr("取消")} press={()=>s.resetLabel()}/>:null}
     </View>
-    <View style={row}><Tones s={s}/>
+    <View style={{...row,flexWrap:"wrap"}}><Tones s={s}/>
     <Text style={{...hint(),flex:1}}>{tr("删除分类会解除关联，保留卡片、子分类与收藏。")}</Text></View>
     <Scroll contentOffset={s.scroll.labels.start()} onScroll={s.scroll.labels.scroll} style={{flex:1}}>
       {s.data().labels.map(l=><View style={{...row,paddingVertical:7,borderBottomWidth:1,borderColor:palette().line}}>
@@ -52,8 +52,8 @@ function Cards(p:{s:Study;phone:boolean}){
     menu(s.data().labels.map(l=>({label:(l[1]==="tag"?"# ":"▸ ")+l[2],onSelect:()=>s.assign(l[0],add)})));
   }
   return <View style={{flex:1,gap:9}}>
-    <View style={row}>
-      <Input testID="study-find" value={s.query()} onChange={e=>{s.scroll.cards.reset();s.query.set(e.value);}} placeholder={tr("按标题、章节或来源筛选")} style={field()}/>
+    <View style={{...row,flexWrap:"wrap"}}>
+      <Input testID="study-find" value={s.query()} onChange={e=>{s.scroll.cards.reset();s.query.set(e.value);}} placeholder={tr("按标题、章节或来源筛选")} style={{...field(),minWidth:p.phone?"100%":0}}/>
       <Button id="study-favorites" label={tr("我的收藏")} primary={s.onlyFavorite()} press={()=>{s.scroll.cards.reset();s.onlyFavorite.set(!s.onlyFavorite());}}/>
       <Button id="study-reset" label={tr("清除筛选")} press={()=>{s.scroll.cards.reset();s.query.set("");s.filters.set(new Set());s.onlyFavorite.set(false);}}/>
     </View>
@@ -66,7 +66,7 @@ function Cards(p:{s:Study;phone:boolean}){
         </View>)}
       </View>
     </Scroll>:null}
-    <View style={row}>
+    <View style={{...row,flexWrap:"wrap"}}>
       <Button id="study-all" label={tr("全选结果")} press={()=>s.picked.set(new Set(s.rows().map(c=>c.id)))}/>
       <Button id="study-none" label={tr("清空选择")} disabled={!s.picked().size} press={()=>s.picked.set(new Set())}/>
       <Text style={{...hint(),flex:1}}>{tr("匹配 {0} · 已选 {1}",s.rows().length,s.picked().size)}</Text>
@@ -83,11 +83,11 @@ function Cards(p:{s:Study;phone:boolean}){
           <Text style={{color:palette().ink,fontSize:15,fontWeight:"600",numberOfLines:1}}>{c().title}</Text>
           <Text style={{...hint(),numberOfLines:1}}>{c().name+"   "+(c().favorite?"★ ":"")+(c().later?tr("稍后")+" ":"")+(c().mastered?tr("已掌握")+" ":"")+(c().dismissed?tr("已隐藏"):"")}</Text>
         </View>
-        {s.selectedLabels().get(c().id)?.size?<Text style={{...hint(),color:palette().accent,maxWidth:190,numberOfLines:2}}>
+        {s.selectedLabels().get(c().id)?.size?<Text style={{...hint(),color:palette().accent,maxWidth:p.phone?95:190,numberOfLines:2}}>
           {s.data().labels.filter(l=>s.selectedLabels().get(c().id)?.has(l[0])).map(l=>l[2]).join(" · ")}</Text>:null}
       </View>}
     </List>}
-    <View style={{...row,flexWrap:"wrap"}}>
+    <View style={{...row,flexWrap:"wrap",gap:p.phone?5:8}}>
       <Button id="batch-flag" primary label={tr("批量标记")} disabled={!s.picked().size||!!s.scope.outside()} press={flags}/>
       <Button id="batch-add" label={tr("添加标签或收藏夹")} disabled={!s.picked().size||!!s.scope.outside()} press={()=>assign(true)}/>
       <Button id="batch-remove" label={tr("移出分类")} disabled={!s.picked().size||!!s.scope.outside()} press={()=>assign(false)}/>
@@ -148,6 +148,6 @@ export function StudyPanel(p:{r:ReturnType<typeof createReader>}){
   const s=p.r.study;
   return <View style={{flex:1,gap:12}}>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
-      {s.tab()==="labels"?<Labels s={s}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s} phone={p.r.phone}/>:<Dashboard r={p.r}/>}
+      {s.tab()==="labels"?<Labels s={s} phone={p.r.phone}/>:s.tab()==="marks"?(s.editing()?<Editor s={s}/>:<Marks s={s}/>):s.tab()==="cards"?<Cards s={s} phone={p.r.phone}/>:<Dashboard r={p.r}/>}
     </View>;
 }

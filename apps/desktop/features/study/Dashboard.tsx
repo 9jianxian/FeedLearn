@@ -32,7 +32,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
   return <Scroll style={{flex:1}} testID="stats-scroll" contentOffset={p.r.study.scroll.stats.start()} onScroll={p.r.study.scroll.stats.scroll}>
     <View style={{gap:14,padding:3}}>
       <View style={{...row,flexWrap:"wrap"}}>
-        <Text style={{...heading(),flex:1}}>{tr("今日阅读")}</Text>
+        <Text style={{...heading(),flex:1,minWidth:r.phone?116:0}}>{tr("今日阅读")}</Text>
         <Button id="start-due" label={tr("到期复习")+"  "+l.stats().due} primary disabled={!l.stats().due} press={()=>r.startReview("due")}/>
         <Button id="start-weak" label={tr("薄弱卡片")+"  "+l.stats().weak} disabled={!l.stats().weak} press={()=>r.startReview("weak")}/>
       </View>
@@ -47,7 +47,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         {next()?<Text style={hint()}>{next()}</Text>:null}
       </View>
       <View style={{...row,borderTopWidth:1,borderColor:palette().line,paddingTop:14,flexWrap:"wrap"}}>
-        <Text style={{...heading(),flex:1}}>{tr("学习趋势")}</Text>
+        <Text style={{...heading(),flex:1,minWidth:r.phone?116:0}}>{tr("学习趋势")}</Text>
         <Button id="stats-time" label={tr("全文时长")} primary={reading()} press={()=>reading.set(true)}/>
         <Button id="stats-count" label={tr("复习次数")} primary={!reading()} press={()=>reading.set(false)}/>
         <View style={{width:6}}/>
@@ -55,7 +55,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
           press={()=>{focus.set("");l.period.set(n);}}/>)}
       </View>
       <Text style={hint()}>{tr("活跃 {0} 天 · 打开 {1} 次 · {2} · 复习 {3} 次",l.summary().active,l.summary().opens,duration(l.summary().seconds),l.summary().reviews)}</Text>
-      <View style={{...row,gap:3,height:windowSize().height<620?96:182,alignItems:"flex-end"}}>
+      <View style={{...row,gap:r.phone?1:3,height:windowSize().height<620?96:182,alignItems:"flex-end"}}>
         {l.history().map(d=><View role="button" testID={"day-"+d.day}
           tooltip={<Tip label={d.day+" · "+duration(d.seconds)+" · "+tr("复习 {0} 次",d.reviews)}/>}
           onPress={()=>focus.set(d.day)}

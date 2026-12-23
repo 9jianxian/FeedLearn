@@ -3,7 +3,7 @@ import { List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
-import { Button, hint, row, palette } from "./Ui";
+import { Button, handset, hint, row, palette } from "./Ui";
 type Feeds = ReturnType<typeof createReader>["feeds"];
 
 function RuleInput(p: { id: string; label: string; hint: string; value: Feeds["titleField"] }) {
@@ -53,7 +53,7 @@ function FeedRulesPanel(p: { feeds: Feeds }) {
         )}
       </Scroll>
       {f.settingsError() ? <Text style={{ ...hint(), color: palette().danger }}>{f.settingsError()}</Text> : null}
-      <View style={row}>
+      <View style={{...row,flexWrap:"wrap"}}>
         <Button id="parse-cancel" label={tr("取消")} press={() => f.editing.set(null)} />
         <View style={{ flex: 1 }} />
         <Button id="parse-save" label={tr("保存")} press={() => f.saveRules(false)} />
@@ -147,9 +147,9 @@ function FeedList(p: { feeds: Feeds }) {
           <Text style={hint()}>{tr("添加后点击刷新，即可离线阅读摘要和源内正文。")}</Text>
         </View>
       ) : (
-        <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.subscriptions()} estimatedItemSize={104} style={{ flex: 1 }}>
+        <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.subscriptions()} estimatedItemSize={handset()?158:104} style={{ flex: 1 }}>
           {(s, i) => (
-            <View style={{ height: 104, justifyContent: "center", borderTopWidth: 1, borderColor: palette().border, gap: 5 }}>
+            <View style={{ minHeight: handset()?124:104,paddingVertical:handset()?9:0, justifyContent: "center", borderTopWidth: 1, borderColor: palette().border, gap: 5 }}>
               <View style={row}>
                 <Text style={{ color: palette().ink, fontSize: 15, fontWeight: "600", flex: 1, numberOfLines: 1 }}>{s().title}</Text>
                 {!s().enabled ? <Text style={{ ...hint(), color: palette().warning }}>{tr("已暂停")}</Text> : null}
@@ -159,7 +159,7 @@ function FeedList(p: { feeds: Feeds }) {
               <Text style={{ ...hint(), color: s().error ? palette().danger : palette().muted, numberOfLines: 1 }}>
                 {nativeMessage(s().error ?? "") || s().host + " · " + (s().checked ? new Date(s().checked! * 1000).toLocaleString() : tr("尚未刷新"))}
               </Text>
-              <View style={row}>
+              <View style={{...row,flexWrap:"wrap",gap:handset()?5:8}}>
                 {s().count ? <Button id={"feed-read-" + i()} label={tr("阅读")} disabled={f.refreshing()} press={() => f.source(s().name)} /> : null}
                 {s().enabled ? <Button id={"feed-fetch-" + i()} label={tr("刷新")} disabled={f.refreshing()} press={() => f.refresh(s().id)} /> : null}
                 <Button id={"feed-rules-" + i()} label={tr("解析设置")} disabled={f.refreshing()} press={() => f.editRules(s())} />

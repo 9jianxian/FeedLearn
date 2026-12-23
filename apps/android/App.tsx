@@ -36,7 +36,7 @@ function Shell(props:Props){
   const size=()=>r.appearance.value().size;
   const {dialogTitle}=dialogLayout(r,compact);
   const title=computed(()=>r.study.opened()?dialogTitle():full()?r.current()?.name:
-    r.overlay()==="settings"?t("设置","Settings"):r.overlay()?dialogTitle():
+    r.overlay()==="settings"?({reading:t("阅读排版","Typography"),images:t("图片与缓存","Images and cache"),data:r.transfer.dav.visible()?"WebDAV":t("数据管理","Data"),mix:t("来源配额","Source mix"),keys:t("外接键盘快捷键","Keyboard shortcuts"),general:t("设置","Settings")})[r.settingsPage()]:r.overlay()?dialogTitle():
     p.page()==="source"?t("卡片来源","Source"):p.page()==="chapters"?p.document():
     p.tab()==="read"?"FeedLearn":tabs().find(([id])=>id===p.tab())?.[2]);
   BackHandler.on("press",p.back);
@@ -68,13 +68,14 @@ function Shell(props:Props){
       {full()?<Action id="font" label={"Aa "+size()} press={()=>void r.appearance.change({size:size()>=21?15:size()+2})}/>:null}
       <TaskButton tasks={p.tasks} workspace={p.tasks.inPanel()}/>
     </View>:null}
+    {!main()&&!full()?<View style={{height:1,marginBottom:12,backgroundColor:c().line}}/>:null}
     {r.notice()&&main()?<Text style={{...small(),backgroundColor:c().control,padding:8,numberOfLines:2}}>{r.notice()}</Text>:null}
     {full()?<Full p={p}/>:r.study.opened()||r.overlay()?<Panel p={p}/>:
       p.page()==="chapters"?<Chapters p={p}/>:p.page()==="source"?<Source p={p}/>:
       p.tab()==="library"?<Library p={p}/>:p.tab()==="settings"?<Settings p={p}/>:<Reading p={p}/>}
     {main()?<Bottom p={p}/>:null}
     {main()||full()?<TaskToast tasks={p.tasks}/>:null}
-    <PictureViewer viewer={r.pictures.viewer}/>
+    <PictureViewer viewer={r.pictures.viewer} phone/>
   </View>;
 }
 

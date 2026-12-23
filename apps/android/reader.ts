@@ -52,7 +52,7 @@ export function phone(libraries:Libraries){
     selected:mode=>tab.set(mode==="smart"?"review":"read")});
   const device=createDeviceSettings({tray:()=>{},quit:()=>{}},r.prefs,true);
   const tasks=createTasks(r);
-  const folder=signal("");
+  const folder=signal(""),filters=signal(false);
   const page=signal<"source"|"chapters"|"">(""), document=signal("");
   const advanced=linkedSignal(()=>{r.draft();return false;}),revealed=signal(false);
   const docs=computed(()=>{
@@ -65,13 +65,14 @@ export function phone(libraries:Libraries){
     return map;
   });
   function choose(mode:Mode){
-    batch(()=>{r.choose(mode);page.set("");tab.set("read");});
+    batch(()=>{filters.set(false);r.choose(mode);page.set("");tab.set("read");});
   }
   function review(scope:ReviewScope){
     batch(()=>{r.startReview(scope);revealed.set(false);tab.set("review");});
   }
   function navigate(to:Tab){
-    if(to==="review")return review("all");
+    filters.set(false);
+    if(to==="review"&&r.mode()!=="smart")return review("all");
     if(to==="read"&&r.mode()==="smart")choose("feed");
     tab.set(to);
   }
@@ -91,12 +92,20 @@ export function phone(libraries:Libraries){
     else if(s.drawer())s.hideDrawer();
     else if(r.controls.focus())r.controls.focus.set(false);
     else if(r.notes.deleting().length)r.notes.deleting.set([]);
+    else if(r.overlay()==="notes"&&r.notes.managed())r.notes.back();
+    else if(r.overlay()==="feeds"&&r.feeds.removing())r.feeds.removing.set(null);
+    else if(r.overlay()==="feeds"&&r.feeds.editing())r.feeds.editing.set(null);
+    else if(r.overlay()==="feeds"&&r.feeds.scheduleOpen())r.feeds.scheduleOpen.set(false);
+    else if(r.overlay()==="pdfOptions")r.returnPdf();
+    else if(r.overlay()==="preview"&&r.pendingOpen())r.pendingOpen.set(false);
+    else if(r.overlay()==="preview"&&r.reviewDetail())r.closeReviewDetail();
     else if(r.overlay()==="archiveDetail")r.backToArchives();
     else if(r.overlay()==="settings"&&d.confirm())d.confirm.set("");
     else if(r.overlay()==="settings"&&d.preview())d.discard();
     else if(r.overlay()==="settings"&&d.visible())d.clear();
     else if(r.folderItem()!==null)r.leaveFile();
     else if(r.overlay())r.close();
+    else if(filters())filters.set(false);
     else if(page())page.set("");
     else if(tab()==="library"&&folder())folder.set(folder().split("/").slice(0,-1).join("/"));
     else if(tab()!=="read")navigate("read");
@@ -105,7 +114,7 @@ export function phone(libraries:Libraries){
     return true;
   }
   function rate(n:number){r.rate(n);revealed.set(false);}
-  return {r,device,libraries,tasks,tab,folder,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
+  return {r,device,libraries,tasks,tab,folder,filters,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
 }
 export type Phone=ReturnType<typeof phone>;
 export type Props={p:Phone};

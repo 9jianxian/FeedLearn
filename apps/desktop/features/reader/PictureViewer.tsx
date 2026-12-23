@@ -65,17 +65,17 @@ export function createViewer() {
     actual: () => { fitting = false; place(1,0,0); } };
 }
 
-export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>}) {
+export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>;phone?:boolean}) {
   const v = p.viewer;
   const width = () => (v.photo()?.width ?? 1) * v.position().scale;
   const height = () => (v.photo()?.height ?? 1) * v.position().scale;
   return (
     <Dialog open={!!v.photo()} onOpenChange={e => { if (!e.open) v.close(); }} animation="fade"
-      style={{alignItems:"center",justifyContent:"center",padding:22}} backdropStyle={{backgroundColor:"#050b10bf"}}>
-      <View testID="picture-viewer" style={{width:"94%",maxWidth:1180,height:Math.min(820, windowSize().height - 60),flexShrink:0,borderRadius:12,
+      style={{alignItems:"center",justifyContent:"center",padding:p.phone?4:22}} backdropStyle={{backgroundColor:"#050b10bf"}}>
+      <View testID="picture-viewer" style={{width:p.phone?"100%":"94%",maxWidth:1180,height:Math.min(820, windowSize().height - 60),flexShrink:0,borderRadius:12,
         overflow:"hidden",backgroundColor:palette().surface}}>
-        <View style={{...inlineRow,gap:7,padding:12}}>
-          <Text style={{color:palette().ink,fontWeight:"600",flex:1,numberOfLines:1}}>{v.photo()?.title || tr("图片查看器")}</Text>
+        <View style={{...inlineRow,gap:p.phone?3:7,padding:p.phone?6:12,justifyContent:"space-between"}}>
+          {!p.phone?<Text style={{color:palette().ink,fontWeight:"600",flex:1,numberOfLines:1}}>{v.photo()?.title || tr("图片查看器")}</Text>:null}
           <IconButton icon="zoomOut" id="zoom-out" label={tr("缩小")} press={() => v.zoom(0.8)} />
           <Text style={{color:palette().ink,width:60,textAlign:"center"}}>{Math.round(v.position().scale * 100) + "%"}</Text>
           <IconButton icon="zoomIn" id="zoom-in" label={tr("放大")} press={() => v.zoom(1.25)} />
@@ -95,7 +95,7 @@ export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>}) {
             <Image src={v.photo()!.url} style={{width:"100%",height:"100%"}} />
           </View> : null}
         </View>
-        <Text style={{...small(),padding:9,textAlign:"center"}}>{tr("滚轮缩放 · 拖动平移")} · Esc</Text>
+        <Text style={{...small(),padding:9,textAlign:"center"}}>{p.phone?tr("双指缩放 · 拖动平移"):tr("滚轮缩放 · 拖动平移")+" · Esc"}</Text>
       </View>
     </Dialog>
   );

@@ -1,4 +1,4 @@
-import { Scroll,Text,View,windowSize,List,signal } from "nsh";
+import { Scroll,Text,View,List,signal } from "nsh";
 import { tr } from "../desktop/features/i18n";
 import { NotesPanel } from "../desktop/NotesPanel";
 import { FeedPanel } from "../desktop/FeedPanel";
@@ -24,7 +24,8 @@ export function Settings(props:Props){
   const p=props.p;
   const r=p.r,d=p.device;
   return <Scroll style={{flex:1}}>
-    <View style={{paddingHorizontal:14,gap:5}}>
+    <View style={{paddingHorizontal:14,gap:6,paddingBottom:20}}>
+      <Text style={{...small(),paddingLeft:10,color:c().accent}}>{t("外观与语言","Appearance and language")}</Text>
       <View style={{...row,flexWrap:"wrap"}}>
         {(["system","light","dark"] as const).map((scheme,i)=><Action id={"theme-"+scheme} active={d.value().scheme===scheme}
           label={[t("跟随系统","System"),t("浅色","Light"),t("深色","Dark")][i]} press={()=>void d.save({scheme})}/>)}
@@ -33,7 +34,8 @@ export function Settings(props:Props){
         <Action id="lang-zh" active={!d.value().lang} label="简体中文" press={()=>void d.save({lang:undefined})}/>
         <Action id="lang-en" active={d.value().lang==="en"} label="English" press={()=>void d.save({lang:"en"})}/>
       </View>
-      <View style={row}>
+      <View style={{height:1,backgroundColor:c().line,marginVertical:8}}/>
+      <View style={{...row,paddingHorizontal:10,gap:5}}>
         <Text style={small()}>{t("字号","Size")}</Text>
         {[15,17,19,21].map(size=><Action id={"font-"+size} active={r.appearance.value().size===size} label={String(size)}
           press={()=>void r.appearance.change({size})}/>)}
@@ -42,9 +44,10 @@ export function Settings(props:Props){
       <Line id="reading" icon="book" label={t("阅读排版","Typography")} press={()=>r.openSettings("reading")}/>
       <Line id="images" icon="photos" label={tr("图片与缓存")} press={()=>r.openSettings("images")}/>
       <Line id="mix" icon="stream" label={tr("来源配额")} press={r.editQuota}/>
+      <View style={{height:1,backgroundColor:c().line,marginVertical:5}}/>
       <Line id="data" icon="backup" label={t("数据管理与 WebDAV","Data and WebDAV")} press={()=>r.openSettings("data")}/>
       <Line id="keys" icon="keys" label={t("外接键盘快捷键","Keyboard shortcuts")} press={()=>r.openSettings("keys")}/>
-      <Text style={{...small(),padding:12}}>FeedLearn · Android 0.16.0</Text>
+      <Text style={{...small(),padding:12}}>FeedLearn · Android 0.16.1</Text>
     </View>
   </Scroll>;
 }
@@ -61,6 +64,7 @@ function Data(props:Props){
         <Action id="export" label={t("导出完整 ZIP","Export full ZIP")} disabled={busy()} press={()=>d.local(false)}/>
         <Action id="restore" label={t("从 ZIP 恢复","Restore ZIP")} disabled={busy()} press={()=>d.local(true)}/>
         {d.status()||d.error()?<Text style={{...small(),color:d.error()?c().danger:c().accent}}>{d.error()||d.status()}</Text>:null}
+        <View style={{height:1,backgroundColor:c().line}}/>
         <Text style={small()}>{tr("切换知识库")}</Text>
         {["",...libs.current()!.copies].map((name,i)=><Line id={"switch-"+i} label={name||t("初始知识库","Original library")}
           icon={name===libs.active()?"check":"library"} active={name===libs.active()} press={()=>{if(name!==libs.active()&&!busy())confirm.set(name);}}/>)}
@@ -92,24 +96,20 @@ function QuickPreview(props:Props){
   </View>;
 }
 
-// Dense, multi-column review tables keep their minimum width. Scroll them independently
-// so the Android back action and title always stay visible.
 export function Panel(props:Props){
   const p=props.p;
   const r=p.r,o=r.overlay;
   const quick=()=>o()==="preview"&&!p.advanced()&&!r.draft()?.pdf&&r.folderItem()===null;
-  const wide=()=>r.study.opened()||!quick()&&["notes","feeds","folder","preview","pdfOptions","archive","archiveDetail"].includes(o())||
+  const management=()=>r.study.opened()||!quick()&&["notes","feeds","folder","preview","pdfOptions","archive","archiveDetail"].includes(o())||
     o()==="settings"&&r.settingsPage()==="images";
   return <View style={{flex:1,paddingHorizontal:12,paddingBottom:10}}>
-    {wide()?<Scroll horizontal style={{flex:1}}>
-      <View style={{width:Math.min(936,Math.max(580,windowSize().width-32)),height:"100%",gap:10}}>
+    {management()?<View testID="mobile-panel" style={{flex:1,gap:10}}>
         {r.study.opened()?<StudyPanel r={r}/>:o()==="notes"?<NotesPanel notes={r.notes} cards={r.cards}/>:
          o()==="folder"?<FolderPanel folder={r.folder} phone/>:o()==="feeds"?<FeedPanel feeds={r.feeds}/>:
          o()==="archive"?<ArchiveList r={r} compact={compact} dismiss={p.back}/>:
          o()==="archiveDetail"?<ArchiveDetail r={r} compact={compact}/>:o()==="pdfOptions"?<PdfOptions r={r}/>:
          o()==="preview"?<ImportPreview r={r} compact={compact} dismiss={p.back}/>:<ImageSettings r={r}/>}
-      </View>
-    </Scroll>:o()==="message"?<Scroll style={{flex:1}}>
+    </View>:o()==="message"?<Scroll style={{flex:1}}>
       <Text style={{color:c().body,fontSize:16,userSelect:"text"}}>{r.message()}</Text>
       <Action id="dismiss" label={tr("关闭")} press={p.back}/>
     </Scroll>:o()==="search"?<SearchPanel r={r} compact={compact}/>:o()==="pdf"?<PdfProgress r={r}/>:

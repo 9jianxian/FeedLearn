@@ -1,9 +1,10 @@
 import { tr } from "./features/i18n";
 import { Icon, type Glyph } from "./Art";
-import { Text, View } from "nsh";
+import { Text, View, platform, windowSize } from "nsh";
 
 import { palette } from "./features/settings/theme";
 export { palette };
+export const handset=()=>platform.os==="android" && windowSize().width<650;
 
 export const popupSurface = () => ({
   backgroundColor:palette().surface,borderColor:palette().line,borderWidth:1,borderRadius:10,
@@ -30,7 +31,7 @@ export const hint = () => ({ color: palette().muted, fontSize: 13, lineHeight: 1
 export function SelectBox(p: { id: string; title: string; checked: boolean; press: () => void }) {
   return (
     <View testID={p.id} role="button" accessibilityLabel={(p.checked ? tr("取消选择 ") : tr("选择 ")) + p.title}
-      onPress={p.press} style={{ ...box, width: 30, height: 34, borderRadius: 5, cursor: "pointer" }}
+      onPress={p.press} style={{ ...box, width: handset()?40:30, height: handset()?44:34, borderRadius: 5, cursor: "pointer" }}
       hoverStyle={{ backgroundColor: palette().hover }}>
       <View style={{ ...box, width: 17, height: 17, borderWidth: 1, borderRadius: 4,
         borderColor: p.checked ? palette().accent : palette().faint,
@@ -48,7 +49,7 @@ export function Button(p: {
     <View testID={p.id} role="button" accessibilityLabel={p.label}
       onPress={() => { if (!p.disabled) p.press(); }}
       hoverStyle={{ backgroundColor: p.disabled ? palette().raised : p.danger ? "#9c3027" : p.primary ? palette().fillHover : palette().hover }}
-      style={{ height: 34, paddingHorizontal: 11, borderRadius: 6, borderWidth:1,
+      style={{ height: handset()?40:34, paddingHorizontal: handset()?8:11, borderRadius: handset()?9:6, borderWidth:1,
         borderColor:p.disabled?palette().line:p.danger?"#b83c31":p.primary?palette().fill:palette().border, alignItems: "center", justifyContent: "center",
         cursor: p.disabled ? "default" : "pointer",
         backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : palette().surface }}>

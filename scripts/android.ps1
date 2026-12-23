@@ -1,6 +1,7 @@
 param(
     [ValidateSet('test','package','verify')]
-    [string] $Action = 'test'
+    [string] $Action = 'test',
+    [switch] $IsolatedId
 )
 $ErrorActionPreference = 'Stop'
 $saved = @{}
@@ -57,8 +58,14 @@ try {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     jar --create --file "$dir/.nsh/phone.aar" -C $java classes.jar -C "$dir/platform" AndroidManifest.xml
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    $out = 'release/android'
-    nsh package $dir --target android --abi arm64-v8a --out $out
+    $out = if ($IsolatedId) { '.tools/phone-qa' } else { 'release/android' }
+    $id = 'io.github.a9jianxian.feedlearn'
+    $options = @()
+    if ($IsolatedId) {
+        $id += '.qa'
+        $options = @('--name','FeedLearnQA','--id',$id)
+    }
+    nsh package $dir --target android --abi arm64-v8a --out $out @options
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $apk = @(Get-ChildItem $out -File -Filter '*.apk')
     if ($apk.Count -ne 1) { throw 'Expected one Android APK' }
@@ -70,7 +77,7 @@ try {
     $config = Get-Content -LiteralPath "$dir/nsh.json" -Raw | ConvertFrom-Json
     $badging = & "$buildTools/aapt.exe" dump badging $apk[0].FullName
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    $expected = "package: name='io.github.a9jianxian.feedlearn' versionCode='$($config.build)' versionName='$($config.version)'"
+    $expected = "package: name='$id' versionCode='$($config.build)' versionName='$($config.version)'"
     if (!$badging[0].StartsWith($expected) -or $badging -notcontains "native-code: 'arm64-v8a'") {
         throw 'Wrong package ID, version or ABI'
     }

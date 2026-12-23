@@ -99,9 +99,17 @@ fn open_directory(legacy: PathBuf) -> (PathBuf, Result<Library, String>) {
     if let Some(profile) = storage::Profile::from_host(&legacy) {
         return profile.open();
     }
-    let db = std::fs::create_dir_all(&legacy)
-        .map_err(|e| e.to_string())
-        .and_then(|_| Library::open(legacy.join("feedlearn.db")).map_err(|e| e.to_string()));
+    if let Err(e) = std::fs::create_dir_all(&legacy) {
+        return (legacy, Err(e.to_string()));
+    }
+    // Resolve only the host's private Android directory, as Library::store
+    // does. Keep user-selected paths subject to the core's link checks.
+    #[cfg(target_os = "android")]
+    let legacy = match legacy.canonicalize() {
+        Ok(root) => root,
+        Err(e) => return (legacy, Err(e.to_string())),
+    };
+    let db = Library::open(legacy.join("feedlearn.db")).map_err(|e| e.to_string());
     (legacy, db)
 }
 
@@ -128,7 +136,13 @@ impl Notebook {
                 None => db = Err("知识库正被使用或无法加锁，请先退出其他窗口".into()),
             }
         }
-        let policy = policy::Policy::load(&legacy, &directory);
+        // Keep the original Android policy key across upgrades.
+        let policy_dir = if cfg!(target_os = "android") {
+            &legacy
+        } else {
+            &directory
+        };
+        let policy = policy::Policy::load(&legacy, policy_dir);
         let recovery = storage::Recovery::new(&legacy);
         if db.is_ok() {
             recovery.remember(&policy, &directory);

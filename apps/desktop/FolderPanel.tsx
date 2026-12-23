@@ -59,7 +59,7 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
               {(root, i) => (
                 <View style={{ ...row, height:66,borderBottomWidth:1,borderColor:palette().border }}>
                   <View testID={"rescan-"+i()} role="button" onPress={()=>f.start(root())} style={{flex:1,gap:3,cursor:"pointer"}}>
-                    <Text style={{...hint(),color:palette().ink,numberOfLines:1}}>{root()}</Text>
+                    <Text style={{...hint(),color:palette().ink,numberOfLines:1}}>{p.phone?root().split("/").pop():root()}</Text>
                     <View style={row}>
                       <Text style={{fontSize:13,color:palette().accent}}>{tr("重新扫描 ›")}</Text>
                       {f.watch.reports().filter(v=>v.root===root()).map(v=><Text style={hint()}>{v.unavailable?tr("目录不可用"):tr("{0} 个文件变化",v.changes)}</Text>)}
@@ -74,12 +74,12 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
       ) : (
         <View style={{ flex: 1, gap: 9 }}>
           <View style={row}>
-            <Text style={{ ...hint(), flex: 1, numberOfLines: 2 }}>{f.scan()?.root}</Text>
+            <Text style={{ ...hint(), flex: 1, numberOfLines: 2 }}>{p.phone?f.scan()?.root.split("/").pop():f.scan()?.root}</Text>
             <View role="button" testID="folder-back" onPress={f.reset} style={button()}>
               <Text style={{ fontSize: 13, color: palette().accent }}>{tr("返回")}</Text>
             </View>
           </View>
-          <View style={{ ...row, justifyContent: "space-between" }}>
+          <View style={{ ...row,flexWrap:"wrap", justifyContent: "space-between" }}>
             <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 14 }}>
               {(f.scan()?.items.length ?? 0) + tr(" 项 · ") + f.changeTotal() + tr(" 项变更")}
             </Text>
@@ -92,15 +92,15 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
           </View>
           <Text style={hint()}>{tr("缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。")}</Text>
           {!f.scan()?.items.length ? <Text style={hint()}>{tr("文件夹为空")}</Text> : (
-            <List contentOffset={f.previewScroll.start()} onScroll={f.previewScroll.scroll} each={f.scan()?.items ?? []} estimatedItemSize={68} style={{ flex: 1 }}>
+            <List contentOffset={f.previewScroll.start()} onScroll={f.previewScroll.scroll} each={f.scan()?.items ?? []} estimatedItemSize={p.phone?120:68} style={{ flex: 1 }}>
               {(entry, i) => {
                 const counts = () => f.reviewed().get(i())?.counts ?? entry().counts;
                 const locked = () => !f.available().includes(i()) || !!counts().conflicts;
                 return (
-                  <View style={{ ...row, height: 68, borderBottomWidth: 1, borderColor: palette().border }}>
+                  <View style={{ ...row, minHeight:68, flexWrap:p.phone?"wrap":"nowrap",paddingBottom:p.phone?6:0, borderBottomWidth: 1, borderColor: palette().border }}>
                     <View testID={"folder-file-" + i()} role="button"
                       onPress={() => { if (counts().conflicts && entry().change === "changed") f.review(i()); else if (!locked()) f.toggle(i()); }}
-                      style={{ ...row, flex: 1, height: 64, cursor: locked() && !counts().conflicts ? "default" : "pointer" }}>
+                      style={{ ...row, flex: 1,minWidth:p.phone?"95%":0, height: 64, cursor: locked() && !counts().conflicts ? "default" : "pointer" }}>
                       <View style={{ width: 18, height: 18, borderRadius: 5, alignItems: "center", justifyContent: "center",
                         borderWidth: 1, borderColor: f.selected().has(i()) ? palette().accent : palette().border,
                         backgroundColor: locked() ? palette().border : f.selected().has(i()) ? palette().fill : palette().surface }}>
