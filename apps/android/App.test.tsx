@@ -19,9 +19,13 @@ test("Android import preview, reading, marks, source and chapters",async()=>{
   await app.waitFor("id:confirm");
   await app.press("id:confirm");
   await app.waitFor("第一节");
+  await app.press("id:card-more");
   await app.press("id:next");
+  await app.back();
   await app.waitFor("第二节");
+  await app.press("id:card-more");
   await app.press("id:favorite");
+  await app.press("id:card-more");
   await app.press("id:later");
   await app.press("id:detail");
   await app.waitFor("id:full");
@@ -33,10 +37,13 @@ test("Android import preview, reading, marks, source and chapters",async()=>{
   await app.waitFor("id:chapter-0");
   await app.press("id:chapter-0");
   await app.waitFor("第一节");
+  await app.press("id:more-filters");
   await app.press("id:filter-favorite");
   await app.waitFor("第二节");
+  await app.press("id:card-more");
   await app.press("id:favorite");
   await app.waitFor("这里还没有卡片");
+  await app.press("id:more-filters");
   await app.press("id:filter-later");
   await app.waitFor("第二节");
 });
@@ -44,7 +51,12 @@ test("Android import preview, reading, marks, source and chapters",async()=>{
 test("Android narrow screen, library, review and settings",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:320,height:640,colorScheme:"dark"});
   await app.waitFor("id:tab-library");
+  expect(app.shows("id:favorite")).toBe(false);
+  const floating=app.layout("id:floating-tools")!;
+  expect(floating.width<150&&floating.x+floating.width<=320&&floating.y<app.layout("id:tab-library")!.y).toBe(true);
+  await app.press("id:card-more");
   expect(app.layout("id:next")!.x+app.layout("id:next")!.width<=320).toBe(true);
+  await app.back();
   await app.press("id:tab-library");
   await app.press("id:doc-0");
   await app.waitFor("id:chapter-current");
@@ -63,7 +75,18 @@ test("Android narrow screen, library, review and settings",async()=>{
   await app.waitFor("本轮已完成 1 / 6");
   expect(Math.abs(app.layout("id:reading-progress")!.width*6-app.layout("id:reading-track")!.width)<4).toBe(true);
   await app.press("id:tab-settings");
+  for(const id of ["theme-system","lang-zh","font-21"])expect(app.shows("id:"+id)).toBe(false);
+  expect(app.shows("阅读字号")).toBe(false);
+  await app.press("id:appearance");
+  await app.waitFor("id:theme-dark");
+  await app.press("id:lang-en");
+  await app.waitFor("Appearance and language");
+  await app.press("id:lang-zh");
+  await app.waitFor("外观与语言");
+  await app.back();
+  await app.press("id:reading");
   await app.press("id:font-21");
+  await app.back();
   await app.back();
   await app.waitFor("id:detail");
   await app.press("id:detail");
@@ -116,7 +139,9 @@ test("Android preview blocks removal of a chapter and keeps the original body",a
   await app.waitFor("同名更新涉及归档或匹配冲突，已保留旧卡。请进入更新审查。");
   expect(app.shows("id:confirm")).toBe(false);
   await app.back();
+  await app.press("id:card-more");
   await app.press("id:next");
+  await app.back();
   await app.press("id:detail");
   await app.waitFor("保留第二段");
 });
@@ -136,6 +161,7 @@ test("Android opens all library sections and batch actions without desktop menus
   const app=await open("./App.tsx",{platform:"android",width:390,height:812});
   await app.waitFor("id:tab-library");
   await app.press("id:tab-library");
+  await app.press("id:library-manage");
   for(const [section,target] of [["library-notes","note-file"],["library-folder","folder-browse"],
     ["library-feeds","feed-url"],["study-labels","label-name"],["study-marks","memo-find"],["study-stats","stats-scroll"]]){
     await app.press("id:"+section);
@@ -146,9 +172,14 @@ test("Android opens all library sections and batch actions without desktop menus
   await app.press("id:study-all");
   await app.press("id:batch-flag");
   await app.waitFor("id:batch-choice-0");
+  await app.back();
+  await app.waitFor("id:study-find");
+  await app.press("id:batch-flag");
+  await app.waitFor("id:batch-choice-0");
   await app.press("id:batch-choice-0");
   await app.back();
   await app.press("id:tab-read");
+  await app.press("id:more-filters");
   await app.press("id:filter-favorite");
   expect(app.texts()).toContain("1 / 6");
   app.onPick(()=>[{name:"managed.md",data:new TextEncoder().encode("# Managed\nThis is imported.")}]);
@@ -179,6 +210,11 @@ test("Android data controls, image privacy, search and annotations",async()=>{
   await app.press("id:tab-read");
   await app.press("id:search");
   await app.waitFor("id:query");
+  await app.type("id:query","学习");
+  await app.press("id:search-range");
+  await app.press("id:scope-search-notes");
+  await app.waitFor("本地笔记");
+  await app.press("id:search-clear");
   await app.back();
   await app.press("id:detail");
   await app.press("id:add-memo");
@@ -238,6 +274,7 @@ test("Android confirms a chapter removal only in detailed review and restores fr
   await app.press("id:save");
   await app.waitFor("id:tab-library");
   await app.press("id:tab-library");
+  await app.press("id:library-manage");
   await app.press("id:library-archive");
   await app.waitFor("Two");
   await app.press("id:archive-all");
@@ -246,7 +283,9 @@ test("Android confirms a chapter removal only in detailed review and restores fr
   await app.waitFor("id:archive-empty");
   await app.back();
   await app.press("id:tab-read");
+  await app.press("id:card-more");
   await app.press("id:next");
+  await app.back();
   await app.waitFor("Two");
 });
 
@@ -258,6 +297,7 @@ test("Android management panels and confirmation buttons fit a narrow phone",asy
   };
   await app.waitFor("id:tab-library");
   await app.press("id:tab-library");
+  await app.press("id:library-manage");
   for(const [entry,targets] of [
     ["library-folder","folder-browse"],["library-feeds","feed-url feed-add feed-auto"],
     ["study-labels","label-name label-save"],["study-cards","study-find study-all batch-add"],
@@ -278,6 +318,7 @@ test("Android management panels and confirmation buttons fit a narrow phone",asy
   await app.press("id:more-filters");
   await app.press("id:filter-history");
   expect(app.shows("id:filter-dismissed")).toBe(false);
+  await app.press("id:more-filters");
   await app.press("id:filter-feed");
   app.onPick(()=>[{name:"narrow.md",data:new TextEncoder().encode("# Example\nOnly a sample.")}]);
   await app.press("id:import");
@@ -293,4 +334,60 @@ test("Android management panels and confirmation buttons fit a narrow phone",asy
   await app.press("id:note-images-0");
   await app.back();
   await app.waitFor("id:note-list");
+});
+
+test("Android card gestures, reading actions and type controls",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:320,height:580});
+  await app.waitFor("id:card-swipe");
+  await app.scroll("id:excerpt",1000);
+  const body=app.layout("id:excerpt-content")!;
+  expect(body.y+body.height<=app.layout("id:floating-tools")!.y).toBe(true);
+  await app.drag("id:card-swipe",{x:-115,y:2});
+  await app.waitFor("2 / 6");
+  expect(Math.abs(app.layout("id:excerpt-content")!.y-app.layout("id:excerpt")!.y)<1).toBe(true);
+  await app.drag("id:card-swipe",{x:115,y:-5});
+  await app.waitFor("1 / 6");
+  await app.drag("id:card-swipe",{x:25,y:92});
+  await app.drag("id:card-swipe",{x:-36,y:2});
+  expect(app.shows("1 / 6")).toBe(true);
+  await app.press("id:card-more");
+  await app.press("id:card-font");
+  await app.press("id:font-19");
+  await app.back();
+  await app.touch([{id:1,actions:[{type:"down",target:"id:excerpt"},{type:"up"}]}]);
+  await app.touch([{id:1,actions:[{type:"down",target:"id:swipe-heading"},{type:"up"}]}]);
+  expect(app.shows("id:full")).toBe(false);
+  await app.drag("id:detail",{x:12,y:1});
+  expect(app.shows("id:full")).toBe(false);
+  await app.press("id:detail");
+  await app.waitFor("Aa 19");
+  await app.back();
+  await app.press("id:tab-review");
+  await app.drag("id:card-swipe",{x:-116,y:5});
+  expect(app.shows("id:reveal")).toBe(true);
+  expect(app.shows("本轮已完成 0 / 6")).toBe(true);
+  await app.press("id:review-range");
+  await app.press("id:scope-favorites");
+  await app.waitFor("这里还没有卡片");
+});
+
+test("Android horizontal content keeps the swipe and the title still changes cards",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:320,height:640});
+  const data=new TextEncoder().encode("# Table\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n# Text\nOther text");
+  app.onPick(()=>[{name:"table.md",data}]);
+  await app.waitFor("id:import");
+  await app.press("id:import");
+  await app.waitFor("id:confirm");
+  await app.press("id:confirm");
+  await app.waitFor("Table");
+  await app.drag("id:excerpt",{x:-112,y:0});
+  expect(app.shows("Table")).toBe(true);
+  await app.drag("id:swipe-heading",{x:-112,y:0});
+  await app.waitFor("Text");
+  await app.drag("id:excerpt",{x:112,y:0});
+  await app.waitFor("Table");
+  await app.touch([{id:1,actions:[{type:"down",target:"id:swipe-heading"},{type:"up"}]}]);
+  expect(app.shows("id:full")).toBe(false);
+  await app.press("id:detail");
+  await app.waitFor("id:full");
 });

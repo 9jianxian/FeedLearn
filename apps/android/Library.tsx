@@ -1,22 +1,23 @@
+import {tr} from "../desktop/features/i18n";
 import {computed,List,Scroll,signal,Text,View,type ListRef} from "nsh";
 import { Input } from "nsh/base";
 import {libraryEntries} from "../desktop/features/LibraryEntries";
 import {sourceTree,type Folder} from "../desktop/features/notes/outline";
 import {palette as c,feedback,focusRing,small} from "../desktop/Ui";
 import {Icon,type Glyph} from "../shared/Art";
-import {Action,row} from "./Reading";
+import {Action,inset,Line,Marker,row,Section} from "./MobileUi";
 import {t,type Props} from "./reader";
 
-export function Line(a:{id:string;icon:Glyph;label:string;press:()=>void;hint?:string;active?:boolean}){
-  return <View testID={a.id} role="button" accessibilityLabel={a.label} onPress={a.press}
-    accessibilityState={{selected:a.active}} focusVisibleStyle={focusRing()} pressedStyle={{backgroundColor:c().hover}}
-    style={{...row,...feedback,minHeight:56,gap:12,paddingHorizontal:12,borderRadius:8,backgroundColor:a.active?c().control:c().surface}}>
-    {a.active?<View style={{position:"absolute",left:0,width:2,height:24,borderRadius:1,backgroundColor:c().accent}}/>:null}
-    <Icon name={a.icon} color={a.active?c().accent:c().muted} size={20}/>
-    <Text style={{flex:1,color:c().ink,fontSize:16,lineHeight:24,fontWeight:a.active?"600":"400",numberOfLines:2}}>{a.label}</Text>
-    {a.hint?<Text style={{...small(),fontVariant:"tabular-nums"}}>{a.hint}</Text>:null}
-    <Icon name="right" color={c().muted} size={14}/>
-  </View>;
+function Management(props:Props){
+  const p=props.p;
+  const entries=()=>libraryEntries(p.r);
+  return <Scroll style={{flex:1}}>
+    <Section title={t("资料来源","Sources")}/>
+    {entries().slice(0,4).map(e=><Line id={e.id} icon={e.icon} label={e.title} press={e.go}/>)}
+    <View style={{height:1,backgroundColor:c().line,marginTop:8}}/>
+    <Section title={t("学习记录","Study")}/>
+    {entries().slice(4).map(e=><Line id={e.id} icon={e.icon} label={e.title} press={e.go}/>)}
+  </Scroll>;
 }
 
 export function Library(props:Props){
@@ -32,20 +33,30 @@ export function Library(props:Props){
     ...Array.from(current().children.values(),f=>({title:f.title,path:f.path,file:"",count:0})),
     ...current().files.map(f=>({title:f.name.split("/").pop()!,path:"",file:f.name,count:f.count})),
   ]);
-  return <View style={{flex:1,paddingHorizontal:12}}>
-    {!folder()?<View style={{...row,flexWrap:"wrap",paddingVertical:8,gap:4,justifyContent:"space-between",borderBottomWidth:1,borderColor:c().line}}>
-      {libraryEntries(r).map(e=><View role="button" testID={e.id} accessibilityLabel={e.title} onPress={e.go}
-        focusVisibleStyle={focusRing()} pressedStyle={{backgroundColor:c().hover}}
-        style={{...row,...feedback,gap:8,width:"48%",paddingHorizontal:12,minHeight:48,borderRadius:8}}>
-        <Icon name={e.icon} color={c().muted} size={20}/>
-        <Text style={{fontSize:14,color:c().ink,numberOfLines:2,flex:1}}>{e.title}</Text>
-      </View>)}
-    </View>:<Line id="parent" icon="back" label={folder()} press={()=>folder.set(folder().split("/").slice(0,-1).join("/"))}/>}
-    <View style={{...row,paddingLeft:12}}>
-      <Text style={{...small(),flex:1}}>{t("按来源阅读","Read by source")}</Text>
-      <Action id="locate" label={t("定位当前卡片","Locate card")} icon="locate" disabled={!r.current()}
-        press={()=>p.chapters(r.current()!.name)}/>
+  return <View style={{flex:1,paddingHorizontal:inset()}}>
+    <View style={{...row,gap:24,borderBottomWidth:1,borderColor:c().line}}>
+      {[false,true].map(manage=>
+        <View role="button" testID={manage?"library-manage":"library-browse"} accessibilityState={{selected:p.managing()===manage}}
+          onPress={()=>p.managing.set(manage)} style={{...row,minHeight:48,borderBottomWidth:2,
+            borderColor:p.managing()===manage?c().accent:"transparent"}}>
+          <Text style={{fontSize:16,fontWeight:p.managing()===manage?"600":"400",color:p.managing()===manage?c().accent:c().muted}}>
+            {manage?t("管理","Manage"):t("按来源阅读","Sources")}
+          </Text>
+        </View>)}
+      <View style={{flex:1}}/>
+      {!p.managing()?<Action id="locate" label={t("定位当前卡片","Locate card")} icon="locate" disabled={!r.current()}
+        press={()=>p.chapters(r.current()!.name)}/>:null}
     </View>
+    {p.managing()?<Management p={p}/>:<View style={{flex:1}}>
+      {folder()?<Line id="parent" icon="back" label={folder()} press={()=>folder.set(folder().split("/").slice(0,-1).join("/"))}/>:
+        r.current()?<View testID="current-document" role="button" onPress={r.openDetail} pressedStyle={{opacity:0.7}}
+          style={{gap:8,paddingVertical:20,borderBottomWidth:1,borderColor:c().line}}>
+          <View style={{...row,gap:8}}><Marker/><Text style={{...small(),color:c().accent}}>{t("继续阅读","Continue reading")}</Text></View>
+          <Text style={{fontSize:20,lineHeight:28,fontWeight:"600",color:c().ink,numberOfLines:2}}>{r.readingTitle()}</Text>
+          <Text style={{...small(),numberOfLines:1}}>{r.current()?.name}</Text>
+        </View>:null}
+      <Section title={t("资料目录","Documents")+"   "+entries().length}/>
+      {!entries().length?<Action id="empty-library" primary label={tr("导入文件")} press={()=>void r.pick()}/>:null}
     <List testID="documents" style={{flex:1}} each={entries()} estimatedItemSize={56}>
       {(item,i)=><Line id={item().path?"tree-"+i():"doc-"+(i()-current().children.size)}
         icon={item().path?"folder":p.docs().get(item().file)?.[0]?.rss?"rss":"file"}
@@ -53,6 +64,7 @@ export function Library(props:Props){
         active={r.current()?.name===item().file}
         press={()=>item().path?folder.set(item().path):p.chapters(item().file)}/>}
     </List>
+    </View>}
   </View>;
 }
 
@@ -67,10 +79,10 @@ export function Chapters(props:Props){
     const at=cards().findIndex(card=>card.id===p.r.current()?.id);
     if(at>=0)list?.scrollToIndex({index:at});
   }
-  return <View style={{flex:1,paddingHorizontal:16,gap:8}}>
+  return <View style={{flex:1,paddingHorizontal:inset(),gap:8}}>
     <View style={row}>
       <Input testID="chapter-query" value={query()} onChange={e=>query.set(e.value)} placeholder={t("查找章节","Find a chapter")}
-        style={{flex:1,height:40,color:c().ink,backgroundColor:c().control,borderRadius:8,paddingHorizontal:12}}/>
+        style={{flex:1,height:48,color:c().ink,backgroundColor:c().control,borderRadius:8,paddingHorizontal:12}}/>
       <Action id="jump-current" label={t("定位当前卡片","Locate card")} icon="locate" press={locate}/>
     </View>
     <List ref={v=>{list=v;}} style={{flex:1}} each={cards()} estimatedItemSize={68}
@@ -90,7 +102,8 @@ export function Chapters(props:Props){
 export function Source(props:Props){
   const p=props.p;
   const r=p.r;
-  return <Scroll style={{flex:1}}><View style={{padding:16,gap:16}}>
+  return <Scroll style={{flex:1}}><View style={{padding:inset(),gap:16}}>
+    <View style={{...row,gap:8}}><Marker/><Text style={small()}>{t("当前来源","Current source")}</Text></View>
     <Text style={{fontSize:20,fontWeight:"600",color:c().ink,userSelect:"text"}}>{r.current()?.name}</Text>
     <Text style={small()}>{r.current()?.trail}</Text>
     <Text style={{color:c().body,fontSize:16}}>{r.current()?.title}</Text>

@@ -47,14 +47,16 @@ export type Libraries=ReturnType<typeof createLibraries>;
 export function phone(libraries:Libraries){
   const name=libraries.active()!;
   const root=process.dataDir?process.dataDir+"/"+(name?name+"/":"")+"library":"";
-  const tab=signal<Tab>("read");
+  const tab=signal<Tab>("read"),revealed=signal(false);
   const r=createReader(root,{restored:libraries.restored,scope:name||"mobile",
-    selected:mode=>tab.set(mode==="smart"?"review":"read")});
+    selected:mode=>{revealed.set(false);tab.set(mode==="smart"?"review":"read");}});
   const device=createDeviceSettings({tray:()=>{},quit:()=>{}},r.prefs,true);
   const tasks=createTasks(r);
-  const folder=signal(""),filters=signal(false);
+  const folder=signal(""),managing=signal(false);
+  const sheet=signal<""|"filters"|"scopes"|"actions"|"font"|"flags"|"assign"|"remove"|"search">("");
+  const closeSheet=()=>sheet.set("");
   const page=signal<"source"|"chapters"|"">(""), document=signal("");
-  const advanced=linkedSignal(()=>{r.draft();return false;}),revealed=signal(false);
+  const advanced=linkedSignal(()=>{r.draft();return false;});
   const docs=computed(()=>{
     const map=new Map<string,Card[]>();
     for(const c of r.cards()){
@@ -65,13 +67,13 @@ export function phone(libraries:Libraries){
     return map;
   });
   function choose(mode:Mode){
-    batch(()=>{filters.set(false);r.choose(mode);page.set("");tab.set("read");});
+    batch(()=>{closeSheet();r.choose(mode);page.set("");tab.set("read");});
   }
   function review(scope:ReviewScope){
-    batch(()=>{r.startReview(scope);revealed.set(false);tab.set("review");});
+    batch(()=>{closeSheet();r.startReview(scope);revealed.set(false);tab.set("review");});
   }
   function navigate(to:Tab){
-    filters.set(false);
+    closeSheet();
     if(to==="review"&&r.mode()!=="smart")return review("all");
     if(to==="read"&&r.mode()==="smart")choose("feed");
     tab.set(to);
@@ -85,7 +87,8 @@ export function phone(libraries:Libraries){
   }
   function back(){
     const s=r.study,d=r.transfer.dav;
-    if(r.pictures.viewer.photo())r.pictures.viewer.close();
+    if(sheet())closeSheet();
+    else if(r.pictures.viewer.photo())r.pictures.viewer.close();
     else if(tasks.opened())tasks.close();
     else if(s.tagging())s.closeTags();
     else if(s.opened())s.close();
@@ -105,8 +108,8 @@ export function phone(libraries:Libraries){
     else if(r.overlay()==="settings"&&d.visible())d.clear();
     else if(r.folderItem()!==null)r.leaveFile();
     else if(r.overlay())r.close();
-    else if(filters())filters.set(false);
     else if(page())page.set("");
+    else if(tab()==="library"&&managing())managing.set(false);
     else if(tab()==="library"&&folder())folder.set(folder().split("/").slice(0,-1).join("/"));
     else if(tab()!=="read")navigate("read");
     else if(r.mode()!=="feed")choose("feed");
@@ -114,7 +117,7 @@ export function phone(libraries:Libraries){
     return true;
   }
   function rate(n:number){r.rate(n);revealed.set(false);}
-  return {r,device,libraries,tasks,tab,folder,filters,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
+  return {r,device,libraries,tasks,tab,folder,managing,sheet,closeSheet,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
 }
 export type Phone=ReturnType<typeof phone>;
 export type Props={p:Phone};
