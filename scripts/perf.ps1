@@ -1,19 +1,20 @@
 # PowerShell 7. Use a new synthetic library for every run. No polling or
 # writing into temp directories belonging to other NSH test processes.
 param(
-    [ValidateSet('mixed','long','visual')][string] $Dataset = 'mixed',
+    [ValidateSet('mixed','long','visual','50k','100k')][string] $Dataset = 'mixed',
     [switch] $Visual,
     [switch] $Windows,
     [switch] $Update,
+    [switch] $Folder,
     [ValidateRange(1,3600)][int] $TimeoutSeconds = 600
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/local.ps1"
-if ($Visual) { $Dataset = 'visual' }
-if ($Windows -and $Dataset -eq 'visual') { throw 'Use -Windows only for mixed or long.' }
+if ($Visual -or $Folder) { $Dataset = 'visual' }
+if ($Windows -and $Dataset -notin 'mixed','long') { throw 'Use -Windows only for mixed or long.' }
 if ($Update -and $Dataset -ne 'mixed') { throw 'Use -Update only with the mixed dataset.' }
-if (@($Visual,$Windows,$Update | Where-Object { $_ }).Count -gt 1) { throw 'Choose one benchmark scenario.' }
-$scenario = if ($Dataset -eq 'visual') { 'Visual' } elseif ($Windows) { 'Windows' } elseif ($Update) { 'Update' } else { 'Walk' }
+if (@($Visual,$Windows,$Update,$Folder | Where-Object { $_ }).Count -gt 1) { throw 'Choose one benchmark scenario.' }
+$scenario = if ($Folder) { 'Folder' } elseif ($Dataset -eq 'visual') { 'Visual' } elseif ($Windows) { 'Windows' } elseif ($Update) { 'Update' } else { 'Walk' }
 . "$PSScriptRoot/artifacts.ps1"
 $stage = New-TestRunDirectory bench
 $run = ".tools/runs/$($stage.Name)"
@@ -29,6 +30,12 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $data)) {
     throw "Seed failed: $run/seed.log"
 }
 
+if ($Folder) {
+    # Replace only the newly seeded, conflicting note with an ordinary same-heading edit.
+    $sample = Join-Path $dir 'data/feedlearn.scan/待核对.md'
+    if ((Get-Content -LiteralPath $sample -Raw) -ne "# 新章节`n不同的内容") { throw 'Unexpected folder fixture' }
+    "# 旧章节`n旧内容，补充说明" | Set-Content -LiteralPath $sample -Encoding utf8NoBOM -NoNewline
+}
 # Only the test entry point supplies an isolated database path.
 Copy-Item "$source/icon.svg","$source/nsh.json","$source/nsh.lock","$source/App.tsx","$source/FolderPanel.tsx","$source/FeedPanel.tsx","$source/NotesPanel.tsx","$source/Ui.tsx","$source/Art.tsx","$source/tsconfig.json" $dir
 Copy-Item "$source/$ext/Cargo.toml","$source/$ext/Cargo.lock","$source/$ext/src" "$dir/$ext" -Recurse
@@ -50,9 +57,11 @@ foreach ($entry in @('Art.tsx','implementation.ts','features/native.ts','feature
         Set-Content -LiteralPath $file -NoNewline -Encoding utf8NoBOM
 }
 Copy-Item "$PSScriptRoot/bench/$scenario.test.tsx" "$dir/bench/"
+if ($scenario -eq 'Folder') { Copy-Item "$PSScriptRoot/bench/Folder.tsx" "$dir/bench/" }
 if ($scenario -eq 'Walk') { Copy-Item "$PSScriptRoot/bench/Walk.tsx" "$dir/bench/" }
 $location = ConvertTo-Json -InputObject "$dir/data" -Compress
-"export const shots = '$run/shots/';`nexport const dataDir = $location;" | Set-Content "$dir/fixture.ts" -Encoding utf8
+$documents = switch ($Dataset) { '50k' {10} '100k' {20} default {2} }
+"export const documents = $documents;`nexport const shots = '$run/shots/';`nexport const dataDir = $location;" | Set-Content "$dir/fixture.ts" -Encoding utf8
 # The real Windows picker cannot supply a synthetic file. Inject only its decoded input.
 $fixtureImport = ''
 $picker = if ($scenario -eq 'Visual') {
@@ -181,7 +190,7 @@ try {
     if (!$proc.HasExited) { $proc.Kill($true) }
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
-$marker = @{Walk='walk 6000';Visual='visual 75';Windows='windows 500';Update='update 10000'}[$scenario]
+$marker = @{Folder='folder 1';Walk='walk 6000';Visual='visual 76';Windows='windows 500';Update='update 10000'}[$scenario]
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
@@ -189,7 +198,8 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 }
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 75) { throw "Expected 75 screenshots, found $($shots.Count)" }
+    if ($shots.Count -ne 76) { throw "Expected 76 screenshots, found $($shots.Count)" }
+    if ($shots.Name -notcontains 'windows-table-view.png') { throw "Missing expanded table screenshot" }
     if ($shots.Name -notcontains 'windows-about.png') { throw "Missing diagnostics screenshot" }
     # A blank white SVG can still have a correctly laid out Image node.
     Add-Type -AssemblyName System.Drawing

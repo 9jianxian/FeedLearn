@@ -69,7 +69,7 @@ export function phone(libraries:Libraries){
   function navigate(to:Tab){
     closeSheet();
     if(to==="review"&&r.mode()!=="smart")return review("all");
-    if(to==="read"&&r.mode()==="smart")choose("feed");
+    if(to==="read"&&r.mode()==="smart")r.returnToReading();
     tab.set(to);
   }
   function chapters(file:string){

@@ -651,6 +651,7 @@ test("Android reading preference survives scopes and review",async()=>{
   await app.press("id:tab-review");
   await app.waitFor("id:reveal");
   await app.press("id:tab-read");
+  await app.waitFor("本地笔记");
   await app.press("id:card-more");
   expect(app.shows("id:shuffle-on")).toBe(true);
   await app.waitUntil(()=>app.storage()["feedlearn.android.shuffle.v1"]==="1");
@@ -663,6 +664,26 @@ test("Android reading preference returns on launch",async()=>{
   await app.waitFor("id:card-more");
   await app.press("id:card-more");
   await app.waitFor("id:shuffle-on");
+});
+
+test("Android restores the stored order and original range across review",async()=>{
+  const saved={mode:"notes",ordered:false,id:1,ids:[1,3,5,2,6,4],prior:[]};
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780,
+    storage:{"feedlearn.android.shuffle.v1":"1","feedlearn.round.v2:mobile":JSON.stringify(saved)}});
+  await app.waitFor("本地笔记");
+  await app.waitFor("1 / 6");
+  await app.drag("id:swipe-heading",{x:-112,y:0});
+  await app.waitFor("2 / 6");
+  const second=app.texts();
+  expect(second.map(s=>s.replace(/\n/g,""))).toContain("用代码验证一个猜想");
+  await app.press("id:tab-review");
+  await app.waitFor("id:reveal");
+  await app.press("id:tab-read");
+  await app.waitFor("2 / 6");
+  expect(app.texts()).toEqual(second);
+  await app.drag("id:swipe-heading",{x:112,y:0});
+  await app.waitFor("1 / 6");
+  expect(app.texts().map(s=>s.replace(/\n/g,""))).toContain("费曼学习法，用自己的话讲清楚");
 });
 
 test("Android reading edges turn only after scrolling the block",async()=>{
@@ -720,6 +741,10 @@ test("Android horizontal content keeps the swipe and the title still changes car
   await app.waitFor("id:confirm");
   await app.press("id:confirm");
   await app.waitFor("Table");
+  await app.press("id:table-expand");
+  await app.waitFor("id:table-view");
+  await app.waitFor("1 行 · 2 列");
+  await app.press("id:table-close");
   await app.drag("id:horizontal-block-0",{x:-112,y:0});
   expect(app.shows("Table")).toBe(true);
   await app.drag("id:horizontal-block-0",{x:-112,y:0});

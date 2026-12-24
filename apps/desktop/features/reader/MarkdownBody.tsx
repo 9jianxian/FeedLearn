@@ -1,6 +1,7 @@
 import { PdfText } from "./PdfText";
 import { Icon } from "../../Art";
 import { Image, Text, View, colorScheme } from "nsh";
+import { displayExcerpt } from "./rounds";
 import { NoteText } from "./NoteText";
 import { tr } from "../i18n";
 import { Button, IconButton, Tip, inlineRow as row, small, palette } from "../../Ui";
@@ -30,7 +31,11 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
   return (
     <View style={{gap:12}}>
       {photos.children(!!p.preview,p.start,p.end).map(({block, index}) => {
-        const text = () => p.preview && !p.r.current()?.rss ? (block.text ?? "").slice(0,800) : block.text ?? "";
+        const text = () => {
+          if(!p.preview||p.r.current()?.rss)return block.text??"";
+          const excerpt=Array.from((block.text??"").slice(0,8192)).slice(0,4096).join("");
+          return index===0&&!pdf()?displayExcerpt(excerpt,p.r.readingTitle()):excerpt;
+        };
         const image = () => photos.images().get(index);
         const failed = () => photos.error()?.index === index;
         if (block.until) {

@@ -1,3 +1,4 @@
+import {TableView} from "./TableView";
 import {paperScheme} from "../settings/theme";
 import { colorScheme,computed,signal,Text,View } from "nsh";
 import { TextView, type TextViewInline, type TextViewBlock, type TextViewStyles } from "nsh/base";
@@ -80,7 +81,7 @@ function readingStyles(base:TextViewStyles):TextViewStyles{
     link:{color:c.accent},highlight:{color:c.highlightInk,backgroundColor:c.highlight},
     code:{color:"#b5f3d7",backgroundColor:c.control},keyboard:{color:c.ink,backgroundColor:c.control},
     codeBlock:[base.codeBlock,{backgroundColor:c.side,borderColor:c.border}],
-    codeBlockCode:[base.codeBlockCode,{color:c.body,filter:"brightness(1.4)"}],
+    codeBlockCode:[base.codeBlockCode,{color:c.body,filter:"brightness(1.5)"}],
     blockquote:[base.blockquote,{color:c.body,borderLeftColor:c.accent,backgroundColor:c.side}],
     tableGrid:{borderColor:c.border},tableCell:{color:c.body,backgroundColor:c.side,borderColor:c.border},
     tableHeaderCell:{color:c.ink,backgroundColor:c.control},
@@ -98,12 +99,12 @@ export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selecta
   const styles=computed(()=>readingStyles(p.styles));
   // Keep the original document intact when selection offsets or footnotes span blocks.
   const parts=computed(()=>{
-    if(!p.horizontal||p.study||!/[|`~]/.test(p.markdown))return null;
+    if(p.study||!/[|`~]/.test(p.markdown))return null;
     const doc=noteDocument(p.markdown);
     if(doc.footnotes?.length)return null;
     const groups:{scroll:boolean;blocks:TextViewBlock[]}[]=[];
     for(const block of doc.blocks){
-      const scroll=block.type==="table"||block.type==="codeBlock";
+      const scroll=block.type==="table"||!!p.horizontal&&block.type==="codeBlock";
       if(scroll||!groups.length||groups[groups.length-1].scroll!==scroll)groups.push({scroll,blocks:[]});
       groups[groups.length-1].blocks.push(block);
     }
@@ -114,7 +115,9 @@ export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selecta
     parts()?parts()!.map((part,i)=>{
       const text=<TextView selectable={p.selectable} document={{blocks:part.blocks}} styles={styles()}
         links="report" onLinkPress={event=>void follow(event.url)}/>;
-      return part.scroll?<HorizontalBlock edges={p.horizontal!} table={part.blocks[0].type==="table"} index={i}>{text}</HorizontalBlock>:text;
+      const block=part.blocks[0];
+      const view=part.scroll&&p.horizontal?<HorizontalBlock edges={p.horizontal} table={block.type==="table"} index={i}>{text}</HorizontalBlock>:text;
+      return block.type==="table"?<View>{view}<TableView table={block}/></View>:view;
     }):
     <TextView selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
       markdown={extended()?undefined:p.markdown} options={options} styles={styles()}

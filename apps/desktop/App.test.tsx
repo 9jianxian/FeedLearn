@@ -655,6 +655,11 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   const wide = app.layout("id:pdf-image")!;
   expect(wide.width > page.width).toBe(true);
   expect(Math.abs(wide.width / wide.height - 0.75) < 0.01).toBe(true);
+  await app.press("id:pdf-zoom");
+  await app.waitFor("id:picture-viewer");
+  await app.press("id:zoom-in");
+  await app.press("id:zoom-close");
+  await app.waitFor("id:pdf-image");
   await app.press("id:toggle-sidebar");
   await app.waitFor("id:sidebar");
   await app.press("id:pdf-text");

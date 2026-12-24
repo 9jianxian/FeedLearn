@@ -71,8 +71,11 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       ) : null}
       {r.original.url() ? (
         <Scroll testID="pdf-sheet" style={{ flex: 1 }}>
+          <View role="button" testID="pdf-zoom" accessibilityLabel={tr("放大")} style={{cursor:"pointer"}}
+            onPress={()=>r.pictures.viewer.open({...r.original.size(),url:r.original.url(),title:r.readingTitle()})}>
           <Image testID="pdf-image" src={r.original.url()} style={{ width: "100%", aspectRatio: r.original.aspectRatio() }}
             onError={() => { r.original.clear(); r.original.error.set(tr("无法显示原页，请重新选择原件")); }} />
+          </View>
         </Scroll>
       ) : (
       r.original.busy() ? <View style={{ flex: 1 }} /> :

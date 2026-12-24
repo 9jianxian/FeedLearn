@@ -1,3 +1,4 @@
+import {TableView} from "./TableView";
 import {HorizontalBlock,type HorizontalEdges} from "./HorizontalBlock";
 import { Clipboard,computed,effect,signal,Text,View } from "nsh";
 import { TextView,type TextViewBlock,type TextViewInline,type TextViewCodeBlock,type TextViewDocument,type TextViewRef,type TextViewStyles } from "nsh/base";
@@ -136,7 +137,7 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
       if(e.id==="memo"){if(m)s.edit(m);else s.annotate();}
       if(e.id==="highlight"&&!m)s.annotate(true);
     }}/>;
-  if(!p.horizontal)return text(()=>rendered().doc);
+
   // Keep selection and highlight offsets relative to the original Markdown
   // block, including the separators TextView inserts between its children.
   const parts=computed(()=>{
@@ -158,7 +159,8 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
   });
   return <View>{parts()?parts()!.map(({part,base,end},i)=>{
     const node=text(()=>part,base,end);
-    return part.blocks[0].type==="table"?<HorizontalBlock edges={p.horizontal!} table index={i}>{node}</HorizontalBlock>:node;
+    const b=part.blocks[0];
+    return b.type==="table"?<View>{p.horizontal?<HorizontalBlock edges={p.horizontal} table index={i}>{node}</HorizontalBlock>:node}<TableView table={b}/></View>:node;
   }):text(()=>rendered().doc)}</View>;
 }
 

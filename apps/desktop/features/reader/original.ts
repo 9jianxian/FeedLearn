@@ -17,6 +17,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
   const error = signal("");
   const busy = signal(false);
   const aspectRatio = signal(1);
+  const size=signal({width:0,height:0});
   const offset = signal(0);
   const span = () => {
     const match = /^PDF · 第 (\d+)–(\d+) 页 · 章节(?: \/ |$)/.exec(current()?.trail ?? "");
@@ -117,7 +118,8 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
           const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
           offset.set(pageOffset);
           position.page(pageOffset);
-          aspectRatio.set(view.getUint32(16) / view.getUint32(20));
+          size.set({width:view.getUint32(16),height:view.getUint32(20)});
+          aspectRatio.set(size().width / size().height);
           url.set(URL.createObjectURL(new Blob([png], { type: "image/png" })));
           busy.set(false);
         } catch (e) { failed(e); }
@@ -129,5 +131,5 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
     const path = await links.get(name);
     return {path, file: cached?.name === name ? cached.file : null};
   }
-  return { supply, link: links.get, span, offset, checkLink, linked, stored, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
+  return { size, supply, link: links.get, span, offset, checkLink, linked, stored, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
 }

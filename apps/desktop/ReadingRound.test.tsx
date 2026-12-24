@@ -1,0 +1,55 @@
+import {expect,test,open} from "nsh/test";
+import type {Card} from "./reader";
+import {safeUpdates} from "./features/notes/watch";
+import {displayExcerpt,makeRound,restoreRound,orderedCards,contextLabel,parseRound} from "./features/reader/rounds";
+
+function fixture(id:number):Card{
+  return {id,name:(id%3)+".md",title:"配置",trail:"Linux / Nginx",summary:"x",sample:false,rss:false,
+    favorite:false,mastered:false,later:false,dismissed:false,lastRead:null};
+}
+
+test("reading round preserves anchor, membership and newly imported cards",()=>{
+  const list=Array.from({length:300},(_,i)=>fixture(i+1));
+  const order=makeRound(list,97,[22,97]);
+  const ids=orderedCards(list,order).map(c=>c.id);
+  expect(ids[0]).toBe(97);
+  expect(new Set(ids).size).toBe(300);
+  const changed=list.slice(1).concat(fixture(602));
+  const restored=restoreRound(changed,ids);
+  expect(orderedCards(changed,restored).map(c=>c.id)).toEqual(ids.filter(i=>i!==1).concat(602));
+  expect(parseRound(JSON.stringify({mode:"file",ordered:false,id:97,ids,prior:[]}))?.ids).toEqual(ids);
+  expect(parseRound('{"mode":"smart"}')).toBe(null);
+  expect(contextLabel(list[0],false)).toBe("1.md › Linux › Nginx");
+  expect(displayExcerpt("# 🧪 配置\n\n---\n\n    echo x","配置")).toBe("    echo x");
+  expect(displayExcerpt("# 配置\n\n正文","配置方法")).toBe("# 配置\n\n正文");
+  expect(displayExcerpt("    # 配置\n    x","配置")).toBe("    # 配置\n    x");
+  expect(contextLabel(list[0],true)).toBe("1.md › Nginx");
+  expect(orderedCards(list,makeRound(list,null,[1]))[0].id===1).toBe(false);
+});
+
+test("folder automatic updates refuse risky or partial batches",()=>{
+  const counts={added:0,modified:1,restored:0,conflicts:0,toArchive:0};
+  const plain={change:"changed",images:false,saving:false,legacy:false,counts};
+  expect(safeUpdates([{...plain,change:"unchanged"},plain])).toEqual([1]);
+  for(const change of ["moved","skipped","missing","added"])expect(safeUpdates([plain,{...plain,change}])).toEqual([]);
+  for(const key of ["restored","conflicts","toArchive","modified"])expect(safeUpdates([plain,{...plain,counts:{...counts,[key]:101}}])).toEqual([]);
+  for(const key of ["images","saving","legacy"])expect(safeUpdates([plain,{...plain,[key]:true}])).toEqual([]);
+  expect(safeUpdates(Array(11).fill(plain))).toEqual([]);
+});
+
+test("Windows shuffled browsing keeps card and reverses at round boundary",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1100,height:800});
+  await app.waitFor("id:shuffle");
+  await app.press("id:shuffle");
+  await app.waitFor("恢复顺序");
+  const first=app.texts();
+  await app.press("id:next");
+  await app.press("id:prev");
+  expect(app.texts()).toEqual(first);
+  for(let i=1;i<6;i++)await app.press("id:next");
+  const last=app.texts();
+  await app.press("id:next");
+  await app.waitFor("1 / 6");
+  await app.press("id:prev");
+  expect(app.texts()).toEqual(last);
+});

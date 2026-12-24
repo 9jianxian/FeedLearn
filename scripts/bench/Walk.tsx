@@ -1,3 +1,4 @@
+import { documents } from "../fixture";
 import { mount, signal, Text, untracked, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { createReader } from "../reader";
@@ -28,6 +29,24 @@ function Walk() {
           throw new Error("Search did not return the expected card");
         }
         console.log("WALK", JSON.stringify({ count: "search", searchMs: performance.now() - before }));
+        if(documents>2){
+          reader.close();
+          const anchor=reader.current()?.id;
+          const begin=performance.now();
+          reader.shuffle();
+          const ids=reader.visible().map(c=>c.id);
+          const shuffleMs=performance.now()-begin;
+          if(anchor!==ids[0] || new Set(ids).size!==documents*5000+6)throw new Error("Invalid shuffled scope");
+          for(let i=1;i<=250;i++){
+            reader.move(1);
+            if(reader.current()?.id!==ids[i]||!reader.current()?.summary)throw new Error("Invalid forward order");
+          }
+          for(let i=249;i>=0;i--){
+            reader.move(-1);
+            if(reader.current()?.id!==ids[i]||!reader.current()?.summary)throw new Error("Invalid backward order");
+          }
+          console.log("ROUND",JSON.stringify({count:ids.length,shuffleMs,steps:500}));
+        }
         status.set("search ok");
       }
       check();
@@ -41,7 +60,7 @@ function Walk() {
       times.push(performance.now() - before);
       count++;
       const section = count % 5000;
-      const title = `笔记${count < 5000 ? 2 : 1}第${section}节`;
+      const title = `笔记${documents - Math.floor(count / 5000)}第${section}节`;
       if (reader.overlay() || at !== count || !card?.summary || !card.title.startsWith(title)) {
         throw new Error(`Unexpected card at ${count}: ${reader.message()}`);
       }

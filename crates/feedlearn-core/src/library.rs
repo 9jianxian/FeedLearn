@@ -1,4 +1,5 @@
 pub mod discovery;
+mod excerpt;
 pub mod feeds;
 pub mod folder;
 pub mod learning;
@@ -660,9 +661,15 @@ impl Library {
     pub fn summary(&self, id: i64) -> Result<String> {
         self.0
             .query_row(
-                "SELECT substr(body,1,800) FROM card WHERE id=?1 AND archived=0",
+                "SELECT substr(c.body,1,4097),d.name,i.card_id IS NOT NULL
+                 FROM card c JOIN document d ON d.id=c.document_id
+                 LEFT JOIN rss_item i ON i.card_id=c.id WHERE c.id=?1 AND c.archived=0",
                 [id],
-                |r| r.get(0),
+                |r| {
+                    let text: String = r.get(0)?;
+                    let name: String = r.get(1)?;
+                    Ok(excerpt::summary(&text, &name, r.get(2)?))
+                },
             )
             .optional()?
             .ok_or(Error::Stale)

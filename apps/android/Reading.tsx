@@ -1,3 +1,4 @@
+import { contextLabel,displayExcerpt } from "../desktop/features/reader/rounds";
 import { cleanup,linkedSignal,effect,reduceMotion,Scroll,Text,View,windowSize } from "nsh";
 import { Popover } from "nsh/base";
 import { MarkdownBody } from "../desktop/features/reader/MarkdownBody";
@@ -56,15 +57,16 @@ export function RangePicker(props:Props){
 function Summary(props:Props){
   const p=props.p;
   const r=p.r;
-  // A new scroll surface starts each card at the top, independent of full-text progress.
+  // Return from full text to the same excerpt. Another card starts at its top.
   return <View style={{flex:1,overflow:"hidden"}}>
-    {[r.current()?.id].map(()=><Scroll testID="excerpt" style={{flex:1}}>
+    {[r.current()?.id].map(id=><Scroll testID="excerpt" style={{flex:1}} contentOffset={{y:r.excerpt.id===id?r.excerpt.y:0}}
+      scrollEventThrottle={60} onScroll={e=>{if(id&&id===r.current()?.id){r.excerpt.id=id;r.excerpt.y=Math.max(0,e.offset.y);}}}>
       <View testID="excerpt-content">
         {r.pictures.active(r.current()?.id)?<MarkdownBody r={r} compact={regular} preview/>:
         r.current()?.rss||/\.txt$/i.test(r.current()?.name??"")?
           <Text style={{...r.appearance.type(false),...r.appearance.paragraph(0),color:c().body}}>{r.current()?.summary}</Text>:
         /\.pdf$/i.test(r.current()?.name??"")?<PdfText r={r} compact={regular} text={()=>r.pdfSummary()?.text??""}/>:
-          <NoteText horizontal={r.horizontal} openWeb={r.openWeb} markdown={r.current()?.summary??""}
+          <NoteText horizontal={r.horizontal} openWeb={r.openWeb} markdown={displayExcerpt(r.current()?.summary??"",r.readingTitle())}
             styles={{root:{...r.appearance.type(false),color:c().body},paragraph:r.appearance.paragraph(8),
             listItem:{marginBottom:0},blockquote:{padding:12,backgroundColor:c().control,borderLeftWidth:3,borderLeftColor:c().accent}}}/>}
       </View>
@@ -162,8 +164,7 @@ function CardBody(props:Props){
   const gesture=readingGesture(p),offset=gesture.offset,drag=draggable(p.dock);
   const review=()=>p.tab()==="review";
   const recalling=()=>review()&&!p.revealed();
-  const displayName=()=>r.current()?.rss?r.current()?.name.replace(/^RSS\/\d+\s*·\s*/,""):
-    r.current()?.name.split(/[\\/]/).pop();
+  const displayName=()=>contextLabel(r.current(),true);
   const padding=()=>inset()+r.appearance.margin();
   const width=()=>windowSize().width-2*padding();
   const cjk=()=>/^[\u3000-\u9fff，。、？！]+$/.test(r.readingTitle());

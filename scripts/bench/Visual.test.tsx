@@ -73,6 +73,13 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-minimum-code.png");
   await app.press("id:next");
   await app.screenshot(shots + "windows-minimum-table.png");
+  await app.press("id:table-expand");
+  await app.waitFor("id:table-view");
+  await app.waitFor("1 行 · 12 列");
+  await app.wait(320);
+  await app.screenshot(shots + "windows-table-view.png");
+  await app.press("id:table-close");
+  await app.wait(300);
   await app.press("id:next");
   await app.screenshot(shots + "windows-minimum-long-body.png");
   await app.press("id:detail");
@@ -575,5 +582,5 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:zoom-image");
   await app.wait(500);
   await app.screenshot(shots + "windows-mermaid-viewer.png");
-  console.log("BENCH_OK visual 75");
+  console.log("BENCH_OK visual 76");
 }, 120000);

@@ -1,8 +1,9 @@
+import { documents } from "../fixture";
 import { expect, open, test } from "nsh/test";
 
 test("6000 first visits retain correct positions and summaries", async () => {
   const app = await open("./Walk.tsx", { platform: "windows", width: 1120, height: 800 });
-  expect(app.texts()).toContain("ready 10006");
+  expect(app.texts()).toContain("ready "+(documents*5000+6));
   await app.wait(250);
   for (let count = 50; count <= 6000; count += 50) {
     await app.press("id:walk");

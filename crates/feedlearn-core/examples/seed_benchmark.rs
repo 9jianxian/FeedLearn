@@ -1,5 +1,5 @@
 //! Prepare an isolated SQLite library for the synthetic M0-02 measurements.
-//! Usage: cargo run --release -p feedlearn-core --example seed_benchmark -- <new.db> [mixed|long|visual]
+//! Usage: cargo run --release -p feedlearn-core --example seed_benchmark -- <new.db> [mixed|long|50k|100k|visual]
 
 use feedlearn_core::{Action, Decision, Library, Result};
 use std::{env, fs, path::PathBuf};
@@ -90,7 +90,10 @@ fn run() -> Result<()> {
         std::process::exit(2);
     }));
     let profile = args.next().unwrap_or_else(|| "mixed".to_owned());
-    assert!(matches!(profile.as_str(), "mixed" | "long" | "visual"));
+    assert!(matches!(
+        profile.as_str(),
+        "mixed" | "long" | "visual" | "50k" | "100k"
+    ));
     assert!(!path.exists(), "refusing to overwrite an existing database");
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).expect("create benchmark directory");
@@ -180,7 +183,12 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
-    for file in 1..=2 {
+    let files = match profile.as_str() {
+        "50k" => 10,
+        "100k" => 20,
+        _ => 2,
+    };
+    for file in 1..=files {
         let name = format!("合成笔记{file}.md");
         let text = note(file, &profile);
         let preview = library.preview(&name, &text)?;

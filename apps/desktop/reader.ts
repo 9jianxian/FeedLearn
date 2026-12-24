@@ -1,3 +1,4 @@
+import {orderedCards,makeRound,restoreRound,parseRound} from "./features/reader/rounds";
 import { buildSession,cacheSummary,queue } from "./features/reader/queue";
 import type { ReviewScope } from "./features/study/learning";
 import { createSelection,listPosition } from "./features/selection";
@@ -20,7 +21,7 @@ import { createSearch } from "./features/search/search";
 import { createLog } from "./features/backup/log";
 import { createTransfer } from "./features/backup/transfer";
 import { createStorage } from "./features/backup/storage";
-import { createWatch } from "./features/notes/watch";
+import {createWatch,safeUpdates} from "./features/notes/watch";
 import { readShelf, type Shelf } from "./features/reader/shelf";
 import { read, reason } from "./features/native";
 import { batch, computed, signal, Picker, openUrl } from "nsh";
@@ -131,6 +132,21 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   // Summaries for visited cards stay outside the index. Updating the card
   // array here would re-filter all 10,000 cards on every page turn.
   // Publish a new wrapper to notify the current card without copying every entry.
+  let prefetchTimer:number|undefined,activeReader=false;
+  function prefetch(){
+    clearTimeout(prefetchTimer);
+    if(!activeReader)return;
+    prefetchTimer=setTimeout(()=>{
+      if(overlay()||study.opened())return;
+      const list=visible(),at=index(),cache=summaries().byId;
+      for(const card of [list[at+1],list[at-1]]){
+        if(!card||card.summary||cache.has(card.id))continue;
+        try{cacheSummary(cache,card.id,read<string>(db.summary(card.id)));}
+        catch{ /* A stale card is handled on explicit navigation. */ }
+      }
+    },140);
+  }
+  const excerpt={id:0,y:0};
   const summaries = signal({ byId: new Map<number, string>() });
   const mode = signal<Mode>("feed");
   const source = signal("");
@@ -181,10 +197,69 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   const body = signal("");
   const shuffled = signal<Map<number, number> | null>(null);
   const horizontal:HorizontalEdges|undefined=phone?{}:undefined;
-  const shuffleKey="feedlearn.android.shuffle.v1";
-  let shuffleTouched=false,shuffleWrite=Promise.resolve();
-  function phoneOrder(id?:number){
-    return new Map(cards().map(c=>[c.id,c.id===id?-1:Math.random()]));
+  const libraryScope=phone?.scope??db.storagePath();
+  const roundKey="feedlearn.round.v2:"+libraryScope;
+  const shuffleKey=phone?"feedlearn.android.shuffle.v1":"feedlearn.desktop.shuffle.v1:"+libraryScope;
+  let shuffleTouched=false,randomEnabled=false,shuffleWrite=Promise.resolve();
+  let prior:number[]=[],forward:number[]=[];
+  type Place={mode:Mode;name:string;ordered:boolean;id:number|null;ids:number[];prior:number[];forward:number[]};
+  const places=new Map<string,Place>();
+  const scopeKey=(m:Mode,name:string,ordered:boolean)=>JSON.stringify([m,name,ordered]);
+  let beforeReview:Place|undefined;
+  function capture():Place{
+    return {mode:mode(),name:source(),ordered:sequential(),id:current()?.id??null,
+      ids:Array.from(shuffled()?.keys()??[]),prior,forward};
+  }
+  function keepPlace(){
+    if(mode()==="smart")return;
+    const place=capture(),key=scopeKey(place.mode,place.name,place.ordered);
+    places.delete(key);
+    if(places.size>=8)places.delete(places.keys().next().value!);
+    places.set(key,place);
+    beforeReview=place;
+  }
+  function saveRound(){
+    if(!randomEnabled||!shuffled()||mode()==="smart")return;
+    const place=capture();
+    // No source paths or note contents in the device's round snapshot.
+    const value=JSON.stringify({mode:place.mode,ordered:place.ordered,ids:place.ids,prior,id:place.id});
+    shuffleWrite=shuffleWrite.then(()=>prefs.setItem(roundKey,value)).catch(e=>flash(reason(e)));
+  }
+  function returnToReading(){
+    const p=beforeReview;
+    if(p&&p.id!==null&&cards().some(c=>c.id===p.id))choose(p.mode,p.name,p.id,p.ordered);
+    else choose("feed");
+  }
+  function startRound(saved:Place|undefined,id:number|null){
+    prior=saved?.prior??[];
+    forward=saved?.forward??[];
+    if(!randomEnabled||mode()==="smart"||(!phone&&sequential())){
+      shuffled.set(null);
+      return;
+    }
+    const list=queue(cards(),mode(),source(),sequential(),null,session());
+    shuffled.set(saved?.ids.length?restoreRound(list,saved.ids):makeRound(list,id,recent));
+  }
+  let loadingRound=false;
+  async function loadRound(){
+    try{
+      const [flag,value]=await Promise.all([prefs.getItem(shuffleKey),prefs.getItem(roundKey)]);
+      if(flag!=="1"||shuffleTouched||overlay()||!activeReader)return;
+      randomEnabled=true;
+      const saved=parseRound(value);
+      const anchor=initial.current??null;
+      const id=saved&&anchor!==null&&saved.ids.includes(anchor)?anchor:saved?.id??anchor;
+      const c=cards().find(v=>v.id===id);
+      if(saved&&c&&saved.ids.includes(c.id)&&(!c.dismissed||saved.mode==="dismissed")){
+        const name=saved.mode==="file"?c.name:"";
+        places.set(scopeKey(saved.mode,name,saved.ordered),{...saved,name,id:c.id,forward:[]});
+        loadingRound=true;
+        try{choose(saved.mode,name,c.id,saved.ordered);}finally{loadingRound=false;}
+      }else{
+        startRound(undefined,current()?.id??null);
+        saveRound();
+      }
+    }catch(e){log.error("operation",e);}
   }
   const review = signal<Review | null>(null);
   const decisions = signal<Map<number, number | null>>(new Map());
@@ -235,9 +310,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   });
   const visible = computed(()=>{
     const order=shuffled();
-    const list=queue(cards(),mode(),source(),sequential(),phone?null:order,session());
-    // Phone random reading permutes only the current scope, including ranked streams and PDF sections.
-    if(phone&&order&&mode()!=="smart")list.sort((a,b)=>(order.get(a.id)??1)-(order.get(b.id)??1));
+    const list=queue(cards(),mode(),source(),sequential(),null,session());
+    if(order&&mode()!=="smart")return orderedCards(list,order);
     return list;
   });
   const positions = computed(() =>
@@ -291,8 +365,19 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     return groups;
   });
   const chapterList=computed(()=>documents().get(current()?.name??"")??[]);
-  const chapterPositions=computed(()=>new Map(chapterList().map((card,i)=>[card.id,i])));
-  const chapterIndex=()=>chapterPositions().get(current()?.id??-1)??-1;
+  // A shuffled stream frequently crosses sources. Index a chapter list only
+  // when a detail view needs it. Replacing the shelf releases the old keys.
+  const chapterPositions=new WeakMap<Card[],Map<number,number>>();
+  function chapterIndex(){
+    const list=chapterList();
+    let positions=chapterPositions.get(list);
+    if(!positions){
+      positions=new Map();
+      for(let i=0;i<list.length;i++)positions.set(list[i].id,i);
+      chapterPositions.set(list,positions);
+    }
+    return positions.get(current()?.id??-1)??-1;
+  }
   function chapter(delta:number){
     if(overlay()!=="detail"||study.opened()||chapterIndex()<0)return;
     const next=chapterList()[chapterIndex()+delta];
@@ -424,13 +509,19 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   function resetCards(list: Card[]) {
     batch(() => {
       const order=shuffled();
-      if(phone&&order)shuffled.set(new Map(list.map(c=>[c.id,order.get(c.id)??Math.random()])));
+      excerpt.id=0;
       cards.set(list);
+      if(order){
+        const pool=queue(list,mode(),source(),sequential(),null,session());
+        shuffled.set(restoreRound(pool,Array.from(order.keys())));
+        saveRound();
+      }
       transfer.dav.changed();
       summaries.set({ byId: new Map() });
     });
   }
   function ensureSummary(card: Card, preview=true) {
+    if(preview)prefetch();
     const { byId } = summaries();
     if (card.summary || byId.has(card.id)) { if(preview)previewPictures(card); return; }
     cacheSummary(byId,card.id,read<string>(db.summary(card.id)));
@@ -494,10 +585,15 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     choose("smart","",null,false,scope);
   }
   function choose(which: Mode, name = "", id: number | null = null, ordered = false,scope:ReviewScope="all") {
-    position.interrupt();
+    if(!loadingRound)position.interrupt();
+    shuffleTouched=true;
     let ranked:Map<number,string>;
     try {ranked=buildSession(db,which,scope);}
     catch(e){notify(reason(e));return;}
+    if(!loadingRound)keepPlace();
+    if(which==="smart"&&mode()!=="smart")saveRound();
+    const saved=places.get(scopeKey(which,name,ordered));
+    if(id===null&&randomEnabled&&saved&&which!=="smart"&&mode()!==which)id=saved.id;
     batch(() => {
       close();
       revealed.set(false);
@@ -508,8 +604,9 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       mode.set(which);
       phone?.selected(which);
       selected.set(id);
-      if(!phone)shuffled.set(null);
+      startRound(saved,id);
     });
+    saveRound();
     const c = current();
     if (c) {
       guard(() => {
@@ -538,19 +635,38 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     if (overlay() || study.opened()) return;
     position.interrupt();
     const n = visible().length;
-    if (sequential() && !(phone&&shuffled()) && (index() + step < 0 || index() + step >= n)) {
+    shuffleTouched=true;
+    if (sequential() && !shuffled() && (index() + step < 0 || index() + step >= n)) {
       flash(step > 0 ? tr("已读到本篇末尾") : tr("已到本篇开头"));
       return;
     }
     if (n < 2) return;
-    const next = visible()[(index() + step + n) % n];
+    let target=(index()+step+n)%n;
+    if(shuffled()&&mode()!=="smart"){
+      if(step===1&&index()===n-1){
+        const last=current()!.id;
+        remember(last);
+        prior=visible().map(c=>c.id);
+        shuffled.set(forward.length?restoreRound(visible(),forward):makeRound(visible(),null,recent));
+        forward=[];
+        target=0;
+        saveRound();
+      }else if(step===-1&&index()===0&&prior.length){
+        forward=visible().map(c=>c.id);
+        shuffled.set(restoreRound(visible(),prior));
+        prior=[];
+        target=n-1;
+        saveRound();
+      }
+    }
+    const next = visible()[target];
     guard(() => {
       batch(() => {
         ensureSummary(next);
         read(db.mark(next.id, "resume", true));
         revealed.set(false);
         feedback();
-        remember(next.id);
+        if(mode()!=="smart")remember(next.id);
         selected.set(next.id);
       });
     });
@@ -665,6 +781,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
         cards.set(cards().map((item) => (item.id === c.id ? { ...item, lastRead: Math.floor(Date.now() / 1000) } : item)));
       }
       position.enter(c,text,mode()==="file",sequential());
+      if(!resuming&&phone&&!isPdf&&!c.rss&&excerpt.id===c.id&&excerpt.y>0&&!position.y())position.scroll(excerpt.y);
       study.enter(c.id,resuming);
       remember(c.id);
       selected.set(c.id);
@@ -862,7 +979,9 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       );
     }
   }
+  let automaticRoot="";
   function resetFolder() {
+    automaticRoot="";
     if (overlay()==="folder") imports.reset();
     scanError.set("");
     previewScroll.reset();
@@ -875,7 +994,36 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     selectedFiles.set(new Set());
     links.set(new Set());
   }
-  const watch=createWatch(db,()=>!overlay()&&!refreshing()&&!scanning()&&!imageCache.busy(),markdownLevel,log);
+  function canUpdate(){
+    return !overlay()&&!study.opened()&&!refreshing()&&!scanning()&&!scan()&&!imageCache.busy()&&!imports.busy()&&!transfer.busy();
+  }
+  const watch=createWatch(db,canUpdate,markdownLevel,log,prefs,libraryScope,root=>{
+    automaticRoot=root;
+    scanTask.run(()=>{read(db.markdownLevel(markdownLevel()));read(db.scanFolder(root));});
+  });
+  function finishAuto(result:FolderScan|false){
+    const root=automaticRoot;
+    automaticRoot="";
+    try{
+      if(!result||result.root!==root||!canUpdate()||!watch.enabled().has(root)||!watch.automatic().has(root))return;
+      const indices=safeUpdates(result.items);
+      if(!indices.length)return;
+      const id=current()?.id;
+      read(db.applyFolder(JSON.stringify(indices.map(index=>({index,save:false,link:false,decisions:[],retained:[]})))));
+      const shelf=readIndex();
+      batch(()=>{
+        resetCards(shelf.cards);
+        if(id!==undefined&&positions().has(id)){
+          selected.set(id);
+          read(db.mark(id,"resume",true));
+        }
+        const card=current();
+        if(card)ensureSummary(card);
+      });
+      watch.reports.set(watch.reports().filter(v=>v.root!==root));
+      log.add("import","ok",indices.length);
+    }finally{db.cancelFolder();}
+  }
   function openFolders() {
     if (overlay()) return;
     guard(() => {
@@ -927,6 +1075,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     },
     done(result) {
       progress.set(null);
+      if(automaticRoot)return finishAuto(result);
       if (!result) return;
       log.add("folder","ok",result.items.length);
       folderPath.set(result.root);
@@ -1110,7 +1259,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       resetCards(shelf.cards);
       study.pruneDrafts();
       session.set(new Map(Array.from(session()).filter(([id]) => remaining.has(id))));
-      if (!phone&&shuffled()) shuffled.set(new Map(Array.from(shuffled()!).filter(([id]) => remaining.has(id))));
+
       if (mode() === "file" && names.has(source())) {
         sequential.set(false);
         mode.set("feed");
@@ -1145,26 +1294,28 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   }
   function startSchedule() {
     const stopBackup=transfer.dav.schedule(()=>!!failure||refreshing()||scanning()||imports.busy()||imageCache.busy()||!!overlay()&&overlay()!=="detail");
-    if(phone)void prefs.getItem(shuffleKey).then(saved=>{
-      if(saved==="1"&&!shuffleTouched)shuffled.set(phoneOrder(current()?.id));
-    }).catch(()=>{});
+    activeReader=true;
+    const restored=loadRound();
     const readingClock=setInterval(study.tick,15000);
     const stopWatch=watch.start();
-    void position.load((entry,file,ordered)=>{
+    void restored.then(()=>position.load((entry,file,ordered)=>{
       if(overlay() || initial.current!==entry.id)return;
       const c=initial.cards.find(item=>item.id===entry.id);
       if(!c || c.dismissed || fingerprint(c,read<string>(db.detail(c.id)))!==entry.fingerprint)return;
-      if(file)choose("file",c.name,c.id,ordered);
+      if(file&&mode()!=="file")choose("file",c.name,c.id,ordered);
       if(current()?.id===c.id)showDetail(true);
-    });
+    }));
     // Do not subscribe the Reader component to the timer's reactive settings.
     // Do not read or mutate the reactive card list while mounting a reader.
     const firstImage = setTimeout(() => {
+      prefetch();
       const card = current();
       if (card && !overlay()) previewPictures(card);
     }, 0);
     if (initialInterval) schedule(1500, initialInterval);
     return () => {
+      activeReader=false;
+      clearTimeout(prefetchTimer);
       stopBackup();
       clearTimeout(firstImage);
       clearInterval(readingClock);
@@ -1336,33 +1487,20 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   const transfer = createTransfer(db,prefs,log, {refreshing, flash},phone?.restored);
   const imageCache = transfer.imageCache;
   function shuffle() {
-    if(phone&&mode()!=="smart"){
-      const id=current()?.id;
-      if(id===undefined)return;
-      shuffleTouched=true;
-      const order=shuffled()?null:phoneOrder(id);
-      shuffleWrite=shuffleWrite.then(()=>prefs.setItem(shuffleKey,order?"1":"0")).catch(e=>{flash(reason(e));});
-      batch(()=>{selected.set(id);shuffled.set(order);});
-      return;
-    }
-    if (sequential()) return choose("file", source(), null, true);
     if(mode()==="smart")return startReview(study.learning.scope());
-    if (mode() === "mixed" || mode() === "articles") return choose(mode());
-    if (shuffled()) {
-      shuffled.set(null);
-      return;
-    }
-    const order = new Map<number, number>();
-    const now=current()?.id;
-    if(now!==undefined)remember(now);
-    for (const c of cards()){
-      const rank=recent.indexOf(c.id);
-      order.set(c.id,rank<0?Math.random():rank+1);
-    }
-    shuffled.set(order);
-    move(1);
+    if(!phone&&sequential())return choose("file",source(),null,true);
+    const id=current()?.id;
+    if(id===undefined)return;
+    shuffleTouched=true;
+    randomEnabled=!shuffled();
+    places.clear();
+    const enabled=randomEnabled;
+    shuffleWrite=shuffleWrite.then(()=>prefs.setItem(shuffleKey,enabled?"1":"0")).catch(e=>flash(reason(e)));
+    batch(()=>{selected.set(id);startRound(undefined,id);});
+    saveRound();
   }
   return {
+    returnToReading,excerpt,
     phoneTasks:(payload:string)=>!!phone&&db.phoneTasks(payload),
     hidden,barsHidden,bookshelf,recalling,revealed,phone:!!phone,failure,archiveScroll,
     appearance, settingsPage, openSettings, backSettings, imageCache, openWeb, prefs, position,study,controls,documents,chapter,chapterList,chapterIndex,

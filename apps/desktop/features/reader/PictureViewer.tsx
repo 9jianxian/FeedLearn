@@ -36,8 +36,8 @@ export function createViewer(write?:(blob:Blob)=>Promise<boolean>,phone=false) {
   function place(scale: number, x: number, y: number) {
     const p = photo();
     if (!p) return;
-    // Keep enough of the image in the frame to grab it again.
-    const limit = (size: number, view: number) => (size * scale + view) / 2 - Math.min(64, size * scale / 2);
+    // Clamp the long axis to the image edges. Keep the fitted axis centred.
+    const limit = (size: number, view: number) => Math.max(0,(size*scale-view)/2);
     position.set({scale, x: clamp(x,limit(p.width,area.width)), y: clamp(y,limit(p.height,area.height))});
   }
   const fit = () => { fitting = true; place(fitScale(),0,0); };

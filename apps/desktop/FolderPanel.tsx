@@ -1,4 +1,4 @@
-import { tr, nativeMessage } from "./features/i18n";
+import { tr, nativeMessage, local as t } from "./features/i18n";
 import {Icon} from "./Art";
 import { ImageReview } from "./features/import/ImageProgress";
 import { List, Text, View } from "nsh";
@@ -36,7 +36,7 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
             <Icon name="folder" size={26} color={palette().warning}/>
             <Text style={{...hint(),flex:1}}>{tr("包含子目录中的 Markdown 和 TXT 文件。不会修改原文件，也不会自动删除失联笔记。")}</Text>
           </View>
-          {f.scanError()?<Text style={{...hint(),color:palette().danger}}>{f.scanError()}</Text>:null}
+          {f.scanError()?<Text style={{...hint(),color:palette().danger}}>{f.scanError()+(p.phone?t(" · 若授权已失效，请重新选择原文件夹。"," · Select the original folder again if access expired."):"")}</Text>:null}
           <HeadingLevel markdownLevel={f.markdownLevel} selectLevel={f.selectLevel}/>
           <View testID="folder-browse" role="button" onPress={() => f.start("")}
             style={{ ...button(), height: 44, backgroundColor: palette().fill }}>
@@ -58,12 +58,13 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
             <Text style={{ color: palette().ink, fontSize:16,fontWeight: "600", flex:1 }}>{tr("已添加的文件夹")}</Text>
             {f.watch.enabled().size?<Button id="watch-now" label={f.watch.busy()?tr("检查中…"):tr("立即检查")} disabled={f.watch.busy()} press={()=>f.watch.check()}/>:null}
           </View>
-          {f.roots().length?<Text style={hint()}>{tr("开启监测后，每 5 分钟检查一次。只提醒变化，确认后才更新。")}</Text>:null}
+          {f.roots().length?<Text style={hint()}>{t("每 5 分钟检查。默认只提醒。自动更新仅限已导入的纯文字笔记，新增文件、移动、冲突和归档需确认。","Checks every 5 min. Auto-update applies only to existing text notes. Review new files, moves, conflicts and archives.")}</Text>:null}
           {f.watch.error()?<Text style={{...hint(),color:palette().danger}}>{f.watch.error()}</Text>:null}
           {!f.roots().length ? <Text style={hint()}>{tr("首次确认导入后，可在这里手动重新扫描。")}</Text> : (
-            <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.roots()} style={{ flex: 1 }} estimatedItemSize={66}>
+            <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.roots()} style={{ flex: 1 }} estimatedItemSize={102}>
               {(root, i) => (
-                <View style={{ ...row, height:66,borderBottomWidth:1,borderColor:palette().border }}>
+                <View style={{paddingVertical:8,gap:4,borderBottomWidth:1,borderColor:palette().border}}>
+                <View style={{ ...row,minHeight:50 }}>
                   <Icon name="folder" size={21} color={palette().warning}/>
                   <View testID={"rescan-"+i()} role="button" onPress={()=>f.start(root())} style={{flex:1,gap:3,cursor:"pointer"}}>
                     <Text style={{...hint(),color:palette().ink,numberOfLines:1}}>{p.phone?root().split("/").pop():root()}</Text>
@@ -73,6 +74,14 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
                     </View>
                   </View>
                   <Button id={"watch-"+i()} primary={f.watch.enabled().has(root())} label={f.watch.enabled().has(root())?tr("监测中"):tr("开启监测")} press={()=>f.watch.toggle(root())}/>
+                </View>
+                {f.watch.enabled().has(root())?<View style={{...row,justifyContent:"flex-end"}}>
+                  {p.phone&&f.watch.reports().some(v=>v.root===root()&&v.unavailable)?
+                    <Button id={"grant-"+i()} label={t("重新授权原目录","Grant access again")} press={()=>f.start("")}/>:null}
+                  <Button id={"auto-folder-"+i()} primary={f.watch.automatic().has(root())}
+                    label={f.watch.automatic().has(root())?t("自动更新已开启","Auto-update on"):t("开启自动更新","Enable auto-update")}
+                    press={()=>f.watch.toggleAuto(root())}/>
+                </View>:null}
                 </View>
               )}
             </List>

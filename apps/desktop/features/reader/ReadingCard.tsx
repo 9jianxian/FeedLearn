@@ -1,3 +1,4 @@
+import { contextLabel,displayExcerpt } from "./rounds";
 import { CardTags } from "../study/Tags";
 import { ReviewButtons,ReviewScopePicker } from "../study/ReviewTools";
 import { MarkdownBody } from "./MarkdownBody";
@@ -47,10 +48,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
     onPanResponderTerminate:()=>offset.set(0),
   }).panHandlers;
   const review=()=>r.mode()==="smart";
-  const file=()=>{
-    const c=r.current();
-    return c?.rss?c.name.replace(/^RSS\/\d+\s*·\s*/,""):c?.name.split(/[\\/]/).pop()??"";
-  };
+  const file=()=>contextLabel(r.current(),compact());
   const source=()=>{
     const c=r.current();
     if(!c)return "";
@@ -101,7 +99,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           >
             <Icon name="shuffle" color={r.shuffled() ? palette().accent : palette().muted} size={compact() ? 14 : 16} />
             <Text style={{ ...small(), color: r.shuffled() ? palette().accent : palette().muted }}>
-              {r.sequential() || r.mode() === "mixed" || r.mode() === "articles" ? tr("从头阅读") : r.mode() === "smart" ? tr("换一轮") : r.shuffled() ? tr("恢复顺序") : tr("随机浏览")}
+              {r.sequential() ? tr("从头阅读") : r.mode() === "smart" ? tr("换一轮") : r.shuffled() ? tr("恢复顺序") : tr("随机浏览")}
             </Text>
           </View>
         </View>
@@ -170,7 +168,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                 <PdfText r={r} compact={compact} text={() => r.pdfSummary()?.text ?? ""} />
               ) : (
                 <NoteText openWeb={r.openWeb}
-                  markdown={r.current()?.summary ?? ""}
+                  markdown={displayExcerpt(r.current()?.summary??"",r.readingTitle())}
                   styles={{
                     root: { ...r.appearance.type(compact()), color: palette().body },
                     paragraph:r.appearance.paragraph(compact()?8:12),

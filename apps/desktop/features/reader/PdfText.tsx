@@ -1,3 +1,4 @@
+import {TableView} from "./TableView";
 import { pdfCodeSpans, pdfRuns } from "./pdfFlow";
 import { colorScheme, Text, View } from "nsh";
 import { palette } from "../../Ui";
@@ -17,7 +18,7 @@ export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => 
           </Text>
         </View>
       ) : run.kind === "table" ? (
-        <View testID={"pdf-table-"+index} style={{borderWidth:1,borderColor:palette().line,borderRadius:6,overflow:"hidden"}}>
+        <View><View testID={"pdf-table-"+index} style={{borderWidth:1,borderColor:palette().line,borderRadius:6,overflow:"hidden"}}>
           {run.text.trimEnd().split("\n").map((line,i)=>
             <View style={{flexDirection:"row",backgroundColor:i===0?palette().control:palette().surface,
               borderTopWidth:i?1:0,borderColor:palette().line}}>
@@ -26,7 +27,7 @@ export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => 
                   <Text style={{...type(),fontWeight:i===0?"600":"400",userSelect:"text",color:palette().ink}}>{cell.trim()}</Text>
                 </View>)}
             </View>)}
-        </View>
+        </View><TableView pdf={run.text}/></View>
       ) : run.kind === "item" ? (
         <View testID={"pdf-item-"+index} style={{flexDirection:"row",gap:10,paddingLeft:8}}>
           <Text style={{...type(),color:palette().accent,fontWeight:"600"}}>{run.bullet}</Text>
