@@ -9,7 +9,7 @@ import type { EventLog } from "./log";
 import type { PreferencesStore } from "../settings/preferences";
 type Release={notes:string;version:string;digest:string;size:number};
 type Maintenance="repair"|"exportMarks"|"recoverTrash"|"backupVault"|"backup"|"recover"|"checkUpdate"|"installUpdate"|"exportLog";
-type DavResult = {repaired?:number;cleaned?:number;diff?:number[];point?:number;update?:Release|false;installer?:boolean;log?:boolean;delta?:number;received?:number;deltaState?:string; cancelled?:boolean; exported?:boolean; ids?: string[]; uploaded?: string; preview?: Counts; state?: "upload"|"download"|"first"|"same"|"conflict" };
+type DavResult = {repaired?:number;cleaned?:number;diff?:number[];affected?:[number,string][];point?:number;update?:Release|false;installer?:boolean;log?:boolean;delta?:number;received?:number;deltaState?:string; cancelled?:boolean; exported?:boolean; ids?: string[]; uploaded?: string; preview?: Counts; state?: "upload"|"download"|"first"|"same"|"conflict" };
 type DavAccount = "save" | "load" | "forget";
 type DavTask = "cleanDelta" | "delta" | "test" | "sync" | "list" | "download" | "upload";
 
@@ -43,6 +43,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   const policyKey="feedlearn.maintenance.v2:"+db.storagePath();
   const plan=signal({hours:24,keep:3,vault:false,sync:false,last:0});
   const pending=signal(false),review=signal(false),percent=signal(0),retry=signal<Maintenance|"delta"|"">("");
+  const affected=signal<[number,string][]>([]);
   const trash=signal<number[]>([]),bytes=signal<number[]>([]),diff=signal<number[]>([]);
   let foreground=true,ready=false,next=Date.now()+20000,revision=0,attempts=0;
   let writes=Promise.resolve();
@@ -140,7 +141,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   }
   function discard(){
     db.discardDownload();
-    preview.set(null);summary.set("");diff.set([]);
+    preview.set(null);summary.set("");diff.set([]);affected.set([]);
   }
   async function accept(change:boolean){
     if(busy())return;
@@ -177,7 +178,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   function start(action: DavTask|"export"|"restore"|Maintenance,value="",automatic="") {
     if (busy()) return;
     const token = generation,started=Date.now(),initial=revision;
-    retry.set("");percent.set(0);diff.set([]);
+    retry.set("");percent.set(0);diff.set([]);affected.set([]);
     if(action==="delta")review.set(false);
     log.add(action,"start");
     summary.set("");
@@ -198,8 +199,11 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
       outcome.set("failed");
       busy.set(false); status.set("");
       if(action==="exportMarks")report(reason(e));
-      if (token === generation) error.set(reason(e));
-      else report(reason(e));
+      const raw=reason(e);
+      const info=action!=="delta"?raw:/401|403|授权|认证/.test(raw)?t("连接被拒绝，请检查账号和应用密码","Check the account and app password"):
+        /超时|连接失败|timeout/i.test(raw)?t("暂时连不上服务器，稍后重试","Server unavailable. Try again later."):raw;
+      if (token === generation) error.set(info);
+      else if(!automatic)report(info);
     }
     function poll() {
       try {
@@ -214,12 +218,12 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
           review.set(true);pending.set(true);
           if(automatic)report(t("远端有更新，请在备份与同步中预览","Review remote changes in Backup & sync"));
         }
-        if(result.diff)diff.set(result.diff);
+        if(result.diff){diff.set(result.diff);affected.set(result.affected??[]);}
         if(action==="exportMarks")report(result.cancelled?t("已取消导出","Export cancelled"):t("已导出 Markdown 批注","Markdown exported"));
         if(result.update!==undefined)update.set(result.update||null);
         if (token !== generation) {
           if (result.preview) db.discardDownload();
-          if(result.delta!==undefined)report(t("增量同步完成","Sync complete"));
+          // Completed background sync stays in task history.
           if (result.uploaded) report(tr("WebDAV 备份已上传并校验"));
           return;
         }
@@ -264,5 +268,5 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     if(busy()||preview()){report(t("请先完成数据任务","Finish pending tasks first"));return;}
     start("exportMarks",markdown);
   }
-  return { plan,configure,pending,review,percent,retry,trash,bytes,diff,inspectFiles,focus,changed,exportMarks,log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
+  return { plan,configure,pending,review,percent,retry,trash,bytes,diff,affected,inspectFiles,focus,changed,exportMarks,log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
 }

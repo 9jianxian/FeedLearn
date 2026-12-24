@@ -8,7 +8,7 @@ import { FolderPanel } from "../desktop/FolderPanel";
 import { StudyPanel } from "../desktop/features/study/StudyPanel";
 import { Search } from "./Search";
 import { ManageCards } from "./ManageCards";
-import { ImportPreview } from "../desktop/features/import/ImportPreview";
+import { chapterHint,ImportPreview } from "../desktop/features/import/ImportPreview";
 import { PdfProgress } from "../desktop/features/import/PdfPreview";
 import { PdfOptions } from "../desktop/features/import/PdfOptions";
 import { ArchiveList } from "../desktop/features/notes/ArchiveList";
@@ -149,16 +149,22 @@ function QuickPreview(props:Props){
   return <View style={{flex:1,gap:12}}>
     <View style={{padding:14,borderRadius:10,gap:6,backgroundColor:c().tint}}>
     <Text style={{color:c().ink,fontSize:20,fontWeight:"600",numberOfLines:2}}>{r.draft()?.name}</Text>
-    <Text style={small()}>{r.draft()?.titles.length+tr(" 张卡片")}</Text>
+    <Text style={small()}>{((r.draft()?.titles.length??0)-r.omitted().size)+tr(" 张卡片")}</Text>
     </View>
     {risk()?<Text style={{...small(),color:c().warning}}>{t("同名更新涉及归档或匹配冲突，已保留旧卡。请进入更新审查。","Review archived or conflicting sections before updating.")}</Text>:null}
     <List style={{flex:1}} each={r.draft()?.titles??[]} estimatedItemSize={44}>
-      {(title,i)=><Text style={{fontSize:16,lineHeight:24,color:c().body,paddingVertical:12,borderBottomWidth:1,borderColor:c().line}}>{(i()+1)+".  "+title()}</Text>}
+      {(title,i)=><View style={{...row,minHeight:52,gap:4,borderBottomWidth:1,borderColor:c().line}}>
+        <View role="button" testID={"view-chapter-"+i()} onPress={()=>{p.advanced.set(true);r.openReviewDetail(i());}} style={{flex:1,paddingVertical:12}}>
+          <Text style={{fontSize:16,lineHeight:24,color:r.omitted().has(i())?c().muted:c().body,numberOfLines:2}}>{(i()+1)+".  "+title()}</Text>
+        </View>
+        <Text style={small()}>{chapterHint(r.review()?.items[i()])}</Text>
+        {!r.draft()?.revision?<Action id={"skip-chapter-"+i()} label={r.omitted().has(i())?t("恢复","Undo"):t("跳过","Skip")} press={()=>r.omit(i())}/>:null}
+      </View>}
     </List>
     <Action id="advanced" label={risk()?t("进入更新审查","Review changes"):t("查看正文、切分与插图选项","Content, splitting and images")} press={()=>p.advanced.set(true)}/>
     <View style={{...row,gap:8}}>
       <Action id="cancel" expand label={tr("取消")} press={p.back}/>
-      {!risk()?<Action id="confirm" expand primary label={t("确认导入","Import")} press={r.save}/>:null}
+      {!risk()?<Action id="confirm" expand primary disabled={r.draft()?.titles.length===r.omitted().size} label={r.draft()?.revision?t("确认更新","Update"):t("确认导入","Import")} press={r.save}/>:null}
     </View>
   </View>;
 }

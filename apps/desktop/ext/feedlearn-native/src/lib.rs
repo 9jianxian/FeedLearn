@@ -48,6 +48,8 @@ pub struct Notebook {
     watcher: Option<watch::Watch>,
     #[cfg(windows)]
     launching: Option<local_note::Launch>,
+    #[cfg(windows)]
+    sources: local_note::Sources,
     pdf: pdf::Session,
     page: Option<page::Render>,
     image: Vec<u8>,
@@ -169,6 +171,8 @@ impl Notebook {
             watcher: None,
             #[cfg(windows)]
             launching: None,
+            #[cfg(windows)]
+            sources: Default::default(),
             pdf: Default::default(),
             page: None,
             image: vec![],
@@ -246,12 +250,29 @@ impl Notebook {
     /// The UI can only request an existing document, never supply a shell path.
     pub fn open_note(&mut self, name: String, locate: bool) -> String {
         #[cfg(windows)]
-        return reply(local_note::start(self, name, locate));
+        return reply(local_note::start(self, name, locate, false));
         #[cfg(not(windows))]
         {
             let _ = (name, locate);
             reply(Ok(false))
         }
+    }
+    /// Import and launch grants are device-only. Never accept paths from a backup.
+    pub fn note_source(&mut self, action: String, input: String, text: String) -> String {
+        #[cfg(windows)]
+        return reply(local_note::source(self, &action, input, text));
+        #[cfg(not(windows))]
+        {
+            let _ = (action, input, text);
+            reply(Ok(false))
+        }
+    }
+    /// Transfer only the bytes of the last user-selected import.
+    pub fn take_document(&mut self) -> Vec<u8> {
+        #[cfg(windows)]
+        return std::mem::take(&mut self.sources.bytes);
+        #[cfg(not(windows))]
+        Vec::new()
     }
     /// Collect the explicit local note launch.
     pub fn poll_note(&mut self) -> String {
@@ -1341,6 +1362,13 @@ impl Notebook {
         self.read(|db| db.preview(&name, &text))
     }
 
+    /// Stage a non-empty selection for an independent first import.
+    pub fn preview_subset(&self, name: String, text: String, omit: String) -> String {
+        let Ok(indices) = serde_json::from_str::<Vec<usize>>(&omit) else {
+            return reply::<bool>(Err("章节选择无效".into()));
+        };
+        self.read(|db| db.preview_subset(&name, &text, &indices))
+    }
     /// Recompute the side-effect free update plan with explicit conflict choices.
     pub fn review(&self, name: String, text: String, choices: String) -> String {
         let choices = match decisions(&choices) {
@@ -1590,20 +1618,40 @@ impl Notebook {
                     let by_name: std::collections::HashMap<_, _> =
                         local.iter().map(|n| (&n.name, n)).collect();
                     let mut diff = [0usize; 3];
+                    let mut affected = Vec::new();
                     for n in &other {
                         if let Some(old) = by_name.get(&n.name) {
                             if (old.active, old.revision, old.favorites)
                                 != (n.active, n.revision, n.favorites)
                             {
                                 diff[2] += 1;
+                                if affected.len() < 8 {
+                                    affected.push((2, &n.name));
+                                }
                             }
                         } else {
                             diff[1] += 1;
+                            if affected.len() < 8 {
+                                affected.push((1, &n.name));
+                            }
                         }
                     }
                     diff[0] = local.len() + diff[1] - other.len();
+                    if diff[0] > 0 && affected.len() < 8 {
+                        let remote: std::collections::HashSet<_> =
+                            other.iter().map(|n| &n.name).collect();
+                        affected.extend(
+                            local
+                                .iter()
+                                .filter(|n| !remote.contains(&n.name))
+                                .take(8 - affected.len())
+                                .map(|n| (0, &n.name)),
+                        );
+                    }
                     self.download = Some(dir);
-                    Ok(json!({"preview":counts,"received":received,"deltaState":state,"diff":diff}))
+                    Ok(
+                        json!({"preview":counts,"received":received,"deltaState":state,"diff":diff,"affected":affected}),
+                    )
                 }
                 dav::Completed::Repaired(dir, counts, stamp) => {
                     self.download = Some(dir);

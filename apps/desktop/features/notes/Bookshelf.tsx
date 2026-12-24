@@ -1,3 +1,4 @@
+import {Menu} from "nsh/desktop";
 import {computed,List,Scroll,signal,Text,View,windowSize} from "nsh";
 import type {Card,createReader} from "../../reader";
 import {Button,small,focusRing,row,palette as c} from "../../Ui";
@@ -27,20 +28,67 @@ export function books(cards:Card[],arrivals:Map<string,number>){
 export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
   const r=props.r,s=r.study;
   const f=shelfFolders(r.prefs,r.transfer.directory,r.layout),analysis=signal(false),source=signal(0);
-  const shared=r.activity.anchor();
+  const shared=r.activity.share()?r.activity.anchor():null;
   const resume=shared?r.cards().find(c=>c.id===shared[0]&&!c.dismissed):undefined;
-  const grid=signal(true),filter=signal(false),selecting=signal(false),selected=signal(new Set<string>());
+  const grid=signal(!r.phone),filter=signal(false),selecting=signal(false),selected=signal(new Set<string>());
   const status=signal(0),age=signal(0),tag=signal(0);
+  const directory=signal("");
   const all=computed(()=>books(r.cards(),new Map(s.data().arrivals)));
   const visible=computed(()=>{
     const date=new Date();
     const since=new Date(date.getFullYear(),date.getMonth(),date.getDate()-age()+1).getTime()/1000;
-    return all().filter(b=>f.matches(b.name)&&(!source()||b.last.rss===(source()===2))&&
+    return all().filter(b=>(!directory()||b.name.startsWith(directory()))&&f.matches(b.name)&&(!source()||b.last.rss===(source()===2))&&
       [true,!b.read,b.read>0&&b.read<b.cards.length,b.read===b.cards.length,b.known===b.cards.length][status()]&&
       (!age()||(age()===-1?!b.arrival:b.arrival>=since))&&
       (!tag()||b.cards.some(card=>s.selectedLabels().get(card.id)?.has(tag()))));
   });
-  const columns=()=>grid()?(windowSize().width>=1180?4:windowSize().width>=920?3:windowSize().width<342?1:2):1;
+  const wide=()=>!r.phone&&windowSize().width>=1120;
+  const columns=()=>grid()?(wide()?3:windowSize().width<342?1:2):1;
+  const directories=computed(()=>Array.from(new Set(all().map(b=>b.name.slice(0,b.name.lastIndexOf("/")+1)).filter(Boolean))));
+  const chapters=signal<Book|null>(null);
+  const one=()=>selected().size===1?visible().find(b=>selected().has(b.name)):undefined;
+  function remove(b:Book){
+    if(!r.notes.imports().length)r.notes.open();
+    const entry=r.notes.imports().find(n=>n.name===b.name);
+    if(entry){r.bookshelf.set(false);r.notes.deleting.set([entry]);}
+  }
+  const continueBook=(b:Book)=>r.choose("file",b.name,b.last.id,!b.last.rss);
+  function context(b:Book,at:{x:number;y:number}){
+    if(r.phone)return;
+    const local=!b.last.rss&&!b.last.sample;
+    const text=local&&/\.(md|markdown|txt)$/i.test(b.name);
+    void Menu.popup([
+      {label:t("继续阅读","Continue"),onSelect:()=>continueBook(b)},
+      {label:t("随机读这份资料","Shuffle this book"),onSelect:()=>r.readSet(b.cards,true)},
+      {label:t("查看目录","Contents"),onSelect:()=>chapters.set(b)},
+      {type:"separator"},
+      text&&{label:t("打开原始笔记","Open original"),onSelect:()=>r.openNote(false,b.name)},
+      text&&{label:t("打开所在文件夹","Open folder"),onSelect:()=>r.openNote(false,b.name,true)},
+      text&&{label:t("重新关联原件…","Relink original…"),onSelect:()=>r.openNote(true,b.name)},
+      local&&{label:t("预览更新","Preview update"),onSelect:()=>r.refreshNote(b.name,b.last.id)},
+      {label:t("移入分组","Move to group"),onSelect:()=>{clear();toggle(b);f.open.set(true);}},
+      local&&{label:t("从知识库移除…","Remove from library…"),onSelect:()=>remove(b)}
+    ],at);
+  }
+  function range(){
+    return (selecting()?chosen():visible().flatMap(b=>b.cards)).filter(card=>
+      (!tag()||s.selectedLabels().get(card.id)?.has(tag()))&&(!unread()||card.lastRead===null)&&(!fav()||card.favorite));
+  }
+  const unread=signal(false),fav=signal(false);
+  const bulk=()=><View style={{gap:6,paddingVertical:6,borderTopWidth:1,borderColor:c().line,backgroundColor:c().surface}}>
+    {one()&&r.phone?<View style={{...row,gap:5,flexWrap:"wrap"}}>
+      <Button id="book-contents" label={t("目录","Contents")} press={()=>chapters.set(one()!)}/>
+      <Button id="book-continue" label={t("继续阅读","Continue")} press={()=>continueBook(one()!)}/>
+      {!one()!.last.rss&&!one()!.last.sample?<Button id="book-update" label={t("更新","Update")} press={()=>r.refreshNote(one()!.name,one()!.last.id)}/>:null}
+      {!one()!.last.rss&&!one()!.last.sample?<Button id="book-remove" label={t("移除…","Remove…")} press={()=>remove(one()!)}/>:null}
+    </View>:null}
+    <View style={{...row,gap:6,flexWrap:"wrap"}}>
+      <Button id="books-read" label={t("按序读","Read")} press={()=>r.readSet(range(),false)}/>
+      <Button id="books-random" primary label={t("随机读","Shuffle")} press={()=>r.readSet(range(),true)}/>
+      <Button id="books-fav" label={chosen().every(card=>card.favorite)?t("取消收藏","Unsave"):t("全部收藏","Save all")} press={()=>mark("favorite")}/>
+      <Button id="books-later" label={chosen().every(card=>card.later)?t("移出稍后","Remove later"):t("加入稍后","Read later")} press={()=>mark("later")}/>
+    </View>
+  </View>;
   const rows=computed(()=>Array.from({length:Math.ceil(visible().length/columns())},(_,i)=>visible().slice(i*columns(),(i+1)*columns())));
   const chosen=computed(()=>visible().flatMap(b=>selected().has(b.name)?b.cards:[]));
   function clear(){f.open.set(false);selected.set(new Set());selecting.set(false);}
@@ -56,7 +104,7 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
   }
   const label=(b:Book)=>t("已读 ","Read ")+Math.floor(b.read*100/b.cards.length)+"%   "+t("掌握 ","Known ")+Math.floor(b.known*100/b.cards.length)+"%";
   const tile=(b:Book,i:number)=><View testID={"book-"+i} role="button" accessibilityLabel={b.name+" "+label(b)}
-    onLongPress={()=>toggle(b)} onPress={()=>selecting()?toggle(b):r.choose("file",b.name,b.last.id,!b.last.rss)}
+    onContextMenu={e=>context(b,e.pagePosition)} onLongPress={()=>toggle(b)} onPress={()=>selecting()?toggle(b):continueBook(b)}
     accessibilityState={{selected:selected().has(b.name)}} focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}}
     style={{flex:1,cursor:"pointer",gap:7,paddingBottom:8,borderBottomWidth:grid()?0:1,borderColor:c().line,
       backgroundColor:selected().has(b.name)?c().tint:c().surface}}>
@@ -81,27 +129,29 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
     </View>
   </View>;
   return <View style={{flex:1,gap:10,paddingTop:8}}>
-    {analysis()?<Insights s={s} close={()=>analysis.set(false)}/>:<View style={{flex:1,gap:8}}>
+    {chapters()?<View style={{flex:1,gap:8}}>
+      <View style={row}><Button id="shelf-back" label={t("返回书架","Back")} press={()=>chapters.set(null)}/><Text style={{...small(),flex:1,numberOfLines:1}}>{chapters()!.name}</Text></View>
+      <List style={{flex:1}} each={chapters()!.cards} estimatedItemSize={48}>{(card,i)=>
+        <View testID={"shelf-chapter-"+i()} role="button" onPress={()=>r.choose("file",card().name,card().id,true)} style={{height:48,justifyContent:"center",cursor:"pointer"}}>
+          <Text style={{color:c().ink,numberOfLines:1,fontSize:16}}>{(i()+1)+"   "+card().title}</Text>
+        </View>}</List>
+    </View>:analysis()?<Insights s={s} close={()=>analysis.set(false)}/>:<View style={{flex:1,gap:8}}>
     {!selecting()?<View style={{...row,gap:4,paddingBottom:6,borderBottomWidth:1,borderColor:c().line}}>
       {(["history","favorite","later","insights"] as const).map((mode,i)=>
         <View role="button" testID={"shelf-"+mode} onPress={()=>mode==="insights"?analysis.set(true):r.choose(mode)} focusVisibleStyle={focusRing()}
           style={{...row,flexDirection:r.phone?"column":"row",flex:i===3&&r.phone?1.35:1,minHeight:48,paddingVertical:6,borderRadius:7,
             justifyContent:"center",gap:5,cursor:"pointer"}} hoverStyle={{backgroundColor:c().hover}} pressedStyle={{opacity:0.65}}>
           <Icon name={i===0?"history":i===1?"bookmark":i===2?"clock":"chart"} color={c().accent} size={18}/>
-          <Text style={{...small(),fontSize:r.phone?12:14,textAlign:"center",color:c().body}}>{[t("最近阅读","Recent"),t("收藏","Saved"),t("稍后再看","Later"),t("足迹与查重","History & duplicates")][i]}</Text>
+          <Text style={{...small(),fontSize:r.phone?12:14,textAlign:"center",color:c().body}}>{[t("最近阅读","Recent"),t("收藏","Saved"),t("稍后再看","Later"),t("阅读足迹","Activity")][i]}</Text>
         </View>)}
     </View>:null}
     <View style={{...row,gap:6,flexWrap:"wrap"}}>
       <Text style={{...small(),flexGrow:1}}>{selecting()?chosen().length+t(" 张卡片"," cards"):visible().length+t(" 份资料"," sources")}</Text>
       {!selecting()||chosen().length?<Button id="shelf-folders" label={selecting()?t("移入","Move"):t("分组","Folders")} selected={f.open()||!!f.path()} press={()=>{filter.set(false);f.open.set(!f.open());}}/>:null}
       {!selecting()?<Button id="shelf-view" label={grid()?t("列表","List"):t("网格","Grid")} press={()=>grid.set(!grid())}/>:null}
-      {!selecting()?<Button id="shelf-filter" label={t("筛选","Filter")} selected={filter()||!!(status()||age()||tag()||source())} press={()=>{f.open.set(false);filter.set(!filter());}}/>:null}
+      {!selecting()?<Button id="shelf-filter" label={t("筛选","Filter")} selected={filter()||!!(status()||age()||tag()||source()||directory()||unread()||fav())} press={()=>{f.open.set(false);filter.set(!filter());}}/>:null}
       <Button id="shelf-select" label={selecting()?t("取消","Cancel"):t("多选","Select")} press={()=>{if(selecting())clear();else{filter.set(false);f.open.set(false);selecting.set(true);}}}/>
     </View>
-    {selecting()&&chosen().length?<View style={{...row,flexWrap:"wrap"}}>
-      <Button id="books-fav" label={chosen().every(card=>card.favorite)?t("取消收藏","Unsave"):t("全部收藏","Save all")} press={()=>mark("favorite")}/>
-      <Button id="books-later" label={chosen().every(card=>card.later)?t("移出稍后","Remove later"):t("加入稍后","Read later")} press={()=>mark("later")}/>
-    </View>:null}
     {filter()?<View style={{...row,gap:8,flexWrap:"wrap"}}>
       <Button id="share-position" label={r.activity.share()?t("已共享阅读位置","Sharing position"):t("共享阅读位置","Share position")} selected={r.activity.share()} press={r.activity.enable}/>
       <Text style={{...small(),flex:1}}>{t("全文进度随知识库同步，外观和浏览记录保留在本机。","Full-text progress syncs with the library. Visits stay local.")}</Text>
@@ -115,6 +165,15 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
     {f.open()?<Scroll style={{maxHeight:Math.min(320,windowSize().height*0.42)}}><FolderPanel f={f} names={visible().filter(b=>selected().has(b.name)).map(b=>b.name)} done={clear}/></Scroll>:null}
     {filter()?<Scroll style={{maxHeight:Math.min(260,windowSize().height*0.32)}}>
       <View style={{gap:8}}>
+        <View style={{...row,flexWrap:"wrap",gap:5}}>
+          <Button id="only-unread" label={t("只读未读卡片","Unread cards")} selected={unread()} press={()=>unread.set(!unread())}/>
+          <Button id="only-fav" label={t("只读收藏","Saved cards")} selected={fav()} press={()=>fav.set(!fav())}/>
+          <Button id="shelf-read" label={t("按序读","Read")} press={()=>r.readSet(range(),false)}/>
+          <Button id="shelf-random" label={t("随机读","Shuffle")} primary press={()=>r.readSet(range(),true)}/>
+        </View>
+        {directories().length?<View style={{...row,flexWrap:"wrap",gap:5}}>
+          {directories().map((d,i)=><Button id={"folder-filter-"+i} label={d} selected={directory()===d} press={()=>directory.set(directory()===d?"":d)}/>)}
+        </View>:null}
         <View style={{...row,flexWrap:"wrap",gap:5}}>
           {[t("全部","All"),t("未读","Unread"),t("在读","Reading"),t("读完","Read"),t("已掌握","Known")].map((v,i)=><Button id={"shelf-status-"+i} label={v} selected={status()===i} press={()=>status.set(i)}/>)}
         </View>
@@ -131,12 +190,25 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
     </Scroll>:null}
     {s.error()?<Text style={{...small(),color:c().danger}}>{s.error()}</Text>:null}
     {!visible().length?<Text style={small()}>{t("没有符合条件的资料","No matching sources")}</Text>:null}
+    <View style={{flex:1,flexDirection:"row",gap:12}}>
+    {wide()&&!selecting()?<Scroll style={{width:172,flexGrow:0,backgroundColor:c().side,borderRadius:8}}>
+      <View style={{gap:6,padding:10}}>
+        <Text style={small()}>{t("书架分组","Folders")}</Text>
+        {["",...f.sort().paths].map((path,i)=><Button id={"group-nav-"+i} selected={f.path()===path} label={path||t("所有资料","All books")} press={()=>f.path.set(path)}/>)}
+        <Text style={{...small(),marginTop:12}}>{t("最近阅读","Recent")}</Text>
+        {all().filter(b=>b.read).slice(0,6).map(b=><View role="button" onPress={()=>continueBook(b)} style={{cursor:"pointer",paddingVertical:7}}>
+          <Text style={{color:c().body,fontSize:14,numberOfLines:2}}>{b.last.title}</Text>
+        </View>)}
+      </View>
+    </Scroll>:null}
     <List testID="books" style={{flex:1}} each={rows()} estimatedItemSize={grid()?194:136}>
       {(items,i)=><View style={{...row,gap:10,paddingBottom:10,alignItems:"stretch"}}>
         {items().map((b,j)=>tile(b,i()*columns()+j))}
         {columns()>items().length?<View style={{flex:columns()-items().length}}/>:null}
       </View>}
     </List>
+    </View>
+    {selecting()&&chosen().length&&!f.open()?bulk():null}
     </View>}
   </View>;
 }

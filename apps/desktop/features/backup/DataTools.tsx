@@ -116,6 +116,7 @@ export function Versions(p:{transfer:Transfer}){
   return <View>
     <Disclosure id="care-release" phone={d.phone} icon="history" label={t("版本记录","Version history")} open={open()} press={()=>open.set(!open())}/>
     {open()?<View style={{gap:8,paddingVertical:8}}>
+      <Text style={hint()}>{"0.27.0   "+t("阅读范围、原件联动与跨端续读","Reading scope, original files and resume")}</Text>
       <Text style={hint()}>{"0.26.0   "+t("搜索定位、最近浏览与打开原笔记","Search navigation, recent cards and original notes")}</Text>
       <Text style={hint()}>{"0.24.0   "+t("重整设置，将存储、备份与诊断分开","Separate settings for storage, backup and diagnostics")}</Text>
       {d.phone?<Text style={hint()}>{"0.23.3   "+t("记住随机阅读，表格和代码滑到边缘后可切卡","Remember shuffle and turn cards at table and code edges")}</Text>:null}

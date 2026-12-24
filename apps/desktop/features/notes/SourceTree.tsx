@@ -2,7 +2,7 @@ import { computed, List, signal, Text, View, type ListRef } from "nsh";
 import { Icon } from "../../Art";
 import { inlineRow as row, palette, small, Tip, focusRing } from "../../Ui";
 import type { createReader } from "../../reader";
-import { tr } from "../i18n";
+import { tr,local as t } from "../i18n";
 import { Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { noteTree, sourceTree, supportsOutline, type Folder, type Node } from "./outline";
@@ -170,6 +170,8 @@ export function createOutline(r: Reader) {
     void Menu.popup([
       !!item && {label:tr("打开"),onSelect:()=>jump(item)},
       !!source && {label:tr("管理这些卡片"),onSelect:()=>r.study.open("cards",false,source+(item?.folder?"/":""))},
+      !!source&&{label:t("在这里随机读","Shuffle this source"),onSelect:()=>r.readSet(r.cards().filter(c=>item?.folder?c.name.startsWith(source+"/"):c.name===source),true)},
+      {label:t("从书架选择阅读范围…","Choose reading scope…"),onSelect:r.openShelf},
       {label:tr("筛选目录"),onSelect:()=>filtering.set(true)},
       {label:tr("全部展开"),onSelect:expand},{label:tr("全部收起"),onSelect:collapse},
       {label:tr("定位当前卡片"),onSelect:locate},

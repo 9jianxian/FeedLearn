@@ -165,8 +165,8 @@ function Marks(p:{s:Study;r:ReturnType<typeof createReader>}){
       <Button id="memo-only" label={tr("仅看批注")} primary={s.onlyNotes()} press={()=>{s.scroll.marks.reset();s.onlyNotes.set(!s.onlyNotes());}}/>
     </View>
     <View style={{...row,gap:6,flexWrap:"wrap"}}>
-      <Button id="marks-practice" label={t("回想练习","Recall")} selected={mode()===1} press={()=>mode.set(mode()===1?0:1)}/>
-      <Button id="marks-links" label={t("双向链接","Links")} selected={mode()===2} press={()=>mode.set(mode()===2?0:2)}/>
+      {s.results().some(m=>m.memo.includes("{{"))?<Button id="marks-practice" label={t("回想练习","Recall")} selected={mode()===1} press={()=>mode.set(mode()===1?0:1)}/>:null}
+      {s.results().some(m=>m.memo.includes("[["))?<Button id="marks-links" label={t("双向链接","Links")} selected={mode()===2} press={()=>mode.set(mode()===2?0:2)}/>:null}
       <Button id="marks-export" label={t("导出 MD","Export MD")} disabled={!s.results().length||p.r.transfer.busy()} press={()=>p.r.transfer.dav.exportMarks(markdown(s.results(),s.byId()))}/>
     </View>
     {mode()===1?<Practice s={s} close={()=>mode.set(0)}/>:mode()===2?<Related s={s}/>:<View style={{flex:1,gap:8}}>

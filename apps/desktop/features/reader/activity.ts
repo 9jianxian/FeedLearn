@@ -3,7 +3,7 @@ import type {Notebook} from "feedlearn-native";
 import type {PreferencesStore} from "../settings/preferences";
 import {read,reason} from "../native";
 import type {Card,Mode} from "../../reader";
-import {fingerprint} from "./position";
+import {passages} from "./passages";
 
 export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(s:string)=>void,dirty:()=>void){
   const visits=signal<number[]>([]),browsing=signal(false),filter=signal("");
@@ -53,10 +53,14 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
     };
     timer=setTimeout(flush,900);
   }
+  let page=0;
+  function takePage(){const current=page;page=0;return current;}
   function resume(c:Card,body:string){
     const a=anchor();
-    if(!a||a[0]!==c.id||a[1]!==fingerprint(c,body))return false;
-    target.set(a[2]);return true;
+    if(!a||a[0]!==c.id)return false;
+    const spot=passages(c,body).locate(a[1],a[2]);
+    page=spot.page;
+    target.set(spot.pct);return true;
   }
-  return {list,browsing,visits,filter,dwell,clear:()=>save([]),share,enable,anchor,record,flush,resume,target};
+  return {takePage,list,browsing,visits,filter,dwell,clear:()=>save([]),share,enable,anchor,record,flush,resume,target};
 }

@@ -34,6 +34,7 @@ import { cleanup, computed, effect, fontScale, Image, keymap, mount, Scroll, Tex
 import { Dialog } from "nsh/base";
 import { Application, Tray, Window } from "nsh/desktop";
 import process from "process";
+import {Insights} from "./features/notes/Insights";
 import {Bookshelf} from "./features/notes/Bookshelf";
 import {local} from "./features/i18n";
 import { NotesPanel } from "./NotesPanel";
@@ -116,7 +117,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const stream = computed(() => ["feed", "notes", "articles", "mixed"].includes(r.mode()));
   const active = (mode: Mode) => mode === "feed" ? stream() : r.mode() === mode;
   const tab = (mode: Mode, label: string, short: string) => (
-    <View testID={"feed-" + mode} role="button" accessibilityLabel={label} onPress={() => r.choose(mode)}
+    <View testID={"feed-" + mode} role="button" accessibilityLabel={label} onPress={() => r.choose(mode)} onContextMenu={r.openShelf}
       accessibilityState={{selected:r.mode()===mode}} focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().raised}}
       style={{ ...feedback, height: compact() ? 47 : 55, justifyContent: "center", cursor: "pointer",
         borderBottomWidth: 2, borderColor: r.mode() === mode ? palette().accent : palette().surface }}>
@@ -345,7 +346,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           paddingHorizontal: compact() ? 12 : 20, gap: compact() ? 4 : 8 }}>
           {sidebarToggle()}
           <View style={{ ...row, flex: 1, gap: compact() ? 10 : 16 }}>
-              {tab("feed", tr("全部"), tr("全部"))}
+              {tab("feed", r.scoped()?local("所选资料","Selection"):tr("全部"), r.scoped()?local("所选","Selected"):tr("全部"))}
               {tab("notes", tr("本地笔记"), tr("笔记"))}
               {tab("articles", tr("订阅文章"), tr("订阅"))}
               {tab("mixed", tr("混合阅读"), tr("混合"))}
@@ -491,10 +492,11 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               {r.study.opened()?<StudyPanel r={r}/>:null}
               {r.overlay()==="notes"?<View style={{flex:1,gap:8}}>
                 {!r.notes.managed()?<View style={row}>
-                  <Button id="sources-view" label={local("来源管理","Sources")} selected={!r.bookshelf()} press={()=>r.bookshelf.set(false)}/>
-                  <Button id="bookshelf" label={local("书架","Bookshelf")} selected={r.bookshelf()} press={()=>{r.study.prepareShelf();r.bookshelf.set(true);}}/>
+                  <Button id="sources-view" label={local("来源管理","Sources")} selected={!r.duplicates()&&!r.bookshelf()} press={()=>{r.duplicates.set(false);r.bookshelf.set(false);}}/>
+                  <Button id="bookshelf" label={local("书架","Bookshelf")} selected={!r.duplicates()&&r.bookshelf()} press={()=>{r.duplicates.set(false);r.study.prepareShelf();r.bookshelf.set(true);}}/>
+                  <Button id="manage-duplicates" label={local("查重","Duplicates")} selected={r.duplicates()} press={()=>{r.study.prepareShelf();r.duplicates.set(true);}}/>
                 </View>:null}
-                {r.bookshelf()?<Bookshelf r={r}/>:<NotesPanel notes={r.notes} cards={r.cards}/>}
+                {r.duplicates()?<Insights s={r.study} duplicates close={()=>r.duplicates.set(false)}/>:r.bookshelf()?<Bookshelf r={r}/>:<NotesPanel notes={r.notes} cards={r.cards}/>}
               </View>:null}
               {r.overlay()==="feeds"?<FeedPanel feeds={r.feeds}/>:null}
               {r.overlay()==="folder"?<FolderPanel folder={r.folder}/>:null}
@@ -571,7 +573,7 @@ mount(() => {
       defaultSize={{ width: 1120, height: 800 }}
       minSize={{ width: 890, height: 660 }}
       closeOnPress={!windows}
-      onFocusChange={e=>{reader.study.windowFocus(e.focused);reader.transfer.dav.focus(e.focused);}}
+      onFocusChange={e=>{if(e.focused)reader.checkOriginal();reader.study.windowFocus(e.focused);reader.transfer.dav.focus(e.focused);}}
       onClosePress={({ reason }) => {
         if (!windows) return;
         if (reason === "system") quit();

@@ -2,6 +2,40 @@ use feedlearn_core::{Action, Decision, Error, Library, parse};
 use tempfile::tempdir;
 
 #[test]
+fn subset_is_scoped_to_new_document_and_exact_input() {
+    let root = tempdir().unwrap();
+    let mut db = Library::open(root.path().join("subset.db")).unwrap();
+    let text = "# One\nalpha\n# Two\nbravo";
+    assert!(db.preview_subset("demo.md", text, &[0, 1]).is_err());
+    assert!(db.preview_subset("demo.md", text, &[2]).is_err());
+    let p = db.preview_subset("demo.md", text, &[0]).unwrap();
+    assert_eq!(p.titles, ["Two"]);
+    db.import("demo.md", text, 0).unwrap();
+    assert_eq!(
+        db.shelf()
+            .unwrap()
+            .cards
+            .iter()
+            .filter(|c| !c.sample)
+            .count(),
+        1
+    );
+    assert!(db.preview_subset("demo.md", text, &[1]).is_err());
+    db.preview_subset("another.md", text, &[0]).unwrap();
+    db.import("another.md", &format!("{text} changed"), 0)
+        .unwrap();
+    assert_eq!(
+        db.shelf()
+            .unwrap()
+            .cards
+            .iter()
+            .filter(|c| !c.sample)
+            .count(),
+        3
+    );
+}
+
+#[test]
 fn preserve_indented_code_and_hard_breaks() {
     let cards = parse(
         "代码.md",

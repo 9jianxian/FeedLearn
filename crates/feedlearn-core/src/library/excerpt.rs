@@ -8,6 +8,7 @@ pub(super) fn summary(text: &str, name: &str, rss: bool) -> String {
     }
     let markdown = !ext.eq_ignore_ascii_case("txt");
     let mut fence: Option<(char, usize)> = None;
+    let mut meaningful = false;
     let mut last_block = 0;
     let mut last_row = 0;
     let mut end = 0;
@@ -25,7 +26,22 @@ pub(super) fn summary(text: &str, name: &str, rss: bool) -> String {
             }
         }
         end += line.len();
-        let boundary = fence.is_none() && (s.is_empty() || (!markdown && line.ends_with('\n')));
+        meaningful |= !s.is_empty() && !(markdown && s.starts_with('#'));
+        let tail = &text[end..max];
+        let next = tail.trim_start();
+        let command_follows = markdown && (next.starts_with("```") || next.starts_with("~~~"));
+        let boundary = meaningful
+            && !command_follows
+            && fence.is_none()
+            && (s.is_empty() || (!markdown && line.ends_with('\n')));
+        if boundary
+            && end >= target
+            && markdown
+            && text[..end].trim_end().ends_with(':')
+            && !next.is_empty()
+        {
+            continue;
+        }
         if boundary && end >= target && end <= target + 512 {
             return text[..end].trim_end().to_owned();
         }
@@ -33,7 +49,7 @@ pub(super) fn summary(text: &str, name: &str, rss: bool) -> String {
             if boundary {
                 last_block = end;
             }
-            if line.ends_with('\n') {
+            if meaningful && line.ends_with('\n') {
                 last_row = end;
             }
         }
@@ -42,6 +58,19 @@ pub(super) fn summary(text: &str, name: &str, rss: bool) -> String {
             && markdown
             && (s.starts_with("~~~") || s.starts_with("```"))
         {
+            // A short command often needs the paragraph immediately after it.
+            let rest = next.split_once("\n\n").map_or(next, |v| v.0);
+            if tail.starts_with('\n')
+                && end <= target + 256
+                && !rest.starts_with(['#', '|', '`', '~'])
+                && rest.len() <= 256
+                && tail.len() - next.len() + rest.len() <= 320
+                && (next.len() > rest.len() || max == text.len())
+            {
+                return text[..end + tail.len() - next.len() + rest.len()]
+                    .trim_end()
+                    .to_owned();
+            }
             return text[..end].trim_end().to_owned();
         }
     }
@@ -54,6 +83,11 @@ pub(super) fn summary(text: &str, name: &str, rss: bool) -> String {
                     .is_some_and(|s| s.contains('|') || s.starts_with("- "))))
     {
         return text.to_owned();
+    }
+    if markdown && fence.is_some() && last_block == 0 && last_row > 0 {
+        // Use a synthetic closing marker in the display-only excerpt.
+        let (marker, width) = fence.unwrap_or(('`', 3));
+        return format!("{}{}", &text[..last_row], marker.to_string().repeat(width));
     }
     if last_block > 0 && !text[..last_block].trim().is_empty() {
         return text[..last_block].trim_end().to_owned();
@@ -91,6 +125,19 @@ mod tests {
             summary(&"长".repeat(5000), "a.pdf", false),
             "长".repeat(800)
         );
+    }
+
+    #[test]
+    fn keep_explanation_with_command_and_avoid_lone_heading() {
+        let body = format!(
+            "## 命令\n\n{}\n\n```sh\necho hi\n```\n\n说明\n\n{}",
+            "a".repeat(794),
+            "x".repeat(5000)
+        );
+        let view = summary(&body, "a.md", false);
+        assert!(view.contains("echo hi") && view.contains("说明"));
+        let long = format!("# Example\n\n{}", "长".repeat(5000));
+        assert!(summary(&long, "a.md", false).contains("长"));
     }
 
     #[test]

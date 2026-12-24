@@ -126,7 +126,13 @@ pub(super) fn pick_document(folder: bool, note: Option<&str>) -> Result<Option<P
                 FOS_PICKFOLDERS
             } else {
                 use windows::core::w;
-                if let Some(name) = note {
+                if note == Some("") {
+                    dialog.SetTitle(w!("导入笔记或 PDF"))?;
+                    dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
+                        pszName: w!("Markdown / TXT / PDF"),
+                        pszSpec: w!("*.md;*.markdown;*.txt;*.pdf"),
+                    }])?;
+                } else if let Some(name) = note {
                     use windows::core::HSTRING;
                     dialog
                         .SetTitle(&HSTRING::from(format!("选择要关联并打开的原笔记 · {name}")))?;

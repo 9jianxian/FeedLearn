@@ -103,6 +103,7 @@ export function phone(libraries:Libraries){
     else if(r.folderItem()!==null)r.leaveFile();
     else if(r.overlay())r.close();
     else if(page())page.set("");
+    else if(tab()==="library"&&r.duplicates())r.duplicates.set(false);
     else if(tab()==="library"&&r.bookshelf())r.bookshelf.set(false);
     else if(tab()==="library"&&managing())managing.set(false);
     else if(tab()==="library"&&folder())folder.set(folder().split("/").slice(0,-1).join("/"));

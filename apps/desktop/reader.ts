@@ -12,6 +12,7 @@ import { createPictures, richMarkdown } from "./features/reader/pictures";
 import type { HorizontalEdges } from "./features/reader/HorizontalBlock";
 import { webTarget } from "./features/reader/NoteText";
 import { pdfReadingTitle, pdfSection } from "./features/reader/pdfFlow";
+import {passages} from "./features/reader/passages";
 import { createOriginal } from "./features/reader/original";
 import { createPosition, fingerprint } from "./features/reader/position";
 import { createStudy } from "./features/study/study";
@@ -36,6 +37,7 @@ import type { Card, ReviewCounts } from "../shared/library";
 export type { Card } from "../shared/library";
 
 export type ReviewItem = {
+  length?:number;
   index: number;
   title: string;
   trail: string;
@@ -93,10 +95,11 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   const db = new Notebook(directory);
   const prefs=preferences(db);
   const markdownLevel = signal(0);
+  let folderLevel=0;
   const levelKey = "feedlearn.markdown.level";
   let levelChosen = false;
   void prefs.getItem(levelKey).then(value => {
-    if (!levelChosen && value && /^[0-6]$/.test(value)) markdownLevel.set(Number(value));
+    if (!levelChosen && value && /^[0-6]$/.test(value)) markdownLevel.set(folderLevel=Number(value));
   }).catch(() => {});
   function selectLevel(value:number) {
     if (imports.busy()) return;
@@ -108,7 +111,10 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         showPreview(data.name,data.text,read<Review>(db.preview(data.name,data.text)));
       }
       markdownLevel.set(value);
-      void prefs.setItem(levelKey,String(value)).catch(e => flash(reason(e)));
+      if(!data){
+        folderLevel=value;
+        void prefs.setItem(levelKey,String(value)).catch(e => flash(reason(e)));
+      }
     });
   }
   const readIndex = () => readShelf(db);
@@ -164,7 +170,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   const notes = createNotes(db, {
     originalFor: name => original.supply(name),
     refreshImages: () => { const c=current(); if(c) previewPictures(c); },
-    overlay, guard, afterRemoval, choose, close, openArchives, pick,
+    overlay, guard, afterRemoval, choose, close, openArchives,
+    pick:async name=>{if(name)refreshNote(name);else await pick();},
     show: () => { notice.set(""); overlay.set("notes"); },
   });
   const removing = signal<Subscription | null>(null);
@@ -205,6 +212,42 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     load:()=>read<string|null>(db.shelfLayout()),
     save:(value:string)=>{read(db.saveLayout(value));transfer.dav.changed();}
   };
+  const readingIds=signal(new Set<number>()),muted=signal(new Set<string>()),skipped=signal(new Set<string>());
+  const scoped=()=>mode()==="feed"&&source()==="@selection";
+  const canTune=()=>["feed","mixed","articles","notes"].includes(mode());
+  const subset=(list:Card[])=>canTune()?list.filter(c=>(!scoped()||readingIds().has(c.id))&&!skipped().has(c.name)):list;
+  function randomOrder(list:Card[],anchor:number|null){
+    const seen=Array.from(new Set([...activity.visits().slice(0,20).reverse(),...recent]));
+    return makeRound(list,anchor,seen,Math.floor(Date.now()/1000),new Map(study.data().arrivals),muted());
+  }
+  function tune(kind:"skip"|"less"|"reset"){
+    const name=current()?.name;
+    if(kind==="skip"&&!visible().some(c=>c.name!==name)){flash(t("当前范围只有这份资料","Only one source in this scope"));return;}
+    if(overlay()==="detail")close();
+    const id=kind==="skip"?null:current()?.id??null;
+    batch(()=>{
+      if(kind==="reset"){muted.set(new Set());skipped.set(new Set());}
+      else if(name){const s=kind==="less"?muted:skipped;s.set(new Set(s()).add(name));}
+      places.clear();selected.set(id);startRound(undefined,id);
+    });
+    if(current())ensureSummary(current()!);
+    saveRound();
+    flash(kind==="reset"?t("已恢复全部来源","Restored all sources"):kind==="skip"?t("本轮跳过该来源","Source skipped"):t("随机阅读时减少该来源","Less frequent in shuffle"));
+  }
+  function readSet(list:Card[],random:boolean){
+    const ids=new Set(list.filter(c=>!c.dismissed).map(c=>c.id));
+    if(!ids.size){flash(t("没有可阅读的卡片","No matching cards"));return;}
+    if(random&&!study.data().arrivals.length)study.prepareShelf();
+    places.clear();skipped.set(new Set());muted.set(new Set());
+    readingIds.set(ids);randomEnabled=random;shuffleTouched=true;
+    shuffleWrite=shuffleWrite.then(()=>prefs.setItem(shuffleKey,random?"1":"0")).catch(e=>flash(reason(e)));
+    choose("feed","@selection");
+  }
+  function openShelf(){
+    if(overlay())close();
+    if(!phone)notes.open();
+    study.prepareShelf();bookshelf.set(true);
+  }
   const roundKey="feedlearn.round.v2:"+libraryScope;
   const shuffleKey=phone?"feedlearn.android.shuffle.v1":"feedlearn.desktop.shuffle.v1:"+libraryScope;
   let shuffleTouched=false,randomEnabled=false,shuffleWrite=Promise.resolve();
@@ -229,7 +272,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if(!randomEnabled||!shuffled()||mode()==="smart")return;
     const place=capture();
     // No source paths or note contents in the device's round snapshot.
-    const value=JSON.stringify({mode:place.mode,ordered:place.ordered,ids:place.ids,prior,id:place.id});
+    const value=JSON.stringify({scoped:scoped(),mode:place.mode,ordered:place.ordered,ids:place.ids,prior,id:place.id});
     shuffleWrite=shuffleWrite.then(()=>prefs.setItem(roundKey,value)).catch(e=>flash(reason(e)));
   }
   function returnToReading(){
@@ -244,21 +287,23 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       shuffled.set(null);
       return;
     }
-    const list=queue(cards(),mode(),source(),sequential(),null,session());
-    shuffled.set(saved?.ids.length?restoreRound(list,saved.ids):makeRound(list,id,recent));
+    const list=subset(queue(cards(),mode(),source(),sequential(),null,session()));
+    shuffled.set(saved?.ids.length?restoreRound(list,saved.ids):randomOrder(list,id));
   }
   let loadingRound=false;
   async function loadRound(){
     try{
       const [flag,value]=await Promise.all([prefs.getItem(shuffleKey),prefs.getItem(roundKey)]);
       if(flag!=="1"||shuffleTouched||overlay()||!activeReader)return;
+      if(!study.data().arrivals.length)study.prepareShelf();
       randomEnabled=true;
       const saved=parseRound(value);
       const anchor=initial.current??null;
       const id=saved&&anchor!==null&&saved.ids.includes(anchor)?anchor:saved?.id??anchor;
       const c=cards().find(v=>v.id===id);
       if(saved&&c&&saved.ids.includes(c.id)&&(!c.dismissed||saved.mode==="dismissed")){
-        const name=saved.mode==="file"?c.name:"";
+        const name=saved.mode==="file"?c.name:saved.mode==="feed"&&saved.scoped?"@selection":"";
+        if(name==="@selection")readingIds.set(new Set(saved.ids));
         places.set(scopeKey(saved.mode,name,saved.ordered),{...saved,name,id:c.id,forward:[]});
         loadingRound=true;
         try{choose(saved.mode,name,c.id,saved.ordered);}finally{loadingRound=false;}
@@ -317,7 +362,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   });
   const visible = computed(()=>{
     const order=shuffled();
-    const list=activity.list(cards(),mode(),queue(cards(),mode(),source(),sequential(),null,session()));
+    const list=subset(activity.list(cards(),mode(),queue(cards(),mode(),source(),sequential(),null,session())));
     if(order&&mode()!=="smart")return orderedCards(list,order);
     return list;
   });
@@ -331,7 +376,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     const summary = summaries().byId.get(card.id);
     return summary === undefined ? card : { ...card, summary };
   });
-  const hidden=signal(false),revealed=signal(false),bookshelf=signal(false);
+  const hidden=signal(false),revealed=signal(false),bookshelf=signal(false),duplicates=signal(false);
   const barsHidden=()=>hidden()&&!study.drawer()&&!study.selection()&&!study.tagging()&&!original.url();
   const recalling=()=>!phone&&mode()==="smart"&&!!appearance.value().recall&&!revealed();
   function feedback(){if(appearance.value().haptic)phone?.feedback?.();}
@@ -390,7 +435,10 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if(!next)return;
     visit(next,"chapter");
   }
-  const original = createOriginal(db, current,prefs,position);
+  const original = createOriginal(db, current,prefs,position,page=>{
+    const card=current();
+    if(card&&activity.share())activity.record(card,passages(card,body()).hash(0,page),0);
+  });
   async function openWeb(raw:string) {
     const url=webTarget(raw);
     if (!url) return false;
@@ -487,7 +535,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   }
   function close() {
     hidden.set(false);
-    bookshelf.set(false);
+    bookshelf.set(false);duplicates.set(false);
     if (overlay() === "settings") {
       storage.reset();
       if(settingsPage()==="images") imageCache.close();
@@ -510,7 +558,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if (overlay() === "search"&&!fromSearch()) lookup.clear();
     // Scanning and the pending read-only preview belong to the reader, not the tab.
     if(folderItem()!==null)folderItem.set(null);
-    if (draft()) db.discardPreview();
+    if (draft()) {db.discardPreview();markdownLevel.set(folderLevel);}
     resetInspection();
     overlay.set("");
     draft.set(null);
@@ -658,6 +706,9 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     try {ranked=buildSession(db,which,scope);}
     catch(e){notify(reason(e));return;}
     if(!loadingRound&&!visiting)keepPlace();
+    if(which==="feed"&&!name&&!visiting&&(skipped().size||muted().size)){
+      skipped.set(new Set());muted.set(new Set());places.clear();
+    }
     if(which==="smart"&&mode()!=="smart")saveRound();
     const saved=places.get(scopeKey(which,name,ordered));
     if(id===null&&randomEnabled&&saved&&which!=="smart"&&mode()!==which)id=saved.id;
@@ -707,22 +758,30 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       flash(step > 0 ? tr("已读到本篇末尾") : tr("已到本篇开头"));
       return;
     }
+    if(n===1&&canTune()&&skipped().size){tune("reset");move(step);return;}
     if (n < 2) return;
+    if(!shuffled()&&canTune()&&step===1&&index()===n-1&&skipped().size){
+      tune("reset");
+      selected.set(visible()[0]?.id??null);
+      if(current())ensureSummary(current()!);
+      return;
+    }
     let target=(index()+step+n)%n;
     if(shuffled()&&mode()!=="smart"){
       if(step===1&&index()===n-1){
         const last=current()!.id;
         remember(last);
         prior=visible().map(c=>c.id);
-        shuffled.set(forward.length?restoreRound(visible(),forward):makeRound(visible(),null,recent));
+        if(!forward.length&&canTune()){skipped.set(new Set());muted.set(new Set());}
+        shuffled.set(forward.length?restoreRound(visible(),forward):randomOrder(visible(),null));
         forward=[];
         target=0;
         saveRound();
       }else if(step===-1&&index()===0&&prior.length){
         forward=visible().map(c=>c.id);
         shuffled.set(restoreRound(visible(),prior));
+        target=Math.max(0,visible().findIndex(card=>card.id===prior[prior.length-1]));
         prior=[];
-        target=n-1;
         saveRound();
       }
     }
@@ -814,18 +873,49 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     const c=current();
     return !!c&&!phone&&!c.rss&&!c.sample&&/\.(md|markdown|txt)$/i.test(c.name);
   }
-  const launching=signal(false);
-  function openNote(locate=false){
-    if(!canOpenNote()||launching())return;
+  const launching=signal(false),changedNote=signal(""),missingNote=signal("");
+  const localFile=<T,>(op:string,input="",text="")=>read<T>(db.noteSource(op,input,text));
+  let selectedLocal=false,lastOpened="",returnCard:number|undefined;
+  function checkOriginal(){
+    if(!phone&&lastOpened&&!launching()){
+      try{
+        const changed=localFile<boolean>("changed",lastOpened);
+        if(changed&&changedNote()!==lastOpened&&overlay()!=="detail")flash(t("原件已修改，可在阅读菜单预览更新","Original changed. Review from the reading menu."));
+        changedNote.set(changed?lastOpened:"");
+      }
+      catch{lastOpened="";}
+    }
+  }
+  function refreshNote(name:string,id?:number){
+    if(picking||!name)return;
+    if(overlay())close();
+    returnCard=id;
+    guard(()=>void pick(name,undefined,!phone&&/\.(md|markdown|txt)$/i.test(name)&&localFile<boolean>("known",name)));
+  }
+  async function localPick(reload:string){
+    if(!localFile<boolean>(reload?"reload":"pick",reload))return undefined;
+    for(;;){
+      await new Promise<void>(ok=>setTimeout(ok,90));
+      const name=localFile<string|null>("poll");
+      if(name===null)continue;
+      if(!name)return null;
+      const file=new File([db.takeDocument()],name);
+      selectedLocal=true;
+      return {file,name,size:file.size};
+    }
+  }
+  function openNote(locate=false,name=current()?.name??"",folder=false){
+    if(!name||phone||launching())return;
     try{
-      if(!read<boolean>(db.openNote(current()!.name,locate)))return;
+      if(!(folder?localFile<boolean>("folder",name):read<boolean>(db.openNote(name,locate))))return;
       launching.set(true);
       const poll=()=>{
         try{
           const done=read<boolean|null>(db.pollNote());
           if(done===null){setTimeout(poll,120);return;}
           launching.set(false);
-        }catch(e){launching.set(false);flash(reason(e));}
+          if(done){lastOpened=name;missingNote.set("");checkOriginal();}
+        }catch(e){launching.set(false);missingNote.set(name);flash(reason(e));}
       };
       poll();
     }catch(e){flash(reason(e));}
@@ -862,8 +952,14 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     void Menu.popup([
       detail?item("escape",tr("返回卡片")):item("enter",c.rss?tr("查看详情与出处"):tr("阅读全文")),
       {type:"separator"},
+      !detail&&{label:t("选择阅读范围…","Choose reading scope…"),onSelect:openShelf},
+      canTune()&&{label:t("本轮跳过这份资料","Skip this source"),onSelect:()=>tune("skip")},
+      canTune()&&!!shuffled()&&{label:t("少看这份资料","Show less"),onSelect:()=>tune("less")},
+      !!(skipped().size||muted().size)&&{label:t("恢复全部来源","Restore sources"),onSelect:()=>tune("reset")},
       {label:t("复制卡片正文","Copy card text"),onSelect:()=>void copyCard()},
+      canOpenNote()&&changedNote()===c.name&&{label:t("预览原件更新","Review changes"),onSelect:()=>refreshNote(c.name,c.id)},
       canOpenNote()&&{label:t("打开原始笔记","Open original note"),onSelect:()=>openNote()},
+      canOpenNote()&&{label:t("打开所在文件夹","Show folder"),onSelect:()=>openNote(false,c.name,true)},
       canOpenNote()&&{label:t("重新关联原件…","Relink original…"),onSelect:()=>openNote(true)},
       item("f",c.favorite?tr("取消收藏"):tr("收藏")),
       item("l",c.later?tr("移出稍后再看"):tr("稍后再看")),
@@ -888,6 +984,10 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       ensureSummary(c,false);
       const text = read<string>(db.detail(c.id));
       const isPdf = !c.rss && /\.pdf$/i.test(c.name);
+      if(canOpenNote()){
+        try{if(!localFile<boolean>("known",c.name))missingNote.set(c.name);}
+        catch{missingNote.set(c.name);}
+      }
       body.set(text);
       if (isPdf) {
         const section = pdfSection(cards(), c, text, id => read<string>(db.detail(id)));
@@ -900,7 +1000,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         cards.set(cards().map((item) => (item.id === c.id ? { ...item, lastRead: Math.floor(Date.now() / 1000) } : item)));
       }
       position.enter(c,text,mode()==="file",sequential());
-      if(activity.share()&&!fromSearch()&&!resuming&&activity.target()===null&&!position.y())activity.record(c,fingerprint(c,text),0);
+      if(isPdf&&activity.target()!==null)position.page(activity.takePage());
+      if(activity.share()&&!fromSearch()&&!resuming&&activity.target()===null&&!position.y())activity.record(c,passages(c,text).hash(0,position.lastPage()),0);
       if(!resuming&&phone&&!isPdf&&!c.rss&&excerpt.id===c.id&&excerpt.y>0&&!position.y())position.scroll(excerpt.y);
       study.enter(c.id,resuming);
       remember(c.id);
@@ -929,9 +1030,11 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     else close();
   }
   let picking = false;
-  async function pick(expected?: string, incoming?:{path:string}|{subject:string;text:string}) {
+  async function pick(expected?: string, incoming?:{path:string}|{subject:string;text:string},reload=false) {
     if (overlay() || picking) return;
     picking = true;
+    selectedLocal=false;
+    if(!expected)returnCard=undefined;
     try {
       if(incoming&&"text" in incoming){
         if(!incoming.text.trim())throw new Error(unsupported());
@@ -939,7 +1042,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         previewNote(sharedName(incoming.subject),incoming.text);
         return;
       }
-      const picked = incoming?await incomingFile(incoming.path,!!phone):(await Picker.pickFiles({
+      const native=!incoming&&!phone?await localPick(reload?expected??"":""):undefined;
+      const picked = incoming?await incomingFile(incoming.path,!!phone):native!==undefined?native:(await Picker.pickFiles({
         multiple: false,
         maxSize: pdfLimit,
         filters: [{ name: tr("笔记与 PDF"), extensions: ["md", "markdown", "txt", "pdf"] }],
@@ -951,7 +1055,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         return;
       }
       if (!picked) return;
-      if (typeof expected === "string" && picked.name !== expected) throw new Error(tr("请重新选择同名原件 {0}",expected));
+      if (typeof expected === "string" && !reload && picked.name !== expected) throw new Error(tr("请重新选择同名原件 {0}",expected));
       if (picked.name.toLowerCase().endsWith(".pdf")) {
         if (!picked.file || picked.size > pdfLimit) throw new Error(tr("PDF 文件超过 128 MiB，请分卷导入"));
         const bytes = new Uint8Array(await picked.file.arrayBuffer());
@@ -968,7 +1072,11 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       } catch {
         throw new Error(phone?tr("请使用 UTF-8 编码保存笔记"):tr("无法读取文本，请确认文件使用 UTF-8 编码"));
       }
-      previewNote(picked.name, text);
+      if(incoming&&!phone)selectedLocal=localFile<boolean>("drop",incoming.path,text);
+      const name=reload?expected!:picked.name;
+      const value=await prefs.getItem(levelKey+":"+libraryScope+":"+name).catch(()=>null);
+      markdownLevel.set(value&&/^[0-6]$/.test(value)?Number(value):folderLevel);
+      previewNote(name,text);
     } catch (e) {
       notify(reason(e));
     } finally {
@@ -984,6 +1092,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   }
   function showPreview(name: string, text: string, preview: Review, pdf?: PdfReport) {
     batch(() => {
+      omitted.set(new Set());
       imports.preview(name);
       draft.set({ name, text, pdf, titles: preview.titles, revision: preview.revision });
       review.set(preview);
@@ -1052,9 +1161,25 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     expandedReview.set(null);
     reviewDetail.set(null);
   }
+  const omitted=signal(new Set<number>());
+  function omit(index:number){
+    const next=new Set(omitted());
+    if(next.has(index))next.delete(index);else next.add(index);
+    omitted.set(next);
+  }
   function save() {
-    if (folderItem() !== null) commit();
-    else imports.prepare(commit);
+    if (folderItem() !== null) {commit();return;}
+    const data=draft();
+    if(!data)return;
+    if(!data.pdf&&!data.revision&&omitted().size){
+      try{
+        const next=read<Review>(db.previewSubset(data.name,data.text,JSON.stringify([...omitted()])));
+        const copy=imports.copy(),remote=imports.network();
+        showPreview(data.name,data.text,next);
+        imports.change(copy,remote);
+      }catch(e){reviewError.set(reason(e));return;}
+    }
+    imports.prepare(commit);
   }
   function commit() {
     const data = draft();
@@ -1075,17 +1200,29 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       const id = read<number>(
         db.saveSelected(data.name, data.text, data.revision, choiceJson(decisions()), JSON.stringify([...retained()])),
       );
+      let unlinked=false;
+      if(!data.pdf){
+        if(selectedLocal&&!phone){
+          try{unlinked=!localFile<boolean>("bind",data.name);}
+          catch{unlinked=true;}
+        }
+        if(/\.md$|\.markdown$/i.test(data.name))void prefs.setItem(levelKey+":"+libraryScope+":"+data.name,String(markdownLevel())).catch(e=>flash(reason(e)));
+        if(changedNote()===data.name)changedNote.set("");
+      }
       log.add(data.pdf?"pdf":"import","ok",counts.added+counts.modified);
       if (data.pdf && pickedPdf) original.imported(data.name, pickedPdf);
-      // A matched section can keep its id even when its body changes.
+      // Capture before resetting the queue. A matched section keeps its id.
+      const previous=returnCard??current()?.id;
       const shelf = readIndex();
       resetCards(shelf.cards);
       archiveCount.set(read<number>(db.archiveCount()));
-      const c = shelf.cards.find((card) => card.id === id);
-      choose("file", c?.name ?? data.name, id, !!phone);
+      const resume=data.revision?shelf.cards.find(card=>card.id===previous&&card.name===data.name&&!card.dismissed):undefined;
+      const c=resume??shelf.cards.find(card=>card.id===id);
+      returnCard=undefined;
+      choose("file", c?.name ?? data.name, c?.id??id, !!phone);
       const restored = counts.restored ? tr("、恢复 {0}", counts.restored) : "";
       flash(
-        data.revision
+        unlinked?t("导入成功，本机未能保存原件关联","Imported. Local link unavailable."):data.revision
           ? tr("已更新“{0}”：新增 {1}、修改 {2}、归档 {3}{4}", data.name, counts.added, counts.modified, counts.toArchive, restored)
           : tr("已导入“{0}”的 {1} 张卡片", data.name, counts.added),
       );
@@ -1619,6 +1756,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if(id===undefined)return;
     shuffleTouched=true;
     randomEnabled=!shuffled();
+    if(randomEnabled&&!study.data().arrivals.length)study.prepareShelf();
     places.clear();
     const enabled=randomEnabled;
     shuffleWrite=shuffleWrite.then(()=>prefs.setItem(shuffleKey,enabled?"1":"0")).catch(e=>flash(reason(e)));
@@ -1626,8 +1764,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     saveRound();
   }
   return {
-    returnToReading,excerpt,activity,layout,selectActivity,resumeShared,
-    copyCard,openNote,canOpenNote,launching,undoFlag,reversal,
+    duplicates,openShelf,readSet,scoped,tune,muted,skipped,canTune,returnToReading,excerpt,activity,layout,selectActivity,resumeShared,
+    omitted,omit,checkOriginal,missingNote,changedNote,refreshNote,copyCard,openNote,canOpenNote,launching,undoFlag,reversal,
     fromSearch,returnedSearch,openHit:(c:{name:string;id:number})=>visit(c,"search"),
     jumpChapter:(c:{name:string;id:number})=>visit(c,"chapter"),dismiss:close,
     phoneTasks:(payload:string)=>!!phone&&db.phoneTasks(payload),

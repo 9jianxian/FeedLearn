@@ -1,4 +1,4 @@
-import {fingerprint} from "./position";
+import {passages} from "./passages";
 import { displayTrail, tr,local as t } from "../i18n";
 import { signal,Image, Text, View, Scroll } from "nsh";
 import { MarkdownBody } from "./MarkdownBody";
@@ -12,7 +12,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
   const percent=signal(0);
   const find=r.study.find;
   const findLabel=()=>find.hits().length?(find.index()+1)+" / "+find.hits().length:t("标题或来源命中","Title or source");
-  let hash:number|undefined;
+  let passage:ReturnType<typeof passages>|undefined,active=0;
   const initial=()=>r.fromSearch()||r.activity.target()!==null?0:r.position.y();
   let height=0,body=0,previous=r.position.y();
   function progress(y:number){
@@ -41,7 +41,9 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       <View style={{...row,gap:8}}><Text style={{ ...small(), flex:1,numberOfLines: 1 }}>
         {r.current()?.name + "   /   " + sourceLabel()}
       </Text>
-      {r.canOpenNote()?<Button id="open-note" label={t("打开原始笔记","Open original note")} disabled={r.launching()} press={()=>r.openNote()}/>:null}
+      {r.canOpenNote()?r.changedNote()===r.current()?.name?
+        <Button id="preview-changed" label={t("原件已修改 · 预览更新","Review changes")} press={()=>r.refreshNote(r.current()!.name,r.current()!.id)}/>:
+        <Button id="open-note" label={r.missingNote()===r.current()?.name?t("重新关联原件…","Relink original…"):t("打开原始笔记","Open original note")} disabled={r.launching()} press={()=>r.openNote(r.missingNote()===r.current()?.name)}/>:null}
       {!r.original.url()?<Text testID="read-percent" style={{...small(),fontVariant:"tabular-nums",color:palette().accent}}>{percent()+"%"}</Text>:null}</View>
       {r.fromSearch()?<View style={{...row,gap:6}}>
         <Text testID="match-count" style={{...small(),flex:1,numberOfLines:1,color:palette().accent}}>{findLabel()}</Text>
@@ -112,8 +114,8 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           progress(y);
           const card=r.current();
           if(card&&!r.fromSearch()&&r.activity.share()&&height&&body){
-            hash??=fingerprint(card,r.body());
-            r.activity.record(card,hash,percent());
+            if(!passage||active!==card.id){passage=passages(card,r.body());active=card.id;}
+            r.activity.record(card,passage.hash(percent(),r.position.lastPage()),percent());
           }
         }}>
         <View onLayout={e=>{body=e.bounds.size.height;progress(r.position.y());}}>

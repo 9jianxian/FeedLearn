@@ -32,7 +32,7 @@ export function RangePicker(props:Props){
   const r=p.r,learning=r.study.learning;
   const review=()=>p.tab()==="review";
   const label=()=>review()?tr(scopes[learning.scope()]):r.mode()==="file"?(r.shuffled()?t("本篇卡片","This document"):t("顺序阅读","In order")):
-    r.mode()==="feed"?t("全部卡片","All cards"):tr(filters.find(([key])=>r.mode()===key)?.[1]??"全部");
+    r.scoped()?t("所选资料","Selection"):r.mode()==="feed"?t("全部卡片","All cards"):tr(filters.find(([key])=>r.mode()===key)?.[1]??"全部");
   return <View style={{...row,flex:1}}>
     <View testID={review()?"review-range":"more-filters"} role="button" accessibilityLabel={label()}
       onPress={()=>p.sheet.set(review()?"scopes":"filters")} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.6}}
@@ -44,6 +44,8 @@ export function RangePicker(props:Props){
     <Tray p={p} kind="filters" title={t("阅读范围","Read from")}>
       {r.mode()==="file"?<Line id="sequence" icon="book" label={t("本篇目录","Contents")}
         press={()=>{p.closeSheet();p.chapters(r.source());}}/>:null}
+      <Line id="choose-scope" icon="library" label={t("从书架选择资料","Choose from shelf")} press={()=>{p.navigate("library");r.openShelf();}}/>
+      {r.skipped().size||r.muted().size?<Line id="restore-sources" icon="restore" label={t("恢复全部来源","Restore all sources")} press={()=>{p.closeSheet();r.tune("reset");}}/>:null}
       {filters.map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
         active={id===r.mode()} choice press={()=>p.choose(id)}/>)}
     </Tray>
@@ -61,7 +63,7 @@ function Summary(props:Props){
   return <View style={{flex:1,overflow:"hidden"}}>
     {[r.current()?.id].map(id=><Scroll testID="excerpt" style={{flex:1}} contentOffset={{y:r.excerpt.id===id?r.excerpt.y:0}}
       scrollEventThrottle={60} onScroll={e=>{if(id&&id===r.current()?.id){r.excerpt.id=id;r.excerpt.y=Math.max(0,e.offset.y);}}}>
-      <View testID="excerpt-content">
+      <View testID="excerpt-content" style={{paddingTop:(r.current()?.summary.length??0)<140&&!short()?12:0}}>
         {r.pictures.active(r.current()?.id)?<MarkdownBody r={r} compact={regular} preview/>:
         r.current()?.rss||/\.txt$/i.test(r.current()?.name??"")?
           <Text style={{...r.appearance.type(false),...r.appearance.paragraph(0),color:c().body}}>{r.current()?.summary}</Text>:
@@ -99,6 +101,8 @@ function MenuItems(props:Props){
       press={pick(()=>{r.openDetail();s.showDrawer();})}/>
     {p.tab()==="read"?<View>
       <Line id="mastered" choice icon="check" label={r.current()?.mastered?tr("取消掌握"):tr("掌握")} press={pick(r.actions.m)}/>
+      {r.canTune()&&r.visible().length>1?<Line id="skip-source" icon="arrow" label={t("本轮跳过这份资料","Skip source")} press={pick(()=>r.tune("skip"))}/>:null}
+      {r.canTune()&&r.shuffled()?<Line id="less-source" icon="down" label={t("少看这份资料","Show less")} press={pick(()=>r.tune("less"))}/>:null}
       <Line id="hidden" choice icon={r.current()?.dismissed?"restore":"hide"} label={r.current()?.dismissed?tr("恢复显示"):tr("隐藏")} press={pick(r.actions.h)}/>
     </View>:null}
     <Line id="copy-card" icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
@@ -139,7 +143,7 @@ function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
     <View testID="detail" role="button" hitSlop={d.rail()?{left:4,right:4}:undefined} accessibilityLabel={title()} onLongPress={hold} focusVisibleStyle={focusRing()}
       onPress={e=>{if(!held&&(d.canPress()||!e.clickCount))[r.openDetail,r.actions.f,r.actions.l][shortcut()]();}}
       pressedStyle={{opacity:0.6}} style={{...center,height:48,width:d.rail()?36:undefined,paddingLeft:d.rail()?0:16,paddingRight:d.rail()?0:12}}>
-      {d.rail()?<Icon name={shortcut()===1?"bookmark":shortcut()===2?"clock":"book"} size={20} color={c().accent}/>:<Text style={{color:c().accent,fontSize:16,fontWeight:"600"}}>{[t("全文","Read"),tr("收藏"),t("稍后","Later")][shortcut()]}</Text>}
+      {d.rail()?<Icon name={shortcut()===1?"bookmark":shortcut()===2?"clock":"book"} size={20} color={c().accent}/>:<Text style={{color:shortcut()===0&&(r.current()?.summary.length??0)<140?c().body:c().accent,fontSize:16,fontWeight:"600"}}>{[t("全文","Read"),tr("收藏"),t("稍后","Later")][shortcut()]}</Text>}
     </View>
     <View style={{height:d.rail()?1:20,width:d.rail()?20:1,backgroundColor:c().border}}/>
     <Popover open={p.sheet()==="actions"} placement={p.dock.anchor().fraction<0.5?"bottom":"top"} align={p.dock.anchor().right?"end":"start"} margin={12} offset={8}

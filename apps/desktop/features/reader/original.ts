@@ -9,7 +9,7 @@ import { pdfLimit } from "../import/pdf";
 
 // Keep a transient File for the most recent import. Only explicit links persist.
 export function createOriginal(db: Notebook, current: () => Card | undefined,storage:PreferencesStore,
-  position:{page:(n:number)=>void;lastPage:()=>number}) {
+  position:{page:(n:number)=>void;lastPage:()=>number},publish?:(offset:number)=>void) {
   const links = pdfLinks(db.storagePath(),storage);
   const linked = signal(false);
   const stored = signal(false);
@@ -117,7 +117,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
           const png = db.takePage();
           const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
           offset.set(pageOffset);
-          position.page(pageOffset);
+          position.page(pageOffset);publish?.(pageOffset);
           size.set({width:view.getUint32(16),height:view.getUint32(20)});
           aspectRatio.set(size().width / size().height);
           url.set(URL.createObjectURL(new Blob([png], { type: "image/png" })));

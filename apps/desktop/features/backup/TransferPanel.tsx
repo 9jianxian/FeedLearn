@@ -15,6 +15,7 @@ export function DavPanel(p: { transfer: Transfer }) {
     <Text style={{fontSize:16,color:palette().ink}}>{d.summary()||tr("完整备份已通过校验")}</Text>
     <Text style={hint()}>{tr("{0} 份笔记 · {1} 张卡片",d.preview()?.[0]??0,d.preview()?.[1]??0)}</Text>
     {d.diff().length?<Text style={hint()}>{t("仅本地 ","Local only ")+d.diff()[0]+t(" · 仅远端 "," · Remote only ")+d.diff()[1]+t(" · 同名笔记版本或统计不同 "," · Names with different revisions or counts ")+d.diff()[2]}</Text>:null}
+    {d.affected().map(([kind,name])=><Text style={{...hint(),numberOfLines:2,color:palette().body}}>{[t("仅本机","Local"),t("仅远端","Remote"),t("版本或统计不同","Different")][kind]+"   "+name}</Text>)}
     <Text style={hint()}>{tr("恢复到新目录，原库保留。切换后自动刷新关闭，请重新配置 WebDAV。仅打开可信备份。")}</Text>
     <View style={{...row,flexWrap:"wrap"}}>
       <Button id="dav-discard" label={tr("取消")} press={d.discard}/>

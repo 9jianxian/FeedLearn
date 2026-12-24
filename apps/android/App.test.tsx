@@ -154,6 +154,23 @@ test("Android bookshelf supports long press, filters, bulk changes and goals",as
   expect(app.shows("id:daily-report")).toBe(true);
 });
 
+test("Android quick import skips a chapter and selects a reading range",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:760});
+  app.onPick(()=>[{name:"sections.md",data:new TextEncoder().encode("# SkipMe\nIntroduction\n# KeepMe\nContent")}]);
+  await app.press("id:import");
+  await app.press("id:import-file");
+  await app.press("id:skip-chapter-0");
+  await app.press("id:confirm");
+  await app.waitFor("KeepMe");
+  await app.press("id:more-filters");
+  await app.press("id:choose-scope");
+  await app.waitFor("id:books");
+  await app.longPress("id:book-0");
+  await app.press("id:books-random");
+  await app.waitFor("所选资料");
+  expect(app.shows("SkipMe")).toBe(false);
+});
+
 test("Android import preview, reading, marks, source and chapters",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:780});
   await app.waitFor("id:import");

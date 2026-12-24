@@ -172,6 +172,14 @@ impl Profile {
         if exists {
             return Ok((portable, true));
         }
+        // Fresh read-only installations can use the user's profile. Never hide an
+        // existing portable database or switch on a generic I/O failure.
+        if let Err(error) = tempfile::NamedTempFile::new_in(&portable) {
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                return Ok((root, false));
+            }
+            return Err(format!("无法检查程序目录写入权限 · {error}"));
+        }
         if root
             .join("library")
             .try_exists()
@@ -395,12 +403,32 @@ mod preference {
         Ok(path)
     }
 
+    fn fallback(id: &str, file: &Path) -> Result<PathBuf, String> {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or("无法确定用户设置目录")?;
+        let hash = Sha256::digest(file.as_os_str().as_encoded_bytes());
+        Ok(base.join(id).join(format!(
+            "location-{:016x}.json",
+            u64::from_be_bytes(hash[..8].try_into().unwrap())
+        )))
+    }
+    fn active(id: &str) -> Result<PathBuf, String> {
+        let path = file(id)?;
+        let local = fallback(id, &path)?;
+        Ok(if local.try_exists().map_err(|e| e.to_string())? {
+            local
+        } else {
+            path
+        })
+    }
     pub(super) fn confirmed(id: &str) -> Result<bool, String> {
-        let bytes = fs::read(file(id)?).map_err(|e| e.to_string())?;
+        let bytes = fs::read(active(id)?).map_err(|e| e.to_string())?;
         Ok(serde_json::from_slice::<Value>(&bytes).is_ok_and(|v| v.is_object()))
     }
     pub(super) fn read(id: &str) -> Result<Option<PathBuf>, String> {
-        let file = file(id)?;
+        let file = active(id)?;
         let bytes = match fs::read(&file) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -416,15 +444,26 @@ mod preference {
     }
 
     pub(super) fn save(id: &str, root: &Path) -> Result<(), String> {
-        let file = file(id)?;
-        let write = || -> std::io::Result<()> {
+        let file = active(id)?;
+        let write = |file: &Path| -> std::io::Result<()> {
             let mut temp = tempfile::NamedTempFile::new_in(file.parent().unwrap())?;
             temp.write_all(&serde_json::to_vec(&json!({"root":root}))?)?;
             temp.as_file().sync_all()?;
-            temp.persist(&file)?;
+            temp.persist(file)?;
             Ok(())
         };
-        write().map_err(|e| {
+        let result = write(&file);
+        if result
+            .as_ref()
+            .is_err_and(|e| e.kind() == ErrorKind::PermissionDenied)
+        {
+            let local = fallback(id, &self::file(id)?)?;
+            fs::create_dir_all(local.parent().unwrap())
+                .and_then(|_| write(&local))
+                .map_err(|e| format!("无法保存个人知识库位置 · {e}"))?;
+            return Ok(());
+        }
+        result.map_err(|e| {
             format!(
                 "知识库副本已就绪，无法保存 {} · {e}。请将程序解压到可写目录，再选择已有副本。",
                 file.display()

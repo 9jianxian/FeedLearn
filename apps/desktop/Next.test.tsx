@@ -118,6 +118,9 @@ test("reader can browse chapters and view dated activity",async()=>{
   await app.press("id:bookshelf");
   await app.press("id:shelf-insights");
   await app.waitFor("id:insight-item-0");
+  expect(app.shows("id:insight-texts")).toBe(false);
+  await app.press("id:insight-close");
+  await app.press("id:manage-duplicates");
   await app.press("id:insight-texts");
   await app.waitFor("id:insight-close");
 });

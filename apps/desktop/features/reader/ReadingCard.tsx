@@ -37,6 +37,7 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
 
 export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: () => boolean; heading: () => string; stream: () => boolean }) {
   const { r, compact, heading, stream } = p;
+  const shortText=()=>!!r.current()&&!r.current()?.rss&&!/\.pdf$/i.test(r.current()?.name??"")&&(r.current()?.summary.length??0)<160&&!/[|`!]/.test(r.current()?.summary??"");
   const offset=signal(0);
   const swipe=PanResponder.create({
     onMoveShouldSetPanResponderCapture:(_,g)=>!review()&&g.numberActiveTouches===1&&Math.abs(g.dx)>14&&Math.abs(g.dx)>1.6*Math.abs(g.dy),
@@ -189,8 +190,8 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               )}
             </View>}
             {/* Keep the fade at the clipping edge so short excerpts end in full ink. */}
-            <View style={{pointerEvents:"none",position:"absolute",bottom:compact()?36:48,left:0,right:0,height:20,
-              backgroundImage:"linear-gradient(to bottom, "+r.appearance.background()+"00, "+r.appearance.background()+")"}}/>
+            {!shortText()?<View style={{pointerEvents:"none",position:"absolute",bottom:compact()?36:48,left:0,right:0,height:20,
+              backgroundImage:"linear-gradient(to bottom, "+r.appearance.background()+"00, "+r.appearance.background()+")"}}/>:null}
             <View
               style={{
                 ...row,
@@ -202,7 +203,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               onPress={r.openDetail}
               testID="detail" role="button" focusVisibleStyle={focusRing()} hoverStyle={{opacity:0.76}}
             >
-              <Text style={{ color: palette().accent, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>{r.current()?.rss ? tr("查看详情与出处") : tr("阅读全文")}</Text>
+              <Text style={{ color:shortText()?palette().muted:palette().accent, fontSize:compact()?13:14,fontWeight:shortText()?"400":"600" }}>{r.current()?.rss ? tr("查看详情与出处") : tr("阅读全文")}</Text>
               <Icon name="arrow" color={palette().accent} size={compact() ? 14 : 16} />
             </View>
           </View>

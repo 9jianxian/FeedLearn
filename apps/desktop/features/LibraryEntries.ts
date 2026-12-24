@@ -1,6 +1,6 @@
 import { batch } from "nsh";
 import type { Glyph } from "../Art";
-import { tr } from "./i18n";
+import { tr,local as t } from "./i18n";
 import type { createReader } from "../reader";
 
 type Reader=ReturnType<typeof createReader>;
@@ -26,7 +26,7 @@ export function libraryEntries(r:Reader,study=false):Entry[]{
     source("folder",tr("文件夹管理"),"folder",r.folder.open),
     source("feeds",tr("订阅管理"),"rss",r.feeds.open),
     source("archive",tr("归档卡片"),"archive",()=>r.openArchives()),
-    tab("cards",tr("卡片管理"),"stream"),tab("labels",tr("标签与收藏夹"),"bookmark"),
+    tab("cards",tr("卡片管理"),"stream"),tab("labels",t("卡片标签与分类","Tags & categories"),"bookmark"),
     tab("marks",tr("高亮与批注"),"edit"),tab("stats",tr("阅读统计"),"chart"),
   ];
 }

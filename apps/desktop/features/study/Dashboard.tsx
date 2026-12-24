@@ -11,9 +11,9 @@ function Metric(p:{label:string;value:string;ratio:number}){
   return <View style={{flex:1,minWidth:windowSize().width<520?"44%":0,gap:4}}>
     <Text style={hint()}>{p.label}</Text>
     <Text style={{color:palette().ink,fontVariant:"tabular-nums",fontSize:windowSize().width<840?18:24,fontWeight:"600"}}>{p.value}</Text>
-    <View style={{height:4,borderRadius:2,backgroundColor:palette().border,marginTop:4}}>
+    {p.ratio>=0?<View style={{height:4,borderRadius:2,backgroundColor:palette().border,marginTop:4}}>
       <View style={{height:4,borderRadius:2,width:`${Math.min(100,p.ratio*100)}%`,backgroundColor:palette().accent}}/>
-    </View>
+    </View>:null}
   </View>;
 }
 export function Dashboard(p:{r:ReturnType<typeof createReader>}){
@@ -48,17 +48,17 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         <Button id="start-weak" label={tr("薄弱卡片")+"  "+l.stats().weak} disabled={!l.stats().weak} press={()=>r.startReview("weak")}/>
       </View>
       <View style={{...row,flexWrap:"wrap",gap:16,padding:compressed()?10:16,borderRadius:12,backgroundColor:palette().raised}}>
-        <Metric label={tr("阅读卡片")} ratio={today().cards/a.value().readGoal} value={String(today().cards)}/>
-        <Metric label={tr("全文时长")} ratio={today().seconds/(a.value().timeGoal*60)} value={duration(today().seconds)}/>
-        <Metric label={tr("复习次数")} ratio={today().reviews/a.value().reviewGoal} value={String(today().reviews)}/>
-        <Metric label={tr("全库掌握率")} ratio={progress().percent/100} value={progress().percent+"%"}/>
+        <Metric label={tr("阅读卡片")} ratio={goals()?today().cards/a.value().readGoal:-1} value={String(today().cards)}/>
+        <Metric label={tr("全文时长")} ratio={goals()?today().seconds/(a.value().timeGoal*60):-1} value={duration(today().seconds)}/>
+        <Metric label={tr("复习次数")} ratio={goals()?today().reviews/a.value().reviewGoal:-1} value={String(today().reviews)}/>
+        <Metric label={tr("全库掌握率")} ratio={goals()?progress().percent/100:-1} value={progress().percent+"%"}/>
       </View>
       <View style={{...row,flexWrap:"wrap"}}>
         <Text style={{...hint(),flex:1}}>{tr("已读 {0} · 已掌握 {1} · 共 {2} 张",progress().opened,progress().mastered,progress().total)}</Text>
         {next()?<Text style={hint()}>{next()}</Text>:null}
       </View>
       <View style={{...row,flexWrap:"wrap"}}>
-        <Text style={{...hint(),flexGrow:1,color:palette().ink}}>{t("阅读 ","Read ")+today().cards+" / "+a.value().readGoal+t("   复习 ","   Review ")+today().reviews+" / "+a.value().reviewGoal+t("   时长 ","   Time ")+Math.floor(today().seconds/60)+" / "+a.value().timeGoal+t(" 分"," min")}</Text>
+        <Text style={{...hint(),flexGrow:1,color:palette().ink}}>{!goals()?t("按自己的节奏阅读","Read at your own pace"):t("阅读 ","Read ")+today().cards+" / "+a.value().readGoal+t("   复习 ","   Review ")+today().reviews+" / "+a.value().reviewGoal+t("   时长 ","   Time ")+Math.floor(today().seconds/60)+" / "+a.value().timeGoal+t(" 分"," min")}</Text>
         <Button id="daily-goals" label={t("每日目标","Daily goals")} selected={goals()} press={()=>goals.set(!goals())}/>
       </View>
       {goals()?<View style={{gap:8}}>
@@ -81,7 +81,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         </View>
       </View>
       <Text style={hint()}>{tr("活跃 {0} 天 · 打开 {1} 次 · {2} · 复习 {3} 次",l.summary().active,l.summary().opens,duration(l.summary().seconds),l.summary().reviews)}</Text>
-      <Text style={hint()}>{(l.period()===7?t("周报","Week"):t("月报","Month"))+t("   三项目标均达成 ","   All goals met ")+l.history().filter(d=>d.cards>=a.value().readGoal&&d.reviews>=a.value().reviewGoal&&d.seconds>=a.value().timeGoal*60).length+" / "+l.period()+t(" 天   遗忘占比 "," days   Forgot ")+(l.summary().reviews?Math.round(l.summary().ratings[0]*100/l.summary().reviews)+"%":"—")}</Text>
+      {goals()?<Text style={hint()}>{(l.period()===7?t("周报","Week"):t("月报","Month"))+t("   三项目标均达成 ","   All goals met ")+l.history().filter(d=>d.cards>=a.value().readGoal&&d.reviews>=a.value().reviewGoal&&d.seconds>=a.value().timeGoal*60).length+" / "+l.period()+t(" 天   遗忘占比 "," days   Forgot ")+(l.summary().reviews?Math.round(l.summary().ratings[0]*100/l.summary().reviews)+"%":"—")}</Text>:null}
       <View style={{...row,gap:narrow()?2:4,height:chartHeight(),alignItems:"flex-end"}}>
         {(["0%","50%","100%"] as const).map(bottom=>
           <View style={{position:"absolute",bottom,left:0,right:0,height:1,backgroundColor:palette().line}}/> )}

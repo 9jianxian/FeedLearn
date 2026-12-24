@@ -52,7 +52,7 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
         throw 'A package must never contain a personal library location'
     }
     if (Test-Path (Join-Path $exe.DirectoryName 'library')) { throw 'Package contains a library' }
-    foreach ($scenario in 'fresh','migrated','portable','selected') {
+    foreach ($scenario in 'readonly','fresh','migrated','portable','selected') {
         $roaming = New-Item -ItemType Directory -Path "$dir/$scenario/roaming"
         $local = New-Item -ItemType Directory -Path "$dir/$scenario/local"
         $db = Join-Path $exe.DirectoryName 'library/feedlearn.db'
@@ -89,7 +89,21 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
         $old = Join-Path $legacy 'feedlearn.db'
         $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         $restricted = $false
+        $restrictedApp = $false
         try {
+            # Simulate a shared, read-only installation. Only touch this extracted
+            # test directory. The library and its WAL must live under this profile.
+            if ($scenario -eq 'readonly') {
+                if (!$exe.DirectoryName.StartsWith($stage.FullName + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected app location' }
+                $db = Join-Path $local.FullName "$launchId/library/feedlearn.db"
+                icacls.exe $exe.DirectoryName /deny "*$($sid):(WD,AD)" | Out-Null
+                if ($LASTEXITCODE) { throw 'Unable to restrict the extracted test copy' }
+                $restrictedApp = $true
+                try {
+                    [IO.File]::WriteAllText((Join-Path $exe.DirectoryName 'write-probe'), 'test')
+                    throw 'Application directory is still writable'
+                } catch [UnauthorizedAccessException] {}
+            }
             if ($CheckMinimize -and $scenario -eq 'fresh') {
                 $null = New-Item -ItemType Directory -Path $legacy
                 @{ 'feedlearn.desktop.v1' = '{"close":"tray"}' } | ConvertTo-Json -Compress |
@@ -145,6 +159,10 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
                 if (!$proc.HasExited) { $proc.Kill() }
             }
         } finally {
+            if ($restrictedApp) {
+                icacls.exe $exe.DirectoryName /remove:d "*$sid" | Out-Null
+                if ($LASTEXITCODE) { throw 'Unable to restore test copy permissions' }
+            }
             if ($restricted) {
                 icacls.exe $legacy /remove:d "*$sid" | Out-Null
                 if ($LASTEXITCODE) { throw 'Unable to restore fixture directory' }
@@ -153,7 +171,7 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
         if ($scenario -eq 'migrated' -and $before -ne (Get-FileHash -LiteralPath $old).Hash) {
             throw 'Legacy database changed during startup'
         }
-        $expected = if ($scenario -eq 'fresh') { '--fresh' } else { '--migrated' }
+        $expected = if ($scenario -in 'fresh','readonly') { '--fresh' } else { '--migrated' }
         cargo run --quiet --locked -p feedlearn-core --example check_smoke -- $db $expected
         if ($LASTEXITCODE) { throw "Database check failed for $zip ($scenario)" }
         Write-Host "Startup verified in $dir ($scenario, $shutdown)"

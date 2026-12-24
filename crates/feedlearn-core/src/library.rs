@@ -139,6 +139,7 @@ pub enum ChangeKind {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewItem {
+    pub length: usize,
     pub index: usize,
     pub title: String,
     pub trail: String,
@@ -303,6 +304,39 @@ impl Library {
     pub fn preview(&self, name: &str, content: &str) -> Result<Preview> {
         self.discard_preview();
         let sections = crate::parse::with_level(name, content, self.3)?;
+        *self.1.borrow_mut() = Some(Draft {
+            name: name.into(),
+            text: content.into(),
+            sections: sections.into(),
+            partial_pdf: false,
+            pdf_rules: None,
+        });
+        self.review(name, content, &[])
+    }
+
+    /// Filter the parsed sections of a first import only. Never interpret an
+    /// omitted section as a request to archive an existing chapter.
+    pub fn preview_subset(&self, name: &str, content: &str, omit: &[usize]) -> Result<Preview> {
+        if document(&self.0, name)?.is_some() || name.to_ascii_lowercase().ends_with(".pdf") {
+            return Err(Error::Stale);
+        }
+        let mut sections = crate::parse::with_level(name, content, self.3)?;
+        let skip = omit
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        if skip.len() != omit.len()
+            || skip.len() >= sections.len()
+            || skip.last().is_some_and(|i| *i >= sections.len())
+        {
+            return Err(Error::InvalidDecision);
+        }
+        let mut i = 0;
+        sections.retain(|_| {
+            let keep = !skip.contains(&i);
+            i += 1;
+            keep
+        });
         *self.1.borrow_mut() = Some(Draft {
             name: name.into(),
             text: content.into(),
@@ -512,6 +546,11 @@ impl Library {
                     .filter(|d| d.name == name && d.pdf_rules.is_some() && content.is_empty())
                     .ok_or(Error::Stale)?;
                 (draft.sections, draft.partial_pdf, draft.pdf_rules)
+            } else if revision == 0
+                && let Some(selected) =
+                    draft.filter(|d| d.name == name && d.text == content && d.pdf_rules.is_none())
+            {
+                (selected.sections, false, None)
             } else {
                 (
                     crate::parse::with_level(name, content, self.3)?.into(),
@@ -1167,6 +1206,7 @@ fn review_metadata(
         .map(|(index, section)| {
             let item = &plan.items[index];
             ReviewItem {
+                length: section.body.chars().count(),
                 index,
                 title: section.title.clone(),
                 trail: section.trail.clone(),

@@ -1,3 +1,4 @@
+import {passages} from "./features/reader/passages";
 import {expect,test,open} from "nsh/test";
 import type {Card} from "./reader";
 import {safeUpdates} from "./features/notes/watch";
@@ -25,6 +26,35 @@ test("reading round preserves anchor, membership and newly imported cards",()=>{
   expect(displayExcerpt("    # 配置\n    x","配置")).toBe("    # 配置\n    x");
   expect(contextLabel(list[0],true)).toBe("1.md › Nginx");
   expect(orderedCards(list,makeRound(list,null,[1]))[0].id===1).toBe(false);
+});
+
+test("shared passage survives insertions and falls back to percent when removed",()=>{
+  const c=fixture(9);
+  const first=passages(c,"intro\nmy paragraph\nend");
+  const hash=first.hash(46);
+  expect(first.locate(hash,46).pct).toBe(46);
+  const moved=passages(c,"this is a much longer intro\nmy paragraph\nend");
+  expect(moved.locate(hash,46).pct>55).toBe(true);
+  expect(passages(c,"replaced").locate(hash,46).pct).toBe(46);
+  const pdf=passages({...c,name:"sample.pdf"},"page");
+  expect(pdf.locate(pdf.hash(20,5),20)).toEqual({pct:20,page:5});
+});
+test("first import can omit a chapter and scope shuffle to one book",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1160,height:820});
+  app.onPick(()=>[{name:"select.md",data:new TextEncoder().encode("# One\nFirst\n# Two\nSecond")}]);
+  await app.press("id:import-menu");
+  await app.press("id:import");
+  await app.press("id:omit-0");
+  await app.press("id:save");
+  await app.waitFor("Two");
+  await app.press("id:library");
+  await app.press("id:bookshelf");
+  await app.press("id:shelf-select");
+  await app.press("id:book-0");
+  await app.press("id:books-random");
+  await app.waitFor("id:shuffle");
+  await app.press("id:next");
+  expect(app.shows("One")).toBe(false);
 });
 
 test("folder automatic updates refuse risky or partial batches",()=>{

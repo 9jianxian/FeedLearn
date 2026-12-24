@@ -1,5 +1,5 @@
 import { NoteText } from "../reader/NoteText";
-import { tr, nativeMessage } from "../i18n";
+import { tr,local as t, nativeMessage } from "../i18n";
 import { PdfCards, PdfSummary } from "./PdfPreview";
 import { HeadingLevel } from "../../Ui";
 import { ImageReview } from "./ImageProgress";
@@ -23,6 +23,12 @@ const changeColors = (): Record<string, { color: string; background: string }> =
   conflict: { color: palette().danger, background: palette().dangerBg },
 });
 
+export function chapterHint(item?:ReviewItem){
+  if(!item)return "";
+  if(/^(目录|索引|contents|table of contents|toc)$/i.test(item.title.trim()))return t("目录","Contents");
+  if(/^(返回顶部|导航|版权声明|navigation|back to top|copyright)$/i.test(item.title.trim()))return t("可能无关","Navigation");
+  return (item.length??100)<24?t("短章","Short"):"";
+}
 export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: () => boolean; dismiss: () => void }) {
   const { r, compact, dismiss } = p;
   const list = computed(() => r.conflictsOnly() ? r.unresolved() : r.review()?.items ?? []);
@@ -69,7 +75,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
       <View style={{flex:1,gap:compact()?8:14}}>
       <View style={{ ...row, gap: 10,backgroundColor:palette().tint,borderRadius:9,padding:compact()?8:12 }}>
         <Text style={{ flex: 1, fontWeight:"600",fontSize: compact() ? 14 : 17, color: palette().ink, numberOfLines: 1 }}>
-          {r.draft()?.name + "  ·  " + r.draft()?.titles.length + tr(" 张卡片")}
+          {r.draft()?.name + "  ·  " + ((r.draft()?.titles.length??0)-r.omitted().size) + tr(" 张卡片")}
         </Text>
         {r.draft()?.pdf && !r.reviewDetail() ? (
           <Button id="pdf-options" label={tr("章节与切分")} press={r.editPdf} />
@@ -452,15 +458,18 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
           </Scroll>
         </View>
       ) : (
-        <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={r.phone?46:compact() ? 28 : 36}>
+        <List each={r.draft()?.titles ?? []} style={{ flex: 1 }} estimatedItemSize={r.phone?52:42}>
           {(item, i) => (
+            <View style={{...row,gap:6,height:r.phone?52:42}}>
+            {r.folderItem()===null?<Button id={"omit-"+i()} label={r.omitted().has(i())?t("恢复","Undo"):t("跳过","Skip")} selected={r.omitted().has(i())} press={()=>r.omit(i())}/>:null}
             <View testID={"draft-item-"+i()} role="button" onPress={()=>r.openReviewDetail(i())}
               accessibilityLabel={tr("预览")+" "+item()} hoverStyle={{backgroundColor:palette().control}}
-              style={{...row, height:r.phone?46:compact()?28:36, cursor:"pointer",borderRadius:6,paddingHorizontal:6}}>
+              style={{...row, flex:1,height:r.phone?50:40,opacity:r.omitted().has(i())?0.55:1,cursor:"pointer",borderRadius:6,paddingHorizontal:6}}>
               <Text style={{ flex:1, color: palette().ink, fontSize: compact() ? 13 : 15, numberOfLines: 1 }}>
                 {i() + 1 + ".  " + item()}
               </Text>
-              <Text style={small()}>{tr("预览 ›")}</Text>
+              <Text style={small()}>{chapterHint(r.review()?.items[i()])||tr("预览 ›")}</Text>
+            </View>
             </View>
           )}
         </List>
@@ -469,7 +478,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
         {r.undoChoices() ? <Button id="undo-batch" label={tr("撤销批量选择")} press={r.undoBatch} /> : null}
         <View style={{ flex: 1 }} />
         <Button id="review-cancel" label={tr("取消")} press={dismiss} />
-        <Button id="save" primary disabled={!!r.review()?.counts.conflicts}
+        <Button id="save" primary disabled={!!r.review()?.counts.conflicts||r.omitted().size===r.draft()?.titles.length}
           label={r.review()?.counts.conflicts ? tr("请先处理冲突") : r.folderItem() !== null ? tr("保存选择") : r.draft()?.revision ? tr("确认更新") : tr("确认导入")}
           press={r.save} />
       </View>

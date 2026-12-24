@@ -3,7 +3,7 @@ import {HorizontalBlock,type HorizontalEdges} from "./HorizontalBlock";
 import { Clipboard,computed,effect,signal,Text,View } from "nsh";
 import { TextView,type TextViewBlock,type TextViewInline,type TextViewCodeBlock,type TextViewDocument,type TextViewRef,type TextViewStyles } from "nsh/base";
 import { row,palette,Button,hint } from "../../Ui";
-import { tr } from "../i18n";
+import { tr,local as t } from "../i18n";
 import type { Mark,Study } from "../study/study";
 
 export function quoteRange(text:string,m:Mark){
@@ -22,7 +22,7 @@ function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:Text
     const i=matches().findIndex(m=>m.start===offset);
     return i<0?null:i;
   };
-  const expanded=signal(false),copy=signal("");
+  const wrap=signal(false),expanded=signal(false),copy=signal("");
   const lines=computed(()=>p.block.code.split("\n"));
   const shown=()=>lines().length>14&&!expanded()?lines().slice(0,8).join("\n"):p.block.code;
   async function copyAll(){
@@ -33,15 +33,18 @@ function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:Text
   const code=()=><TextView selectable document={{blocks:[{type:"codeBlock",code:shown(),language:p.block.language}]}}
     styles={p.styles} codeBlockLanguageLabel={false}/>;
   return <View style={{gap:6,paddingVertical:6}}>
-    <View style={row}>
-      <Text style={{...hint(),flex:1,numberOfLines:1}}>{(p.block.language||tr("代码"))+" · "+tr("{0} 行",lines().length)}</Text>
+    <View style={{...row,flexWrap:"wrap",gap:4}}>
+      <Text style={{...hint(),flexGrow:1,numberOfLines:1}}>{(p.block.language||tr("代码"))+" · "+tr("{0} 行",lines().length)}</Text>
       {!matches().length&&lines().length>14?<Button id="code-toggle" label={expanded()?tr("收起代码"):tr("展开代码")} press={()=>expanded.set(!expanded())}/>:null}
+      {!matches().length&&lines().some(s=>s.length>30)?<Button id="code-wrap" label={wrap()?t("横向滚动","Scroll"):t("换行","Wrap")} selected={wrap()} press={()=>wrap.set(!wrap())}/>:null}
       <Button id="code-copy" label={copy()||tr("复制代码")} press={()=>void copyAll()}/>
     </View>
     {matches().length?<View testID="code-hits" style={{padding:12,backgroundColor:palette().control,borderRadius:6}}>
       <TextView selectable document={{blocks:[{type:"paragraph",content:[{type:"text",text:p.block.code}]}]}}
         styles={{...searchColors,root:{...p.styles.root,fontFamily:"Consolas",color:palette().ink},paragraph:{marginBottom:0}}}
         searchMatches={matches()} currentSearchMatch={selected()}/>
+    </View>:wrap()?<View style={{padding:12,backgroundColor:palette().control,borderRadius:7}}>
+      <TextView selectable document={{blocks:[{type:"paragraph",content:[{type:"text",text:shown()}]}]}} styles={{root:{...p.styles.root,fontFamily:"Consolas",lineHeight:24,color:palette().ink},paragraph:{marginBottom:0}}}/>
     </View>:p.horizontal?<HorizontalBlock edges={p.horizontal} index={0}>{code()}</HorizontalBlock>:code()}
   </View>;
 }

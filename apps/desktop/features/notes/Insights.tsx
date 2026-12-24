@@ -3,12 +3,12 @@ import type {Study} from "../study/study";
 import {Button,small,row,palette as c} from "../../Ui";
 import {local as t} from "../i18n";
 
-export function Insights(p:{s:Study;weak?:boolean;close:()=>void}){
-  const s=p.s,kind=signal(p.weak?"weak":"history"),page=signal(0);
+export function Insights(p:{s:Study;weak?:boolean;duplicates?:boolean;close:()=>void}){
+  const s=p.s,kind=signal(p.duplicates?"files":p.weak?"weak":"history"),page=signal(0);
   const data=signal<ReturnType<Study["insights"]>>([]);
   function load(which:string,n=0){kind.set(which);page.set(n);data.set(s.insights(which,n));}
   load(kind());
-  const tabs=()=>[["history",t("足迹","History")],["weak",t("反复遗忘","Repeated misses")],["files",t("相同资料","Sources")],["titles",t("同名章节","Titles")],["texts",t("相同正文","Text")]];
+  const tabs=()=>!p.duplicates?[["history",t("足迹","History")],["weak",t("反复遗忘","Repeated misses")]]:[["files",t("相同资料","Sources")],["titles",t("同名章节","Titles")],["texts",t("相同正文","Text")]];
   const info=(date:string,n:number)=>kind()==="history"?date+"   "+Math.floor(n/60)+"′ "+n%60+"″":kind()==="weak"?date+t("   遗忘 ","   Forgot ")+n+t(" 次",""):
     (kind()==="titles"?date:"#"+date)+"  ·  "+n+t(" 处"," matches");
   return <View style={{flex:1,gap:8}}>

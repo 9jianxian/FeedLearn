@@ -1,13 +1,19 @@
 import type { Card,Mode } from "../../reader";
 
 // Use IDs only. A round stays fixed while reading, including after opening full text.
-export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000)){
+export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000),arrivals=new Map<string,number>(),quiet=new Set<string>()){
+  const sizes=new Map<string,number>();
+  for(const c of list)sizes.set(c.name,(sizes.get(c.name)??0)+1);
   const seen=new Map(recent.map((id,i)=>[id,i]));
   const picks=list.map(c=>{
     const rank=seen.get(c.id);
     const age=c.lastRead===null?30:Math.max(0,(now-c.lastRead)/86400);
-    const weight=0.22+Math.min(1,age/14);
-    const score=rank===undefined?Math.random()/weight:6+rank;
+    // Exponential sampling without replacement. Huge documents get more
+    // slots, but no longer drown out small notes at the beginning of a round.
+    const fresh=(arrivals.get(c.name)??0)>now-7*86400;
+    const weight=(0.22+Math.min(1,age/14))*(fresh?1.35:1)*(quiet.has(c.name)?0.12:1)*
+      (c.mastered?0.18:1)/(sizes.get(c.name)!**0.82);
+    const score=rank===undefined?-Math.log(Math.max(1e-12,Math.random()))/weight:1e12+rank;
     return {id:c.id,name:c.name,score:c.id===anchor?-1:score};
   }).sort((a,b)=>a.score-b.score);
   let last=list.find(c=>c.id===recent[recent.length-1])?.name;
@@ -46,7 +52,7 @@ export function restoreRound(list:Card[],saved:number[]){
   return order;
 }
 
-export type Round={mode:Mode;ordered:boolean;id:number|null;ids:number[];prior:number[]};
+export type Round={scoped?:boolean;mode:Mode;ordered:boolean;id:number|null;ids:number[];prior:number[]};
 export function parseRound(value:string|null):Round|null{
   if(!value)return null;
   try{

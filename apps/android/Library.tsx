@@ -1,3 +1,4 @@
+import {Insights} from "../desktop/features/notes/Insights";
 import {Bookshelf} from "../desktop/features/notes/Bookshelf";
 import {tr} from "../desktop/features/i18n";
 import {computed,List,Scroll,signal,Text,View,type ListRef} from "nsh";
@@ -12,13 +13,14 @@ import {t,type Props} from "./reader";
 function Management(props:Props){
   const p=props.p;
   const entries=()=>libraryEntries(p.r);
-  return <Scroll style={{flex:1}}>
+  return <View style={{flex:1}}>{p.r.duplicates()?<Insights s={p.r.study} duplicates close={()=>p.r.duplicates.set(false)}/>:<Scroll style={{flex:1}}>
     <Section title={t("资料来源","Sources")}/>
     {entries().slice(0,4).map(e=><Line id={e.id} icon={e.icon} label={e.title} press={e.go}/>)}
     <View style={{height:1,backgroundColor:c().line,marginTop:8}}/>
+    <Line id="manage-duplicates" icon="search" label={t("检查重复内容","Check duplicates")} press={()=>{p.r.study.prepareShelf();p.r.duplicates.set(true);}}/>
     <Section title={t("学习记录","Study")}/>
     {entries().slice(4).map(e=><Line id={e.id} icon={e.icon} label={e.title} press={e.go}/>)}
-  </Scroll>;
+  </Scroll>}</View>;
 }
 
 export function Library(props:Props){
@@ -41,7 +43,7 @@ export function Library(props:Props){
           onPress={()=>{r.bookshelf.set(false);p.managing.set(manage);}} style={{...row,minHeight:48,borderBottomWidth:3,
             borderColor:!r.bookshelf()&&p.managing()===manage?c().accent:"transparent"}}>
           <Text style={{fontSize:16,fontWeight:!r.bookshelf()&&p.managing()===manage?"600":"400",color:!r.bookshelf()&&p.managing()===manage?c().accent:c().muted}}>
-            {manage?t("管理","Manage"):t("按来源阅读","Sources")}
+            {manage?t("管理","Manage"):t("目录","Contents")}
           </Text>
         </View>)}
       <View testID="bookshelf" role="button" onPress={()=>{r.study.prepareShelf();r.bookshelf.set(true);p.managing.set(false);}}
