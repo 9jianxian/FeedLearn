@@ -6,6 +6,7 @@ import { tr, nativeMessage } from "./features/i18n";
 import { createAppearance } from "./features/settings/appearance";
 import { imageImport } from "./features/import/images";
 import { createPictures, richMarkdown } from "./features/reader/pictures";
+import type { HorizontalEdges } from "./features/reader/HorizontalBlock";
 import { webTarget } from "./features/reader/NoteText";
 import { pdfReadingTitle, pdfSection } from "./features/reader/pdfFlow";
 import { createOriginal } from "./features/reader/original";
@@ -179,6 +180,12 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   const draft = signal<Draft | null>(null);
   const body = signal("");
   const shuffled = signal<Map<number, number> | null>(null);
+  const horizontal:HorizontalEdges|undefined=phone?{}:undefined;
+  const shuffleKey="feedlearn.android.shuffle.v1";
+  let shuffleTouched=false,shuffleWrite=Promise.resolve();
+  function phoneOrder(id?:number){
+    return new Map(cards().map(c=>[c.id,c.id===id?-1:Math.random()]));
+  }
   const review = signal<Review | null>(null);
   const decisions = signal<Map<number, number | null>>(new Map());
   const unresolved = computed(() => review()?.items.filter(item => !item.resolved) ?? []);
@@ -416,6 +423,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   }
   function resetCards(list: Card[]) {
     batch(() => {
+      const order=shuffled();
+      if(phone&&order)shuffled.set(new Map(list.map(c=>[c.id,order.get(c.id)??Math.random()])));
       cards.set(list);
       transfer.dav.changed();
       summaries.set({ byId: new Map() });
@@ -486,7 +495,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       mode.set(which);
       phone?.selected(which);
       selected.set(id);
-      shuffled.set(null);
+      if(!phone)shuffled.set(null);
     });
     const c = current();
     if (c) {
@@ -1088,7 +1097,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       resetCards(shelf.cards);
       study.pruneDrafts();
       session.set(new Map(Array.from(session()).filter(([id]) => remaining.has(id))));
-      if (shuffled()) shuffled.set(new Map(Array.from(shuffled()!).filter(([id]) => remaining.has(id))));
+      if (!phone&&shuffled()) shuffled.set(new Map(Array.from(shuffled()!).filter(([id]) => remaining.has(id))));
       if (mode() === "file" && names.has(source())) {
         sequential.set(false);
         mode.set("feed");
@@ -1123,6 +1132,9 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   }
   function startSchedule() {
     const stopBackup=transfer.dav.schedule(()=>!!failure||refreshing()||scanning()||imports.busy()||imageCache.busy()||!!overlay()&&overlay()!=="detail");
+    if(phone)void prefs.getItem(shuffleKey).then(saved=>{
+      if(saved==="1"&&!shuffleTouched)shuffled.set(phoneOrder(current()?.id));
+    }).catch(()=>{});
     const readingClock=setInterval(study.tick,15000);
     const stopWatch=watch.start();
     void position.load((entry,file,ordered)=>{
@@ -1314,7 +1326,9 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     if(phone&&mode()!=="smart"){
       const id=current()?.id;
       if(id===undefined)return;
-      const order=shuffled()?null:new Map(visible().map(c=>[c.id,c.id===id?-1:Math.random()]));
+      shuffleTouched=true;
+      const order=shuffled()?null:phoneOrder(id);
+      shuffleWrite=shuffleWrite.then(()=>prefs.setItem(shuffleKey,order?"1":"0")).catch(e=>{flash(reason(e));});
       batch(()=>{selected.set(id);shuffled.set(order);});
       return;
     }
@@ -1358,7 +1372,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
     message,
     imports, draft,
     body,
-    shuffled,
+    shuffled,horizontal,
     review,
     decisions,
     expandedReview,

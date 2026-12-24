@@ -73,14 +73,21 @@ export function readingGesture(p:Phone,full=false){
       if(!r.overlay()){r.openDetail();r.controls.focus.set(focused);}
     });
   }
+  const edges=r.horizontal!;
   let cancelled=false,started=false,x=0,y=0;
+  let scrolling=false;
+  const outward=(dx:number)=>!edges.touch||(dx<0?edges.touch.right:edges.touch.left);
   const handlers=PanResponder.create({
     onMoveShouldSetPanResponderCapture:(_,g)=>{
       if(g.numberActiveTouches!==1||Math.abs(g.dy)>12&&Math.abs(g.dy)>Math.abs(g.dx))cancelled=true;
-      return started&&!cancelled&&allowed()&&Math.abs(g.dx)>10&&Math.abs(g.dx)>1.35*Math.abs(g.dy);
+      if(Math.abs(g.dx)<=10||Math.abs(g.dx)<=1.35*Math.abs(g.dy))return false;
+      if(r.study.selection())return false;
+      scrolling=!!edges.touch&&(!outward(g.dx)||!allowed());
+      return started&&!cancelled&&(scrolling||allowed());
     },
-    onPanResponderMove:(_,g)=>{
+    onPanResponderMove:(e,g)=>{
       if(g.numberActiveTouches>1)cancelled=true;
+      if(scrolling){if(!cancelled)edges.touch?.pan(e.pageX-x);return;}
       if(!reduceMotion())offset.set(cancelled?0:clamp(g.dx*0.82+170,340)-170);
     },
     onPanResponderTerminate:()=>{cancelled=true;offset.set(0);},
@@ -88,12 +95,13 @@ export function readingGesture(p:Phone,full=false){
       offset.set(0);
       // The responder is granted after a few pixels. Count those pixels on quick swipes too.
       const dx=e.pageX-x,dy=e.pageY-y;
-      if(started&&!cancelled&&allowed()&&Math.abs(dx)>=44&&Math.abs(dx)>1.35*Math.abs(dy))turn(dx<0?1:-1);
+      if(scrolling){if(!cancelled)edges.touch?.pan(dx);return;}
+      if(started&&!cancelled&&allowed()&&outward(dx)&&Math.abs(dx)>=(edges.touch?64:44)&&Math.abs(dx)>1.35*Math.abs(dy))turn(dx<0?1:-1);
     },
   }).panHandlers;
   return {offset,handlers:{...handlers,
-    // A child can keep its own horizontal scroll by stopping the initial touch.
-    onTouchStartCapture:()=>{started=false;},
+    // A horizontal child snapshots its boundaries before the touch bubbles back up.
+    onTouchStartCapture:()=>{started=false;scrolling=false;edges.touch=undefined;},
     onTouchStart:(e:{pageX:number;pageY:number;touches:unknown[]})=>{
       started=true;cancelled=e.touches.length!==1;x=e.pageX;y=e.pageY;
     },

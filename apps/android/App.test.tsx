@@ -603,6 +603,79 @@ test("Android card gestures, reading actions and type controls",async()=>{
   await app.waitFor("这里还没有卡片");
 });
 
+test("Android reading preference survives scopes and review",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  await app.waitFor("id:card-more");
+  await app.press("id:card-more");
+  await app.press("id:shuffle");
+  await app.back();
+  await app.press("id:more-filters");
+  await app.press("id:filter-notes");
+  await app.press("id:card-more");
+  expect(app.shows("id:shuffle-on")).toBe(true);
+  await app.back();
+  await app.press("id:tab-review");
+  await app.waitFor("id:reveal");
+  await app.press("id:tab-read");
+  await app.press("id:card-more");
+  expect(app.shows("id:shuffle-on")).toBe(true);
+  await app.waitUntil(()=>app.storage()["feedlearn.android.shuffle.v1"]==="1");
+  await app.press("id:shuffle");
+  await app.waitUntil(()=>app.storage()["feedlearn.android.shuffle.v1"]==="0");
+});
+
+test("Android reading preference returns on launch",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780,storage:{"feedlearn.android.shuffle.v1":"1"}});
+  await app.waitFor("id:card-more");
+  await app.press("id:card-more");
+  await app.waitFor("id:shuffle-on");
+});
+
+test("Android reading edges turn only after scrolling the block",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  const data=new TextEncoder().encode("# Before\nText\n# Grid\n\n| First | Second | Third | Fourth | Fifth | Sixth | Seventh | Eighth | Ninth | Tenth |\n|---|---|---|---|---|---|---|---|---|---|\n| aaa | bbb | ccc | ddd | eee | fff | ggg | hhh | iii | jjj |\n\n# Script\n\n~~~js\nconst message = '"+ "long code ".repeat(12) +"';\n~~~\n\n# After\nEnd");
+  app.onPick(()=>[{name:"edges.md",data}]);
+  await app.waitFor("id:import");
+  await app.press("id:import");
+  await app.press("id:import-file");
+  await app.waitFor("id:confirm");
+  await app.press("id:confirm");
+  await app.waitFor("Before");
+  await app.drag("id:swipe-heading",{x:-105,y:0});
+  const block="id:horizontal-block-0";
+  const content=()=>app.layout("id:horizontal-content-0")!;
+  const right=(id:string)=>app.layout(id)!.x+app.layout(id)!.width;
+  for(const full of [false,true]){
+    if(full)await app.press("id:detail");
+    for(const [name,next] of [["Grid","Script"],["Script","After"]]){
+      await app.waitFor(name);
+      await app.drag(block,{x:-95,y:0});
+      expect(app.shows(name)).toBe(true);
+      expect(content().x<app.layout(block)!.x).toBe(true);
+      for(let i=0;i<16&&right("id:horizontal-content-0")>right(block)+1;i++){
+        await app.drag(block,{x:-135,y:0});
+        expect(app.shows(name)).toBe(true);
+      }
+      expect(Math.abs(right("id:horizontal-content-0")-right(block))<2).toBe(true);
+      await app.drag(block,{x:-30,y:0});
+      await app.drag(block,{x:-65,y:92});
+      expect(app.shows(name)).toBe(true);
+      await app.drag(block,{x:-105,y:-4});
+      await app.waitFor(next);
+      expect(app.shows("id:full")).toBe(full);
+    }
+    await app.drag(full?"id:detail-scroll":"id:swipe-heading",{x:105,y:0});
+    await app.waitFor("Script");
+    for(let i=0;i<16&&content().x<app.layout(block)!.x-1;i++)await app.drag(block,{x:135,y:0});
+    await app.drag(block,{x:105,y:4});
+    await app.waitFor("Grid");
+    await app.drag(block,{x:105,y:4});
+    await app.waitFor("Before");
+    await app.drag(full?"id:detail-scroll":"id:swipe-heading",{x:-105,y:0});
+    await app.waitFor("Grid");
+  }
+});
+
 test("Android horizontal content keeps the swipe and the title still changes cards",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:320,height:640});
   const data=new TextEncoder().encode("# Table\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n# Text\nOther text");
@@ -615,6 +688,10 @@ test("Android horizontal content keeps the swipe and the title still changes car
   await app.waitFor("Table");
   await app.drag("id:horizontal-block-0",{x:-112,y:0});
   expect(app.shows("Table")).toBe(true);
+  await app.drag("id:horizontal-block-0",{x:-112,y:0});
+  await app.waitFor("Text");
+  await app.drag("id:excerpt",{x:112,y:0});
+  await app.waitFor("Table");
   await app.drag("id:swipe-heading",{x:-112,y:0});
   await app.waitFor("Text");
   await app.drag("id:excerpt",{x:112,y:0});

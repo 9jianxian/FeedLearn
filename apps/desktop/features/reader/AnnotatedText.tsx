@@ -1,4 +1,5 @@
-import { Clipboard,computed,effect,platform,signal,Text,View,windowSize } from "nsh";
+import {HorizontalBlock,type HorizontalEdges} from "./HorizontalBlock";
+import { Clipboard,computed,effect,signal,Text,View } from "nsh";
 import { TextView,type TextViewBlock,type TextViewInline,type TextViewCodeBlock,type TextViewDocument,type TextViewRef,type TextViewStyles } from "nsh/base";
 import { row,palette,Button,hint } from "../../Ui";
 import { tr } from "../i18n";
@@ -11,11 +12,7 @@ export function quoteRange(text:string,m:Mark){
   return {start,end:start+m.quote.length};
 }
 
-export function wideCode(code:string){
-  return platform.os==="android"&&code.split("\n").some(line=>line.length*9>windowSize().width-80);
-}
-
-function Code(p:{block:TextViewCodeBlock;styles:TextViewStyles}){
+function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:TextViewStyles}){
   const expanded=signal(false),copy=signal("");
   const lines=computed(()=>p.block.code.split("\n"));
   const shown=()=>lines().length>14&&!expanded()?lines().slice(0,8).join("\n"):p.block.code;
@@ -24,18 +21,15 @@ function Code(p:{block:TextViewCodeBlock;styles:TextViewStyles}){
     catch{copy.set(tr("复制失败"));}
     setTimeout(()=>copy.set(""),1800);
   }
+  const code=()=><TextView selectable document={{blocks:[{type:"codeBlock",code:shown(),language:p.block.language}]}}
+    styles={p.styles} codeBlockLanguageLabel={false}/>;
   return <View style={{gap:6,paddingVertical:6}}>
     <View style={row}>
       <Text style={{...hint(),flex:1,numberOfLines:1}}>{(p.block.language||tr("代码"))+" · "+tr("{0} 行",lines().length)}</Text>
       {lines().length>14?<Button id="code-toggle" label={expanded()?tr("收起代码"):tr("展开代码")} press={()=>expanded.set(!expanded())}/>:null}
       <Button id="code-copy" label={copy()||tr("复制代码")} press={()=>void copyAll()}/>
     </View>
-    <View onTouchStart={e=>{
-      if(wideCode(shown()))e.stopPropagation();
-    }}>
-      <TextView selectable document={{blocks:[{type:"codeBlock",code:shown(),language:p.block.language}]}}
-        styles={p.styles} codeBlockLanguageLabel={false}/>
-    </View>
+    {p.horizontal?<HorizontalBlock edges={p.horizontal} index={0}>{code()}</HorizontalBlock>:code()}
   </View>;
 }
 // TextView reports a URL, not a character offset, on a native context-menu click.
@@ -91,9 +85,9 @@ function hitDocument(doc:TextViewDocument,plain:string,hits:Hit[]){
   return {doc:copy,mixed};
 }
 
-export function AnnotatedText(p:{study:Study;block:string;document:TextViewDocument;styles:TextViewStyles;link?:(s:string)=>void}){
+export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:string;document:TextViewDocument;styles:TextViewStyles;link?:(s:string)=>void}){
   const s=p.study;
-  let view:TextViewRef|undefined;
+  const views=new Map<number,TextViewRef>();
   const plain=computed(()=>TextView.plainText(p.document));
   const hits=computed(()=>s.marks().filter(m=>m.anchor===p.block).flatMap(m=>{
     const r=quoteRange(plain(),m);return r?[{...r,mark:m}]:[];
@@ -116,16 +110,20 @@ export function AnnotatedText(p:{study:Study;block:string;document:TextViewDocum
     if(!m||m.anchor!==p.block)return;
     const range=quoteRange(plain(),m);
     if(!range)return;
-    const timer=setTimeout(()=>view?.revealRange(range),80);
+    const timer=setTimeout(()=>{
+      let base=0;
+      for(const offset of views.keys())if(offset<=range.start&&offset>base)base=offset;
+      views.get(base)?.revealRange({start:range.start-base,end:range.end-base});
+    },80);
     return ()=>clearTimeout(timer);
   });
-  return <TextView ref={node=>{view=node;}} testID={"text-"+p.block} selectable
-    document={rendered().doc} styles={{...p.styles,searchMatch:{backgroundColor:"#f5cf5570"}}} links="report"
+  const text=(doc:()=>TextViewDocument,base=0,end=Infinity)=><TextView ref={node=>{views.set(base,node);}}
+    testID={"text-"+p.block+(base?"-"+base:"")} selectable document={doc()} styles={{...p.styles,searchMatch:{backgroundColor:"#f5cf5570"}}} links="report"
     onLinkPress={e=>{if(!e.url.startsWith("feedlearn-mark:"))p.link?.(e.url);}}
-    renderCodeBlock={block=><Code block={block} styles={p.styles}/>}
-    searchMatches={ranges()}
+    renderCodeBlock={block=><Code horizontal={p.horizontal} block={block} styles={p.styles}/>}
+    searchMatches={ranges().filter(r=>r.start>=base&&r.end<=end).map(r=>({start:r.start-base,end:r.end-base}))}
     onSelectionChange={e=>{
-      if(!e.dragging && e.text.trim())s.select(e.text,e.start??Math.max(0,plain().indexOf(e.text)),p.block);
+      if(!e.dragging && e.text.trim())s.select(e.text,e.start!=null?base+e.start:Math.max(0,plain().indexOf(e.text,base)),p.block);
     }}
     contextMenu={menu()}
     onContextMenuSelect={e=>{
@@ -138,6 +136,30 @@ export function AnnotatedText(p:{study:Study;block:string;document:TextViewDocum
       if(e.id==="memo"){if(m)s.edit(m);else s.annotate();}
       if(e.id==="highlight"&&!m)s.annotate(true);
     }}/>;
+  if(!p.horizontal)return text(()=>rendered().doc);
+  // Keep selection and highlight offsets relative to the original Markdown
+  // block, including the separators TextView inserts between its children.
+  const parts=computed(()=>{
+    const doc=rendered().doc;
+    if(doc.footnotes?.length||!doc.blocks.some(b=>b.type==="table"))return null;
+    const groups:TextViewDocument[]=[];
+    for(const b of doc.blocks){
+      const prev=groups[groups.length-1];
+      if(!prev||b.type==="table"||prev.blocks[0].type==="table")groups.push({blocks:[b]});
+      else prev.blocks.push(b);
+    }
+    let pos=0;
+    return groups.map(part=>{
+      const chunk=TextView.plainText(part);
+      const base=Math.max(pos,plain().indexOf(chunk,pos));
+      pos=base+chunk.length;
+      return {part,base,end:pos};
+    });
+  });
+  return <View>{parts()?parts()!.map(({part,base,end},i)=>{
+    const node=text(()=>part,base,end);
+    return part.blocks[0].type==="table"?<HorizontalBlock edges={p.horizontal!} table index={i}>{node}</HorizontalBlock>:node;
+  }):text(()=>rendered().doc)}</View>;
 }
 
 export function PlainText(p:{study:Study;block:string;text:string;style:TextViewStyles["root"]}){

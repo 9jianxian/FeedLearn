@@ -1,0 +1,31 @@
+import {View,signal} from "nsh";
+import {palette} from "../../Ui";
+
+export type HorizontalEdges={touch?:{left:boolean;right:boolean;pan:(dx:number)=>void}};
+
+// A nested horizontal Scroll cancels its parent's responder even at the end.
+// Measure the full block in an unclamped row and clip it to the reading area.
+// Keep the starting edges fixed until release, even if this drag reaches one.
+export function HorizontalBlock(p:{edges:HorizontalEdges;index:number;table?:boolean;children:ReturnType<typeof View>}){
+  const x=signal(0),width=signal(0),content=signal(0);
+  const limit=()=>Math.max(0,content()-width());
+  const thumb=()=>Math.min(width(),Math.max(24,width()*width()/content()));
+  let explored=false;
+  function resize(){x.set(Math.min(x(),limit()));}
+  return <View testID={"horizontal-block-"+p.index} style={{overflow:"hidden",flexDirection:"row"}}
+    onLayout={e=>{width.set(e.bounds.size.width);resize();}}
+    onTouchStart={()=>{
+      const start=x(),max=limit();
+      // Keep a short table's first exploratory swipe local.
+      const ready=width()>0&&content()>0&&(!p.table||max>2||explored);
+      p.edges.touch={left:ready&&start<=2,right:ready&&start>=max-2,pan:dx=>{
+        if(Math.abs(dx)>32)explored=true;
+        x.set(Math.max(0,Math.min(limit(),start-dx)));
+      }};
+    }}>
+    <View testID={"horizontal-content-"+p.index} style={{flexShrink:0,minWidth:"100%",position:"relative",left:-x()}}
+      onLayout={e=>{content.set(e.bounds.size.width);resize();}}>{p.children}</View>
+    {limit()>2&&width()>0?<View style={{position:"absolute",bottom:0,height:2,borderRadius:1,width:thumb(),
+      left:x()/limit()*(width()-thumb()),backgroundColor:palette().muted,opacity:0.48,pointerEvents:"none"}}/>:null}
+  </View>;
+}

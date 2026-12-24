@@ -83,7 +83,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
                 <Icon name={icon} color={color()} size={19}/>
                 <Text style={{ color: color(), fontSize: 16, fontWeight: "600" }}>{tr(label)}</Text>
               </View>
-              <NoteText openWeb={p.r.openWeb} study={p.preview?undefined:p.r.study} block={(p.r.current()?.rss?"rss-":"md-")+index} selectable markdown={text()}
+              <NoteText horizontal={p.r.horizontal} openWeb={p.r.openWeb} study={p.preview?undefined:p.r.study} block={(p.r.current()?.rss?"rss-":"md-")+index} selectable markdown={text()}
                 styles={{
                   root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
                   paragraph:p.r.appearance.paragraph(5),
@@ -95,7 +95,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
         }
         return block.text !== undefined ? (
           pdf() ? <PdfText r={p.r} compact={p.compact} text={text} block={"pdf-"+index}/> :
-          <NoteText openWeb={p.r.openWeb} selectable markdown={text()} study={p.preview?undefined:p.r.study} block={(p.r.current()?.rss?"rss-":"md-")+index}
+          <NoteText horizontal={p.r.horizontal} openWeb={p.r.openWeb} selectable markdown={text()} study={p.preview?undefined:p.r.study} block={(p.r.current()?.rss?"rss-":"md-")+index}
             styles={{
               root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
               paragraph:p.r.appearance.paragraph(10),

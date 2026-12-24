@@ -1,9 +1,10 @@
 import {paperScheme} from "../settings/theme";
-import { colorScheme,computed,platform,signal,Text,View } from "nsh";
+import { colorScheme,computed,signal,Text,View } from "nsh";
 import { TextView, type TextViewInline, type TextViewBlock, type TextViewStyles } from "nsh/base";
 import { palette, small } from "../../Ui";
 import { tr } from "../i18n";
-import { AnnotatedText,wideCode } from "./AnnotatedText";
+import { HorizontalBlock,type HorizontalEdges } from "./HorizontalBlock";
+import { AnnotatedText } from "./AnnotatedText";
 import type { Study } from "../study/study";
 
 // TextView reads static HTML into native text nodes. Images are always
@@ -86,7 +87,7 @@ function readingStyles(base:TextViewStyles):TextViewStyles{
   };
 }
 
-export function NoteText(p:{markdown:string; selectable?:boolean; styles:TextViewStyles; openWeb:(url:string)=>Promise<boolean>;study?:Study;block?:string}) {
+export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selectable?:boolean; styles:TextViewStyles; openWeb:(url:string)=>Promise<boolean>;study?:Study;block?:string}) {
   const failed=signal("");
   async function follow(raw:string) {
     const url=webTarget(raw);
@@ -97,24 +98,24 @@ export function NoteText(p:{markdown:string; selectable?:boolean; styles:TextVie
   const styles=computed(()=>readingStyles(p.styles));
   // Keep the original document intact when selection offsets or footnotes span blocks.
   const parts=computed(()=>{
-    if(platform.os!=="android"||p.study||!/[|`~]/.test(p.markdown))return null;
+    if(!p.horizontal||p.study||!/[|`~]/.test(p.markdown))return null;
     const doc=noteDocument(p.markdown);
     if(doc.footnotes?.length)return null;
     const groups:{scroll:boolean;blocks:TextViewBlock[]}[]=[];
     for(const block of doc.blocks){
-      const scroll=block.type==="table"||block.type==="codeBlock"&&wideCode(block.code);
-      if(!groups.length||groups[groups.length-1].scroll!==scroll)groups.push({scroll,blocks:[]});
+      const scroll=block.type==="table"||block.type==="codeBlock";
+      if(scroll||!groups.length||groups[groups.length-1].scroll!==scroll)groups.push({scroll,blocks:[]});
       groups[groups.length-1].blocks.push(block);
     }
     return groups.some(g=>g.scroll)?groups:null;
   });
   return <View>
-    {p.study?<AnnotatedText study={p.study} block={p.block??"md"} styles={styles()} document={noteDocument(p.markdown)} link={url=>void follow(url)}/>:
-    parts()?parts()!.map((part,i)=><View testID={part.scroll?"horizontal-block-"+i:undefined}
-      onTouchStart={e=>{if(part.scroll)e.stopPropagation();}}>
-      <TextView selectable={p.selectable} document={{blocks:part.blocks}} styles={styles()}
-        links="report" onLinkPress={event=>void follow(event.url)}/>
-    </View>):
+    {p.study?<AnnotatedText horizontal={p.horizontal} study={p.study} block={p.block??"md"} styles={styles()} document={noteDocument(p.markdown)} link={url=>void follow(url)}/>:
+    parts()?parts()!.map((part,i)=>{
+      const text=<TextView selectable={p.selectable} document={{blocks:part.blocks}} styles={styles()}
+        links="report" onLinkPress={event=>void follow(event.url)}/>;
+      return part.scroll?<HorizontalBlock edges={p.horizontal!} table={part.blocks[0].type==="table"} index={i}>{text}</HorizontalBlock>:text;
+    }):
     <TextView selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
       markdown={extended()?undefined:p.markdown} options={options} styles={styles()}
       links="report" onLinkPress={event=>void follow(event.url)} />}

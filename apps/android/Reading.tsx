@@ -64,7 +64,7 @@ function Summary(props:Props){
         r.current()?.rss||/\.txt$/i.test(r.current()?.name??"")?
           <Text style={{...r.appearance.type(false),...r.appearance.paragraph(0),color:c().body}}>{r.current()?.summary}</Text>:
         /\.pdf$/i.test(r.current()?.name??"")?<PdfText r={r} compact={regular} text={()=>r.pdfSummary()?.text??""}/>:
-          <NoteText openWeb={r.openWeb} markdown={r.current()?.summary??""}
+          <NoteText horizontal={r.horizontal} openWeb={r.openWeb} markdown={r.current()?.summary??""}
             styles={{root:{...r.appearance.type(false),color:c().body},paragraph:r.appearance.paragraph(8),
             listItem:{marginBottom:0},blockquote:{padding:12,backgroundColor:c().control,borderLeftWidth:3,borderLeftColor:c().accent}}}/>}
       </View>
