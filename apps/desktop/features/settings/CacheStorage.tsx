@@ -11,13 +11,13 @@ export function size(bytes:number){
   if(bytes<1024*mib)return (bytes/mib).toFixed(2)+" MiB";
   return (bytes/(1024*mib)).toFixed(2)+" GiB";
 }
-export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transfer"];inStorage?:boolean}){
+export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transfer"]}){
   const store=p.transfer,usage=store.usage;
   const editing=signal(false),draft=signal(""),confirm=signal<number|"clear"|null>(null);
   const valid=()=>/^\d+$/.test(draft().trim())&&Number(draft())<=2147483647;
   const limit=(v:number)=>v?v+" MiB":t("不限制","Unlimited");
   function apply(value:number|"clear"){
-    store.manageCache(value,!!p.inStorage);
+    store.manageCache(value);
     draft.set("");
     confirm.set(null);
   }
@@ -25,13 +25,14 @@ export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transf
     if(value>0&&usage().cached>value*mib)confirm.set(value);
     else apply(value);
   }
-  return <View style={{gap:8}}>
+  return <View style={{gap:10}}>
+    <Text style={{fontSize:16,fontWeight:"600",color:palette().ink}}>{t("图片缓存","Image cache")}</Text>
     {store.storageError()?<Text style={{...hint(),color:palette().danger}}>{store.storageError()}</Text>:null}
     <View style={{...row,flexWrap:"wrap"}}>
-      <Text testID="cache-current" style={{flex:1,fontSize:15,color:palette().ink,fontWeight:"600"}}>{t("缓存上限 · ","Cache limit · ")+limit(usage().limit)}</Text>
+      <Text testID="cache-current" style={{flex:1,fontSize:14,color:palette().body}}>{t("缓存上限 · ","Cache limit · ")+limit(usage().limit)}</Text>
       <Button id="edit-cache" selected={editing()} label={editing()?t("收起","Close"):t("调整上限","Edit limit")} press={()=>{confirm.set(null);editing.set(!editing());draft.set("");}}/>
     </View>
-    {!p.inStorage&&(usage().saved>0||usage().cached>0)?<View style={{gap:8}}>
+    {usage().saved>0||usage().cached>0?<View style={{gap:8}}>
       {usage().limit&&usage().cached?<View style={{height:5,borderRadius:3,backgroundColor:palette().line}}>
         <View style={{height:5,borderRadius:3,backgroundColor:palette().accent,width:`${Math.min(100,100*usage().cached/(usage().limit*mib))}%`}}/>
       </View>:null}

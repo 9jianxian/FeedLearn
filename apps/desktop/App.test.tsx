@@ -1269,6 +1269,7 @@ test("image settings discover individual articles and notes without going online
   await app.press("id:settings");
   await app.press("id:settings-images");
   await app.press("id:images-auto");
+  await app.press("id:settings-space");
   await app.press("id:clear-images");
   await app.press("id:close");
   await app.press("id:detail");

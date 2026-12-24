@@ -151,7 +151,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
       if(restored){
         await restored(path,change);
         log.add("switch","ok");
-        status.set(tr("已另存为独立库，可在数据管理中切换"));
+        status.set(t("已另存为独立库，可在备份与同步中切换","Saved as a separate library. Switch libraries under Backup & sync."));
       }else{
         log.add("switch","ok");
         if(change){await log.flush();Application.restart();}
@@ -212,7 +212,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
         if(result.delta!==undefined){configure({last:Date.now()});attempts=0;pending.set(revision!==initial);next=Date.now()+60000;}
         if(result.deltaState){
           review.set(true);pending.set(true);
-          if(automatic)report(t("远端有更新，请在数据管理中预览","Review remote changes in Data management"));
+          if(automatic)report(t("远端有更新，请在备份与同步中预览","Review remote changes in Backup & sync"));
         }
         if(result.diff)diff.set(result.diff);
         if(action==="exportMarks")report(result.cancelled?t("已取消导出","Export cancelled"):t("已导出 Markdown 批注","Markdown exported"));

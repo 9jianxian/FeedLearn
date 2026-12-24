@@ -21,7 +21,8 @@ test("Android settings filter and clear on a narrow screen",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:340,height:680});
   await app.press("id:tab-settings");
   await app.type("id:find-settings","日志");
-  expect(app.shows("id:data")).toBe(true);
+  expect(app.shows("id:about")).toBe(true);
+  expect(app.shows("id:data")).toBe(false);
   expect(app.shows("id:reading")).toBe(false);
   await app.press("id:clear-settings");
   await app.waitFor("id:reading");
@@ -203,9 +204,11 @@ test("Android narrow screen, library, review and settings",async()=>{
   await app.press("id:appearance");
   await app.waitFor("id:theme-dark");
   await app.press("id:lang-en");
-  await app.waitFor("Appearance and language");
+  await app.waitFor("General");
+  await app.waitFor("Language");
   await app.press("id:lang-zh");
-  await app.waitFor("外观与语言");
+  await app.waitFor("通用");
+  await app.waitFor("语言");
   await app.back();
   await app.press("id:reading");
   await app.press("id:font-21");
@@ -319,12 +322,33 @@ test("Android opens all library sections and batch actions without desktop menus
   await app.waitFor("managed.md");
 });
 
+test("Android settings keep refresh, storage, backups and diagnostics separate",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:320,height:640});
+  await app.press("id:tab-settings");
+  await app.type("id:find-settings","订阅刷新");
+  await app.press("id:mix");
+  await app.waitFor("id:quota-save");
+  await app.press("id:refresh-every-30");
+  await app.waitFor("已开启自动刷新，每 30 分钟更新");
+  await app.back();
+  await app.type("id:find-settings","回收站");
+  await app.waitFor("id:space");
+  expect(app.shows("id:data")||app.shows("id:images")).toBe(false);
+  await app.press("id:space");
+  await app.waitFor("id:refresh-storage");
+  expect(app.shows("id:backup-now")||app.shows("id:check-update")).toBe(false);
+  await app.back();
+  await app.press("id:about");
+  await app.press("id:care-release");
+  await app.waitFor("id:event-log");
+  expect(app.shows("id:dav")).toBe(false);
+});
+
 test("Android edits cache limits in storage and retains unlimited on the images page",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:340,height:680});
   await app.press("id:tab-settings");
-  await app.press("id:data");
+  await app.press("id:space");
   await app.waitFor("id:care-files");
-  await app.press("id:care-files");
   await app.waitFor("id:edit-cache");
   await app.press("id:edit-cache");
   await app.type("id:cache-limit","93");
@@ -336,6 +360,11 @@ test("Android edits cache limits in storage and retains unlimited on the images 
   await app.press("id:images");
   await app.waitFor("缓存上限 · 不限制");
   await app.waitFor("暂无缓存");
+  expect(app.shows("id:clear-images")).toBe(false);
+  await app.press("id:manage-cache");
+  await app.waitFor("id:edit-cache");
+  await app.back();
+  await app.waitFor("id:images-auto");
 });
 
 test("Android data controls, image privacy, search and annotations",async()=>{
@@ -350,6 +379,9 @@ test("Android data controls, image privacy, search and annotations",async()=>{
   await app.waitFor("id:restore");
   expect(app.shows("id:export")).toBe(true);
   await app.waitFor("id:backup-now");
+  expect(app.shows("id:check-update")||app.shows("id:clear-images")).toBe(false);
+  await app.back();
+  await app.press("id:about");
   await app.waitFor("id:check-update");
   await app.press("id:event-log");
   await app.press("id:log-errors");
@@ -357,6 +389,8 @@ test("Android data controls, image privacy, search and annotations",async()=>{
   expect(app.shows("id:event-log")).toBe(false);
   await app.press("id:back");
   await app.waitFor("id:event-log");
+  await app.back();
+  await app.press("id:data");
   await app.press("id:dav");
   await app.waitFor("id:dav-delta");
   await app.type("id:dav-address","http://example.org/dav/");

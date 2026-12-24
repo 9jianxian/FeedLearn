@@ -138,7 +138,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   const message = signal("");
   const sequential = signal(false);
   const appearance = createAppearance(prefs,!!phone);
-  const settingsPage = signal<"general" | "reading" | "mix" | "images" | "data" | "keys">("general");
+  const settingsPage = signal<"general" | "reading" | "mix" | "images" | "space" | "data" | "keys" | "about">("general");
   const quota = signal(3);
   const overlay = signal<
     "notes" | "feeds" | "folder" | "pdf" | "pdfOptions" | "settings" | "preview" | "detail" | "search" | "message" | "archive" | "archiveDetail" | ""
@@ -453,15 +453,28 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
       choose("file", c.name, c.id, true);
     }
   }
-  function openSettings(page: ReturnType<typeof settingsPage> = "general") {
+  let fromImages=false;
+  function backSettings(){
+    const d=transfer.dav;
+    if(d.log.opened())d.log.opened.set(false);
+    else if(d.confirm())d.confirm.set("");
+    else if(d.preview())d.discard();
+    else if(d.visible())d.clear();
+    else if(settingsPage()==="space"&&fromImages)openSettings("images");
+    else close();
+  }
+  function openSettings(page: ReturnType<typeof settingsPage> = "general", shortcut=false) {
     if (overlay() && (overlay() !== "settings" || settingsPage() === page)) return;
     guard(() => {
-      if (settingsPage() === "data") { storage.reset(); transfer.clear(); }
+      if (settingsPage() === "data") storage.reset();
+      if (["space","data","about"].includes(settingsPage())) transfer.clear();
       if (page === "mix") quota.set(read<number>(db.articleQuota()));
       notice.set("");
       if (settingsPage() === "images") imageCache.close();
       if (page === "images") imageCache.open();
+      if (page === "space") transfer.inspectStorage();
       if (page === "data" && !phone) storage.discover();
+      fromImages=shortcut&&page==="space"&&settingsPage()==="images";
       settingsPage.set(page);
       overlay.set("settings");
     });
@@ -1352,7 +1365,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { restor
   return {
     phoneTasks:(payload:string)=>!!phone&&db.phoneTasks(payload),
     hidden,barsHidden,bookshelf,recalling,revealed,phone:!!phone,failure,archiveScroll,
-    appearance, settingsPage, openSettings, imageCache, openWeb, prefs, position,study,controls,documents,chapter,chapterList,chapterIndex,
+    appearance, settingsPage, openSettings, backSettings, imageCache, openWeb, prefs, position,study,controls,documents,chapter,chapterList,chapterIndex,
     storage,
     notes,
     feeds,

@@ -31,6 +31,8 @@ export function Workspace(p:{device:DeviceSettings;settings?:boolean;group:strin
         placeholder={t("搜索设置","Find settings")} style={{fontSize:13,height:36,color:c().ink,backgroundColor:c().surface,borderWidth:1,borderColor:c().line,borderRadius:8,paddingHorizontal:10,marginBottom:12}}/>:null}
       <Scroll style={{flex:1}}>
         {entries().map((item,i)=><View>
+          {p.settings&&!query().trim()&&(item.id==="settings-space"||item.id==="settings-keys")?
+            <View style={{height:1,marginHorizontal:8,marginVertical:small()?4:8,backgroundColor:c().line}}/>:null}
           {!p.settings&&(i===0||i===4)?rail()?<View style={{height:1,marginVertical:6,backgroundColor:c().border}}/>:
             <Text style={{color:c().muted,fontWeight:"500",fontSize:12,marginLeft:10,marginTop:i?16:4,marginBottom:8}}>{i?t("学习记录","Study"):t("资料来源","Sources")}</Text>:null}
           <View testID={item.id} role="button" accessibilityLabel={item.title} tooltip={<Tip label={item.title}/>}

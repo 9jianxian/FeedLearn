@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import { Button, Tip, hint, palette, row } from "../../Ui";
 import { local as t,tr } from "../i18n";
 import type { createReader } from "../../reader";
-import { CacheStorage } from "./CacheStorage";
+import { size } from "./CacheStorage";
 import type { Scope } from "./imageCache";
 
 const heading=()=>({fontSize:16,fontWeight:"600",color:palette().ink} as const);
@@ -31,7 +31,13 @@ export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
         <Text style={hint()}>{t("只在本机生效。自动加载和离线下载会向图片网站发送请求，对方可见你的 IP 地址。","These settings apply to this device. Loading and downloading images reveals your IP address to the image host.")}</Text>
       </View>
       <View style={{padding:16,borderRadius:12,gap:8,backgroundColor:palette().raised}}>
-        <CacheStorage transfer={store}/>
+        <View style={{...row,gap:10}}>
+          <View style={{flex:1,gap:5}}>
+            <Text style={{fontSize:15,color:palette().ink}}>{t("缓存上限 · ","Cache limit · ")+(store.usage().limit?store.usage().limit+" MiB":t("不限制","Unlimited"))}</Text>
+            <Text style={hint()}>{store.storageError()||(store.usage().cached?t("已用 ","Used ")+size(store.usage().cached):t("暂无缓存","No cached images"))}</Text>
+          </View>
+          <Button id="manage-cache" label={t("管理缓存","Storage")} press={()=>p.r.openSettings("space",true)}/>
+        </View>
       </View>
       <View style={{gap:12}}>
         <View style={row}>

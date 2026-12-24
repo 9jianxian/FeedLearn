@@ -3,7 +3,7 @@ import { Workspace } from "../Workspace";
 import { local,tr } from "../i18n";
 import { Scroll, Text, View } from "nsh";
 import { Application } from "nsh/desktop";
-import { DataTools,LogPanel } from "../backup/DataTools";
+import { AboutPanel,DataTools,LogPanel,StoragePanel } from "../backup/DataTools";
 import { DavPanel } from "../backup/TransferPanel";
 import { Button, hint, palette, row } from "../../Ui";
 import {catalog as pages} from "./catalog";
@@ -26,7 +26,8 @@ function LibraryOptions(p: { r: Reader }) {
   return (
     <Scroll testID="data-scroll" style={{ flex: 1 }}>
       <View style={{gap:16,paddingBottom:24}}>
-        <View style={{gap:8}}>
+        <DataTools transfer={r.transfer} disabled={blocked()}/>
+        <View style={{gap:8,paddingTop:16,borderTopWidth:1,borderColor:palette().line}}>
         <View style={row}>
           <Text style={{ ...label(), flex: 1 }}>{tr("当前知识库目录")}</Text>
           <Button id="portable-storage" label={tr("程序目录")} disabled={blocked()} press={() => storage.preset(true)} />
@@ -53,25 +54,26 @@ function LibraryOptions(p: { r: Reader }) {
           </View>
         ) : null}
         {storage.error() ? <Text style={{ ...hint(), color: palette().danger, userSelect: "text" }}>{storage.error()}</Text> : null}
-        <DataTools transfer={r.transfer} disabled={blocked()}/>
       </View>
     </Scroll>
   );
 }
 
 export function SettingsPanel(p: { r: Reader; device: DeviceSettings; tasks:Tasks }) {
-  const r = p.r;
+  const r = p.r,d=r.transfer.dav;
   return (
-    <Workspace device={p.device} settings tasks={p.tasks} group={tr("设置")} title={r.transfer.dav.log.opened()?local("运行日志","Activity log"):pages().find(page=>page.id===r.settingsPage())?.label??""}
+    <Workspace device={p.device} settings tasks={p.tasks} group={tr("设置")} title={d.log.opened()?local("运行日志","Activity log"):d.preview()?local("恢复预览","Restore preview"):d.visible()?"WebDAV":pages().find(page=>page.id===r.settingsPage())?.label??""}
       entries={pages().map(page=>({id:"settings-"+page.id,title:page.label,icon:page.icon,
-        active:r.settingsPage()===page.id,go:()=>page.id==="data"&&r.transfer.dav.log.opened()?r.transfer.dav.log.opened.set(false):r.openSettings(page.id)}))} back={()=>r.transfer.dav.log.opened()?r.transfer.dav.log.opened.set(false):r.close()}>
+        active:r.settingsPage()===page.id,go:()=>r.settingsPage()===page.id&&(d.log.opened()||d.visible()||d.preview())?r.backSettings():r.openSettings(page.id)}))} back={r.backSettings}>
       <View style={{flex:1}}>
         {r.settingsPage() === "general" ? <GeneralOptions device={p.device} /> : null}
         {r.settingsPage() === "reading" ? <ReadingOptions r={r} /> : null}
         {r.settingsPage() === "keys" ? <Scroll style={{flex:1}}><KeyOptions controls={r.controls}/></Scroll> : null}
         {r.settingsPage() === "mix" ? <Scroll style={{ flex: 1 }}><QuotaPanel r={r} /></Scroll> : null}
         {r.settingsPage() === "images" ? <ImageSettings r={r} /> : null}
-        {r.settingsPage() === "data" ? r.transfer.dav.log.opened()?<LogPanel transfer={r.transfer} workspace/>:r.transfer.dav.visible() || r.transfer.dav.preview() ? <DavPanel transfer={r.transfer}/> : <LibraryOptions r={r} /> : null}
+        {r.settingsPage()==="about"?(d.log.opened()?<LogPanel transfer={r.transfer} workspace/>:<AboutPanel transfer={r.transfer} disabled={r.transfer.locked()}/>):null}
+        {r.settingsPage()==="space"||r.settingsPage()==="data"?
+          d.visible()||d.preview()?<DavPanel transfer={r.transfer}/>:r.settingsPage()==="space"?<StoragePanel transfer={r.transfer}/>:<LibraryOptions r={r}/>:null}
       </View>
     </Workspace>
   );

@@ -17,7 +17,7 @@ import { Typography } from "./Typography";
 import { ImageSettings } from "../desktop/features/settings/ImageSettings";
 import { Icon } from "../shared/Art";
 import { QuotaPanel } from "../desktop/features/reader/QuotaPanel";
-import { BackupPlan,CareStatus,StoragePanel,Versions,LogPanel,date } from "../desktop/features/backup/DataTools";
+import { AboutPanel,BackupPlan,CareStatus,StoragePanel,LogPanel,date } from "../desktop/features/backup/DataTools";
 import { DavPanel } from "../desktop/features/backup/TransferPanel";
 import { palette as c,small,focusRing } from "../desktop/Ui";
 import { Action,Group,Segment,Segments,compact,inset,Line,row,Section } from "./MobileUi";
@@ -29,11 +29,11 @@ export function Settings(props:Props){
   const pages=()=>catalog(true).filter(page=>matchesSetting(page,q()));
   const hint=(id:Page)=>id==="general"?({system:t("跟随系统","System"),dark:t("深色","Dark"),light:t("浅色","Light")})[d.value().scheme]:
     id==="reading"?[t("默认","Default"),t("暖纸","Warm"),t("浅绿","Green"),t("炭灰","Charcoal"),"OLED"][r.appearance.value().paper]:
-    undefined;
+    id==="mix"?"RSS":id==="data"?"WebDAV":id==="about"?appInfo().version??undefined:undefined;
   const section=(data:boolean)=>{
-    const entries=()=>pages().filter(e=>(e.id==="data")===data);
+    const entries=()=>pages().filter(e=>["space","data","about"].includes(e.id)===data);
     return entries().length?<View>
-      <Section title={data?t("数据与备份","Data and backups"):t("显示与阅读","Display and reading")}/>
+      <Section title={data?t("数据与应用","Data and app"):t("显示与阅读","Display and reading")}/>
       <Group>
         {entries().map((e,i)=><View>
           {i?<View style={{height:1,backgroundColor:c().line,marginLeft:56,marginRight:12}}/>:null}
@@ -54,7 +54,6 @@ export function Settings(props:Props){
       {section(true)}
       {!pages().length?<Text style={{...small(),paddingVertical:24}}>{t("未找到设置项","No settings found")}</Text>:null}
       {d.error()||r.appearance.error()?<Text style={{...small(),color:c().danger}}>{d.error()||r.appearance.error()}</Text>:null}
-      <Text style={{...small(),textAlign:"center",padding:22}}>{"FeedLearn · Android "+(appInfo().version??"")}</Text>
     </View>
   </Scroll>;
 }
@@ -97,7 +96,8 @@ function Data(props:Props){
   const divider=()=>({height:1,backgroundColor:c().line,marginTop:8});
   const sub=()=>({...small(),lineHeight:20} as const);
   return <View style={{flex:1}}>
-    {d.log.opened()?<LogPanel transfer={r.transfer} workspace/>:d.visible()||d.preview()?<DavPanel transfer={r.transfer}/>:<Scroll style={{flex:1}}>
+    {d.log.opened()?<LogPanel transfer={r.transfer} workspace/>:d.visible()||d.preview()?<DavPanel transfer={r.transfer}/>:
+      r.settingsPage()==="space"?<StoragePanel transfer={r.transfer}/>:r.settingsPage()==="about"?<AboutPanel transfer={r.transfer} disabled={busy()}/>:<Scroll testID="data-scroll" style={{flex:1}}>
       <View style={{paddingBottom:24}}>
         <View style={{...row,gap:8,padding:14,borderRadius:12,backgroundColor:c().tint,marginBottom:8}}>
           <View style={{flex:1,gap:4}}>
@@ -123,19 +123,11 @@ function Data(props:Props){
         {expanded()?d.points().map((id,i)=><Line id={"point-"+i} icon="restore" label={date(id)} hint={t("预览","Preview")} disabled={busy()} press={()=>d.maintain("recover",id)}/>):null}
         <CareStatus transfer={r.transfer}/>
         <View style={divider()}/>
-        <StoragePanel transfer={r.transfer}/>
-        <View style={divider()}/>
         <Section title={t("同步与迁移","Sync and transfer")}/>
         <Line id="dav" icon="backup" label={t("WebDAV 同步","WebDAV sync")} disabled={busy()} press={()=>d.visible.set(true)}/>
         <Line id="export" icon="external" label={t("导出完整备份","Export backup")} hint="ZIP" disabled={busy()} press={()=>d.local(false)}/>
         <Line id="restore" icon="import" label={t("从文件恢复","Restore from file")} hint="ZIP" disabled={busy()} press={()=>d.local(true)}/>
         <Text style={{...sub(),paddingHorizontal:12,paddingBottom:8}}>{t("ZIP 含笔记、学习记录、订阅地址和图片，未加密，请妥善保管。","The ZIP includes notes, study history, feed URLs and images. Keep this unencrypted file private.")}</Text>
-        <View style={divider()}/>
-        <Section title={t("应用与诊断","App and diagnostics")}/>
-        <Line id="check-update" icon="up" label={t("检查更新","Check for updates")} hint={d.current} disabled={busy()} press={()=>d.maintain("checkUpdate")}/>
-        {d.update()?<Action primary id="install-update" label={t("下载并安装 ","Download and install ")+d.update()?.version+" · "+Math.ceil((d.update()?.size??0)/1048576)+" MB"} disabled={busy()} press={()=>d.maintain("installUpdate")}/>:null}
-        <Versions transfer={r.transfer}/>
-        <Line id="event-log" icon="memo" label={t("运行日志","Activity log")} hint={d.log.failed()?t("读写异常","Error"):t("30 天","30 days")} press={d.log.show}/>
         <View style={divider()}/>
         <Section title={tr("切换知识库")}/>
         {["",...libs.current()!.copies].map((name,i)=><Line id={"switch-"+i} label={name||t("初始知识库","Original library")}
@@ -188,7 +180,7 @@ export function Panel(props:Props){
       <Text style={{color:c().body,fontSize:16,userSelect:"text"}}>{r.message()}</Text>
       <Action id="dismiss" label={tr("关闭")} press={p.back}/>
     </Scroll>:o()==="search"?<Search p={p}/>:o()==="pdf"?<PdfProgress r={r}/>:
-      quick()?<QuickPreview p={p}/>:r.settingsPage()==="data"?<Data p={p}/>:
+      quick()?<QuickPreview p={p}/>:["space","data","about"].includes(r.settingsPage())?<Data p={p}/>:
       r.settingsPage()==="general"?<Appearance p={p}/>:
       r.settingsPage()==="reading"?<Scroll style={{flex:1}}><Typography p={p}/></Scroll>:
       <Scroll style={{flex:1}}><QuotaPanel r={r}/></Scroll>}

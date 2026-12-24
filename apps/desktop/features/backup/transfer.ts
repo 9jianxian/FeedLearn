@@ -30,7 +30,7 @@ export function createTransfer(db: Notebook,prefs:PreferencesStore,log:EventLog,
     inspect();
     dav.inspectFiles();
   }
-  function manageCache(limit:number|"clear",inStorage:boolean){
+  function manageCache(limit:number|"clear"){
     if(locked())return;
     if(limit!=="clear"&&(!Number.isInteger(limit)||limit<0||limit>2147483647))return;
     const event=limit==="clear"?"clearImages":"cacheLimit";
@@ -47,7 +47,7 @@ export function createTransfer(db: Notebook,prefs:PreferencesStore,log:EventLog,
       log.error(event,e);
       storageError.set(reason(e));
     } finally {
-      if(inStorage)dav.inspectFiles();
+      dav.inspectFiles();
     }
   }
   function discardTrash(ids:number[]){

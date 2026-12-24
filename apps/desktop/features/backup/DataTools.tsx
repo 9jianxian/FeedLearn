@@ -1,5 +1,5 @@
 import {Input} from "nsh/base";
-import {Clipboard,computed,effect,Scroll,signal,Text,untracked,View} from "nsh";
+import {Clipboard,computed,Scroll,signal,Text,View,windowSize} from "nsh";
 import {Icon,type Glyph} from "../../Art";
 import {Button,focusRing,hint,palette,row} from "../../Ui";
 import {local as t,tr} from "../i18n";
@@ -58,16 +58,8 @@ export function BackupPlan(p:{transfer:Transfer}){
 }
 
 export function StoragePanel(p:{transfer:Transfer}){
-  const d=p.transfer.dav,open=signal(false),selection=signal<number[]>([]);
-  const toggle=()=>{
-    open.set(!open());
-    selection.set([]);
-    if(open())p.transfer.inspectStorage();
-  };
-  effect(()=>{
-    const result=p.transfer.localResult();
-    if(result?.path&&untracked(open))untracked(p.transfer.inspectStorage);
-  });
+  const d=p.transfer.dav,selection=signal<number[]>([]);
+  const colors=()=>[palette().accent,palette().blue,palette().progress,palette().archive,palette().muted,palette().border,palette().warning];
   const labels=()=>[t("笔记与索引","Database"),t("附件","Assets"),t("备份","Backups"),t("回收站","Trash"),t("日志","Logs"),t("其他","Other"),t("图片缓存","Image cache")];
   const amounts=computed(()=>{
     const values=d.bytes().slice(),cached=p.transfer.usage().cached;
@@ -75,19 +67,26 @@ export function StoragePanel(p:{transfer:Transfer}){
     return values;
   });
   const total=()=>amounts().reduce((n,v)=>n+v,0);
-  return <View>
-    <Disclosure id="care-files" phone={d.phone} label={t("空间与回收站","Storage & trash")} icon="archive" open={open()} press={toggle}/>
-    {open()?<View style={{gap:12,paddingVertical:8}}>
-      <View style={row}>
-        <Text style={{flex:1,fontSize:16,fontWeight:"600",color:palette().ink}}>{t("已用空间 ","Used ")+size(total())}</Text>
-        <Button id="refresh-storage" label={t("刷新","Refresh")} disabled={p.transfer.locked()} press={()=>{selection.set([]);p.transfer.inspectStorage();}}/>
+  return <Scroll testID="space-scroll" style={{flex:1}}>
+    <View testID="care-files" style={{gap:20,paddingBottom:28,paddingTop:d.phone?10:0}}>
+      <View style={{gap:12}}>
+        <View style={row}>
+          <Text style={{flex:1,fontSize:d.phone?20:22,fontWeight:"600",color:palette().ink,fontVariant:"tabular-nums"}}>{t("已用空间 ","Used ")+size(total())}</Text>
+          <Button id="refresh-storage" label={t("刷新","Refresh")} disabled={p.transfer.locked()} press={()=>{selection.set([]);p.transfer.inspectStorage();}}/>
+        </View>
+        <View style={{flexDirection:"row",height:10,borderRadius:5,overflow:"hidden",backgroundColor:palette().line}}>
+          {amounts().map((v,i)=>v?<View style={{width:`${100*v/Math.max(1,total())}%`,backgroundColor:colors()[i]}}/>:null)}
+        </View>
+        <View style={{flexDirection:"row",flexWrap:"wrap"}}>
+          {amounts().map((v,i)=><View style={{...row,gap:8,width:d.phone||windowSize().width<960?"100%":"50%",minHeight:d.phone?32:29,paddingRight:d.phone?0:24}}>
+            <View style={{width:8,height:8,borderRadius:4,backgroundColor:colors()[i]}}/>
+            <Text style={{...hint(),flex:1,color:palette().body}}>{labels()[i]}</Text>
+            <Text style={{...hint(),fontVariant:"tabular-nums"}}>{size(v)}</Text>
+          </View>)}
+        </View>
+        {d.error()||d.status()?<Text style={{...hint(),color:d.error()?palette().danger:palette().accent}}>{d.error()||d.status()}</Text>:null}
       </View>
-      {amounts().map((v,i)=><View style={row}>
-        <Text style={{...hint(),width:88}}>{labels()[i]}</Text>
-        <View style={{height:4,flex:1,backgroundColor:palette().line}}><View style={{height:4,width:`${100*v/Math.max(1,total())}%`,backgroundColor:palette().accent}}/></View>
-        <Text style={{...hint(),width:88,textAlign:"right",fontVariant:"tabular-nums"}}>{size(v)}</Text>
-      </View>)}
-      <View style={divider()}><CacheStorage transfer={p.transfer} inStorage/></View>
+      <View style={divider()}><CacheStorage transfer={p.transfer}/></View>
       <View style={divider()}>
         <View style={row}>
           <Text style={{flex:1,fontSize:15,fontWeight:"600",color:palette().ink}}>{t("回收站","Trash")+" · "+d.trash().length}</Text>
@@ -108,8 +107,8 @@ export function StoragePanel(p:{transfer:Transfer}){
           </View>)}
         </View>:<Text style={hint()}>{t("回收站为空","Trash is empty")}</Text>}
       </View>
-    </View>:null}
-  </View>;
+    </View>
+  </Scroll>;
 }
 
 export function Versions(p:{transfer:Transfer}){
@@ -117,6 +116,7 @@ export function Versions(p:{transfer:Transfer}){
   return <View>
     <Disclosure id="care-release" phone={d.phone} icon="history" label={t("版本记录","Version history")} open={open()} press={()=>open.set(!open())}/>
     {open()?<View style={{gap:8,paddingVertical:8}}>
+      <Text style={hint()}>{"0.24.0   "+t("重整设置，将存储、备份与诊断分开","Separate settings for storage, backup and diagnostics")}</Text>
       {d.phone?<Text style={hint()}>{"0.23.3   "+t("记住随机阅读，表格和代码滑到边缘后可切卡","Remember shuffle and turn cards at table and code edges")}</Text>:null}
       <Text style={hint()}>{"0.23.2   "+t("优化批注编辑与备份、缓存管理","Simpler notes, backups and image settings")}</Text>
       <Text style={hint()}>{"0.23.1   "+t("自定义图片缓存上限与回收站管理","Custom cache limits and trash management")}</Text>
@@ -128,14 +128,14 @@ export function Versions(p:{transfer:Transfer}){
   </View>;
 }
 
-export function CareStatus(p:{transfer:Transfer}){
+export function CareStatus(p:{transfer:Transfer;about?:boolean}){
   const d=p.transfer.dav;
   return <View style={{gap:8}}>
     {d.status()||d.error()?<Text style={{...hint(),color:d.error()?palette().danger:palette().accent,userSelect:"text"}}>{d.error()||d.status()}</Text>:null}
-    {d.update()?.notes?<Text style={{...hint(),userSelect:"text"}}>{d.update()?.notes}</Text>:null}
-    {d.busy()&&d.activity()===t("应用更新","App update")?<Text style={hint()}>{d.percent()?t("下载并校验 ","Downloading ")+d.percent()+"%":t("正在检查发布信息…","Checking release…")}</Text>:null}
-    {d.retry()&&d.retry()!=="delta"?<Button id="retry-care" label={t("重试上次任务","Retry")} disabled={d.busy()} press={()=>{const op=d.retry();if(op&&op!=="delta")d.maintain(op);}}/>:null}
-    {d.review()?<Text style={{...hint(),color:palette().warning}}>{t("远端变化待确认，请在 WebDAV 中重新同步并预览。","Pending remote changes. Sync to preview.")}</Text>:null}
+    {p.about&&d.update()?.notes?<Text style={{...hint(),userSelect:"text"}}>{d.update()?.notes}</Text>:null}
+    {p.about&&d.busy()&&d.activity()===t("应用更新","App update")?<Text style={hint()}>{d.percent()?t("下载并校验 ","Downloading ")+d.percent()+"%":t("正在检查发布信息…","Checking release…")}</Text>:null}
+    {d.retry()&&d.retry()!=="delta"&&!!p.about===(d.retry()==="checkUpdate"||d.retry()==="installUpdate")?<Button id="retry-care" label={t("重试上次任务","Retry")} disabled={d.busy()} press={()=>{const op=d.retry();if(op&&op!=="delta")d.maintain(op);}}/>:null}
+    {!p.about&&d.review()?<Text style={{...hint(),color:palette().warning}}>{t("远端变化待确认，请在 WebDAV 中重新同步并预览。","Pending remote changes. Sync to preview.")}</Text>:null}
   </View>;
 }
 
@@ -166,30 +166,43 @@ export function DataTools(p:{transfer:Transfer;disabled:boolean;recovery?:boolea
         <Button id={"point-"+i} label={t("预览恢复","Preview")} disabled={p.disabled} press={()=>d.maintain("recover",id)}/>
       </View>):<Text style={hint()}>{t("暂无本机备份","No local backups yet")}</Text>:null}
       <CareStatus transfer={p.transfer}/>
-      {!p.recovery?<View style={divider()}>
-        <BackupActions transfer={p.transfer} disabled={p.disabled}/>
-        <View style={{borderTopWidth:1,borderColor:palette().line}}>
-          <StoragePanel transfer={p.transfer}/>
-        </View>
-        <View style={divider()}>
-          <View style={row}>
-            <Text style={{...title(),flex:1}}>{"FeedLearn "+d.current}</Text>
-            <Button id="check-update" label={t("检查更新","Check for updates")} disabled={p.disabled} press={()=>d.maintain("checkUpdate")}/>
-          </View>
-          {d.update()?<Button id="install-update" label={t("下载并安装 ","Download and install ")+d.update()?.version+" · "+Math.ceil((d.update()?.size??0)/1048576)+" MB"} disabled={p.disabled} press={()=>d.maintain("installUpdate")}/>:null}
-          <Versions transfer={p.transfer}/>
-        </View>
-      </View>:null}
-      <View style={{...row,paddingTop:12,borderTopWidth:1,borderColor:palette().line}}>
-        <View style={{flex:1,gap:4}}>
-          <Text style={title()}>{t("运行日志","Activity log")}</Text>
-          <Text style={hint()}>{t("每天一个文件，保留最近 30 天","One file per day, kept for 30 days")}</Text>
-        </View>
-        <Button id="event-log" label={t("查看日志","View log")} press={log.show}/>
-      </View>
-      {log.failed()?<Text style={{...hint(),color:palette().danger}}>{t("日志读写失败","Cannot access logs")}</Text>:null}
+      {!p.recovery?<View style={divider()}><BackupActions transfer={p.transfer} disabled={p.disabled}/></View>:
+        <LogEntry transfer={p.transfer}/>}
     </View>}
   </View>;
+}
+
+function LogEntry(p:{transfer:Transfer}){
+  const log=p.transfer.dav.log;
+  return <View style={divider()}>
+    <View style={{...row,gap:12}}>
+      <View style={{flex:1,gap:5}}>
+        <Text style={title()}>{t("运行日志","Activity log")}</Text>
+        <Text style={hint()}>{t("仅存本机，每天一个文件，保留 30 天。","Stored locally. One file per day, kept for 30 days.")}</Text>
+      </View>
+      <Button id="event-log" label={t("查看日志","View log")} press={log.show}/>
+    </View>
+    {log.failed()?<Text style={{...hint(),color:palette().danger}}>{t("日志读写失败","Cannot access logs")}</Text>:null}
+  </View>;
+}
+
+export function AboutPanel(p:{transfer:Transfer;disabled:boolean}){
+  const d=p.transfer.dav;
+  return <Scroll testID="about-scroll" style={{flex:1}}>
+    <View style={{gap:14,paddingTop:d.phone?16:4,paddingBottom:24}}>
+      <View style={{...row,gap:10}}>
+        <View style={{flex:1,gap:5}}>
+          <Text style={{...title(),fontSize:22}}>FeedLearn</Text>
+          <Text style={hint()}>{(d.phone?"Android":"Windows")+"  ·  "+d.current}</Text>
+        </View>
+        <Button id="check-update" label={t("检查更新","Check for updates")} disabled={p.disabled} press={()=>d.maintain("checkUpdate")}/>
+      </View>
+      <CareStatus transfer={p.transfer} about/>
+      {d.update()?<Button primary id="install-update" label={t("下载并安装 ","Download and install ")+d.update()?.version+" · "+Math.ceil((d.update()?.size??0)/1048576)+" MB"} disabled={p.disabled} press={()=>d.maintain("installUpdate")}/>:null}
+      <Versions transfer={p.transfer}/>
+      <LogEntry transfer={p.transfer}/>
+    </View>
+  </Scroll>;
 }
 
 export function LogPanel(p:{transfer:Transfer;workspace?:boolean}){

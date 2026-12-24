@@ -1,3 +1,4 @@
+import {catalog} from "../desktop/features/settings/catalog";
 import {DataTools} from "../desktop/features/backup/DataTools";
 import {Scroll,cleanup,computed,effect,Image,keymap,keyboardFrame,lifecycle,mount,safeArea,signal,Text,untracked,UrlScheme,View} from "nsh";
 import {Application} from "nsh/desktop";
@@ -79,7 +80,7 @@ function Shell(props:Props){
   const size=()=>r.appearance.value().size;
   const {dialogTitle}=dialogLayout(r,compact);
   const title=computed(()=>r.study.opened()?dialogTitle():full()?t("全文","Full text"):
-    r.overlay()==="settings"?({reading:t("阅读排版","Typography"),images:t("图片与缓存","Images and cache"),data:r.transfer.dav.log.opened()?t("运行日志","Activity log"):r.transfer.dav.visible()?"WebDAV":t("数据管理","Data"),mix:t("来源配额","Source mix"),keys:t("设置","Settings"),general:t("外观与语言","Appearance and language")})[r.settingsPage()]:r.overlay()?dialogTitle():
+    r.overlay()==="settings"?r.transfer.dav.log.opened()?t("运行日志","Activity log"):r.transfer.dav.preview()?t("恢复预览","Restore preview"):r.transfer.dav.visible()?"WebDAV":catalog(true).find(page=>page.id===r.settingsPage())?.label??t("设置","Settings"):r.overlay()?dialogTitle():
     p.page()==="source"?t("卡片来源","Source"):p.page()==="chapters"?p.document():
     p.tab()==="read"?"FeedLearn":tabs().find(([id])=>id===p.tab())?.[2]);
   cleanup(untracked(()=>r.feeds.startSchedule()));

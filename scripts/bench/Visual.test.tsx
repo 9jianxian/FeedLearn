@@ -8,8 +8,9 @@ test("visual stress screenshots", async () => {
   await app.press("id:settings");
   await app.waitFor("id:settings-data");
   await app.press("id:settings-data");
-  await app.waitFor("id:care-files");
+  await app.waitFor("id:backup-advanced");
   for(const [id,suffix] of [["backup-images",".complete"],["snapshot",".db"]]){
+    if(id==="snapshot")await app.press("id:backup-advanced");
     await app.press("id:"+id);
     await app.waitFor("id:local-backup-path");
     expect(app.texts().some(text=>text.includes("feedlearn-")&&text.endsWith(suffix))).toBe(true);
@@ -18,10 +19,11 @@ test("visual stress screenshots", async () => {
     await app.press("id:local-backup-dismiss");
     expect(app.shows("id:webdav")).toBe(true);
   }
-  await app.press("id:care-files");
+  await app.press("id:settings-space");
+  await app.waitFor("id:care-files");
   await app.waitFor("回收站 · 2");
   await app.setViewport(1120,1000);
-  await app.scroll("id:data-scroll",340);
+  await app.waitFor("id:refresh-storage");
   await app.wait(350);
   await app.screenshot(shots+"windows-storage.png");
   await app.press("id:clear-images");
@@ -344,6 +346,8 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-dav-confirm.png");
   await app.press("id:dav-cancel");
   await app.press("id:close");
+  await app.waitFor("id:webdav");
+  await app.press("id:close");
   const compact = await open("../App.tsx", { width: 890, height: 660, uiScale: 1.5 });
   await compact.setViewport(890, 660);
   await compact.wait(350);
@@ -439,17 +443,20 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-settings-reading.png");
   await app.press("id:settings-data");
   await app.screenshot(shots + "windows-settings-data.png");
-  await app.scroll("id:data-scroll",420);
+  await app.press("id:settings-about");
+  await app.screenshot(shots+"windows-about.png");
   await app.press("id:event-log");
   await app.waitFor("id:log-panel");
   await app.screenshot(shots + "windows-log.png");
   await app.press("id:log-errors");
   await app.press("id:close");
-  await app.waitFor("id:webdav");
+  await app.waitFor("id:event-log");
   await app.press("id:settings-images");
-  await app.waitFor("id:clear-images");
+  await app.waitFor("id:manage-cache");
   await app.wait(350);
   await app.screenshot(shots + "windows-settings-images.png");
+  await app.press("id:settings-space");
+  await app.waitFor("id:clear-images");
   await app.press("id:edit-cache");
   await app.waitFor("id:cache-limit");
   await app.screenshot(shots+"windows-cache-limit.png");
@@ -568,5 +575,5 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:zoom-image");
   await app.wait(500);
   await app.screenshot(shots + "windows-mermaid-viewer.png");
-  console.log("BENCH_OK visual 74");
+  console.log("BENCH_OK visual 75");
 }, 120000);

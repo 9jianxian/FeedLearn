@@ -76,6 +76,8 @@ test("custom image cache limits are validated and shared with storage management
   await app.press("id:settings-images");
   await app.waitFor("缓存上限 · 256 MiB");
   expect(app.shows("id:cache-limit")).toBe(false);
+  expect(app.shows("id:clear-images")).toBe(false);
+  await app.press("id:manage-cache");
   await app.press("id:edit-cache");
   for(const value of ["-1","1.5","2147483648","1e3"]){
     await app.type("id:cache-limit",value);
@@ -88,7 +90,9 @@ test("custom image cache limits are validated and shared with storage management
   await app.press("id:save-cache-limit");
   await app.waitFor("缓存上限 · 137 MiB");
   await app.press("id:settings-data");
-  await app.press("id:care-files");
+  expect(app.shows("id:clear-images")).toBe(false);
+  await app.press("id:settings-space");
+  await app.waitFor("id:care-files");
   await app.waitFor("缓存上限 · 137 MiB");
   await app.press("id:edit-cache");
   await app.type("id:cache-limit","0");
@@ -100,6 +104,7 @@ test("custom image cache limits are validated and shared with storage management
   expect(app.shows("id:empty-trash")).toBe(false);
   await app.press("id:settings-images");
   await app.waitFor("缓存上限 · 不限制");
+  await app.press("id:manage-cache");
   await app.press("id:edit-cache");
   await app.press("id:cache-64");
   await app.waitFor("缓存上限 · 64 MiB");
@@ -116,13 +121,15 @@ test("dual controls save backup policy and guard remote cleanup behind confirmat
   await app.press("id:keep-7");
   await app.press("id:vault");
   await app.waitUntil(()=>Object.entries(app.storage()).some(([key,value])=>key.startsWith("feedlearn.maintenance")&&value.includes('"vault":true')&&value.includes('"keep":7')&&value.includes('"hours":12')));
-  await app.press("id:care-files");
+  await app.press("id:settings-space");
   await app.waitFor("回收站为空");
-  await app.press("id:care-files");
+  await app.press("id:settings-data");
   await app.press("id:webdav");
   await app.type("id:dav-address","https://example.invalid/dav/");
   await app.type("id:dav-user","test");
   await app.type("id:dav-password","example");
+  expect(app.shows("id:dav-clean")).toBe(false);
+  await app.press("id:dav-advanced");
   await app.press("id:dav-clean");
   await app.waitFor("清理远端未引用的数据块？");
   await app.press("id:dav-cancel");

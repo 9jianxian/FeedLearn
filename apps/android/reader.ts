@@ -80,7 +80,7 @@ export function phone(libraries:Libraries){
     batch(()=>{page.set("");tab.set("read");r.choose("file",c.name,c.id,true);});
   }
   function back(){
-    const s=r.study,d=r.transfer.dav;
+    const s=r.study;
     if(sheet())closeSheet();
     else if(r.pictures.viewer.photo())r.pictures.viewer.close();
     else if(tasks.opened())tasks.close();
@@ -98,10 +98,7 @@ export function phone(libraries:Libraries){
     else if(r.overlay()==="preview"&&r.pendingOpen())r.pendingOpen.set(false);
     else if(r.overlay()==="preview"&&r.reviewDetail())r.closeReviewDetail();
     else if(r.overlay()==="archiveDetail")r.backToArchives();
-    else if(r.overlay()==="settings"&&d.log.opened())d.log.opened.set(false);
-    else if(r.overlay()==="settings"&&d.confirm())d.confirm.set("");
-    else if(r.overlay()==="settings"&&d.preview())d.discard();
-    else if(r.overlay()==="settings"&&d.visible())d.clear();
+    else if(r.overlay()==="settings")r.backSettings();
     else if(r.folderItem()!==null)r.leaveFile();
     else if(r.overlay())r.close();
     else if(page())page.set("");

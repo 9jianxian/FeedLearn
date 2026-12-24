@@ -7,7 +7,7 @@ import { Button, hint, row, palette } from "../../Ui";
 type Transfer = ReturnType<typeof createReader>["transfer"];
 
 export function DavPanel(p: { transfer: Transfer }) {
-  const d = p.transfer.dav;
+  const d = p.transfer.dav,advanced=signal(false);
   const input = { flex: 1, height: d.phone?44:40, borderRadius: 8, borderWidth: 1, borderColor: palette().line,
     paddingHorizontal: 10, fontSize: 14, color: palette().ink } as const;
   const blocked = () => p.transfer.busy();
@@ -76,9 +76,12 @@ export function DavPanel(p: { transfer: Transfer }) {
               <Text style={hint()}>{(d.review()?t("待确认","Review"):d.pending()?t("待同步","Pending"):t("上次同步","Last sync"))+"  ·  "+(d.plan().last?new Date(d.plan().last).toLocaleString():t("暂无记录","Never"))}</Text>
             </View>
             <View style={{...row,flexWrap:"wrap"}}>
+              <Button id="dav-advanced" selected={advanced()} label={advanced()?t("收起高级选项","Hide advanced"):t("高级选项","Advanced")} press={()=>advanced.set(!advanced())}/>
+            </View>
+            {advanced()?<View style={{...row,flexWrap:"wrap"}}>
               <Button id="dav-clean" disabled={blocked()||d.http()} label={t("清理远端旧块","Clean unused blocks")} press={()=>d.request("cleanDelta")}/>
               <Text style={hint()}>{t("需要 HTTPS、独占锁与强 ETag","Requires HTTPS, exclusive locks and strong ETags")}</Text>
-            </View>
+            </View>:null}
             {d.ids().length ? <View style={{ height: 1, backgroundColor: palette().line }} /> : null}
             {d.ids().map(id => (
               <View style={row}>
@@ -114,7 +117,7 @@ export function DavPanel(p: { transfer: Transfer }) {
 
 export function BackupActions(p:{transfer:Transfer;disabled:boolean}){
   const compact=()=>windowSize().height<610;
-  const store=p.transfer,result=store.localResult,copied=signal("");
+  const store=p.transfer,result=store.localResult,copied=signal(""),advanced=signal(false);
   async function copy(){
     const path=result()?.path;
     if(!path)return;
@@ -132,11 +135,15 @@ export function BackupActions(p:{transfer:Transfer;disabled:boolean}){
     <View style={row}>
       <View style={{flex:1,gap:4}}>
         <Text style={title()}>{t("手动备份","Manual backups")}</Text>
-        <Text style={hint()}>{compact()?t("完整备份含附件。","Full backups include attachments."):t("完整备份含附件，快照只存数据库。两者都保存在当前库目录。","Full backups include attachments. Snapshots contain only the database. Both are saved in the current library folder.")}</Text>
+        <Text style={hint()}>{compact()?t("含附件，存入当前库。","Includes attachments."):t("包含数据库和附件，保存在当前知识库目录。","Includes the database and attachments. Saved in the library folder.")}</Text>
       </View>
       <Button id="backup-images" label={t("完整备份","Full backup")} disabled={p.disabled} press={()=>save("complete")}/>
-      <Button id="snapshot" label={tr("数据库快照")} disabled={p.disabled} press={()=>save("snapshot")}/>
+      <Button id="backup-advanced" selected={advanced()} label={advanced()?t("收起高级选项","Hide advanced"):t("高级选项","Advanced")} press={()=>advanced.set(!advanced())}/>
     </View>
+    {advanced()?<View style={row}>
+      <Text style={{...hint(),flex:1}}>{t("快照只包含数据库，不含图片等附件。","Snapshots contain only the database, without attachments.")}</Text>
+      <Button id="snapshot" label={tr("数据库快照")} disabled={p.disabled} press={()=>save("snapshot")}/>
+    </View>:null}
     {result()?<View style={{padding:12,gap:8,borderRadius:8,backgroundColor:result()?.error?palette().warningBg:palette().tint}}>
       <View style={row}>
         <Text style={{...title(),flex:1,color:result()?.error?palette().danger:palette().accent}}>

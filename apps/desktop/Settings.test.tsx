@@ -146,6 +146,34 @@ test("settings reject out-of-range values and keep malformed preferences recover
   expect(JSON.parse(damaged.storage()[key])).toEqual({ size: 18, spacing: 1, paper: 0 });
 });
 
+test("settings separate storage, updates and backups and return from linked pages",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:890,height:660});
+  await app.press("id:settings");
+  await app.waitFor("id:find-settings");
+  await app.type("id:find-settings","运行日志");
+  await app.waitFor("id:settings-about");
+  expect(app.shows("id:settings-data")).toBe(false);
+  await app.press("id:settings-about");
+  await app.waitFor("id:check-update");
+  await app.press("id:event-log");
+  await app.waitFor("id:log-panel");
+  await app.press("id:close");
+  await app.waitFor("id:event-log");
+  await app.press("id:settings-images");
+  await app.press("id:manage-cache");
+  await app.waitFor("id:refresh-storage");
+  expect(app.shows("id:webdav")||app.shows("id:event-log")).toBe(false);
+  await app.press("id:close");
+  await app.waitFor("id:images-preview");
+  await app.press("id:settings-data");
+  await app.waitFor("id:webdav");
+  expect(app.shows("id:check-update")||app.shows("id:snapshot")).toBe(false);
+  await app.press("id:webdav");
+  await app.waitFor("id:dav-sync");
+  await app.press("id:close");
+  await app.waitFor("id:backup-now");
+});
+
 test("manual backup failures keep the data page and open section intact",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:890,height:660});
   await app.press("id:settings");
@@ -154,6 +182,7 @@ test("manual backup failures keep the data page and open section intact",async()
   await app.press("id:care-plan");
   await app.waitFor("id:interval-12");
   for(const action of ["backup-images","snapshot"]){
+    if(action==="snapshot")await app.press("id:backup-advanced");
     await app.press("id:"+action);
     expect(app.shows("id:interval-12")).toBe(true);
     await app.waitFor("id:local-backup-error");
