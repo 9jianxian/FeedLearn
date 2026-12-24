@@ -1,0 +1,41 @@
+import {computed,Scroll,Text,View} from "nsh";
+import type {createReader} from "../../reader";
+import {Button,small,palette as c,row} from "../../Ui";
+import {local as t} from "../i18n";
+type Props={r:ReturnType<typeof createReader>};
+
+export function ActivityBar(p:Props){
+  const r=p.r,a=r.activity;
+  const names=computed(()=>{
+    const mode=r.mode();
+    if(mode!=="favorite"&&mode!=="later")return [];
+    return [...new Set(r.cards().filter(card=>card[mode]).map(card=>card.name))];
+  });
+  const inCollection=()=>r.mode()==="favorite"||r.mode()==="later";
+  return <View>{r.mode()==="history"?<View style={{...row,paddingHorizontal:12,gap:5,minHeight:44}}>
+    <Button id="history-read" label={t("读过全文","Opened")} selected={!a.browsing()} press={()=>r.selectActivity(false)}/>
+    <Button id="history-visits" label={t("最近浏览","Recently viewed")} selected={a.browsing()} press={()=>r.selectActivity(true)}/>
+    <View style={{flex:1}}/>
+    {a.browsing()&&a.visits().length?<Button id="clear-visits" label={t("清空","Clear")} press={a.clear}/>:null}
+  </View>:inCollection()?<View style={{...row,paddingHorizontal:12,gap:6,height:44}}>
+    <Scroll horizontal style={{flex:1}}>
+      <View style={{...row,gap:5}}>
+        <Button id="collection-all" label={t("全部来源","All sources")} selected={!a.filter()} press={()=>r.selectActivity(false)}/>
+        {names().map((name,i)=><Button id={"collection-"+i} label={name.length>18?"…"+name.slice(-17):name}
+          selected={a.filter()===name} press={()=>r.selectActivity(false,name)}/>)}
+      </View>
+    </Scroll>
+    {r.current()?<Button id="remove-current" label={t("移出","Remove")} press={()=>r.toggle(r.mode()==="favorite"?"favorite":"later")}/>:null}
+  </View>:null}</View>;
+}
+export function Feedback(p:Props){
+  const r=p.r;
+  return <View testID="flag-feedback" style={{pointerEvents:r.reversal()?"auto":"none",...row,alignSelf:"center",gap:12,position:"absolute",bottom:r.phone?146:72,zIndex:40,
+    paddingLeft:16,paddingRight:r.reversal()?6:16,minHeight:46,maxWidth:"90%",backgroundColor:c().ink,borderRadius:10}}>
+    <Text style={{...small(),color:c().surface,flexShrink:1,numberOfLines:2}}>{r.notice()}</Text>
+    {r.reversal()?<View role="button" testID="undo-flag" onPress={r.undoFlag}
+      style={{...row,cursor:"pointer",minHeight:44,paddingHorizontal:10}}>
+      <Text style={{color:c().surface,fontSize:15,fontWeight:"700"}}>{t("撤销","Undo")}</Text>
+    </View>:null}
+  </View>;
+}

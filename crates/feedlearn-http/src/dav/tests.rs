@@ -145,6 +145,48 @@ fn delta_http_conditional_write_and_verified_block_download() {
 }
 
 #[test]
+fn portable_layout_position_and_flags_cross_http_after_offline_retry() {
+    use super::delta::{self, Manifest, Store};
+    let root = tempfile::tempdir().unwrap();
+    let mut db = Library::open_profile(root.path(), &root.path().join("empty")).unwrap();
+    db.import("sample.txt", "synthetic", 0).unwrap();
+    let id = db.index().unwrap().cards[0].0;
+    db.mark(id, feedlearn_core::Action::Later, true).unwrap();
+    db.save_anchor(id, -33, 62).unwrap();
+    let layout = r#"{"paths":["Course"],"items":[["sample.txt","Course"]]}"#;
+    db.save_layout(layout).unwrap();
+    let zip = root.path().join("state.zip");
+    archive::pack_incremental(&root.path().join("library"), &zip).unwrap();
+    let manifest = Manifest::build(&zip).unwrap();
+    let blocks = serde_json::to_value(&manifest).unwrap()["blocks"]
+        .as_array()
+        .unwrap()
+        .len();
+    // All blocks committed, first manifest write unavailable. Retry reuses verified blocks.
+    let (client, task) = server(5 * blocks + 4, Some((3 * blocks, 503)), None);
+    assert!(delta::upload(&client, &zip, &manifest, None).is_err());
+    delta::upload(&client, &zip, &manifest, None).unwrap();
+    let remote = client.head().unwrap().unwrap().0;
+    let initial = fixture(b"empty");
+    let dest = root.path().join("received.zip");
+    delta::download(
+        &client,
+        &initial,
+        &Manifest::build(&initial).unwrap(),
+        &remote,
+        &dest,
+    )
+    .unwrap();
+    task.join().unwrap();
+    let stage = tempfile::tempdir().unwrap();
+    archive::unpack(&dest, stage.path()).unwrap();
+    let copy = Library::open_selected(stage.path()).unwrap();
+    assert_eq!(copy.anchor().unwrap(), Some((id, -33, 62)));
+    assert_eq!(copy.shelf_layout().unwrap().as_deref(), Some(layout));
+    assert_eq!(copy.flag_dates().unwrap(), db.flag_dates().unwrap());
+}
+
+#[test]
 fn roundtrip_lists_versions_and_validates_download_before_preview() {
     let (client, task) = server(7, None, None);
     let root = tempfile::tempdir().unwrap();

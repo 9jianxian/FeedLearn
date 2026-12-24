@@ -14,6 +14,10 @@ pub struct Policy {
     pub hosts: BTreeSet<String>,
     #[serde(default)]
     pub watched: BTreeSet<String>,
+    #[serde(default)]
+    pub note_roots: BTreeSet<String>,
+    #[serde(default)]
+    pub originals: std::collections::BTreeMap<String, PathBuf>,
     pub limit: u32,
     #[serde(skip)]
     file: Option<PathBuf>,
@@ -41,6 +45,8 @@ impl Policy {
                 preview_images: None,
                 hosts: Default::default(),
                 watched: Default::default(),
+                note_roots: Default::default(),
+                originals: Default::default(),
                 limit: 256,
                 file: None,
             });

@@ -22,7 +22,7 @@ export function Search(props:Props){
   return <View style={{flex:1,gap:8}}>
     <View style={{...row,backgroundColor:c().control,borderRadius:11,paddingLeft:12}}>
       <Icon name="search" size={18} color={c().muted}/>
-      <Input testID="query" autoFocus value={r.query()} onChange={e=>r.setQuery(e.value)}
+      <Input testID="query" autoFocus={!r.returnedSearch()} value={r.query()} onChange={e=>r.setQuery(e.value)}
         placeholder={tr("搜索标题、来源、章节路径和完整正文")}
         style={{height:48,flex:1,paddingHorizontal:12,fontSize:15,color:c().ink}}/>
       {r.query()?<Action id="search-clear" icon="close" label={tr("清除筛选")} press={()=>r.setQuery("")}/>:null}
@@ -44,8 +44,8 @@ export function Search(props:Props){
       {r.archiveCount()?<Action id="search-archives" label={tr("查看归档")} press={()=>{
         const q=r.query();r.close();r.openArchives();r.archiveQuery.set(q);
       }}/>:null}
-    </View>:<List style={{flex:1}} each={r.searching()?[]:r.results()} estimatedItemSize={96}>
-      {item=><View testID={"hit-"+item().id} role="button" onPress={()=>{if(r.query().trim())r.historySearch(r.query().trim());r.choose("file",item().name,item().id);}}
+    </View>:<List contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} style={{flex:1}} each={r.searching()?[]:r.results()} estimatedItemSize={96}>
+      {item=><View testID={"hit-"+item().id} role="button" onPress={()=>r.openHit(item())}
         pressedStyle={{backgroundColor:c().hover}}
         style={{height:96,gap:4,justifyContent:"center",borderBottomWidth:1,borderColor:c().line}}>
         <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={16}/>

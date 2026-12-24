@@ -15,19 +15,29 @@ export function renameTree(sort:Sort,from:string,to:string){
   if(!from||!to||inside(to)||new Set(paths).size!==paths.length||paths.some(v=>v.length>128))return null;
   return {paths,items:sort.items.map(([name,v]):[string,string]=>[name,replace(v)])};
 }
-export function shelfFolders(prefs:PreferencesStore,scope:string){
+export function shelfFolders(prefs:PreferencesStore,scope:string,portable?:{load:()=>string|null;save:(s:string)=>void}){
   const key="feedlearn.shelves.v1:"+scope;
   const sort=signal<Sort>({paths:[],items:[]}),path=signal(""),draft=signal(""),error=signal(""),open=signal(false);
   const map=computed(()=>new Map(sort().items));
   const matches=(name:string)=>!path()||map().get(name)===path()||map().get(name)?.startsWith(path()+"/");
   let dirty=false,writes=Promise.resolve();
-  void prefs.getItem(key).then(raw=>{
+  const stored=portable?.load();
+  void (stored!=null?Promise.resolve(stored):prefs.getItem(key)).then(raw=>{
     if(!raw||dirty)return;
     const data=JSON.parse(raw);
-    if(Array.isArray(data.paths)&&data.paths.every((s:unknown)=>typeof s==="string")&&Array.isArray(data.items)&&data.items.every((e:unknown)=>Array.isArray(e)&&e.length===2&&e.every(s=>typeof s==="string")))sort.set(data);
+    if(Array.isArray(data.paths)&&data.paths.every((s:unknown)=>typeof s==="string")&&Array.isArray(data.items)&&data.items.every((e:unknown)=>Array.isArray(e)&&e.length===2&&e.every(s=>typeof s==="string"))){
+      sort.set(data);
+      if(portable&&stored==null)portable.save(raw);
+    }
   }).catch(()=>error.set(t("无法读取本机书架","Cannot read local folders")));
   function save(next:Sort){
-    dirty=true;error.set("");sort.set(next);
+    dirty=true;error.set("");
+    if(portable){
+      try{portable.save(JSON.stringify(next));sort.set(next);}
+      catch{error.set(t("未能保存分组","Cannot save folders"));}
+      return;
+    }
+    sort.set(next);
     writes=writes.then(()=>prefs.setItem(key,JSON.stringify(next))).catch(()=>error.set(t("本机书架保存失败","Cannot save local folders")));
   }
   function move(names:string[],target:string){
@@ -68,7 +78,7 @@ export function FolderPanel(p:{f:Folders;names:string[];done:()=>void}){
   const f=p.f,editing=()=>!!p.names.length;
   function choose(target:string){if(editing()){f.move(p.names,target);p.done();}else f.path.set(target);}
   return <View style={{gap:6}}>
-    <Text style={small()}>{editing()?t("选择移入的本机分组","Move into a local group"):t("本机分组 · 拖动左侧把手排序","Local folders · Drag the handles to sort")}</Text>
+    <Text style={small()}>{editing()?t("选择移入的分组","Move into a group"):t("书架分组 · 拖动左侧把手排序","Folders · Drag the handles to sort")}</Text>
     <View style={{...row,flexWrap:"wrap",gap:4}}>
       <Input testID="path-name" placeholder={t("例如 技术/开发","e.g. Books/Art")} value={f.draft()} onChange={e=>f.draft.set(e.value.slice(0,128))} style={{minWidth:110,height:40,flex:1,color:c().ink,backgroundColor:c().side,paddingHorizontal:8,borderRadius:6}}/>
       <Button id="folder-create" label={editing()?t("新建并移入","Create & move"):t("新建","Create")} disabled={!cleanPath(f.draft())} press={()=>{f.move(p.names,cleanPath(f.draft()));if(editing())p.done();}}/>

@@ -51,6 +51,7 @@ export function phone(libraries:Libraries){
   const root=process.dataDir?process.dataDir+"/"+(name?name+"/":"")+"library":"";
   const tab=signal<Tab>("read"),revealed=signal(false);
   const r=createReader(root,{feedback:()=>Haptics.selection(),restored:libraries.restored,scope:name||"mobile",
+    reading:()=>tab()==="read"&&!page()&&!sheet(),
     selected:mode=>{revealed.set(false);tab.set(mode==="smart"?"review":"read");}});
   const device=createDeviceSettings({tray:()=>{},quit:()=>{}},r.prefs,true);
   const tasks=createTasks(r),dock=createDock();

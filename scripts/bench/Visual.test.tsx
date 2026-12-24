@@ -73,12 +73,13 @@ test("visual stress screenshots", async () => {
   await app.screenshot(shots + "windows-minimum-code.png");
   await app.press("id:next");
   await app.screenshot(shots + "windows-minimum-table.png");
-  await app.press("id:table-expand");
-  await app.waitFor("id:table-view");
-  await app.waitFor("1 行 · 12 列");
+  expect(app.shows("id:table-expand")).toBe(false);
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  expect(app.shows("id:table-expand")).toBe(false);
   await app.wait(320);
-  await app.screenshot(shots + "windows-table-view.png");
-  await app.press("id:table-close");
+  await app.screenshot(shots + "windows-table-inline.png");
+  await app.press("id:close");
   await app.wait(300);
   await app.press("id:next");
   await app.screenshot(shots + "windows-minimum-long-body.png");

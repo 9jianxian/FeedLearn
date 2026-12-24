@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v11"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v12"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,7 +40,7 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 11);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 12);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
@@ -55,7 +55,7 @@ fn v10_upgrade_preserves_unknown_dates_and_records_new_imports() {
     old.import("before.txt", "one", 0).unwrap();
     drop(old);
     let sql = Connection::open(&path).unwrap();
-    sql.execute_batch("DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10; CREATE TRIGGER record_arrival AFTER INSERT ON document BEGIN SELECT 1; END;").unwrap();
+    sql.execute_batch("DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10; CREATE TRIGGER record_arrival AFTER INSERT ON document BEGIN SELECT 1; END;").unwrap();
     drop(sql);
     assert!(Library::open(&path).is_err());
     let sql = Connection::open(&path).unwrap();
@@ -74,6 +74,31 @@ fn v10_upgrade_preserves_unknown_dates_and_records_new_imports() {
     assert!(arrivals[0].1 > 0);
 }
 
+#[test]
+fn v11_upgrade_failure_rolls_back_then_reopens_and_keeps_dates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("v11.db");
+    let db = feedlearn_core::Library::open(&path).unwrap();
+    let id = db.index().unwrap().cards[0].0;
+    drop(db);
+    let legacy = Connection::open(&path).unwrap();
+    legacy.execute_batch("DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; PRAGMA user_version=11; CREATE TABLE reading_anchor(bad);").unwrap();
+    assert!(feedlearn_core::Library::open(&path).is_err());
+    assert_eq!(version(&legacy), 11);
+    assert!(legacy.prepare("SELECT * FROM flag_dates").is_err());
+    legacy.execute_batch("DROP TABLE reading_anchor").unwrap();
+    drop(legacy);
+    let mut db = feedlearn_core::Library::open(&path).unwrap();
+    assert!(db.flag_dates().unwrap().is_empty());
+    db.mark(id, feedlearn_core::Action::Favorite, true).unwrap();
+    db.save_layout("book").unwrap();
+    db.save_anchor(id, 99, 49).unwrap();
+    drop(db);
+    let db = feedlearn_core::Library::open(&path).unwrap();
+    assert!(db.flag_dates().unwrap()[0].1 > 0);
+    assert_eq!(db.shelf_layout().unwrap().as_deref(), Some("book"));
+    assert_eq!(db.anchor().unwrap(), Some((id, 99, 49)));
+}
 fn version(db: &Connection) -> i64 {
     db.query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap()
@@ -91,7 +116,7 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=12").unwrap();
+    db.execute_batch("PRAGMA user_version=13").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
 }
 
@@ -136,7 +161,7 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
     for entry in std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v11"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v12"))
     {
         let copy = Connection::open(entry.path()).unwrap();
         assert_eq!(version(&copy), 2);
@@ -181,7 +206,7 @@ fn v3_upgrade_preserves_search_and_rolls_back_failed_schema() {
     let snapshot = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v11"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v12"))
         .unwrap();
     assert_eq!(version(&Connection::open(snapshot.path()).unwrap()), 3);
 }
@@ -271,7 +296,7 @@ fn v5_migration_keeps_cache_and_starts_offline() {
     assert!(db.due_requests().unwrap().is_empty());
     assert_eq!(db.detail(7).unwrap(), "缓存正文");
     assert_eq!(db.index().unwrap().cards[0].4, 8);
-    assert_eq!(version(&Connection::open(&path).unwrap()), 11);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 12);
 }
 
 #[test]
@@ -318,11 +343,11 @@ fn v6_pdf_upgrade_rolls_back_preserves_page_and_reopens() {
         db.pdf_card(2).unwrap(),
         ("PDF · 第 18 页".into(), "中文".into())
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 11);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 12);
     let copies: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v11"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v12"))
         .collect();
     assert_eq!(copies.len(), 2);
     for copy in copies {

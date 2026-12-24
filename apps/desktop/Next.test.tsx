@@ -3,6 +3,89 @@ import {cleanPath,renameTree} from "./features/notes/Folders";
 import {mask,markdown,neighbors,reference} from "./features/study/Practice";
 import {pieces} from "./features/search/Matches";
 
+test("Windows search jumps through literal matches and returns to the result and original card",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1200,height:820});
+  const data=new TextEncoder().encode("# StartHere\nOriginal\n# FoundHere\n"+("行文。".repeat(500))+" --path=a+b 中间 --path=a+b 结束");
+  app.onPick(()=>[{name:"lookup.md",data}]);
+  await app.press("id:import-menu");
+  await app.press("id:import");
+  await app.waitFor("确认导入");
+  await app.press("确认导入");
+  await app.waitFor("StartHere");
+  await app.wait(350);
+  await app.press("id:search");
+  await app.waitFor("id:query");
+  await app.type("id:query","--path=a+b");
+  await app.waitFor("FoundHere");
+  await app.press("FoundHere");
+  await app.waitFor("id:match-next");
+  await app.wait(500);
+  expect(app.texts().some(v=>/^[1-9]\d?%$|^100%$/.test(v))).toBe(true);
+  await app.waitFor("id:open-note");
+  await app.waitFor("id:results-pane");
+  await app.press("id:match-next");
+  await app.waitFor("2 / 2");
+  await app.press("id:match-prev");
+  await app.waitFor("1 / 2");
+  await app.press("id:return-search");
+  await app.waitFor("id:query");
+  expect(app.value("id:query")).toBe("--path=a+b");
+  await app.waitFor("FoundHere");
+  await app.press("id:close");
+  await app.waitFor("StartHere");
+});
+
+test("manual removal is reversible from an empty collection",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1100,height:780});
+  await app.press("id:favorite");
+  await app.press("id:nav-favorite");
+  await app.waitFor("id:remove-current");
+  await app.press("id:remove-current");
+  await app.waitFor("id:undo-flag");
+  await app.press("id:undo-flag");
+  await app.waitFor("id:remove-current");
+  expect(app.shows("id:undo-flag")).toBe(false);
+});
+
+test("browsing waits for dwell and clearing it leaves full text history intact",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.waitFor("id:detail");
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  await app.press("id:close");
+  await app.press("id:next");
+  await app.waitFor("给未来的自己留一点上下文");
+  await app.wait(3150);
+  await app.press("id:nav-history");
+  await app.waitFor("id:history-visits");
+  await app.press("id:history-visits");
+  await app.waitFor("给未来的自己留一点上下文");
+  await app.press("id:clear-visits");
+  await app.waitFor("id:empty-return");
+  await app.press("id:history-read");
+  await app.waitFor("费曼学习法，用自己的话讲清楚");
+});
+test("reading position is opt in and the shelf can reopen a shared card",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.press("id:library");
+  await app.press("id:bookshelf");
+  expect(app.shows("id:resume-shared")).toBe(false);
+  await app.press("id:shelf-filter");
+  await app.press("id:share-position");
+  await app.waitFor("已共享阅读位置");
+  await app.press("id:close");
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  await app.press("id:close");
+  await app.press("id:next");
+  await app.press("id:library");
+  await app.press("id:bookshelf");
+  await app.waitFor("id:resume-shared");
+  await app.press("id:resume-shared");
+  await app.waitFor("id:detail-scroll");
+  await app.waitFor("费曼学习法，用自己的话讲清楚");
+});
+
 test("nested shelves preserve assignments and prevent collisions",async()=>{
   const old={paths:["A","A/B","AB","D"],items:[["note","A/B"],["other","AB"]] as [string,string][]};
   expect(cleanPath(" / C // E ")).toBe("C/E");

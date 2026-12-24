@@ -4,6 +4,53 @@ import { expect,open,test } from "nsh/test";
 import { createPosition } from "../shared/position";
 import { decodeShelf } from "../shared/library";
 
+test("Android search jumps through literal matches and returns to the result and original card",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:390,height:820});
+  const data=new TextEncoder().encode("# StartHere\nOriginal\n# FoundHere\n"+("行文。".repeat(500))+" --path=a+b 中间 --path=a+b 结束");
+  app.onPick(()=>[{name:"lookup.md",data}]);
+  await app.press("id:import");
+  await app.press("id:import-file");
+  await app.waitFor("id:confirm");
+  await app.press("id:confirm");
+  await app.waitFor("StartHere");
+  await app.wait(350);
+  await app.press("id:search");
+  await app.waitFor("id:query");
+  await app.type("id:query","--path=a+b");
+  await app.waitFor("FoundHere");
+  await app.press("FoundHere");
+  await app.waitFor("id:match-next");
+  await app.wait(500);
+  expect(app.texts().some(v=>/^[1-9]\d?%$|^100%$/.test(v))).toBe(true);
+  expect(app.shows("id:open-note")).toBe(false);
+  await app.press("id:match-next");
+  await app.waitFor("2 / 2");
+  await app.press("id:match-prev");
+  await app.waitFor("1 / 2");
+  await app.press("id:return-search");
+  await app.waitFor("id:query");
+  expect(app.value("id:query")).toBe("--path=a+b");
+  await app.waitFor("FoundHere");
+  await app.back();
+  await app.waitFor("StartHere");
+});
+
+test("Android search keeps code copy and cycles repeated literal matches",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  await app.press("id:search");
+  await app.waitFor("id:query");
+  await app.type("id:query","a");
+  await app.waitFor("用代码验证一个猜想");
+  await app.press("用代码验证一个猜想");
+  await app.waitFor("id:code-copy");
+  await app.waitFor("id:code-hits");
+  await app.waitFor("1 / 5");
+  await app.press("id:match-next");
+  await app.waitFor("2 / 5");
+  await app.press("id:code-copy");
+  await app.waitFor("已复制");
+});
+
 test("Android widget routes only change the main tab",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:740});
   await app.waitFor("id:tab-read");
@@ -741,10 +788,8 @@ test("Android horizontal content keeps the swipe and the title still changes car
   await app.waitFor("id:confirm");
   await app.press("id:confirm");
   await app.waitFor("Table");
-  await app.press("id:table-expand");
-  await app.waitFor("id:table-view");
-  await app.waitFor("1 行 · 2 列");
-  await app.press("id:table-close");
+  await app.waitFor("id:horizontal-block-0");
+  expect(app.shows("id:table-expand")).toBe(false);
   await app.drag("id:horizontal-block-0",{x:-112,y:0});
   expect(app.shows("Table")).toBe(true);
   await app.drag("id:horizontal-block-0",{x:-112,y:0});

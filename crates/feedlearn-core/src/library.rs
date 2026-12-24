@@ -1,6 +1,7 @@
 pub mod discovery;
 mod excerpt;
 pub mod feeds;
+mod flag_edit;
 pub mod folder;
 pub mod learning;
 mod matching;
@@ -224,14 +225,14 @@ impl Library {
         if version == 0 && !allow_new {
             return Err(Error::Incomplete);
         }
-        if matches!(version, 1..=10) {
+        if matches!(version, 1..=11) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v11-{stamp}.db"));
+            copy.push(format!(".pre-v12-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -248,7 +249,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=11 => {}
+            1..=12 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -280,6 +281,9 @@ impl Library {
         }
         if current < 11 {
             tx.execute_batch(include_str!("../migrations/011.sql"))?;
+        }
+        if current < 12 {
+            tx.execute_batch(include_str!("../migrations/012.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db, Default::default(), Default::default(), 1))
@@ -682,6 +686,34 @@ impl Library {
             [id],
             |r| r.get(0),
         )?)
+    }
+
+    pub fn flag_dates(&self) -> Result<Vec<(i64, i64, i64)>> {
+        let mut q = self
+            .0
+            .prepare("SELECT card_id,favorite,later FROM flag_dates")?;
+        Ok(q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn shelf_layout(&self) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .query_row("SELECT layout FROM shelf_layout WHERE slot=1", [], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+    pub fn save_layout(&mut self, layout: &str) -> Result<()> {
+        self.0
+            .execute("INSERT OR REPLACE INTO shelf_layout VALUES(1,?)", [layout])?;
+        Ok(())
+    }
+    pub fn anchor(&self) -> Result<Option<(i64, i32, u8)>> {
+        Ok(self.0.query_row("SELECT card_id,fingerprint,percent FROM reading_anchor JOIN card ON id=card_id WHERE archived=0",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?)
+    }
+    pub fn save_anchor(&mut self, id: i64, hash: i32, percent: i32) -> Result<()> {
+        self.0.execute("INSERT OR REPLACE INTO reading_anchor SELECT 1,id,?2,?3,CAST(unixepoch('subsec')*1000 AS INTEGER) FROM card WHERE id=?1 AND archived=0",params![id,hash,percent])?;
+        Ok(())
     }
 
     pub fn mark(&mut self, id: i64, action: Action, value: bool) -> Result<()> {

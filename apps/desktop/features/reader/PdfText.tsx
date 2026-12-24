@@ -1,4 +1,3 @@
-import {TableView} from "./TableView";
 import { pdfCodeSpans, pdfRuns } from "./pdfFlow";
 import { colorScheme, Text, View } from "nsh";
 import { palette } from "../../Ui";
@@ -7,27 +6,30 @@ import type { createReader } from "../../reader";
 
 export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => boolean; text: () => string;block?:string }) {
   const type = (code = false) => p.r.appearance.type(p.compact(), code);
+  const find=()=>p.r.fromSearch()&&p.r.overlay()==="detail";
   return (
     <View style={{ gap: 12 }}>
       {pdfRuns(p.text(), p.r.readingTitle(), p.r.current()?.trail.includes(" 页 · 章节")).map((run, index) => run.kind === "code" ? (
         <View testID={"pdf-code-" + index} style={{ padding: 14, borderRadius: 8, backgroundColor: palette().control }}>
-          <Text style={{ ...type(true), userSelect: "text", color: palette().ink, fontFamily: "Consolas" }}>
+          {find()?<PlainText study={p.r.study} block={(p.block??"pdf")+"-"+index} text={run.text}
+            style={{...type(true),color:palette().ink,fontFamily:"Consolas"}}/>:<Text style={{ ...type(true), userSelect: "text", color: palette().ink, fontFamily: "Consolas" }}>
             {pdfCodeSpans(run.text).map(span=>
               <Text style={{color:span.tone==="quote" ? palette().danger : span.tone==="comment" ?
                 (colorScheme()==="dark"?"#f6b76d":"#a44800") : palette().ink}}>{span.text}</Text>)}
-          </Text>
+          </Text>}
         </View>
       ) : run.kind === "table" ? (
-        <View><View testID={"pdf-table-"+index} style={{borderWidth:1,borderColor:palette().line,borderRadius:6,overflow:"hidden"}}>
+        <View testID={"pdf-table-"+index} style={{borderWidth:1,borderColor:palette().line,borderRadius:6,overflow:"hidden"}}>
           {run.text.trimEnd().split("\n").map((line,i)=>
             <View style={{flexDirection:"row",backgroundColor:i===0?palette().control:palette().surface,
               borderTopWidth:i?1:0,borderColor:palette().line}}>
               {line.split("\t").map((cell,j)=>
                 <View style={{flex:1,padding:7,borderLeftWidth:j?1:0,borderColor:palette().line}}>
-                  <Text style={{...type(),fontWeight:i===0?"600":"400",userSelect:"text",color:palette().ink}}>{cell.trim()}</Text>
+                  {find()?<PlainText study={p.r.study} block={[p.block??"pdf",index,i,j].join("-")} text={cell.trim()}
+                    style={{...type(),fontWeight:i===0?"600":"400",color:palette().ink}}/>:<Text style={{...type(),fontWeight:i===0?"600":"400",userSelect:"text",color:palette().ink}}>{cell.trim()}</Text>}
                 </View>)}
             </View>)}
-        </View><TableView pdf={run.text}/></View>
+        </View>
       ) : run.kind === "item" ? (
         <View testID={"pdf-item-"+index} style={{flexDirection:"row",gap:10,paddingLeft:8}}>
           <Text style={{...type(),color:palette().accent,fontWeight:"600"}}>{run.bullet}</Text>
@@ -37,6 +39,8 @@ export function PdfText(p: { r: ReturnType<typeof createReader>; compact: () => 
         p.r.overlay()==="detail"?<PlainText study={p.r.study} block={(p.block??"pdf")+"-"+index} style={{...type(),color:palette().ink}} text={run.text}/>:
         <Text style={{ ...type(), userSelect: "text", color: palette().ink }}>{run.text}</Text>
       ) : (
+        find()?<PlainText study={p.r.study} block={(p.block??"pdf")+"-"+index} text={run.text}
+          style={{...type(),fontSize:type().fontSize+(run.kind==="title"?9:4),fontWeight:"700",color:palette().ink}}/>:
         <Text style={{ fontSize: type().fontSize + (run.kind === "title" ? 9 : 4),
           fontWeight: "700", userSelect: "text", marginTop: 6, color: palette().ink }}>{run.text}</Text>
       ))}

@@ -1,3 +1,4 @@
+import {ActivityBar,Feedback} from "../desktop/features/reader/ActivityBar";
 import {catalog} from "../desktop/features/settings/catalog";
 import {DataTools} from "../desktop/features/backup/DataTools";
 import {Scroll,cleanup,computed,effect,Image,keymap,keyboardFrame,lifecycle,mount,safeArea,signal,Text,untracked,UrlScheme,View} from "nsh";
@@ -117,7 +118,8 @@ function Shell(props:Props){
       <Action id="shared-preview" label={t("预览导入","Preview")} press={()=>receive(true)}/>
       <Action id="shared-dismiss" icon="close" label={t("忽略","Dismiss")} press={()=>receive(false)}/>
     </View>:null}
-    {r.notice()&&main()?<Text style={{...small(),backgroundColor:c().control,padding:8,numberOfLines:2}}>{r.notice()}</Text>:null}
+    {reading()?<ActivityBar r={r}/>:null}
+    {r.notice()&&(main()||full())?<Feedback r={r}/>:null}
     {full()?<Full p={p}/>:r.study.opened()||r.overlay()?<Panel p={p}/>:
       p.page()==="chapters"?<Chapters p={p}/>:p.page()==="source"?<Source p={p}/>:
       p.tab()==="library"?<Library p={p}/>:p.tab()==="settings"?<Settings p={p}/>:<Reading p={p}/>}

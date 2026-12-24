@@ -24,6 +24,12 @@ struct State {
 struct Base {
     content: [u8; 32],
     flags: BTreeMap<i64, State>,
+    #[serde(default)]
+    layout: Option<String>,
+    #[serde(default)]
+    anchor: Option<(i64, i64, i32, u8)>,
+    #[serde(default)]
+    dates: BTreeMap<i64, (i64, i64)>,
     days: Vec<(i64, String, [i64; 5])>,
 }
 fn field<T: Eq + Clone>(before: &T, here: &T, there: &T) -> Result<T> {
@@ -94,6 +100,21 @@ impl Library {
         Ok(Base {
             content: h.finalize().into(),
             flags,
+            layout: self.shelf_layout()?,
+            dates: self
+                .flag_dates()?
+                .into_iter()
+                .map(|(id, f, l)| (id, (f, l)))
+                .collect(),
+            anchor: {
+                use rusqlite::OptionalExtension;
+                db.query_row(
+                    "SELECT updated,card_id,fingerprint,percent FROM reading_anchor",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?
+            },
             days,
         })
     }
@@ -112,6 +133,20 @@ impl Library {
             return Err(Error::Stale);
         }
         let tx = self.0.transaction()?;
+        let layout = field(&base.layout, &local.layout, &remote.layout)?;
+        if layout != remote.layout
+            && let Some(value) = layout
+        {
+            tx.execute("INSERT OR REPLACE INTO shelf_layout VALUES(1,?)", [value])?;
+        }
+        if local.anchor > remote.anchor
+            && let Some((stamp, id, hash, pct)) = local.anchor
+        {
+            tx.execute(
+                "INSERT OR REPLACE INTO reading_anchor VALUES(1,?1,?2,?3,?4)",
+                params![id, hash, pct, stamp],
+            )?;
+        }
         for (id, b) in &base.flags {
             let a = local.flags.get(id).ok_or(Error::Stale)?;
             let r = remote.flags.get(id).ok_or(Error::Stale)?;
@@ -121,6 +156,18 @@ impl Library {
             let last = a.last.max(r.last);
             if (fav, later, dismissed, last) != (r.favorite, r.later, r.dismissed, r.last) {
                 tx.execute("UPDATE card_state SET favorite=?2,later=?3,dismissed=?4,last_read=?5 WHERE card_id=?1",params![id,fav,later,dismissed,last])?;
+            }
+            let (af, al) = local.dates.get(id).copied().unwrap_or_default();
+            let (rf, rl) = remote.dates.get(id).copied().unwrap_or_default();
+            let dates = (
+                if fav { af.max(rf) } else { 0 },
+                if later { al.max(rl) } else { 0 },
+            );
+            if dates != (rf, rl) || fav != r.favorite || later != r.later {
+                tx.execute(
+                    "INSERT OR REPLACE INTO flag_dates VALUES(?1,?2,?3)",
+                    params![id, dates.0, dates.1],
+                )?;
             }
             let value = field(&b.review, &a.review, &r.review)?;
             if value != r.review {
@@ -166,6 +213,29 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn divergent_layouts_are_kept_for_review_and_one_sided_changes_merge() {
+        let mut a = Library::open(":memory:").unwrap();
+        let mut b = Library::open(":memory:").unwrap();
+        let base = a.learning_base().unwrap();
+        let id = a.index().unwrap().cards[0].0;
+        a.save_layout("first").unwrap();
+        a.save_anchor(id, 45, 55).unwrap();
+        b.save_layout("second").unwrap();
+        let here = a.learning_base().unwrap();
+        assert!(matches!(
+            b.reconcile_learning(&base, &here),
+            Err(Error::Stale)
+        ));
+        assert_eq!(b.shelf_layout().unwrap().as_deref(), Some("second"));
+        assert_eq!(b.anchor().unwrap(), None);
+        b.0.execute("DELETE FROM shelf_layout", []).unwrap();
+        b.mark(id, crate::Action::Favorite, true).unwrap();
+        b.reconcile_learning(&base, &here).unwrap();
+        assert_eq!(b.shelf_layout().unwrap().as_deref(), Some("first"));
+        assert_eq!(b.anchor().unwrap(), Some((id, 45, 55)));
+        assert!(b.flag_dates().unwrap()[0].1 > 0);
+    }
     #[test]
     fn both_devices_keep_flags_and_count_only_new_reviews() {
         let mut a = Library::open(":memory:").unwrap();

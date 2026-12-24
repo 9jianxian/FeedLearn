@@ -916,6 +916,11 @@ test("full text search pages and cancellation", async () => {
   await app.wait(350);
   expect(app.texts()).toContain("分页条目25");
   expect(app.shows("id:query")).toBe(false);
+  await app.press("id:return-search");
+  await app.waitFor("id:query");
+  expect(app.value("id:query")).toBe("foo_bar");
+  await app.waitFor("2 / 2");
+  await app.waitFor("分页条目25");
 });
 
 test("reader subscription controls stay local until explicitly refreshed", async () => {

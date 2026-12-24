@@ -1,4 +1,5 @@
-import { displayTrail, tr } from "../i18n";
+import {fingerprint} from "./position";
+import { displayTrail, tr,local as t } from "../i18n";
 import { signal,Image, Text, View, Scroll } from "nsh";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
@@ -9,11 +10,24 @@ import type { createReader } from "../../reader";
 export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
   const { r, compact } = p;
   const percent=signal(0);
+  const find=r.study.find;
+  const findLabel=()=>find.hits().length?(find.index()+1)+" / "+find.hits().length:t("标题或来源命中","Title or source");
+  let hash:number|undefined;
+  const initial=()=>r.fromSearch()||r.activity.target()!==null?0:r.position.y();
   let height=0,body=0,previous=r.position.y();
   function progress(y:number){
     if(!height||!body)return;
+    const target=r.activity.target();
+    if(target!==null){
+      r.activity.target.set(null);
+      percent.set(target);
+      r.position.scroll(Math.max(0,body-height)*target/100);
+      offset.set({y:r.position.y()});
+      return;
+    }
     percent.set(body<=height?100:Math.min(100,Math.max(0,Math.round(100*y/(body-height)))));
   }
+  const offset=signal({y:initial()});
   const showJoined = () => !r.original.url() && r.showContinuation() ? r.pdfDetail() : null;
   const sourceLabel = () => {
     if (r.current()?.rss) return tr("订阅内容");
@@ -27,7 +41,16 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       <View style={{...row,gap:8}}><Text style={{ ...small(), flex:1,numberOfLines: 1 }}>
         {r.current()?.name + "   /   " + sourceLabel()}
       </Text>
+      {r.canOpenNote()?<Button id="open-note" label={t("打开原始笔记","Open original note")} disabled={r.launching()} press={()=>r.openNote()}/>:null}
       {!r.original.url()?<Text testID="read-percent" style={{...small(),fontVariant:"tabular-nums",color:palette().accent}}>{percent()+"%"}</Text>:null}</View>
+      {r.fromSearch()?<View style={{...row,gap:6}}>
+        <Text testID="match-count" style={{...small(),flex:1,numberOfLines:1,color:palette().accent}}>{findLabel()}</Text>
+        {find.hits().length>1?<View style={{...row,gap:4}}>
+          <Button id="match-prev" label={t("上一处","Previous")} press={()=>find.step(-1)}/>
+          <Button id="match-next" label={t("下一处","Next")} press={()=>find.step(1)}/>
+        </View>:null}
+        <Button id="return-search" label={t("返回结果","Results")} press={r.close}/>
+      </View>:null}
       {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
         <View style={{ gap: 6 }}>
           <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10 }}>
@@ -79,14 +102,19 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         </Scroll>
       ) : (
       r.original.busy() ? <View style={{ flex: 1 }} /> :
-      <Scroll testID="detail-scroll" style={{ flex: 1 }} contentOffset={{y:r.position.y()}}
+      <Scroll testID="detail-scroll" style={{ flex: 1 }} contentOffset={offset()}
         onLayout={e=>{height=e.bounds.size.height;progress(r.position.y());}}
         scrollEventThrottle={80} onScroll={e=>{
           const y=Math.max(0,e.offset.y);
           if(r.appearance.value().hide&&Math.abs(y-previous)>10)r.hidden.set(y>previous&&y>52);
           previous=y;
-          r.position.scroll(y);
+          if(!r.fromSearch())r.position.scroll(y);
           progress(y);
+          const card=r.current();
+          if(card&&!r.fromSearch()&&r.activity.share()&&height&&body){
+            hash??=fingerprint(card,r.body());
+            r.activity.record(card,hash,percent());
+          }
         }}>
         <View onLayout={e=>{body=e.bounds.size.height;progress(r.position.y());}}>
         {r.pictures.active(r.current()?.id) ? (

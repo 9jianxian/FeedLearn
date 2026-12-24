@@ -118,8 +118,8 @@ export function createOutline(r: Reader) {
     if (item.id === undefined) return toggle(item);
     const detail = r.overlay() === "detail";
     const source=item.source??name();
-    r.choose("file", source, item.id, r.source() === source && r.sequential());
-    if (detail && r.current()?.id === item.id) r.openDetail();
+    if(detail)r.jumpChapter({name:source,id:item.id});
+    else r.choose("file", source, item.id, r.source() === source && r.sequential());
   }
   function locate() {
     query.set("");all.set(false);

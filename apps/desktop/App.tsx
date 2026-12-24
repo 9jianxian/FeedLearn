@@ -20,7 +20,8 @@ import { createDeviceSettings, type DeviceSettings } from "./features/settings/d
 import { PdfOptions } from "./features/import/PdfOptions";
 import { SettingsPanel } from "./features/settings/SettingsPanel";
 import { PdfProgress } from "./features/import/PdfPreview";
-import { SearchPanel } from "./features/search/SearchPanel";
+import {ActivityBar,Feedback} from "./features/reader/ActivityBar";
+import { SearchPanel,Results } from "./features/search/SearchPanel";
 import { ImportPreview } from "./features/import/ImportPreview";
 import { ArchiveList } from "./features/notes/ArchiveList";
 import { ArchiveDetail } from "./features/notes/ArchiveDetail";
@@ -129,7 +130,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
   const importMenu=signal(false),quick=signal(false),dragging=signal(false);
   const acceptsDrop=()=>!r.overlay()&&!r.study.opened()&&!quick()&&!tasks.opened()&&!p.device.prompt()&&!r.pictures.viewer.photo()&&!r.study.tagging()&&!importMenu();
   const importFile=()=>fromSidebar(()=>void r.pick());
-  const sideVisible=()=>!r.barsHidden()&&!r.study.drawer()&&!p.device.value().collapsed&&!r.controls.focus();
+  const split=()=>r.fromSearch()&&windowSize().width>=1080&&!r.controls.focus()&&!r.study.drawer();
+  const sideVisible=()=>!split()&&!r.barsHidden()&&!r.study.drawer()&&!p.device.value().collapsed&&!r.controls.focus();
   const sideWidth=()=>{
     const width=windowSize().width;
     const preferred=r.controls.sidebar()||(compact()?164:outline.hasOpen()&&width>=1000?264:216);
@@ -137,7 +139,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
     return Math.min(Math.max(164,width-(compact()?430:570)),preferred);
   };
   const fullText = () => r.overlay() === "detail";
-  const tightTools=()=>r.study.drawer()||windowSize().width-(sideVisible()?sideWidth()+5:0)<610;
+  const tightTools=()=>split()||r.study.drawer()||windowSize().width-(sideVisible()?sideWidth()+5:0)<610;
   const toggleSidebar = () => {if(r.controls.focus())r.controls.focus.set(false);else void p.device.save({ collapsed: !p.device.value().collapsed });};
   const sidebarToggle = () => (
     <View testID="toggle-sidebar" tooltip={<Tip label={tr("切换侧栏")+" · "+r.controls.label("sidebar")}/>} role="button" onPress={toggleSidebar}
@@ -293,17 +295,29 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         </View>
       </View> : null}
       {sideVisible()?<SidebarGrip controls={r.controls} size={sideWidth}/>:null}
+      {split()?<View testID="results-pane" style={{width:310,borderRightWidth:1,borderColor:palette().line,backgroundColor:palette().surface}}>
+        <View style={{...row,height:56,paddingHorizontal:12,gap:10,borderBottomWidth:1,borderColor:palette().line}}>
+          <View testID="search" role="button" accessibilityLabel={local("修改搜索条件","Edit search")} onPress={r.close}
+            style={{...row,flex:1,gap:9,borderRadius:7,paddingHorizontal:10,height:36,cursor:"pointer",backgroundColor:palette().side}}
+            hoverStyle={{backgroundColor:palette().control}}>
+            <Icon name="search" size={16} color={palette().muted}/>
+            <Text style={{...small(),flex:1,numberOfLines:1,color:palette().ink}}>{r.query()||tr("全部")}</Text>
+            <Text style={{...small(),fontVariant:"tabular-nums"}}>{r.page()?.total??0}</Text>
+          </View>
+        </View>
+        <Results r={r}/>
+      </View>:null}
       {fullText() ? (
         <View testID="detail-page" onPress={r.barsHidden()?()=>r.hidden.set(false):undefined} onContextMenu={e=>r.readingMenu(e.pagePosition)} style={{ flex: 1, backgroundColor: r.appearance.background() }}>
           {!r.barsHidden()?<View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 48 : 56, paddingHorizontal: compact() ? 12 : 24,
             borderBottomWidth: 1, borderColor: palette().line }}>
-            {!r.study.drawer()?sidebarToggle():null}
-            <View testID="close" role="button" accessibilityLabel={tr("返回卡片")} onPress={r.close}
+            {!r.study.drawer()&&!split()?sidebarToggle():null}
+            {!r.fromSearch()?<View testID="close" role="button" accessibilityLabel={tr("返回卡片")} onPress={r.close}
               tooltip={<Tip label={tr("返回卡片")}/>}
               style={{ ...row, cursor: "pointer", padding: 7, borderRadius: 7 }} hoverStyle={{ backgroundColor: palette().hover }}>
               <Icon name="back" size={18} color={palette().accent} />
               {tightTools()?null:<Text style={{ color: palette().accent, fontSize: 14 }}>{tr("返回卡片")}</Text>}
-            </View>
+            </View>:null}
             <View style={{ flex: 1 }} />
             <ReadingTools r={r} tight={tightTools}/>
             <View testID="detail-actions" role="button" accessibilityLabel={tr("阅读操作")} tooltip={<Tip label={tr("阅读操作")}/>}
@@ -318,7 +332,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.readingTitle()}</Text><CardTags s={r.study}/></View>}
             {r.study.focus()?.quote?<Text style={{...hint(),color:palette().accent,numberOfLines:2}}>{tr("摘录")+" · "+r.study.focus()!.quote}</Text>:null}
             <DetailPanel r={r} compact={compact} />
-            {r.notice()?<View testID="detail-notice" style={{position:"absolute",bottom:16,alignSelf:"center",maxWidth:"90%",
+            {r.notice()&&!r.reversal()?<View testID="detail-notice" style={{position:"absolute",bottom:16,alignSelf:"center",maxWidth:"90%",
               pointerEvents:"none",zIndex:10,paddingHorizontal:13,paddingVertical:8,borderRadius:7,
               borderWidth:1,borderColor:palette().strongBorder,backgroundColor:palette().successBg}}>
               <Text style={{fontSize:13,color:palette().success,lineHeight:19}}>{r.notice()}</Text>
@@ -355,7 +369,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           <Text style={{...small(),flex:1,color:palette().accent}}>{tr("{0} 个文件夹有变化或不可用，点击查看",r.folder.watch.pending().length)}</Text>
           <Icon name="right" size={16} color={palette().accent}/>
         </View>:null}
-        {r.notice() ? (
+        <ActivityBar r={r}/>
+        {r.notice()&&!r.reversal() ? (
           <View
             testID="notice"
             style={{
@@ -391,6 +406,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         )}
       </View>)}
 
+      {r.reversal()&&r.notice()&&!r.study.opened()&&(!r.overlay()||fullText())?<Feedback r={r}/>:null}
       {fullText() && r.study.drawer()?<CardNotes s={r.study}/>:null}
       {!r.study.opened()&&!r.overlay()?<TaskToast tasks={tasks}/>:null}
       {fullText()&&!r.study.opened()&&tasks.opened()?<Dialog open onOpenChange={e=>{if(!e.open)tasks.close();}}

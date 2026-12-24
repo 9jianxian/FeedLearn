@@ -1,3 +1,4 @@
+import {createFind} from "../search/find";
 import { listPosition,selectionScope } from "../selection";
 import { computed,signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
@@ -269,7 +270,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
       dirty();refresh();flash(due);error.set("");return true;
     }catch(e){error.set(reason(e));return false;}
   }
-  return {practice,insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  return {foreground:()=>foreground,find:createFind(),practice,insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }

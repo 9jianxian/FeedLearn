@@ -26,7 +26,9 @@ export function books(cards:Card[],arrivals:Map<string,number>){
 }
 export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
   const r=props.r,s=r.study;
-  const f=shelfFolders(r.prefs,r.transfer.directory),analysis=signal(false),source=signal(0);
+  const f=shelfFolders(r.prefs,r.transfer.directory,r.layout),analysis=signal(false),source=signal(0);
+  const shared=r.activity.anchor();
+  const resume=shared?r.cards().find(c=>c.id===shared[0]&&!c.dismissed):undefined;
   const grid=signal(true),filter=signal(false),selecting=signal(false),selected=signal(new Set<string>());
   const status=signal(0),age=signal(0),tag=signal(0);
   const all=computed(()=>books(r.cards(),new Map(s.data().arrivals)));
@@ -99,6 +101,16 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
     {selecting()&&chosen().length?<View style={{...row,flexWrap:"wrap"}}>
       <Button id="books-fav" label={chosen().every(card=>card.favorite)?t("取消收藏","Unsave"):t("全部收藏","Save all")} press={()=>mark("favorite")}/>
       <Button id="books-later" label={chosen().every(card=>card.later)?t("移出稍后","Remove later"):t("加入稍后","Read later")} press={()=>mark("later")}/>
+    </View>:null}
+    {filter()?<View style={{...row,gap:8,flexWrap:"wrap"}}>
+      <Button id="share-position" label={r.activity.share()?t("已共享阅读位置","Sharing position"):t("共享阅读位置","Share position")} selected={r.activity.share()} press={r.activity.enable}/>
+      <Text style={{...small(),flex:1}}>{t("全文进度随知识库同步，外观和浏览记录保留在本机。","Full-text progress syncs with the library. Visits stay local.")}</Text>
+    </View>:null}
+    {resume&&!selecting()&&!filter()&&!f.open()?<View role="button" testID="resume-shared" onPress={()=>r.resumeShared(resume)}
+      style={{...row,cursor:"pointer",minHeight:42,gap:9,paddingHorizontal:10,backgroundColor:c().tint,borderRadius:7}}>
+      <Text style={{...small(),color:c().accent}}>{t("接着读","Resume")}</Text>
+      <Text style={{...small(),flex:1,color:c().ink,numberOfLines:1}}>{resume.title}</Text>
+      <Text style={small()}>{shared![2]+"%"}</Text>
     </View>:null}
     {f.open()?<Scroll style={{maxHeight:Math.min(320,windowSize().height*0.42)}}><FolderPanel f={f} names={visible().filter(b=>selected().has(b.name)).map(b=>b.name)} done={clear}/></Scroll>:null}
     {filter()?<Scroll style={{maxHeight:Math.min(260,windowSize().height*0.32)}}>

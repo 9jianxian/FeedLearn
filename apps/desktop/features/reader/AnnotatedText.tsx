@@ -1,4 +1,4 @@
-import {TableView} from "./TableView";
+import {findRanges} from "../search/find";
 import {HorizontalBlock,type HorizontalEdges} from "./HorizontalBlock";
 import { Clipboard,computed,effect,signal,Text,View } from "nsh";
 import { TextView,type TextViewBlock,type TextViewInline,type TextViewCodeBlock,type TextViewDocument,type TextViewRef,type TextViewStyles } from "nsh/base";
@@ -13,7 +13,15 @@ export function quoteRange(text:string,m:Mark){
   return {start,end:start+m.quote.length};
 }
 
-function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:TextViewStyles}){
+const searchColors={searchMatch:{backgroundColor:"#f5cf5570"},currentSearchMatch:{backgroundColor:"#eb9425bc"}};
+function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:TextViewStyles;words:string[];at?:number}){
+  const matches=computed(()=>findRanges(p.block.code,p.words));
+  const selected=()=>{
+    if(p.at===undefined)return null;
+    const offset=p.at-Number(p.block.id);
+    const i=matches().findIndex(m=>m.start===offset);
+    return i<0?null:i;
+  };
   const expanded=signal(false),copy=signal("");
   const lines=computed(()=>p.block.code.split("\n"));
   const shown=()=>lines().length>14&&!expanded()?lines().slice(0,8).join("\n"):p.block.code;
@@ -27,18 +35,22 @@ function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:Text
   return <View style={{gap:6,paddingVertical:6}}>
     <View style={row}>
       <Text style={{...hint(),flex:1,numberOfLines:1}}>{(p.block.language||tr("代码"))+" · "+tr("{0} 行",lines().length)}</Text>
-      {lines().length>14?<Button id="code-toggle" label={expanded()?tr("收起代码"):tr("展开代码")} press={()=>expanded.set(!expanded())}/>:null}
+      {!matches().length&&lines().length>14?<Button id="code-toggle" label={expanded()?tr("收起代码"):tr("展开代码")} press={()=>expanded.set(!expanded())}/>:null}
       <Button id="code-copy" label={copy()||tr("复制代码")} press={()=>void copyAll()}/>
     </View>
-    {p.horizontal?<HorizontalBlock edges={p.horizontal} index={0}>{code()}</HorizontalBlock>:code()}
+    {matches().length?<View testID="code-hits" style={{padding:12,backgroundColor:palette().control,borderRadius:6}}>
+      <TextView selectable document={{blocks:[{type:"paragraph",content:[{type:"text",text:p.block.code}]}]}}
+        styles={{...searchColors,root:{...p.styles.root,fontFamily:"Consolas",color:palette().ink},paragraph:{marginBottom:0}}}
+        searchMatches={matches()} currentSearchMatch={selected()}/>
+    </View>:p.horizontal?<HorizontalBlock edges={p.horizontal} index={0}>{code()}</HorizontalBlock>:code()}
   </View>;
 }
 // TextView reports a URL, not a character offset, on a native context-menu click.
 // Decorate the actual inline runs without altering the document used for copying,
 // offset calculations or storage. Internal targets are never sent to the OS.
 type Hit={start:number;end:number;mark:Mark};
-function hitDocument(doc:TextViewDocument,plain:string,hits:Hit[]){
-  if(!hits.length)return {doc,mixed:false};
+function hitDocument(doc:TextViewDocument,plain:string,hits:Hit[],searching:boolean){
+  if(!hits.length&&!searching)return {doc,mixed:false};
   let offset=0,mixed=false;
   function parts(nodes:TextViewInline[],inside=false):TextViewInline[]{
     const out:TextViewInline[]=[];
@@ -70,6 +82,7 @@ function hitDocument(doc:TextViewDocument,plain:string,hits:Hit[]){
     for(const b of blocks){
       if(b.type==="codeBlock"||b.type==="math"){
         const text=TextView.plainText({blocks:[b]}),at=plain.indexOf(text,offset);
+        if(searching&&b.type==="codeBlock")b.id=String(plain.indexOf(b.code,offset));
         if(at>=0)offset=at+text.length;
         continue;
       }
@@ -93,8 +106,16 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
   const hits=computed(()=>s.marks().filter(m=>m.anchor===p.block).flatMap(m=>{
     const r=quoteRange(plain(),m);return r?[{...r,mark:m}]:[];
   }).sort((a,b)=>a.start-b.start));
-  const ranges=computed(()=>hits().map(({start,end})=>({start,end})));
-  const rendered=computed(()=>hitDocument(p.document,plain(),hits()));
+  const found=computed(()=>s.find.words().length?findRanges(plain(),s.find.words()):[]);
+  effect(()=>s.find.register(p.block,found()));
+  const ranges=computed(()=>[...found(),...hits().map(({start,end})=>({start,end}))]);
+  const active=()=>s.find.current()?.name===p.block?s.find.current():undefined;
+  function activeIndex(base:number,end:number){
+    const at=active();
+    if(!at||at.start<base||at.end>end)return null;
+    return found().filter(r=>r.start>=base&&r.end<=end).findIndex(r=>r.start===at.start);
+  }
+  const rendered=computed(()=>hitDocument(p.document,plain(),hits(),!!found().length));
   const target=(url?:string|null)=>hits().find(h=>"feedlearn-mark:"+h.mark.id===url)?.mark;
   const menu=computed(()=>{
     const internal=hits().length&&!rendered().mixed;
@@ -108,8 +129,7 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
   });
   effect(()=>{
     const m=s.focus();
-    if(!m||m.anchor!==p.block)return;
-    const range=quoteRange(plain(),m);
+    const range=active()??(m?.anchor===p.block?quoteRange(plain(),m):null);
     if(!range)return;
     const timer=setTimeout(()=>{
       let base=0;
@@ -119,9 +139,10 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
     return ()=>clearTimeout(timer);
   });
   const text=(doc:()=>TextViewDocument,base=0,end=Infinity)=><TextView ref={node=>{views.set(base,node);}}
-    testID={"text-"+p.block+(base?"-"+base:"")} selectable document={doc()} styles={{...p.styles,searchMatch:{backgroundColor:"#f5cf5570"}}} links="report"
+    testID={"text-"+p.block+(base?"-"+base:"")} selectable document={doc()} styles={{...p.styles,...searchColors}} links="report"
     onLinkPress={e=>{if(!e.url.startsWith("feedlearn-mark:"))p.link?.(e.url);}}
-    renderCodeBlock={block=><Code horizontal={p.horizontal} block={block} styles={p.styles}/>}
+    renderCodeBlock={block=><Code horizontal={p.horizontal} block={block} styles={p.styles} words={s.find.words()} at={active()?.start}/>}
+    currentSearchMatch={activeIndex(base,end)}
     searchMatches={ranges().filter(r=>r.start>=base&&r.end<=end).map(r=>({start:r.start-base,end:r.end-base}))}
     onSelectionChange={e=>{
       if(!e.dragging && e.text.trim())s.select(e.text,e.start!=null?base+e.start:Math.max(0,plain().indexOf(e.text,base)),p.block);
@@ -160,7 +181,7 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
   return <View>{parts()?parts()!.map(({part,base,end},i)=>{
     const node=text(()=>part,base,end);
     const b=part.blocks[0];
-    return b.type==="table"?<View>{p.horizontal?<HorizontalBlock edges={p.horizontal} table index={i}>{node}</HorizontalBlock>:node}<TableView table={b}/></View>:node;
+    return b.type==="table"&&p.horizontal?<HorizontalBlock edges={p.horizontal} table index={i}>{node}</HorizontalBlock>:node;
   }):text(()=>rendered().doc)}</View>;
 }
 

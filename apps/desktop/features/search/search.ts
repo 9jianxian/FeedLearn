@@ -1,3 +1,4 @@
+import {listPosition} from "../selection";
 import { computed, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import type { Card } from "../../reader";
@@ -9,6 +10,7 @@ type SearchPage = { page: number; total: number; pages: number; rows: SearchRow[
 
 import type {PreferencesStore} from "../settings/preferences";
 export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => boolean, guard: (run: () => void) => void) {
+  const searchScroll=listPosition();
   const query = signal("");
   const allWords=signal(false),recentQueries=signal<string[]>([]);
   const key="feedlearn.search.v1:"+db.storagePath();
@@ -41,6 +43,7 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
   function setQuery(text: string) {
     if (!active()) return;
     task.cancel();
+    searchScroll.reset();
     query.set(text);
     page.set(null);
     task.run(() => read(db.beginSearch(text,(allWords()?"all:":"")+scope())), text ? 120 : 0);
@@ -48,8 +51,9 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
   function turnPage(delta: number) {
     const data = page();
     if (!active() || !data || task.busy() || data.page + delta < 0 || data.page + delta >= data.pages) return;
+    searchScroll.reset();
     task.run(() => read(db.searchPage(data.page + delta)));
   }
-  return { clear, view: { allWords,toggleWords,historySearch,recentQueries,query, page, searching: task.busy, results, setQuery, turnPage,scope,
+  return { clear, view: { searchScroll,allWords,toggleWords,historySearch,recentQueries,query, page, searching: task.busy, results, setQuery, turnPage,scope,
     filterSource:(value:string)=>{scope.set(value);setQuery(query());} } };
 }

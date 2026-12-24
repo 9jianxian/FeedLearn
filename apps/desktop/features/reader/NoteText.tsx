@@ -1,4 +1,3 @@
-import {TableView} from "./TableView";
 import {paperScheme} from "../settings/theme";
 import { colorScheme,computed,signal,Text,View } from "nsh";
 import { TextView, type TextViewInline, type TextViewBlock, type TextViewStyles } from "nsh/base";
@@ -117,7 +116,7 @@ export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selecta
         links="report" onLinkPress={event=>void follow(event.url)}/>;
       const block=part.blocks[0];
       const view=part.scroll&&p.horizontal?<HorizontalBlock edges={p.horizontal} table={block.type==="table"} index={i}>{text}</HorizontalBlock>:text;
-      return block.type==="table"?<View>{view}<TableView table={block}/></View>:view;
+      return view;
     }):
     <TextView selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
       markdown={extended()?undefined:p.markdown} options={options} styles={styles()}

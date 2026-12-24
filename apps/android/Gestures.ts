@@ -68,7 +68,7 @@ export function readingGesture(p:Phone,full=false){
     if(r.visible().length<2||r.sequential()&&!r.shuffled()&&(next<0||next>=r.visible().length))return;
     const focused=r.controls.focus();
     batch(()=>{
-      r.close();
+      r.dismiss();
       r.move(step);
       if(!r.overlay()){r.openDetail();r.controls.focus.set(focused);}
     });

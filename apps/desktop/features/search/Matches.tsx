@@ -34,7 +34,7 @@ export function SearchTools(p:{r:ReturnType<typeof createReader>}){
   const r=p.r;
   return <View style={{...row,gap:4,flexWrap:"wrap"}}>
     <Button id="search-words" label={r.allWords()?t("包含所有词","All words"):t("精确短语","Phrase")} selected={r.allWords()} press={r.toggleWords}/>
-    {!r.query()&&r.recentQueries().length?<View style={{...row,flexWrap:"wrap",gap:4,flex:1}}>
+    {(!r.query()||r.returnedSearch())&&r.recentQueries().length?<View style={{...row,flexWrap:"wrap",gap:4,flex:1}}>
       {r.recentQueries().slice(0,r.phone?2:4).map((q,i)=><Button id={"recent-"+i} label={q.length>9?q.slice(0,8)+"…":q} press={()=>r.setQuery(q)}/>)}
       <Button id="forget-search" label={t("清空","Clear")} press={()=>r.historySearch("")}/>
     </View>:<Text style={{...small(),flex:1}}>{r.allWords()?t("用空格分隔，最多 12 个词","Separate up to 12 words with spaces"):t("按原文连续匹配","Match the exact phrase")}</Text>}

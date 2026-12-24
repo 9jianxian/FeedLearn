@@ -199,7 +199,7 @@ if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
 if ($scenario -eq 'Visual') {
     $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
     if ($shots.Count -ne 76) { throw "Expected 76 screenshots, found $($shots.Count)" }
-    if ($shots.Name -notcontains 'windows-table-view.png') { throw "Missing expanded table screenshot" }
+    if ($shots.Name -notcontains 'windows-table-inline.png') { throw "Missing inline table screenshot" }
     if ($shots.Name -notcontains 'windows-about.png') { throw "Missing diagnostics screenshot" }
     # A blank white SVG can still have a correctly laid out Image node.
     Add-Type -AssemblyName System.Drawing

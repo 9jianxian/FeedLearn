@@ -5,6 +5,8 @@ mod dav;
 #[cfg(windows)]
 mod device;
 mod folders;
+#[cfg(windows)]
+mod local_note;
 mod logs;
 mod maintenance;
 mod media;
@@ -44,6 +46,8 @@ pub struct Notebook {
     recovery: storage::Recovery,
     folder: folders::Worker,
     watcher: Option<watch::Watch>,
+    #[cfg(windows)]
+    launching: Option<local_note::Launch>,
     pdf: pdf::Session,
     page: Option<page::Render>,
     image: Vec<u8>,
@@ -163,6 +167,8 @@ impl Notebook {
             recovery,
             folder: Default::default(),
             watcher: None,
+            #[cfg(windows)]
+            launching: None,
             pdf: Default::default(),
             page: None,
             image: vec![],
@@ -235,6 +241,24 @@ impl Notebook {
     /// List imported notes, their origins and the counts shown before removal.
     pub fn notes(&self) -> String {
         self.read(Library::notes)
+    }
+
+    /// The UI can only request an existing document, never supply a shell path.
+    pub fn open_note(&mut self, name: String, locate: bool) -> String {
+        #[cfg(windows)]
+        return reply(local_note::start(self, name, locate));
+        #[cfg(not(windows))]
+        {
+            let _ = (name, locate);
+            reply(Ok(false))
+        }
+    }
+    /// Collect the explicit local note launch.
+    pub fn poll_note(&mut self) -> String {
+        #[cfg(windows)]
+        return reply(local_note::poll(self));
+        #[cfg(not(windows))]
+        reply(Ok(false))
     }
 
     /// Restricted installations cannot write the framework's roaming store.
@@ -1195,6 +1219,12 @@ impl Notebook {
             let id = db
                 .apply_prepared_folder(scan, &selected, &saves, &self.media.folders)
                 .map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            if !self.policy.note_roots.contains(&scan.root) {
+                let _ = self.policy.change(|p| {
+                    p.note_roots.insert(scan.root.clone());
+                });
+            }
             self.media = Default::default();
             self.folder.clear();
             if let Ok(db) = &self.db {
@@ -1203,6 +1233,35 @@ impl Notebook {
             Ok(id)
         })();
         reply(result)
+    }
+
+    /// Read collection dates for saved and later cards.
+    pub fn flag_dates(&self) -> String {
+        self.read(Library::flag_dates)
+    }
+    /// Read the portable bookshelf layout.
+    pub fn shelf_layout(&self) -> String {
+        self.read(Library::shelf_layout)
+    }
+    /// Save the portable bookshelf layout.
+    pub fn save_layout(&mut self, value: String) -> String {
+        reply(
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())
+                .and_then(|db| db.save_layout(&value).map_err(|e| e.to_string())),
+        )
+    }
+    /// Read the last shared full-text position.
+    pub fn anchor(&self) -> String {
+        self.read(Library::anchor)
+    }
+    /// Publish an explicitly enabled reading position.
+    pub fn save_anchor(&mut self, id: i32, hash: i32, percent: i32) -> String {
+        reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
+            db.save_anchor(id.into(), hash, percent)
+                .map_err(|e| e.to_string())
+        }))
     }
 
     /// Read all active summaries and the resume position.
@@ -1404,6 +1463,14 @@ impl Notebook {
         )
     }
 
+    /// Apply or reverse the last manual flag change, including dependent records.
+    pub fn edit_flag(&mut self, id: i32, key: String, value: bool, undo: bool) -> String {
+        reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
+            let action: Action = serde_json::from_value(json!(key)).map_err(|e| e.to_string())?;
+            db.edit_flag(id.into(), action, value, undo)
+                .map_err(|e| e.to_string())
+        }))
+    }
     /// Persist one flag or the resume position.
     pub fn mark(&mut self, id: i32, key: String, value: bool) -> String {
         reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {

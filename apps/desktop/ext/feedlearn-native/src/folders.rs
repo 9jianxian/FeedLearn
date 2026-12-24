@@ -107,6 +107,11 @@ pub(super) fn pick_folder() -> Result<Option<PathBuf>, String> {
 
 #[cfg(windows)]
 pub(super) fn pick_path(folder: bool) -> Result<Option<PathBuf>, String> {
+    pick_document(folder, None)
+}
+
+#[cfg(windows)]
+pub(super) fn pick_document(folder: bool, note: Option<&str>) -> Result<Option<PathBuf>, String> {
     use windows::Win32::{System::Com::*, UI::Shell::*};
     // A fresh STA owns the dialog. Release all COM objects and the shell string
     // on that thread, including the cancellation path.
@@ -121,10 +126,20 @@ pub(super) fn pick_path(folder: bool) -> Result<Option<PathBuf>, String> {
                 FOS_PICKFOLDERS
             } else {
                 use windows::core::w;
-                dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
-                    pszName: w!("PDF"),
-                    pszSpec: w!("*.pdf"),
-                }])?;
+                if let Some(name) = note {
+                    use windows::core::HSTRING;
+                    dialog
+                        .SetTitle(&HSTRING::from(format!("选择要关联并打开的原笔记 · {name}")))?;
+                    dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
+                        pszName: w!("Markdown / TXT"),
+                        pszSpec: w!("*.md;*.markdown;*.txt"),
+                    }])?;
+                } else {
+                    dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
+                        pszName: w!("PDF"),
+                        pszSpec: w!("*.pdf"),
+                    }])?;
+                }
                 FOS_FILEMUSTEXIST
             };
             dialog.SetOptions(

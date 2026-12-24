@@ -101,6 +101,7 @@ function MenuItems(props:Props){
       <Line id="mastered" choice icon="check" label={r.current()?.mastered?tr("取消掌握"):tr("掌握")} press={pick(r.actions.m)}/>
       <Line id="hidden" choice icon={r.current()?.dismissed?"restore":"hide"} label={r.current()?.dismissed?tr("恢复显示"):tr("隐藏")} press={pick(r.actions.h)}/>
     </View>:null}
+    <Line id="copy-card" icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
     <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>
   </View>;
 }
