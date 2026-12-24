@@ -218,6 +218,7 @@ mod tests {
             .unwrap();
         let library = root.path().join("library");
         fs::write(library.join("dav-local.db"), b"private").unwrap();
+        fs::write(library.join("originals-local.db"), b"device-only").unwrap();
         fs::write(library.join("old.zip"), b"old").unwrap();
         let zip = root.path().join("backup.zip");
         pack(&library, &zip).unwrap();
@@ -231,6 +232,7 @@ mod tests {
         assert_eq!(copy.refresh_interval().unwrap(), 0);
         assert_eq!(db.refresh_interval().unwrap(), 15);
         assert!(!stage.path().join("library/dav-local.db").exists());
+        assert!(!stage.path().join("library/originals-local.db").exists());
         assert!(!stage.path().join("library/old.zip").exists());
         assert!(unpack(&zip, stage.path()).is_err());
     }

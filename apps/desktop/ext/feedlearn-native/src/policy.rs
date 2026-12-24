@@ -21,12 +21,23 @@ pub struct Policy {
     pub limit: u32,
     #[serde(skip)]
     file: Option<PathBuf>,
+    #[cfg(windows)]
+    #[serde(skip)]
+    alternate: Option<PathBuf>,
 }
 impl Policy {
     pub fn load(host: &Path, dir: &Path) -> Self {
         // Never read low-integrity permissions from a normal or elevated process.
         #[cfg(windows)]
         let low = super::device::policy_root(host);
+        #[cfg(windows)]
+        let alternate = super::storage::Profile::from_host(host).and_then(|_| {
+            if low.is_some() {
+                Some(host.to_owned())
+            } else {
+                super::device::low_root(host)
+            }
+        });
         #[cfg(windows)]
         let host = low.as_deref().unwrap_or(host);
         let file = host.is_absolute().then(|| {
@@ -49,10 +60,36 @@ impl Policy {
                 originals: Default::default(),
                 limit: 256,
                 file: None,
+                #[cfg(windows)]
+                alternate: None,
             });
+        #[cfg(windows)]
+        {
+            value.alternate = alternate.and_then(|dir| Some(dir.join(file.as_ref()?.file_name()?)));
+        }
         value.file = file;
         value
     }
+    /// Only a path hint for a document explicitly opened by the user.
+    /// Never import network, folder-watch or other permissions across profiles.
+    #[cfg(windows)]
+    pub fn legacy_original(&self, key: &str) -> Option<PathBuf> {
+        #[derive(serde::Deserialize)]
+        struct Paths {
+            originals: std::collections::BTreeMap<String, PathBuf>,
+        }
+        let path = self.alternate.as_ref()?;
+        if !super::storage::local_entry(path, false)
+            || path.metadata().ok()?.len() > 8 * 1024 * 1024
+        {
+            return None;
+        }
+        serde_json::from_slice::<Paths>(&std::fs::read(path).ok()?)
+            .ok()?
+            .originals
+            .remove(key)
+    }
+
     pub fn change(&mut self, apply: impl FnOnce(&mut Self)) -> Result<(), String> {
         let mut next = self.clone();
         apply(&mut next);

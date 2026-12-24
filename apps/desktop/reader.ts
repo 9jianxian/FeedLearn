@@ -904,6 +904,11 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       return {file,name,size:file.size};
     }
   }
+  function checkLinkState(name:string){
+    // A denied read or a missing default editor does not invalidate an address.
+    try{missingNote.set(localFile<boolean>("known",name)?"":name);}
+    catch{missingNote.set("");}
+  }
   function openNote(locate=false,name=current()?.name??"",folder=false){
     if(!name||phone||launching())return;
     try{
@@ -915,7 +920,11 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
           if(done===null){setTimeout(poll,120);return;}
           launching.set(false);
           if(done){lastOpened=name;missingNote.set("");checkOriginal();}
-        }catch(e){launching.set(false);missingNote.set(name);flash(reason(e));}
+        }catch(e){
+          launching.set(false);
+          checkLinkState(name);
+          flash(reason(e));
+        }
       };
       poll();
     }catch(e){flash(reason(e));}
@@ -958,7 +967,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       !!(skipped().size||muted().size)&&{label:t("恢复全部来源","Restore sources"),onSelect:()=>tune("reset")},
       {label:t("复制卡片正文","Copy card text"),onSelect:()=>void copyCard()},
       canOpenNote()&&changedNote()===c.name&&{label:t("预览原件更新","Review changes"),onSelect:()=>refreshNote(c.name,c.id)},
-      canOpenNote()&&{label:t("打开原始笔记","Open original note"),onSelect:()=>openNote()},
+      canOpenNote()&&missingNote()!==c.name&&{label:t("打开原始笔记","Open original note"),onSelect:()=>openNote()},
       canOpenNote()&&{label:t("打开所在文件夹","Show folder"),onSelect:()=>openNote(false,c.name,true)},
       canOpenNote()&&{label:t("重新关联原件…","Relink original…"),onSelect:()=>openNote(true)},
       item("f",c.favorite?tr("取消收藏"):tr("收藏")),
@@ -984,10 +993,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       ensureSummary(c,false);
       const text = read<string>(db.detail(c.id));
       const isPdf = !c.rss && /\.pdf$/i.test(c.name);
-      if(canOpenNote()){
-        try{if(!localFile<boolean>("known",c.name))missingNote.set(c.name);}
-        catch{missingNote.set(c.name);}
-      }
+      if(canOpenNote())checkLinkState(c.name);
       body.set(text);
       if (isPdf) {
         const section = pdfSection(cards(), c, text, id => read<string>(db.detail(id)));

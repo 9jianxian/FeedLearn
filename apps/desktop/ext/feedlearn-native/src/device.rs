@@ -53,6 +53,10 @@ pub fn policy_root(host: &Path) -> Option<PathBuf> {
     if !low_integrity() {
         return None;
     }
+    low_root(host)
+}
+
+pub fn low_root(host: &Path) -> Option<PathBuf> {
     // The shell resolves redirected user profiles. Never make a portable file
     // an authority for device permissions.
     let folder = unsafe {

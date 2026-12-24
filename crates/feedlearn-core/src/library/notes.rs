@@ -1,6 +1,6 @@
 //! Imported notes only. Removing a library entry never accesses the source file.
 use super::{Error, Library, Result};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -47,7 +47,34 @@ fn inventory(db: &Connection) -> Result<Vec<NoteInfo>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
+pub struct NoteOrigin {
+    pub id: i64,
+    pub root: Option<String>,
+    pub relative: Option<String>,
+}
+
 impl Library {
+    /// Resolve one local document without aggregating the whole inventory.
+    pub fn note_origin(&self, name: &str) -> Result<Option<NoteOrigin>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT d.id,r.path,f.relative FROM document d
+             LEFT JOIN folder_source f ON f.document_id=d.id
+             LEFT JOIN folder_root r ON r.id=f.root_id
+             WHERE d.name=? AND d.sample=0 AND NOT EXISTS
+             (SELECT 1 FROM rss_source WHERE document_id=d.id)",
+                [name],
+                |row| {
+                    Ok(NoteOrigin {
+                        id: row.get(0)?,
+                        root: row.get(1)?,
+                        relative: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
     pub fn notes(&self) -> Result<Vec<NoteInfo>> {
         inventory(&self.0)
     }

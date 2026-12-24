@@ -16,6 +16,8 @@ mod pictures;
 mod policy;
 mod refresh;
 mod search;
+#[cfg(windows)]
+mod source_index;
 mod storage;
 mod updates;
 mod watch;
@@ -390,6 +392,8 @@ impl Notebook {
                 .map_err(|e| e.clone())?
                 .remove_notes(&notes)
                 .map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            local_note::forget(self, &notes);
             if let Ok(db) = &self.db {
                 let _ = db.collect_assets();
                 let _ = db.collect_cache();

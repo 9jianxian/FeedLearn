@@ -11,7 +11,7 @@ pub mod pdf;
 pub mod pictures;
 mod profile;
 pub mod study;
-pub use notes::NoteInfo;
+pub use notes::{NoteInfo, NoteOrigin};
 pub mod archive;
 mod reconcile;
 #[cfg(feature = "legacy-transfer-tests")]

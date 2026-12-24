@@ -8,7 +8,7 @@ pub use library::folder::{FileChange, FolderChoice, FolderDraft, FolderItem, Fol
 pub use library::transfer;
 pub use library::{
     Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
-    IndexShelf, Library, NoteInfo, OldCardView, PendingArchive, Preview, ReviewCounts,
+    IndexShelf, Library, NoteInfo, NoteOrigin, OldCardView, PendingArchive, Preview, ReviewCounts,
     ReviewDetail, ReviewItem, SectionView, Shelf,
 };
 pub use library::{archive, feeds, learning, media, pdf, pictures, study};
