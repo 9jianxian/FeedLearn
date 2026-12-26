@@ -5,8 +5,25 @@ import type { Card } from "../../reader";
 import { read } from "../native";
 import { createTask } from "../task";
 
-type SearchRow = Pick<Card, "id" | "title" | "name" | "summary">;
-type SearchPage = { sources:number; page: number; total: number; pages: number; rows: (SearchRow & {matches:number})[] };
+export type SearchRow = Pick<Card, "id" | "title" | "name" | "summary"> & {field:string;matches:number};
+
+export function readableSnippet(raw:string,name:string,field:string,query:string){
+  if(field==="code"||!/\.(md|markdown)$/i.test(name)||["memo","quote","tag"].includes(field))return raw.trim();
+  let marker="";
+  const cleaned=raw.split("\n").map(line=>{
+    const boundary=/^\s*(```|~~~)/.exec(line);
+    if(boundary){marker=marker===boundary[1]?"":marker||boundary[1];return "";}
+    if(marker||/^    /.test(line))return line;
+    if(/^\s*\|?\s*:?-{3,}[:| -]*$/.test(line))return "";
+    return line.replace(/^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+)?/,"")
+      .replace(/!?\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/(\*\*|__|`|~~)(.+?)\1/g,"$2")
+      .replace(/^\||\|$/g,"").replace(/\s*\|\s*/g," · ").trim();
+  }).filter(Boolean).join(" ");
+  // Keep a literal search for a URL or markup visible, too.
+  const term=query.trim().toLowerCase();
+  return cleaned&&(!term||cleaned.toLowerCase().includes(term)||!raw.toLowerCase().includes(term))?cleaned:raw;
+}
+type SearchPage = { sources:number; page: number; total: number; pages: number; rows: SearchRow[] };
 
 import type {PreferencesStore} from "../settings/preferences";
 export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => boolean, resolve:(scope:string)=>string, guard: (run: () => void) => void) {
@@ -29,7 +46,10 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
   const page = signal<SearchPage | null>(null);
   const grouped=signal(false);
   const canGroup=()=>!!page()&&page()!.sources>1&&page()!.sources<page()!.total;
-  const results=computed(()=>page()?.rows??[]);
+  const results=computed(()=> (page()?.rows??[]).map((item,i,all)=>({
+    ...item,summary:readableSnippet(item.summary,item.name,item.field,query()),
+    groupStart:!grouped()||!canGroup()||i===0||all[i-1].name!==item.name
+  })));
   const groupSize=(name:string)=>results().find(v=>v.name===name)?.matches??0;
   function toggleGroup(){grouped.set(!grouped());setQuery(query());}
   const task = createTask<SearchPage>({

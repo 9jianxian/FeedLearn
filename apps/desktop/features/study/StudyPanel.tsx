@@ -150,11 +150,13 @@ function Marks(p:{s:Study;r:ReturnType<typeof createReader>}){
       <Button id="memo-only" label={tr("仅看批注")} primary={s.onlyNotes()} press={()=>{s.scroll.marks.reset();s.onlyNotes.set(!s.onlyNotes());}}/>
     </View>
     <View style={{...row,gap:6,flexWrap:"wrap"}}>
+      <Button id="browse-excerpts" label={t("翻阅","Read")} disabled={!s.results().length} press={()=>p.r.browseMarks()}/>
+      {s.excerptSource()?<Button id="clear-mark-source" label={t("全部来源","All sources")} press={()=>s.resetQuery(s.query(),s.onlyNotes(),"")}/>:null}
       <Button id="marks-export" label={t("导出 MD","Export MD")} disabled={!s.results().length||p.r.transfer.busy()} press={()=>p.r.transfer.dav.exportMarks(markdown(s.results(),s.byId()))}/>
     </View>
     <View style={{flex:1,gap:8}}>
     {s.newDrafts().length?<Scroll style={{maxHeight:98}}><Drafts s={s}/></Scroll>:null}
-    {!s.results().length?<Text style={hint()}>{tr("在全文中选中文字即可高亮或批注。")}</Text>:null}
+    {!s.results().length?<Text style={hint()}>{s.query()||s.onlyNotes()||s.excerptSource()?t("没有匹配的摘录","No matching excerpts"):tr("在全文中选中文字即可高亮或批注。")}</Text>:null}
     <List contentOffset={s.scroll.marks.start()} onScroll={s.scroll.marks.scroll} each={s.results()} estimatedItemSize={102} style={{flex:1}}>
       {m=><View style={{...row,height:102,borderBottomWidth:1,borderColor:palette().line}}>
         <View role="button" testID={"memo-jump-"+m().id} style={{flex:1,cursor:"pointer",gap:5,paddingLeft:12,borderLeftWidth:3,borderColor:m().quote?palette().warning:palette().accent}} onPress={()=>s.locate(m().card,m())}>

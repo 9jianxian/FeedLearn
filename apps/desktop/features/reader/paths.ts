@@ -1,3 +1,4 @@
+import {listPosition} from "../selection";
 import {computed,signal} from "nsh";
 import type {Card} from "../../reader";
 import {local as t} from "../i18n";
@@ -18,6 +19,14 @@ export function matchingCards(rule:RangeRule,cards:Card[]){
   const files=new Set(rule.files);
   return cards.filter(c=>!c.dismissed&&(files.has(c.name)||rule.folders.some(p=>c.name.startsWith(p))));
 }
+export function browsingState(){
+  return {
+    historyDays:signal(false),limit:signal(8),page:signal(0),expanded:signal(""),at:signal(0),
+    shuffle:signal(false),recentOnly:signal(false),filter:signal(""),listView:signal(false),
+    written:signal(false),source:signal(""),order:signal<number[]>([]),datePage:signal(0),
+    scroll:listPosition(),passage:listPosition(),dates:listPosition()
+  };
+}
 export function paths(layout:Layout,cards:()=>Card[],updates:()=>[number,boolean][],flash:(s:string)=>void){
   const screen=signal<Screen>(""),error=signal(""),text=signal(""),recent=signal(false),context=signal(0);
   const rules=signal<RangeRule[]>([]),deleting=signal(""),pending=signal<RangeRule>({name:"",files:[],folders:[]});
@@ -34,7 +43,9 @@ export function paths(layout:Layout,cards:()=>Card[],updates:()=>[number,boolean
     return {list,added,edited:list.length-added};
   });
   const collected=computed(()=>cards().filter(c=>c.name.startsWith("Clips/")&&!c.dismissed));
-  function open(view:Screen){
+  let state=browsingState();
+  function open(view:Screen,saved?:ReturnType<typeof browsingState>){
+    if(view==="history"||view==="marks")state=saved??browsingState();
     error.set("");deleting.set("");screen.set(view);
     if(view==="save"||view==="ranges"){
       try{rules.set(parse(layout.load()).ranges);}catch(e){rules.set([]);error.set(reason(e));}
@@ -65,5 +76,5 @@ export function paths(layout:Layout,cards:()=>Card[],updates:()=>[number,boolean
     const {paths,items}=parse(value);
     layout.save(JSON.stringify({...parse(layout.load()),paths,items}));
   }
-  return {screen,error,text,recent,context,current,collected,rules,deleting,pending,open,start,save,change,mergeFolders};
+  return {state:()=>state,screen,error,text,recent,context,current,collected,rules,deleting,pending,open,start,save,change,mergeFolders};
 }

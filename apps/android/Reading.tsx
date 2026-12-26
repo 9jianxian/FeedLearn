@@ -32,6 +32,7 @@ const scopeIcons:Record<ReviewScope,Glyph>={all:"review",due:"clock",weak:"histo
 export function RangePicker(props:Props){
   const p=props.p;
   const r=p.r,learning=r.study.learning;
+  const advanced=linkedSignal(()=>{p.sheet();return false;});
   const review=()=>p.tab()==="review";
   const label=()=>review()?tr(scopes[learning.scope()]):r.mode()==="file"?(r.shuffled()?t("本篇卡片","This document"):t("顺序阅读","In order")):
     r.scoped()?t("所选资料","Selection"):r.mode()==="feed"?t("全部卡片","All cards"):tr(filters.find(([key])=>r.mode()===key)?.[1]??"全部");
@@ -52,8 +53,11 @@ export function RangePicker(props:Props){
       {r.delays().size?<Line id="restore-delay" icon="restore" label={t("恢复推迟的卡片","Restore snoozed cards")} press={()=>{p.closeSheet();r.snooze(0);}}/>:null}
       {r.shuffled()?<Line id="quality" icon="shuffle" label={r.normal()?t("减少目录和相似内容","Reduce repetitive cards"):t("恢复普通随机","Normal shuffle")} press={()=>{p.closeSheet();r.toggleQuality();}}/>:null}
       {r.skipped().size||r.muted().size?<Line id="restore-sources" icon="restore" label={t("恢复全部来源","Restore all sources")} press={()=>{p.closeSheet();r.tune("reset");}}/>:null}
-      {filters.filter(([id])=>r.feeds.available()||id!=="articles"&&id!=="mixed").map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
+      {filters.filter(([id])=>id!=="mastered"&&id!=="dismissed"&&(r.feeds.available()||id!=="articles"&&id!=="mixed")).map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
         active={id===r.mode()} choice press={()=>p.choose(id)}/>)}
+      <Line id="range-extra" icon="down" label={advanced()?t("收起其他范围","Fewer ranges"):t("其他范围","More ranges")} press={()=>advanced.set(!advanced())}/>
+      {advanced()?filters.filter(([id])=>id==="mastered"||id==="dismissed").map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
+        active={id===r.mode()} choice press={()=>p.choose(id)}/>):null}
     </Tray>
     <Tray p={p} kind="scopes" title={t("回顾范围","Review scope")}>
       {(Object.keys(scopes) as ReviewScope[]).filter(id=>id!=="covers"||r.hasCovers()).map(id=><Line id={"scope-"+id} icon={scopeIcons[id]}
@@ -86,11 +90,12 @@ function Summary(props:Props){
 
 import {Context,Lead} from "../desktop/features/reader/ReadingPaths";
 function MenuItems(props:Props){
-  const delay=signal(false),follow=signal(false),order=signal(false);
+  const delay=signal(false),follow=signal(false),order=props.p.moreActions;
   const p=props.p;
   const r=p.r,s=r.study;
   const pick=(fn:()=>void)=>()=>{p.closeSheet();fn();};
   return <View>
+    {!order()?<View>
     {p.tab()==="read"&&r.mode()!=="history"?<View testID="shuffle" role="switch" accessibilityLabel={t("随机阅读","Shuffle")}
       accessibilityState={{checked:!!r.shuffled()}} onPress={r.shuffle} pressedStyle={{backgroundColor:c().hover}}
       focusVisibleStyle={focusRing()} style={{...row,gap:12,paddingHorizontal:12,minHeight:48}}>
@@ -113,11 +118,15 @@ function MenuItems(props:Props){
     <Line id="memo" icon="memo" label={tr("批注")} hint={s.count()?String(s.count()):undefined}
       press={pick(()=>{r.openDetail();s.showDrawer();})}/>
     {p.tab()==="read"?<View>
-      <Line id="order-tools" icon="settings" label={order()?t("收起更多操作","Show less"):t("更多阅读操作","More reading tools")} press={()=>order.set(!order())}/>
-      {order()?<View style={{paddingLeft:14,backgroundColor:c().control}}>
-    {!r.current()?.rss&&r.chapterList().length>1?<Line id="read-context" icon="book" label={t("阅读整篇","Read document")} press={pick(r.openBook)}/>:null}
-    {!r.current()?.rss&&r.chapterList().length>1?<Line id="context" icon="file" label={r.contextual()?t("收起上下文","Hide context"):t("查看上下文","Show context")} press={pick(r.context)}/>:null}
-      <Line id="copy-card" icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
+      <Line id="order-tools" icon="settings" label={t("更多阅读操作","More reading tools")} press={()=>order.set(true)}/>
+    </View>:<View>
+      <Line id="copy-card" choice icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
+      <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>
+    </View>}
+    </View>:<View>
+        {!r.current()?.rss&&r.chapterList().length>1?<Line id="read-context" icon="book" label={t("阅读整篇","Read document")} press={pick(r.openBook)}/>:null}
+    {!r.current()?.rss&&r.chapterList().length>1?<Line id="context" choice icon="file" label={r.contextual()?t("收起上下文","Hide context"):t("查看上下文","Show context")} press={pick(r.context)}/>:null}
+      <Line id="copy-card" choice icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
       <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>
       <Line id="mastered" choice icon="check" label={r.current()?.mastered?tr("取消掌握"):tr("掌握")} press={pick(r.actions.m)}/>
       {r.canTune()&&r.visible().length>1?<View>
@@ -128,14 +137,11 @@ function MenuItems(props:Props){
           <Line id="delay-month" icon="clock" label={t("一个月后","In a month")} press={pick(()=>r.snooze(30))}/>
         </View>:null}
       </View>:null}
-      {r.canTune()&&r.visible().some(v=>v.name!==r.current()?.name)?<Line id="skip-source" icon="arrow" label={t("本轮跳过这份资料","Skip source")} press={pick(()=>r.tune("skip"))}/>:null}
-      {r.canTune()&&r.directory()?<Line id="skip-folder" icon="folder" label={t("本轮跳过文件夹","Skip folder")} press={pick(r.skipFolder)}/>:null}
-      {r.canTune()&&r.shuffled()?<Line id="less-source" icon="down" label={t("少看这份资料","Show less")} press={pick(()=>r.tune("less"))}/>:null}
+      {r.canTune()&&r.visible().some(v=>v.name!==r.current()?.name)?<Line id="skip-source" choice icon="arrow" label={t("本轮跳过这份资料","Skip source")} press={pick(()=>r.tune("skip"))}/>:null}
+      {r.canTune()&&r.directory()?<Line id="skip-folder" choice icon="folder" label={t("本轮跳过文件夹","Skip folder")} press={pick(r.skipFolder)}/>:null}
+      {r.canTune()&&r.shuffled()?<Line id="less-source" choice icon="down" label={t("少看这份资料","Show less")} press={pick(()=>r.tune("less"))}/>:null}
+      <Line id="reference-only" choice icon="file" label={r.referenceOnly().has(r.current()?.id??0)?t("恢复参与随机阅读","Include in shuffle"):t("仅在原文中显示","Skip in shuffle")} press={pick(()=>r.toggleReference())}/>
       <Line id="hidden" choice icon={r.current()?.dismissed?"restore":"hide"} label={r.current()?.dismissed?tr("恢复显示"):tr("隐藏")} press={pick(r.actions.h)}/>
-      </View>:null}
-    </View>:<View>
-      <Line id="copy-card" icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
-      <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>
     </View>}
   </View>;
 }
@@ -166,10 +172,10 @@ function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
   effect(()=>{r.current()?.id;p.sheet();scheduleFade();});
   cleanup(()=>clearTimeout(timer));
   return <View {...d.handlers} onTouchStartCapture={wake} testID="floating-tools" onLayout={e=>d.size.set(e.bounds.size)}
-    style={{...row,opacity:p.sheet()?1:idle()?[0.82,0.55,0.38][r.appearance.value().fade]:0.82,
+    style={{...row,opacity:p.sheet()?1:idle()?[1,0.94,0.85][r.appearance.value().fade]:1,
       transitionProperty:"opacity",transitionDuration:reduceMotion()?0:180,flexDirection:d.rail()?"column":"row",position:"absolute",left:d.position().x+d.margin(),top:d.position().y+8,
     borderRadius:d.rail()?20:24,
-    borderWidth:1,borderColor:c().line,backgroundColor:c().surface,boxShadow:"0 2px 8px #00000018"}}>
+    borderWidth:1,borderColor:c().border,backgroundColor:c().surface+(p.sheet()?"ff":idle()?["ec","c9","94"][r.appearance.value().fade]:"e6"),boxShadow:"0 2px 8px #00000018"}}>
     <View testID="detail" role="button" hitSlop={d.rail()?{left:4,right:4}:undefined} accessibilityLabel={title()} onLongPress={hold} focusVisibleStyle={focusRing()}
       onPress={e=>{if(!held&&(d.canPress()||!e.clickCount))[r.openDetail,r.actions.f,r.actions.l][shortcut()]();}}
       pressedStyle={{opacity:0.6}} style={{...center,height:48,width:d.rail()?36:undefined,paddingLeft:d.rail()?0:16,paddingRight:d.rail()?0:12}}>
@@ -177,17 +183,20 @@ function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
     </View>
     <View style={{height:d.rail()?1:20,width:d.rail()?20:1,backgroundColor:c().border}}/>
     <Popover open={p.sheet()==="actions"} placement={p.dock.anchor().fraction<0.5?"bottom":"top"} align={p.dock.anchor().right?"end":"start"} margin={12} offset={8}
-      onOpenChange={e=>{if(e.open){if(d.canPress())p.sheet.set("actions");}else if(p.sheet()==="actions")p.closeSheet();}}
+      onOpenChange={e=>{if(e.open){if(d.canPress())p.sheet.set("actions");}else if(p.sheet()==="actions"){if(p.moreActions())p.moreActions.set(false);else p.closeSheet();}}}
       popupStyle={{backgroundColor:c().surface,borderWidth:1,borderColor:c().line,borderRadius:16,padding:8,boxShadow:"0 4px 16px #00000020"}}
       trigger={<View testID="card-more" role="button" accessibilityLabel={t("更多操作","More actions")}
         focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.5}}><Dots rail={d.rail()}/></View>}>
-      <View style={{width:224}}>
-        <View testID="pager" style={{...row,justifyContent:"space-between",paddingHorizontal:8,borderBottomWidth:1,borderColor:c().line}}>
+      <View style={{width:Math.min(windowSize().width-48,p.moreActions()?240:224)}}>
+        {p.moreActions()?<View style={{...row,gap:8,borderBottomWidth:1,borderColor:c().line}}>
+          <Action id="action-back" icon="back" label={tr("返回")} press={()=>p.moreActions.set(false)}/>
+          <Text style={{fontSize:16,fontWeight:"600",color:c().ink}}>{t("更多阅读操作","Reading tools")}</Text>
+        </View>:<View testID="pager" style={{...row,justifyContent:"space-between",paddingHorizontal:8,borderBottomWidth:1,borderColor:c().line}}>
           <Action id="prev" icon="back" label={tr("上一张")} press={r.actions.up}/>
           <Text style={{...small(),fontVariant:"tabular-nums"}}>{r.index()+1+" / "+r.visible().length}</Text>
           <Action id="next" icon="arrow" label={tr("下一张")} press={r.actions.down}/>
-        </View>
-        <Scroll style={{maxHeight:Math.max(68,windowSize().height-280)}}><MenuItems p={p}/></Scroll>
+        </View>}
+        {[p.moreActions()].map(()=> <Scroll style={{maxHeight:Math.max(86,windowSize().height-248)}}><MenuItems p={p}/></Scroll>)}
       </View>
     </Popover>
   </View>;

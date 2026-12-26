@@ -7,7 +7,7 @@ import type {Card,createReader} from "../../reader";
 export function Related(p:{r:ReturnType<typeof createReader>;card:()=>Card|undefined;body:()=>string}){
   const list=computed(()=>{
     const card=p.card();
-    return card?p.r.suggestions(card,p.body()):[];
+    return card?p.r.suggestions(card,p.body()).slice(0,2):[];
   });
   return <View>{list().length?<View testID="related-notes" style={{marginTop:28,borderTopWidth:1,borderColor:c().line,paddingTop:20,gap:4}}>
     <Text style={{...small(),fontWeight:"600"}}>{t("相关内容","Related reading")}</Text>

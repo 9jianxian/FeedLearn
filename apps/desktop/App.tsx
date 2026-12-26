@@ -204,7 +204,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           <Icon name="folder" size={16} color={palette().muted}/>
           <Text style={{fontSize:13,color:palette().body}}>{local("阅读范围","Reading ranges")}</Text>
         </View>
-        {nav().slice(0,4).map((n) => (
+        {nav().slice(0,5).map((n) => (
           <View
             testID={"nav-" + n.mode} role="button" accessibilityLabel={n.label}
             accessibilityState={{selected:active(n.mode)}} focusVisibleStyle={focusRing()}
@@ -237,14 +237,6 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             </Text>:null}
           </View>
         ))}
-        <View style={{...row,justifyContent:"space-between",paddingHorizontal:6}}>
-          {nav().slice(4).map(n=><View testID={"nav-"+n.mode} role="button" accessibilityLabel={n.label}
-            tooltip={<Tip label={n.label+"  "+(counts()[n.mode]??0)}/>} onPress={()=>r.choose(n.mode)}
-            hoverStyle={{backgroundColor:palette().hover}} style={{...box,height:compact()?28:36,flex:1,borderRadius:8,
-              backgroundColor:active(n.mode)?palette().tint:palette().side}}>
-            <Icon name={n.icon} color={active(n.mode)?palette().accent:palette().muted} size={18}/>
-          </View>)}
-        </View>
         <View
           style={{
             height: 1,
@@ -319,11 +311,11 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           {r.study.binding()?<RelinkBar s={r.study}/>:!r.barsHidden()?<View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 48 : 56, paddingHorizontal: compact() ? 12 : 24,
             borderBottomWidth: 1, borderColor: palette().line }}>
             {!r.study.drawer()&&!split()?sidebarToggle():null}
-            {!r.fromSearch()?<View testID="close" role="button" accessibilityLabel={tr("返回卡片")} onPress={r.close}
-              tooltip={<Tip label={tr("返回卡片")}/>}
+            {!r.fromSearch()?<View testID="close" role="button" accessibilityLabel={r.backLabel()} onPress={r.close}
+              tooltip={<Tip label={r.backLabel()}/>}
               style={{ ...row, cursor: "pointer", padding: 7, borderRadius: 7 }} hoverStyle={{ backgroundColor: palette().hover }}>
               <Icon name="back" size={18} color={palette().accent} />
-              {tightTools()?null:<Text style={{ color: palette().accent, fontSize: 14 }}>{tr("返回卡片")}</Text>}
+              {tightTools()?null:<Text style={{ color: palette().accent, fontSize: 14 }}>{r.backLabel()}</Text>}
             </View>:null}
             <View style={{ flex: 1 }} />
             <ReadingTools r={r} tight={tightTools}/>

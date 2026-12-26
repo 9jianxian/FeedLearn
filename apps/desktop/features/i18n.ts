@@ -119,6 +119,7 @@ const english = {
   "复制代码":"Copy code",
   "复制失败":"Copy failed",
   "高亮":"Highlight",
+  "我的摘录":"My excerpts",
   "高亮与批注":"Highlights & notes",
   "管理这些卡片":"Manage these cards",
   "后台任务":"Background tasks",

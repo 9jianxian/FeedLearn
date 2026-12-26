@@ -105,7 +105,7 @@ function Shell(props:Props){
   });
   return <View style={{flex:1,paddingBottom:r.study.editing()?Math.max(0,keyboardFrame().height-Math.max(12,safeArea().bottom)):0}}>
     {!full()||!r.study.drawer()&&!r.controls.focus()&&!r.barsHidden()?<View style={{...row,minHeight:56,paddingLeft:main()?inset():4,paddingRight:8,gap:0,backgroundColor:reading()||full()?r.appearance.background():main()&&p.tab()==="settings"?c().side:c().surface}}>
-      {!main()?<Action id="back" icon="back" label={t("返回","Back")} press={p.back}/>:reading()?
+      {!main()?<Action id="back" icon="back" label={full()?r.backLabel():t("返回","Back")} press={p.back}/>:reading()?
         <Image src={logo} style={{width:24,height:24,marginRight:8}}/>:null}
       {reading()?<RangePicker p={p}/>:<Text style={{flex:1,fontSize:main()?25:18,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}
       {main()&&p.tab()==="review"?<Action id="stats" icon="chart" label={t("阅读统计","Statistics")} press={()=>r.study.open("stats")}/>:null}

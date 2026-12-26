@@ -30,6 +30,24 @@ export function Match(p:{text:string;term:string;multi:boolean;titleSize?:number
     {chunks().map(piece=><Text style={piece.hit?{color:palette().highlightInk,backgroundColor:palette().highlight,fontWeight:"600"}:{}}>{piece.value}</Text>)}
   </Text>;
 }
+export function HitSource(p:{r:ReturnType<typeof createReader>;item:ReturnType<ReturnType<typeof createReader>["results"]>[number]}){
+  const r=p.r;
+  const field=()=>({
+    title:t("标题","Title"),body:t("正文","Body"),memo:t("批注","Note"),quote:t("摘录","Excerpt"),
+    tag:t("标签","Tag"),source:t("资料","Source"),chapter:t("章节","Chapter"),code:t("代码","Code")
+  } as Record<string,string>)[p.item.field];
+  const label=()=>{
+    const v=p.item,term=r.query().trim().toLowerCase();
+    if(r.grouped()&&r.canGroup()&&!v.groupStart)return "";
+    const name=v.name.length>44&&!v.name.toLowerCase().includes(term)?"…"+v.name.slice(-43):v.name;
+    const count=r.grouped()&&r.canGroup()&&v.matches>1?v.matches+t(" 条 · "," hits · "):"";
+    return count+name;
+  };
+  return <View style={{...row,gap:8}}>
+    {field()?<Text style={{fontSize:12,color:palette().accent,fontWeight:"500"}}>{field()}</Text>:null}
+    {label()?<View style={{flex:1}}><Match text={label()} term={r.query().trim()} multi={r.allWords()} source/></View>:null}
+  </View>;
+}
 export function SearchTools(p:{r:ReturnType<typeof createReader>}){
   const r=p.r;
   return <View style={{...row,gap:4,flexWrap:"wrap"}}>

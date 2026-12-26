@@ -93,7 +93,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             {!compact()?<Text style={small()}>{tr("阅读统计")}</Text>:null}
           </View>:!r.scoped()&&!r.current()?.rss && !r.current()?.dismissed ? (
             <View testID="sequence" role="button" focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().control}} onPress={r.sequence} style={{ cursor: "pointer", paddingVertical: 4 }}>
-              <Text style={{ ...small(), color: r.sequential()?palette().accent:palette().body }}>{r.sequential() ? tr("退出顺读") : tr("顺序阅读")}</Text>
+              <Text style={{ ...small(), color: r.sequential()?palette().accent:palette().body }}>{r.sequential() ? tr("退出顺读") : t("顺着本篇读","Follow document")}</Text>
             </View>
           ) : null}
           {r.mode()!=="history"?<View

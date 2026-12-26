@@ -176,7 +176,7 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
     </View>:null}
     {resume&&!selecting()&&!filter()&&!f.open()?<View role="button" testID="resume-shared" onPress={()=>r.resumeShared(resume)}
       style={{...row,cursor:"pointer",minHeight:42,gap:9,paddingHorizontal:10,backgroundColor:c().tint,borderRadius:7}}>
-      <Text style={{...small(),color:c().accent}}>{t("接着读","Resume")}</Text>
+      <Text style={{...small(),color:c().accent}}>{t("共享位置","Shared position")}</Text>
       <Text style={{...small(),flex:1,color:c().ink,numberOfLines:1}}>{resume.title}</Text>
       <Text style={small()}>{shared![2]+"%"}</Text>
     </View>:null}

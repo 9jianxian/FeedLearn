@@ -6,9 +6,17 @@ import type { Notebook } from "feedlearn-native";
 import type { Card } from "../../reader";
 import { read,reason } from "../native";
 import { day,createLearning } from "./learning";
-import {coverPrefix,isCover} from "./Practice";
+import {coverPrefix,isCover,displayMemo} from "./Practice";
 import { tr,local as t } from "../i18n";
 
+export function filterExcerpts(marks:Mark[],cards:Map<number,Card>,text:string,written:boolean,source=""){
+  const term=text.trim().toLowerCase();
+  return marks.filter(m=>{
+    const card=cards.get(m.card);
+    return !!card&&(!source||source===card.name)&&(!written||!!m.memo.trim())&&
+      (!term||[card.name,card.title,m.quote,displayMemo(m.memo)].join(" ").toLowerCase().includes(term));
+  });
+}
 export type Mark={id:number;card:number;quote:string;memo:string;anchor:string;start:number};
 type Label=[number,"tag"|"folder",string,number];
 type Index={arrivals:[string,number][];labels:Label[];members:[number,number][];marks:Mark[];today:[number,number,number];total:[number,number]};
@@ -137,10 +145,12 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
       && groups.every(ids=>ids.some(i=>map.get(c.id)?.has(i))));
   });
   const scope=selectionScope(()=>rows().map(c=>c.id),picked);
-  const results=computed(()=>{
-    const q=query().trim().toLowerCase(),map=byId();
-    return data().marks.filter(m=>(!onlyNotes()||m.memo) && (!q || [m.memo,m.quote,map.get(m.card)?.title,map.get(m.card)?.name].join(" ").toLowerCase().includes(q)));
-  });
+  const excerptSource=signal("");
+  const results=computed(()=>filterExcerpts(data().marks,byId(),query(),onlyNotes(),excerptSource()));
+  function resetQuery(text:string,notes:boolean,source:string){
+    if(text!==query()||notes!==onlyNotes()||source!==excerptSource())scroll.marks.reset();
+    query.set(text);onlyNotes.set(notes);excerptSource.set(source);
+  }
   function resetLabel(label?:Label){
     id.set(label?.[0]??0);name.set(label?.[2]??"");kind.set(label?.[1]??"tag");color.set(label?.[3]??0);remove.set("");
   }
@@ -160,7 +170,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   }
   function resetSession(){
     drafts.set(new Map());editing.set(null);picked.set(new Set());filters.set(new Set());
-    onlyFavorite.set(false);onlyNotes.set(false);query.set("");
+    onlyFavorite.set(false);onlyNotes.set(false);excerptSource.set("");query.set("");
     for(const key of Object.keys(scroll) as Tab[]){scroll[key].reset();searches[key]="";}
     data.set(empty);revision.set(revision()+1);
   }
@@ -340,7 +350,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     try{return read<[number,string,number][]>(db.insights(kind,page));}
     catch(e){error.set(reason(e));return [];}
   }
-  return {phone,binding,bind,relink,previewAnswer,justCovered,readMarks,cardMarks:()=>currentInfo().marks,covers,coverLabel,toggleCover,removeCover,loadMarks:()=>run(reload),foreground:()=>foreground,find:createFind(),insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  return {phone,excerptSource,resetQuery,binding,bind,relink,previewAnswer,justCovered,readMarks,cardMarks:()=>currentInfo().marks,covers,coverLabel,toggleCover,removeCover,loadMarks:()=>run(reload),foreground:()=>foreground,find:createFind(),insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }

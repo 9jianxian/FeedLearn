@@ -51,6 +51,7 @@ export function phone(libraries:Libraries){
   const root=process.dataDir?process.dataDir+"/"+(name?name+"/":"")+"library":"";
   const tab=signal<Tab>("read");
   const r=createReader(root,{feedback:()=>Haptics.selection(),restored:libraries.restored,scope:name||"mobile",
+    library:()=>tab()==="library",restoreLibrary:()=>tab.set("library"),
     reading:()=>tab()==="read"&&!page()&&!sheet(),
     selected:mode=>tab.set(mode==="smart"?"review":"read")});
   const revealed=r.revealed;
@@ -58,7 +59,8 @@ export function phone(libraries:Libraries){
   const tasks=createTasks(r),dock=createDock();
   const folder=signal(""),managing=signal(false),records=signal(false);
   const sheet=signal<""|"filters"|"scopes"|"actions"|"font"|"flags"|"assign"|"remove"|"search"|"import">("");
-  const closeSheet=()=>sheet.set("");
+  const moreActions=linkedSignal(()=>{sheet();return false;});
+  const closeSheet=()=>{moreActions.set(false);sheet.set("");};
   const page=signal<"source"|"chapters"|"">(""), document=signal("");
   const advanced=linkedSignal(()=>{r.draft();return false;});
   const docs=r.documents;
@@ -84,6 +86,7 @@ export function phone(libraries:Libraries){
   function back(){
     const s=r.study;
     if(r.paths.screen())r.paths.open("");
+    else if(sheet()==="actions"&&moreActions())moreActions.set(false);
     else if(sheet())closeSheet();
     else if(r.contextual()&&!r.overlay())r.context();
     else if(r.pictures.viewer.photo())r.pictures.viewer.close();
@@ -94,6 +97,7 @@ export function phone(libraries:Libraries){
     else if(s.editing())s.editing.set(null);
     else if(s.opened())s.close();
     else if(s.drawer())s.hideDrawer();
+    else if(s.binding())s.bind(null);
     else if(r.controls.focus())r.controls.focus.set(false);
     else if(r.notes.deleting().length)r.notes.deleting.set([]);
     else if(r.overlay()==="notes"&&r.notes.managed())r.notes.back();
@@ -119,7 +123,7 @@ export function phone(libraries:Libraries){
     return true;
   }
   function rate(n:number){r.rate(n);revealed.set(false);}
-  return {r,device,libraries,tasks,dock,tab,folder,managing,records,sheet,closeSheet,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
+  return {r,device,libraries,tasks,dock,tab,folder,managing,records,sheet,moreActions,closeSheet,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
 }
 export type Phone=ReturnType<typeof phone>;
 export type Props={p:Phone};

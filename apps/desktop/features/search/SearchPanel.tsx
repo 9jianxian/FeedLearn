@@ -1,4 +1,4 @@
-import {Match,SearchTools} from "./Matches";
+import {HitSource,Match,SearchTools} from "./Matches";
 import { tr,local as t } from "../i18n";
 import { signal,Text, View, List } from "nsh";
 import { Input } from "nsh/base";
@@ -14,23 +14,14 @@ export function Results(p:{r:ReturnType<typeof createReader>}){
       style={{height:108,gap:6,paddingHorizontal:12,justifyContent:"center",cursor:"pointer",borderBottomWidth:1,borderColor:palette().line,
         backgroundColor:r.current()?.id===item().id?palette().tint:palette().surface}} hoverStyle={{backgroundColor:palette().control}}>
       <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={15}/>
-      <Match text={item().summary.replace(/\s+/g," ")} term={r.query().trim()} multi={r.allWords()}/>
-      <Match text={item().name} term={r.query().trim()} multi={r.allWords()} source/>
+      <Match text={item().summary} term={r.query().trim()} multi={r.allWords()}/>
+      <HitSource item={item()} r={r}/>
     </View>}
   </List>;
 }
 
 export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
   const { r, compact } = p,advanced=signal(["range","folder","marks","code","history","later"].includes(p.r.scope()));
-  function source(id:number,name:string){
-    const term=r.query().trim().toLowerCase();
-    const count=r.grouped()&&r.canGroup()?r.groupSize(name):0;
-    if(name.length>44&&!name.toLowerCase().includes(term))name="…"+name.slice(-43);
-    if(count>1)name=count+t(" 条 · "," hits · ")+name;
-    if(!term||name.toLowerCase().includes(term))return name;
-    const trail=r.study.byId().get(id)?.trail;
-    return trail?.toLowerCase().includes(term)?name+" / "+trail:name;
-  }
   return (
     <View style={{ flex: 1, gap: compact() ? 6 : 10 }}>
       <Input
@@ -57,7 +48,7 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         <Button id="search-more" label={t("更多范围","More")} selected={advanced()} press={()=>advanced.set(!advanced())}/>
       </View>
       {advanced()?<View style={{...row,gap:6,flexWrap:"wrap"}}>
-        {[[ "range",t("当前阅读范围","Reading scope")],["later",tr("稍后再看")],["history",t("读过全文","Reading history")],["code",t("代码块","Code blocks")],["marks",t("批注与标签","Notes and tags")],...(r.directory()?[["folder",t("当前文件夹","Folder")]]:[])].map(([key,label])=>
+        {[[ "range",t("当前阅读范围","Reading scope")],["later",tr("稍后再看")],["history",t("打开过正文","Reading history")],["code",t("代码块","Code blocks")],["marks",t("批注与标签","Notes and tags")],...(r.directory()?[["folder",t("当前文件夹","Folder")]]:[])].map(([key,label])=>
         <Button id={"scope-search-"+key} label={label} selected={r.scope()===key} press={()=>r.filterSource(key)}/>)}
       </View>:null}
       <SearchTools r={r}/>
@@ -103,8 +94,8 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
               onPress={() => r.openHit(item())}
             >
               <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={compact()?14:16}/>
-              <Match text={item().summary.replace(/\s+/g, " ")} term={r.query().trim()} multi={r.allWords()}/>
-              <Match text={source(item().id,item().name)} term={r.query().trim()} multi={r.allWords()} source/>
+              <Match text={item().summary} term={r.query().trim()} multi={r.allWords()}/>
+              <HitSource item={item()} r={r}/>
             </View>
           )}
         </List>

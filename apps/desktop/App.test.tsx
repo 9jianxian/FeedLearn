@@ -448,9 +448,11 @@ test("reader navigation and marks", async () => {
   await app.press("id:close");
   await app.wait(300);
   await app.rightClick("id:reading-card");await app.chooseMenuItem("掌握");
+  await app.press("id:reading-ranges");
   await app.press("id:nav-mastered");
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
   await app.press("id:dismissed");
+  await app.press("id:reading-ranges");
   await app.press("id:nav-dismissed");
   expect(app.texts()).toContain("恢复显示");
   await app.press("恢复显示");
@@ -520,6 +522,7 @@ test("summaries load for reading, filtering and search", async () => {
   await app.press("id:dismissed");
   expect(app.texts()).toContain("给未来的自己留一点上下文");
   expect(app.texts()).toContain(secondSummary);
+  await app.press("id:reading-ranges");
   await app.press("id:nav-dismissed");
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
   expect(app.texts()).toContain(firstSummary);

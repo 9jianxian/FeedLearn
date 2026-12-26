@@ -36,6 +36,21 @@ test("Windows search jumps through literal matches and returns to the result and
   await app.waitFor("StartHere");
 });
 
+test("favorite filters apply to reading and searching the same cards",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1140,height:820});
+  await app.press("id:favorite");await app.press("id:detail");await app.press("id:add-memo");
+  await app.type("id:memo-input","Recall later");await app.press("id:memo-save");await app.waitFor("Recall later");
+  await app.keyboard.press("escape");await app.keyboard.press("escape");await app.waitFor("id:reading-card");
+  await app.press("id:next");await app.press("id:favorite");await app.press("id:nav-favorite");
+  await app.press("id:collection-sort");await app.waitFor("按收藏时间");
+  await app.press("id:collection-notes");await app.waitFor("1 / 1");
+  await app.waitFor("费曼学习法，用自己的话讲清楚");
+  await app.press("id:collection-search");await app.waitFor("1 张匹配的卡片");
+  await app.type("id:query","Recall");await app.waitFor("1 张匹配的卡片");
+  await app.press("id:close");await app.waitFor("1 / 1");
+  await app.press("id:collection-notes");await app.waitFor("1 / 2");
+});
+
 test("manual removal is reversible from an empty collection",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1100,height:780});
   await app.press("id:favorite");
@@ -85,6 +100,8 @@ test("reading position is opt in and the shelf can reopen a shared card",async()
   await app.press("id:resume-shared");
   await app.waitFor("id:detail-scroll");
   await app.waitFor("费曼学习法，用自己的话讲清楚");
+  await app.press("id:close");await app.waitFor("id:resume-shared");
+  await app.press("id:close");await app.waitFor("2 / 6");
 });
 
 test("nested shelves preserve assignments and prevent collisions",async()=>{
@@ -310,9 +327,11 @@ test("related reading finds a different note and returns to the exact chapter",a
   await add("Control.md","# TCP 关闭\n释放网络连接。");
   await app.waitFor("TCP 关闭");await app.press("id:detail");await app.waitFor("id:related-0");
   await app.press("id:related-0");await app.waitFor("id:detail-scroll");
-  expect(app.texts().some(t=>t.includes("Transport.md   /"))).toBe(true);
+  expect(app.shows("id:reading-source")).toBe(true);
+  expect(app.texts()).toContain("Transport.md");expect(app.texts()).toContain("TCP 握手");
   await app.press("id:close");await app.waitFor("id:detail-scroll");
-  expect(app.texts().some(t=>t.includes("Control.md   /"))).toBe(true);
+  expect(app.shows("id:reading-source")).toBe(true);
+  expect(app.texts()).toContain("Control.md");expect(app.texts()).toContain("TCP 关闭");
 });
 
 test("removing a saved card reports folder membership and undo restores it",async()=>{
@@ -338,7 +357,9 @@ test("library reading flows group search hits on the page and keep the search af
   }
   await app.press("id:search");await app.type("id:query","packettrace");
   await app.waitFor("3 张匹配的卡片");await app.press("id:group-results");
-  await app.waitFor("2 条 · Protocol.md");await app.press("Close");
+  await app.waitFor("2 条 · Protocol.md");
+  expect(app.texts().filter(x=>x==="2 条 · Protocol.md").length).toBe(1);
+  await app.press("Close");
   await app.waitFor("id:detail-scroll");await app.press("id:return-search");
   await app.waitFor("id:group-results");expect(app.value("id:query")).toBe("packettrace");
   expect(app.texts()).toContain("2 条 · Protocol.md");

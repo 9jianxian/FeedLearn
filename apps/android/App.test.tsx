@@ -1087,9 +1087,11 @@ test("Android related reading opens imported links and returns to the first docu
   await add("Topic.md","# 另一个主题\n[正文](Network.md)");
   await app.waitFor("另一个主题");await app.press("id:detail");await app.waitFor("id:related-0");
   await app.press("id:related-0");await app.waitFor("id:full");
-  expect(app.texts().some(t=>t.includes("Network.md   /"))).toBe(true);
+  expect(app.shows("id:reading-source")).toBe(true);
+  expect(app.texts()).toContain("Network.md");expect(app.texts()).toContain("握手");
   await app.back();await app.waitFor("id:full");
-  expect(app.texts().some(t=>t.includes("Topic.md   /"))).toBe(true);
+  expect(app.shows("id:reading-source")).toBe(true);
+  expect(app.texts()).toContain("Topic.md");expect(app.texts()).toContain("另一个主题");
   await app.back();await app.press("id:card-more");await app.press("id:favorite");
   await app.press("id:tab-review");await app.press("id:review-range");await app.press("id:scope-favorites");
   await app.press("id:reveal");await app.press("id:detail");await app.press("id:related-0");
@@ -1139,11 +1141,30 @@ test("ordinary review opens immediately without requiring a rating",async()=>{
   await app.back();await app.press("id:tab-read");await app.waitFor("id:card-more");
 });
 
+test("Android remembers shuffle exclusions across launches and keeps the source in order",async()=>{
+  const key="feedlearn.reference-only.v1:mobile";
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  await app.waitFor("1 / 6");await app.press("id:card-more");await app.press("id:order-tools");
+  await app.waitFor("仅在原文中显示");
+  for(const action of ["reference-only","hidden"]){
+    const box=app.layout("id:"+action)!;
+    expect(box.height>=48&&!box.clipped&&box.y+box.height<=780).toBe(true);
+  }
+  await app.press("id:reference-only");await app.waitUntil(()=>!!app.storage()[key]);
+  const next=await open("./App.tsx",{platform:"android",width:360,height:780,storage:{
+    [key]:app.storage()[key]!,"feedlearn.android.shuffle.v1":"1"}});
+  await next.waitUntil(()=>next.texts().some(s=>s.endsWith(" / 5")));
+  await next.press("id:card-more");await next.press("id:shuffle");
+  await next.waitUntil(()=>next.texts().some(s=>s.endsWith(" / 6")));
+});
+
 test("Android secondary reading actions and history filters stay inside their sheets",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:760});
   await app.waitFor("id:card-more");await app.press("id:card-more");
   await app.waitFor("id:order-tools");expect(app.shows("id:context")).toBe(false);
-  await app.press("id:order-tools");await app.waitFor("id:context");await app.press("id:context");
+  await app.press("id:order-tools");await app.waitFor("id:context");
+  expect(app.shows("id:favorite")).toBe(false);await app.back();await app.waitFor("id:favorite");
+  await app.press("id:order-tools");await app.press("id:context");
   await app.waitFor("id:nearby");await app.press("id:detail");await app.waitFor("id:full");
   await app.back();await app.waitFor("id:card-more");
   await app.press("id:search");await app.press("id:search-range");await app.press("id:scope-search-history");
@@ -1153,6 +1174,8 @@ test("Android secondary reading actions and history filters stay inside their sh
   await app.press("id:shelf-insights");await app.waitFor("id:insight-item-0");
   expect(app.shows("id:insight-close")).toBe(false);
   expect(app.shows("id:insight-weak")).toBe(false);
+  await app.press("id:insight-item-0");await app.waitFor("id:full");
+  await app.back();await app.waitFor("id:insight-item-0");
   await app.press("id:paths-close");await app.waitFor("id:record-history");
 });
 

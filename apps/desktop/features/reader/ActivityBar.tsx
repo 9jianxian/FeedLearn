@@ -13,14 +13,19 @@ export function ActivityBar(p:Props){
   });
   const inCollection=()=>r.mode()==="favorite"||r.mode()==="later";
   return <View>{r.mode()==="history"?<View style={{...row,paddingHorizontal:12,gap:5,minHeight:44}}>
-    <Button id="history-read" label={t("读过全文","Opened")} selected={!a.browsing()} press={()=>r.selectActivity(false)}/>
-    <Button id="history-visits" label={t("最近翻过","Recently viewed")} selected={a.browsing()} press={()=>r.selectActivity(true)}/>
+    <Button id="history-read" label={t("打开过正文","Opened")} selected={!a.browsing()} press={()=>r.selectActivity(false)}/>
+    <Button id="history-visits" label={t("最近浏览","Recently viewed")} selected={a.browsing()} press={()=>r.selectActivity(true)}/>
     <View style={{flex:1}}/>
     <Button id="history-more" label={r.phone?t("更多","More"):t("资料与日期","Documents & dates")} press={()=>r.openPaths("history")}/>
     {a.browsing()&&a.visits().length?<Button id="clear-visits" label={t("清空","Clear")} press={a.clear}/>:null}
   </View>:inCollection()?<View style={{...row,paddingHorizontal:12,gap:6,height:44}}>
     <Scroll horizontal style={{flex:1}}>
       <View style={{...row,gap:5}}>
+        {r.mode()==="favorite"?<View style={{...row,gap:4}}>
+          <Button id="collection-search" label={t("搜索","Search")} press={()=>r.collectionOptions("search")}/>
+          <Button id="collection-notes" label={t("有批注","With notes")} selected={a.withNotes()} press={()=>r.collectionOptions("notes")}/>
+          <Button id="collection-sort" label={a.bySource()&&!r.shuffled()?t("按收藏时间","By date"):t("按资料","By source")} press={()=>r.collectionOptions("source")}/>
+        </View>:null}
         <Button id="collection-all" label={t("全部来源","All sources")} selected={!a.filter()} press={()=>r.selectActivity(false)}/>
         {names().map((name,i)=><Button id={"collection-"+i} label={name.length>18?"…"+name.slice(-17):name}
           selected={a.filter()===name} press={()=>r.selectActivity(false,name)}/>)}

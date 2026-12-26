@@ -250,9 +250,23 @@ fn hint(title: &str, body: &str) -> (u32, u32, bool) {
     );
     let reference = matches!(
         title.trim().to_ascii_lowercase().as_str(),
-        "目录" | "参考链接" | "参考文献" | "版权声明" | "contents" | "references" | "copyright"
+        "目录"
+            | "章节目录"
+            | "参考链接"
+            | "参考文献"
+            | "版权声明"
+            | "相关链接"
+            | "参考资料"
+            | "延伸阅读"
+            | "contents"
+            | "table of contents"
+            | "references"
+            | "bibliography"
+            | "copyright"
     ) && lines.iter().all(|l| {
         l.contains("://")
+            || l.starts_with('[') && l.contains("](#")
+            || l.trim_start_matches(['-', '*', ' ']).starts_with('[') && l.contains("](")
             || l.starts_with('©')
             || l.contains("版权所有")
             || l.ends_with(|c: char| c.is_ascii_digit())

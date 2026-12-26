@@ -195,16 +195,35 @@ export function contextLabel(c:Card|undefined,short:boolean){
 // Only add an attributed prompt on a dependent card. Never alter its stored summary.
 export function needsLead(title:string,body:string){
   const text=body.trim();
-  return /^(?:上述|如上|在此基础上|接下来|修改上述|然后|继续上|由此|同理|按照上述|as above\b|after that\b)/i.test(text)||
+  return /^(?:第[一二三四五六七八九十0-9]+步|步骤\s*\d+|step\s+\d+)/i.test(title.trim())||
+    /^(?:上述|如上|在此基础上|接下来|修改上述|然后|继续上|由此|同理|按照上述|as above\b|after that\b)/i.test(text)||
     /^(?:第?[一二三四五六七八九十0-9]+种?方法|方法[一二三四五六七八九十0-9]+|注意事项|其他|补充|示例|notes?|examples?)$/i.test(title.trim())||
-    (/^(?:```|~~~|\|.+\||[a-z]:\\|\/[a-z0-9]+\/|\$ |\.\/)/i.test(text)&&text.length<512);
+    (/^(?:```|~~~|\|.+\||[a-z]:\\|\/[a-z0-9]+\/|\$ |\.\/|(?:git|pip3?|npm|cargo|docker|curl|sudo|python3?|adb|kubectl)\s)/i.test(text)&&text.length<1800);
 }
 
 export function leadFrom(previous:Card,summary:string){
-  const first=displayExcerpt(summary,previous.title).split(/\n\s*\n/).map(s=>s.trim())
-    .find(s=>s&&!/^(?:[|#`~<>!]|https?:|[-*] )/.test(s));
-  const line=first?.replace(/\s+/g," ").replace(/\*\*/g,"")??"";
-  return previous.title+(line&&line!==previous.title?" · "+Array.from(line).slice(0,82).join("")+(Array.from(line).length>82?"…":""):"");
+  const blocks=displayExcerpt(summary,previous.title).split("\n");
+  let fenced=false;
+  const lines:string[]=[];
+  for(const block of blocks){
+    const text=block.trim();
+    if(/^(?:```|~~~)/.test(text)){fenced=!fenced;continue;}
+    if(fenced||!text||text===previous.title||/^(?:[|#`~<>!]|https?:|[-*] |\$ |\[.*\]\(|\d+$|第\s*\d+\s*页)/i.test(text))continue;
+    const plain=text.replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/\*\*|`/g,"").trim();
+    if(plain.length>=4)lines.push(plain);
+  }
+  if(!lines.length||/^(目录|版权声明|参考链接|参考文献|索引|contents|references|copyright)$/i.test(previous.title.trim()))return "";
+  const line=lines[lines.length-1];
+  const chars=Array.from(line);
+  return previous.title+" · "+(chars.length>82?"…":"")+chars.slice(-82).join("");
+}
+
+// Leave technical blocks intact. Only join a paragraph split by PDF line wrapping.
+export function pdfPreviewLines(text:string){
+  return text.replace(/([\u3400-\u9fff，、])\n(?=[\u3400-\u9fff])/g,(_,last:string,offset:number)=>{
+    const before=text.slice(Math.max(0,offset-36),offset+1).split("\n").pop()!;
+    return before.length>=18&&!/[|\t]/.test(before)?last:last+"\n";
+  });
 }
 
 export function previewText(text:string,title:string,rss:boolean,pdf=false){
@@ -218,6 +237,6 @@ export function previewText(text:string,title:string,rss:boolean,pdf=false){
     if(lines[0].trim()===title.trim())lines.shift();
     while(lines.length&&/^(?:阅读全文|查看原文|点击阅读原文|read more|continue reading)[….\s]*$/i.test(lines[lines.length-1].trim()))lines.pop();
   }
-  const result=lines.join("\n");
+  const result=pdf?pdfPreviewLines(lines.join("\n")):lines.join("\n");
   return result.trim()?result.replace(/^\s*\n/,""):text;
 }

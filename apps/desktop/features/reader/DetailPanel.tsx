@@ -49,11 +49,12 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         accessibilityLabel={linked()?t("原件关联选项","Original file options"):undefined}
         onPress={linked()?()=>expandedSource.set(expanded()?null:r.current()!.id):undefined}>
         <Text style={{...small(),flexShrink:1,numberOfLines:r.phone?2:1,cursor:linked()?"pointer":"default"}}>
-          {r.current()?.name + (r.phone&&linked()?"\n":"   /   ") + sourceLabel()}
+          {[r.current()?.name,sourceLabel()===tr("正文")?"":sourceLabel()].filter(Boolean).join(r.phone&&linked()?"\n":"   /   ")}
         </Text>
         {linked()?<Text style={{...small(),color:palette().accent,cursor:"pointer"}}>{expanded()?"▴":"▾"}</Text>:null}
       </View>
       {!r.phone?<Modes r={r}/>:null}
+      {r.missingPhoneNote()?<Button id="phone-relink" label={t("关联原件","Link file")} disabled={r.launching()} press={()=>void r.repairPhoneNote()}/>:null}
       {r.phoneOriginal()?<Button id="external-note" label={t("外部打开","Open file")} press={()=>r.viewOriginal(r.current()!.name)}/>:null}
       {r.canOpenNote()?r.changedNote()===r.current()?.name?
         <Button id="preview-changed" label={t("原件已修改 · 预览更新","Review changes")} press={()=>r.refreshNote(r.current()!.name,r.current()!.id)}/>:
@@ -75,7 +76,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             {r.original.stored() ? <Text testID="pdf-copy-status" style={small()}>{tr("使用知识库中的 PDF 副本")}</Text> : r.original.linked()
               ? expanded()?<Button id="pdf-unlink" label={tr("取消关联")} press={() => {expandedSource.set(null);void r.original.unlink();}} disabled={r.original.busy()} />:null
               : <Button id="pdf-locate" label={tr("关联原件")} press={() => void r.original.open(true)} disabled={r.original.busy()} />}
-            {!r.original.stored()&&(!linked()||expanded()) ? <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : t("仅在本机使用","On this device")}</Text> : null}
+            {!r.original.stored()&&(!linked()||expanded()) ? <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : r.original.error()?"":t("选择本机 PDF，保留当前进度","Choose the PDF on this device. Progress is kept.")}</Text> : null}
           </View>:null}
           {r.original.url() && r.original.span() ? (
             <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10,backgroundColor:palette().raised,borderRadius:9,padding:4 }}>

@@ -58,11 +58,10 @@ export function Library(props:Props){
     </View>
     {p.records()&&!r.bookshelf()?<Scroll style={{flex:1}}>
       <Section title={t("阅读记录","Reading")}/>
-      <Line id="record-history" icon="history" label={t("阅读历史","History")} hint={t("最近翻过、全文、资料与日期","Visits, documents and dates")} press={()=>r.openPaths("history")}/>
+      <Line id="record-history" icon="history" label={t("阅读历史","History")} press={()=>r.openPaths("history")}/>
       <Line id="record-saved" icon="bookmark" label={tr("我的收藏")} press={()=>p.choose("favorite")}/>
       <Line id="record-later" icon="clock" label={tr("稍后再看")} press={()=>p.choose("later")}/>
       <Section title={t("我的标记","My notes")}/>
-      <Line id="record-clips" icon="memo" label={t("翻阅摘录","Read excerpts")} press={()=>r.openPaths("marks")}/>
       {libraryEntries(r).slice(6).map(e=><Line id={"record-"+e.id} icon={e.icon} label={e.title} press={e.go}/>)}
     </Scroll>:r.bookshelf()?<Bookshelf r={r}/>:p.managing()?<Management p={p}/>:<View style={{flex:1}}>
       {folder()?<Line id="parent" icon="back" label={folder()} press={()=>folder.set(folder().split("/").slice(0,-1).join("/"))}/>:

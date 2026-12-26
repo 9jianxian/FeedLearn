@@ -361,7 +361,7 @@ mod tests {
         use feedlearn_http::dav::delta::{Manifest, Store};
         use std::{cell::RefCell, collections::HashMap};
         #[derive(Default)]
-        struct Server(RefCell<HashMap<String, Vec<u8>>>);
+        struct Server(RefCell<HashMap<String, Vec<u8>>>, std::cell::Cell<bool>);
         impl Store for Server {
             fn head(&self) -> Result<Option<(Manifest, Option<String>)>> {
                 Ok(self
@@ -371,6 +371,9 @@ mod tests {
                     .map(|v| (serde_json::from_slice(v).unwrap(), Some("rev".into()))))
             }
             fn get(&self, id: &str) -> Result<Vec<u8>> {
+                if self.1.replace(false) {
+                    return Err("synthetic download interrupted".into());
+                }
                 Ok(self.0.borrow()[id].clone())
             }
             fn put(&self, id: &str, data: &[u8]) -> Result<()> {
@@ -384,7 +387,7 @@ mod tests {
                 Ok(())
             }
         }
-        use feedlearn_core::Library;
+        use feedlearn_core::{Action, Library};
         let server = Server::default();
         let first = tempfile::tempdir().unwrap();
         let second = tempfile::tempdir().unwrap();
@@ -400,21 +403,67 @@ mod tests {
             panic!("expected download")
         };
         let mut b = Library::open_selected(phone.path()).unwrap();
+        a.mark(id, Action::Favorite, true).unwrap();
+        b.mark(id, Action::Later, true).unwrap();
         a.record_review(id, 1, "2026-04-12", 1).unwrap();
         b.record_review(b.index().unwrap().cards[1].0, 2, "2026-04-12", 1)
             .unwrap();
         assert!(matches!(sync(first.path()), Completed::Message(_)));
-        let Completed::Sync(merged, _, _, "merged") = sync(&phone.path().join("library")) else {
+        let phone_root = phone.path().join("library");
+        let flags = |db: &Library| {
+            db.index()
+                .unwrap()
+                .cards
+                .into_iter()
+                .find(|c| c.0 == id)
+                .unwrap()
+                .4
+                & 9
+        };
+        server.1.set(true);
+        assert!(
+            incremental(
+                &server,
+                &phone_root,
+                "test",
+                tempfile::tempdir().unwrap().path()
+            )
+            .is_err()
+        );
+        assert_eq!(flags(&b), 8);
+        assert_eq!(flags(&a), 1);
+        let Completed::Sync(merged, _, _, "merged") = sync(&phone_root) else {
             panic!("expected merge")
         };
         let merged_root = merged.path().join("library");
-        let db = Library::open_selected(merged.path()).unwrap();
+        let mut db = Library::open_selected(merged.path()).unwrap();
+        assert_eq!(flags(&db), 9);
         assert_eq!(db.dashboard("2026-04-12", 2).unwrap().weak, 1);
         assert!(matches!(sync(&merged_root), Completed::Message(_)));
+        let Completed::Sync(downloaded, _, _, "download") = sync(first.path()) else {
+            panic!("expected return trip")
+        };
+        let mut desktop = Library::open_selected(downloaded.path()).unwrap();
+        assert_eq!(flags(&desktop), 9);
+        // Divergent bodies must stay independent. Inspecting the remote copy must
+        // leave the still-open phone library and its flags intact.
+        let create = |lib: &mut Library, body: &str| {
+            let revision = lib.preview("diverged.txt", body).unwrap().revision;
+            lib.import("diverged.txt", body, revision).unwrap()
+        };
+        let left = create(&mut desktop, "Desktop version");
+        let right = create(&mut db, "Phone version");
         assert!(matches!(
-            sync(first.path()),
-            Completed::Sync(_, _, _, "download")
+            sync(&downloaded.path().join("library")),
+            Completed::Message(_)
         ));
+        let Completed::Sync(candidate, _, _, "conflict") = sync(&merged_root) else {
+            panic!("expected a preview, not an overwrite")
+        };
+        let copy = Library::open_selected(candidate.path()).unwrap();
+        assert_eq!(copy.detail(left).unwrap(), "Desktop version");
+        assert_eq!(db.detail(right).unwrap(), "Phone version");
+        assert_eq!(flags(&db), 9);
     }
     #[test]
     fn webdav_sync_never_overwrites_divergent_versions() {

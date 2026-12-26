@@ -27,6 +27,6 @@ export function libraryEntries(r:Reader,study=false):Entry[]{
     source("feeds",tr("订阅管理"),"rss",r.feeds.open),
     source("archive",tr("归档卡片"),"archive",()=>r.openArchives()),
     tab("cards",tr("卡片管理"),"stream"),tab("labels",t("标签与收藏夹","Tags & folders"),"bookmark"),
-    tab("marks",tr("高亮与批注"),"edit"),tab("stats",tr("阅读统计"),"chart"),
+    tab("marks",t("我的摘录","My excerpts"),"edit"),tab("stats",tr("阅读统计"),"chart"),
   ];
 }

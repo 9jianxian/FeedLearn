@@ -3,7 +3,7 @@ import { tr,local as t, nativeMessage } from "../i18n";
 import { PdfCards, PdfSummary } from "./PdfPreview";
 import { HeadingLevel } from "../../Ui";
 import { ImageReview } from "./ImageProgress";
-import { signal, computed, Text, View, List, Scroll } from "nsh";
+import { signal, windowSize, computed, Text, View, List, Scroll } from "nsh";
 import { Input } from "nsh/base";
 import { Button, SelectBox, Tag, StateTags, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader, ReviewItem } from "../../reader";
@@ -63,6 +63,8 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
     const index = r.expandedReview();
     return index === null ? undefined : r.review()?.items[index];
   };
+  const compare=()=>!r.phone&&!compact()&&windowSize().width>=1080&&!!r.reviewDetail()?.old&&reviewItem()?.group===null;
+  const risk=(item:ReviewItem)=>item.change==="unchanged"&&!item.moved?"":r.updateRisk(item.inheritId??item.oldId);
   const reviewGroup = () => {
     const item = reviewItem();
     if (!item || item.group === null) return undefined;
@@ -158,7 +160,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                     <Tag label={r.retained().has(card().id) ? tr("保留旧卡") : card().tentative ? tr("暂定归档") : tr("将归档")} color={palette().archive} background={palette().archiveBg} />
                     <View style={{ flex: 1, gap: 4 }}>
                       <Text style={{ color: palette().ink, fontSize: 14, numberOfLines: 1 }}>{card().title}</Text>
-                      <Text style={{ ...small(), numberOfLines: 1 }}>{card().trail || tr("正文")}</Text>
+                      <Text style={{ ...small(), color:r.updateRisk(card().id)?palette().warning:palette().muted,numberOfLines: 1 }}>{r.updateRisk(card().id)||card().trail||tr("正文")}</Text>
                     </View>
                     <Text style={small()}>{tr("查看 ›")}</Text>
                   </View>
@@ -199,8 +201,10 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                     <Tag label={tr("顺序已调整")} color={palette().success} background={palette().successBg} />
                   ) : null}
                 </View>
+                <View style={{flexDirection:compare()?"row":"column",alignItems:"stretch",gap:compare()?22:12}}>
+                <View testID="review-new" style={{flex:compare()?1:undefined,gap:6}}>
                 <Text style={{ fontSize: compact() ? 12 : 13, color: palette().muted }}>
-                  {r.reviewDetail()?.new.trail || tr("正文")}
+                  {compare()?t("更新后 · ","New · "):""}{r.reviewDetail()?.new.trail || tr("正文")}
                 </Text>
                 <Text style={{ fontSize: compact() ? 16 : 19, lineHeight: compact() ? 23 : 28, fontWeight: "700", color: palette().ink }}>
                   {r.reviewDetail()?.new.title}
@@ -215,13 +219,17 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                 >
                   {r.reviewDetail()?.new.body}
                 </Text>
+                </View>
                 {r.reviewDetail()?.old && reviewItem()?.group === null ? (
                   <View
                     testID="review-old"
                     style={{
                       gap: 6,
-                      paddingTop: compact() ? 8 : 12,
-                      borderTopWidth: 1,
+                      flex:compare()?1:undefined,
+                      paddingLeft:compare()?20:0,
+                      borderLeftWidth:compare()?1:0,
+                      paddingTop:compare()?0:compact()?8:12,
+                      borderTopWidth:compare()?0:1,
                       borderColor: palette().line,
                     }}
                   >
@@ -244,6 +252,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                     </Text>
                   </View>
                 ) : null}
+                </View>
                 {reviewItem()?.group === null && !r.reviewDetail()?.old ? (
                   <Text style={small()}>{tr("这是一个新增章节，没有可继承的旧卡。")}</Text>
                 ) : null}
@@ -448,9 +457,9 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                     <Text style={{ fontSize: compact() ? 13 : 14, color: palette().ink, numberOfLines: 1 }}>
                       {item().title}
                     </Text>
-                    {item().moved || item().trail ? (
-                      <Text style={{ ...small(), fontSize: compact() ? 11 : 12, numberOfLines: 1 }}>
-                        {item().moved ? tr("顺序已调整") : item().trail}
+                    {risk(item()) || item().moved || item().trail ? (
+                      <Text style={{ ...small(), color:risk(item())?palette().warning:palette().muted,fontSize:compact()?11:12,numberOfLines:1 }}>
+                        {[risk(item()),item().moved?tr("顺序已调整"):item().trail].filter(Boolean).join(" · ")}
                       </Text>
                     ) : null}
                   </View>

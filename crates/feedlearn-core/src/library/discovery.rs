@@ -7,6 +7,8 @@ use std::collections::HashMap;
 pub struct SearchHits {
     ids: Vec<i64>,
     term: String,
+    marks_only: bool,
+    code_windows: HashMap<i64, (usize, usize)>,
     documents: HashMap<i64, i64>,
     counts: HashMap<i64, usize>,
 }
@@ -26,6 +28,7 @@ pub struct SearchRow {
     pub title: String,
     pub name: String,
     pub summary: String,
+    pub field: &'static str,
     pub matches: usize,
 }
 
@@ -33,6 +36,56 @@ pub struct SearchRow {
 pub struct Recommendation(pub i64, pub &'static str);
 
 const PAGE_SIZE: usize = 25;
+
+fn snippet(body: &str, term: &str) -> String {
+    let mut offset = 0;
+    let mut fence = None;
+    let mut header: Option<&str> = None;
+    let mut previous = "";
+    for line in body.split_inclusive('\n') {
+        let text = line.trim();
+        if text.starts_with("```") || text.starts_with("~~~") {
+            let marker = &text[..3];
+            fence = match fence {
+                None => Some(marker),
+                Some(m) if m == marker => None,
+                other => other,
+            };
+        }
+        let table = text.contains('|') && fence.is_none();
+        if !table {
+            header = None;
+        }
+        if table && text.contains("---") && text.chars().all(|c| matches!(c, '|' | ' ' | '-' | ':'))
+        {
+            header = Some(previous);
+        }
+        if !term.is_empty() && text.to_lowercase().contains(term) {
+            if let Some(names) = header {
+                let columns = names.trim_matches('|').split('|').map(str::trim);
+                if let Some((key, value)) = columns
+                    .zip(text.trim_matches('|').split('|').map(str::trim))
+                    .find(|(_, v)| v.to_lowercase().contains(term))
+                {
+                    return format!("{key} · {value}").chars().take(256).collect();
+                }
+            }
+            let prefix = text.to_lowercase();
+            let col = prefix.find(term).unwrap_or(0);
+            let chars = body[..offset].chars().count()
+                + line.chars().take_while(|c| c.is_whitespace()).count()
+                + prefix[..col].chars().count();
+            return body
+                .chars()
+                .skip(chars.saturating_sub(32))
+                .take(192)
+                .collect();
+        }
+        previous = text;
+        offset += line.len();
+    }
+    body.chars().take(160).collect()
+}
 
 impl Library {
     pub fn interrupt_handle(&self) -> impl Fn() + Send + Sync + use<> {
@@ -97,19 +150,26 @@ impl Library {
             for id in hits.ids {
                 let body: String = stmt.query_row([id], |r| r.get(0))?;
                 let mut block = false;
-                if pulldown_cmark::Parser::new(&body).any(|v| match v {
-                    pulldown_cmark::Event::Start(pulldown_cmark::Tag::CodeBlock(_)) => {
-                        block = true;
-                        false
+                // Store only a character range. Re-searching the whole card on pagination
+                // could return prose with the same term, or clip the opening fence.
+                for (event, range) in pulldown_cmark::Parser::new(&body).into_offset_iter() {
+                    use pulldown_cmark::{Event, Tag, TagEnd};
+                    match event {
+                        Event::Start(Tag::CodeBlock(_)) => block = true,
+                        Event::End(TagEnd::CodeBlock) => block = false,
+                        Event::Text(text) if block && text.to_lowercase().contains(&term) => {
+                            let code = &body[range.clone()];
+                            let lower = code.to_lowercase();
+                            let col = lower.find(&term).unwrap_or(0);
+                            let skip = lower[..col].chars().count().saturating_sub(32);
+                            let start = body[..range.start].chars().count() + skip + 1;
+                            let len = code.chars().skip(skip).take(192).count();
+                            hits.code_windows.insert(id, (start, len));
+                            ids.push(id);
+                            break;
+                        }
+                        _ => {}
                     }
-                    pulldown_cmark::Event::End(pulldown_cmark::TagEnd::CodeBlock) => {
-                        block = false;
-                        false
-                    }
-                    pulldown_cmark::Event::Text(t) if block => t.to_lowercase().contains(&term),
-                    _ => false,
-                }) {
-                    ids.push(id);
                 }
             }
             hits.ids = ids;
@@ -165,6 +225,8 @@ impl Library {
             documents,
             counts: HashMap::new(),
             term: q.to_owned(),
+            marks_only: scope == "marks",
+            code_windows: HashMap::new(),
         })
     }
 
@@ -174,10 +236,13 @@ impl Library {
         if page >= pages.max(1) {
             return Err(Error::Stale);
         }
+        // Only expand the visible page. Bound the context preceding a match even on long notes.
         let mut stmt=self.0.prepare("SELECT c.title,d.name,
-            CASE WHEN ?2<>'' AND instr(lower(c.body),lower(?2))=0 THEN coalesce(
-             (SELECT '✎ '||substr(memo,max(1,instr(lower(memo),lower(?2))-24),145) FROM annotation WHERE card_id=c.id AND instr(lower(memo),lower(?2)) LIMIT 1),
-             (SELECT '#'||name FROM study_member JOIN study_label ON label_id=id WHERE card_id=c.id AND instr(lower(name),lower(?2)) LIMIT 1),substr(c.body,1,160)) ELSE substr(c.body,CASE WHEN ?2='' THEN 1 ELSE max(1,instr(lower(c.body),lower(?2))-32) END,160) END
+            CASE WHEN ?3>0 THEN substr(c.body,?3,?4) ELSE substr(c.body,max(1,instr(lower(c.body),lower(?2))-2048),2816) END,
+            CASE WHEN ?2<>'' THEN (SELECT substr(memo,max(1,instr(lower(memo),lower(?2))-24),160) FROM annotation WHERE card_id=c.id AND instr(lower(memo),lower(?2)) LIMIT 1) END,
+            CASE WHEN ?2<>'' THEN (SELECT substr(quote,max(1,instr(lower(quote),lower(?2))-24),160) FROM annotation WHERE card_id=c.id AND instr(lower(quote),lower(?2)) LIMIT 1) END,
+            CASE WHEN ?2<>'' THEN (SELECT name FROM study_member JOIN study_label ON label_id=id WHERE card_id=c.id AND instr(lower(name),lower(?2)) LIMIT 1) END,
+            c.trail
             FROM card c JOIN document d ON d.id=c.document_id WHERE c.id=?1 AND c.archived=0")?;
         let rows = hits
             .ids
@@ -185,12 +250,43 @@ impl Library {
             .skip(page * PAGE_SIZE)
             .take(PAGE_SIZE)
             .map(|&id| {
-                stmt.query_row(params![id, hits.term], |r| {
+                let (start, len) = hits.code_windows.get(&id).copied().unwrap_or_default();
+                stmt.query_row(params![id, hits.term, start as i64, len as i64], |r| {
+                    let title: String = r.get(0)?;
+                    let name: String = r.get(1)?;
+                    let body: String = r.get(2)?;
+                    let term = hits.term.to_lowercase();
+                    let matched = |s: &str| !term.is_empty() && s.to_lowercase().contains(&term);
+                    let note: Option<String> = r.get(3)?;
+                    let quote: Option<String> = r.get(4)?;
+                    let tag: Option<String> = r.get(5)?;
+                    let trail: String = r.get(6)?;
+                    let (summary, field) = if start > 0 {
+                        (body, "code")
+                    } else if !hits.marks_only && matched(&title) {
+                        (snippet(&body, &term), "title")
+                    } else if !hits.marks_only && matched(&body) {
+                        (snippet(&body, &term), "body")
+                    } else if let Some(text) = note {
+                        (text, "memo")
+                    } else if let Some(text) = quote {
+                        (text, "quote")
+                    } else if let Some(text) = tag {
+                        (text, "tag")
+                    } else if matched(&trail) {
+                        (snippet(&trail, &term), "chapter")
+                    } else {
+                        (
+                            snippet(&body, &term),
+                            if matched(&name) { "source" } else { "" },
+                        )
+                    };
                     Ok(SearchRow {
                         id,
-                        title: r.get(0)?,
-                        name: r.get(1)?,
-                        summary: r.get(2)?,
+                        title,
+                        name,
+                        summary,
+                        field,
                         matches: hits.counts[&hits.documents[&id]],
                     })
                 })
@@ -492,4 +588,39 @@ fn cover_scope_counts_cards_and_ignores_plain_highlights_and_hidden_answers() {
     let left = db.review_order(100, 1, "covers").unwrap();
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].0, legacy);
+}
+
+#[test]
+fn search_preview_preserves_fields_and_column_labels() {
+    let mut db = Library::open(":memory:").unwrap();
+    let id = db
+        .import(
+            "sheet.md",
+            "# Hosts\n| Service | Region |\n|---|---|\n| Events | West |\n",
+            0,
+        )
+        .unwrap();
+    db.0.execute(
+        "INSERT INTO annotation VALUES(1,?1,'','West mirror','',0)",
+        [id],
+    )
+    .unwrap();
+    let hit = |scope: &str| {
+        let h = db.search_in("West", scope).unwrap();
+        db.search_page(&h, 0).unwrap().rows.remove(0)
+    };
+    assert_eq!(hit("").summary, "Region · West");
+    assert_eq!(hit("marks").field, "memo");
+    assert_eq!(hit("marks").summary, "West mirror");
+    assert!(db.detail(id).unwrap().contains("| Events | West |"));
+    let code = format!(
+        "# Commands\nWest in prose\n{}\n\n~~~sh\nexport ZONE=West\n~~~",
+        "段落内容".repeat(750)
+    );
+    db.import("commands.md", &code, 0).unwrap();
+    let hits = db.search_in("West", "code").unwrap();
+    let result = db.search_page(&hits, 0).unwrap().rows.remove(0);
+    assert_eq!(result.field, "code");
+    assert!(result.summary.contains("export ZONE=West"));
+    assert!(!result.summary.contains("in prose"));
 }

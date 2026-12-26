@@ -15,7 +15,7 @@ export function dialogLayout(r:ReturnType<typeof createReader>,compact:()=>boole
     }
   });
   const dialogTitle=computed(()=>{
-    if(r.study.opened())return tr(({cards:"卡片管理",labels:"标签与收藏夹",marks:"高亮与批注",stats:"阅读统计"} as const)[r.study.tab()]);
+    if(r.study.opened())return tr(({cards:"卡片管理",labels:"标签与收藏夹",marks:"我的摘录",stats:"阅读统计"} as const)[r.study.tab()]);
     switch(r.overlay()){
       case "pdfOptions":return tr("章节与切分");
       case "pdf":return tr("解析 PDF");

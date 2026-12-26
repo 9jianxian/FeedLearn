@@ -6,6 +6,7 @@ import type {Card,Mode} from "../../reader";
 import {passages} from "./passages";
 
 export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(s:string)=>void,dirty:()=>void){
+  const bySource=signal(false),withNotes=signal(false);
   const visits=signal<number[]>([]),browsing=signal(false),filter=signal("");
   const share=signal(false),target=signal<number|null>(null);
   const key="feedlearn.visits.v1:"+scope,setting="feedlearn.sharePosition.v1:"+scope;
@@ -28,7 +29,7 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
   function dwell(id:number){
     if(visits()[0]!==id)save([id,...visits().filter(v=>v!==id).slice(0,199)]);
   }
-  function list(cards:Card[],mode:Mode,normal:Card[]){
+  function list(cards:Card[],mode:Mode,normal:Card[],notes?:Set<number>){
     if(mode==="history"&&browsing()){
       const byId=new Map(cards.map(c=>[c.id,c]));
       return visits().map(id=>byId.get(id)).filter((c):c is Card=>!!c);
@@ -36,7 +37,15 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
     if(mode!=="favorite"&&mode!=="later")return normal;
     if(!normal.length)return normal;
     const dates=new Map(read<[number,number,number][]>(db.flagDates()).map(([id,f,l])=>[id,mode==="favorite"?f:l]));
-    return normal.filter(c=>!filter()||c.name===filter()).sort((a,b)=>(dates.get(b.id)??0)-(dates.get(a.id)??0));
+    const items=normal.filter(c=>(!filter()||c.name===filter())&&(!notes||notes.has(c.id)))
+      .sort((a,b)=>(dates.get(b.id)??0)-(dates.get(a.id)??0));
+    if(!bySource())return items;
+    const sources=new Map<string,Card[]>();
+    for(const card of items){
+      const group=sources.get(card.name);
+      if(group)group.push(card);else sources.set(card.name,[card]);
+    }
+    return [...sources.values()].flat();
   }
   const anchor=()=>read<[number,number,number]|null>(db.anchor());
   let update:(()=>void)|undefined;
@@ -60,8 +69,6 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
   const localId=signal(0);
   let activeLocal=false;
   void prefs.getItem(localKey).then(raw=>{const id=Number(raw);if(!activeLocal&&Number.isSafeInteger(id)&&id>0)localId.set(id);}).catch(e=>flash(reason(e)));
-  let override:Point|undefined;
-  function forceLocal(point:Point){override=point;}
   const slot=(id:number)=>"feedlearn.book.v1:"+scope+":"+id;
   let saveTimer:number|undefined,queued:(()=>void)|undefined;
   function flushBook(){
@@ -85,7 +92,6 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
     saveTimer=setTimeout(flushBook,650);
   }
   async function lastBook(first:number,localOnly=false){
-    if(override){const point=override;override=undefined;if(!localOnly&&cache.get(first)?.[0]===point[0])return point;}
     let local=cache.get(first);
     try{
       if(!local){
@@ -93,10 +99,8 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
         if(Array.isArray(v)&&v.length===5&&v.every(Number.isSafeInteger)&&v[2]>=0&&v[2]<=100&&v[3]>=0)local=v as Point;
       }
       if(local)cache.set(first,local);
-      if(!localOnly&&share()){
-        const remote=read<Point|null>(db.progressFor(first));
-        if(remote&&(!local||remote[4]>local[4]))return remote;
-      }
+      // A remote update must never displace a local reading position.
+      if(!local&&!localOnly&&share())return read<Point|null>(db.progressFor(first))??undefined;
     }catch(e){flash(reason(e));}
     return local;
   }
@@ -109,5 +113,5 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
     page=spot.page;
     target.set(spot.pct);return true;
   }
-  return {forceLocal,localId,lastBook,rememberBook,flushBook,takePage,list,browsing,visits,filter,dwell,clear:()=>save([]),share,enable,anchor,record,flush,resume,target};
+  return {bySource,withNotes,localId,lastBook,rememberBook,flushBook,takePage,list,browsing,visits,filter,dwell,clear:()=>save([]),share,enable,anchor,record,flush,resume,target};
 }

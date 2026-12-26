@@ -1,4 +1,4 @@
-import {safeArea,Scroll,Text,View,windowSize} from "nsh";
+import {keyboardFrame,safeArea,Scroll,Text,View,windowSize} from "nsh";
 import {Sheet} from "nsh/base";
 import {palette as c,feedback,focusRing,small} from "../desktop/Ui";
 import {Icon,type Glyph} from "../shared/Art";
@@ -67,13 +67,13 @@ export function Tray(a:{p:Phone;kind:ReturnType<Phone["sheet"]>;title:string;chi
   return <View style={{position:"absolute",width:0,height:0}}>{a.p.sheet()===a.kind?<Sheet open onOpenChange={e=>{if(!e.open&&a.p.sheet()===a.kind)a.p.closeSheet();}}
     closeOnSwipe accessibilityLabel={a.title} backdropStyle={{backgroundColor:c().dim}}
     popupStyle={{backgroundColor:c().surface,borderTopLeftRadius:20,borderTopRightRadius:20,
-      paddingHorizontal:Math.max(16,(windowSize().width-600)/2,safeArea().left+8,safeArea().right+8),paddingTop:8,paddingBottom:safeArea().bottom+12}}>
+      paddingHorizontal:Math.max(16,(windowSize().width-600)/2,safeArea().left+8,safeArea().right+8),paddingTop:8,paddingBottom:Math.max(safeArea().bottom,keyboardFrame().height)+12}}>
     <View style={{width:36,height:4,backgroundColor:c().border,borderRadius:2,alignSelf:"center"}}/>
     <View style={{...row,paddingLeft:12,minHeight:56}}>
       <Text style={{fontSize:18,fontWeight:"600",color:c().ink,flex:1,numberOfLines:1}}>{a.title}</Text>
       <Action id="close-sheet" label={t("关闭","Close")} icon="close" press={a.p.closeSheet}/>
     </View>
-    <Scroll style={{maxHeight:Math.max(100,windowSize().height-safeArea().top-safeArea().bottom-124)}}>
+    <Scroll style={{maxHeight:Math.max(100,windowSize().height-safeArea().top-Math.max(safeArea().bottom,keyboardFrame().height)-124)}}>
       {a.children}
     </Scroll>
   </Sheet>:null}</View>;

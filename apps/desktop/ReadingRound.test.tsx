@@ -1,3 +1,4 @@
+import {readableSnippet} from "./features/search/search";
 import {matchingCards} from "./features/reader/paths";
 import {samplePdf} from "./pdfFixture";
 import {replacement,quoteRange} from "./features/study/Practice";
@@ -221,6 +222,9 @@ test("context reading filters chapter changes without hiding saved-card impact",
   edit=" and one new sentence.";await pick();await app.waitFor("id:update-impact");
   await app.waitFor("显示 1 / 9");await app.press("id:changes-only");await app.waitFor("显示 9 / 9");
   expect(app.shows("id:update-impact")).toBe(true);
+  await app.press("id:review-item-0");await app.waitFor("id:review-old");
+  const newer=app.layout("id:review-new")!,old=app.layout("id:review-old")!;
+  expect(old.x>=newer.x+newer.width&&Math.abs(old.y-newer.y)<1).toBe(true);
 });
 
 test("context reading follows a document and restores the starting card",async()=>{
@@ -269,6 +273,11 @@ test("path tools read annotations without a rating and jump back to the source",
   await app.press("id:excerpt-entry-0");await app.press("id:excerpt-filter-source");
   await app.waitFor("id:clear-excerpt-source");await app.press("id:excerpt-shuffle");
   await app.press("id:excerpt-source");await app.waitFor("id:detail-scroll");await app.press("id:close");
+  await app.waitFor("id:clear-excerpt-source");expect(app.value("id:path-filter")).toBe("evening");
+  await app.waitFor("Evening notes");await app.press("id:manage-excerpts");
+  await app.waitFor("id:clear-mark-source");await app.press("id:browse-excerpts");
+  await app.waitFor("id:clear-excerpt-source");expect(app.value("id:path-filter")).toBe("evening");
+  await app.waitFor("Evening notes");await app.press("id:paths-close");
   await app.waitFor("id:reading-card");await app.press("id:reading-ranges");
   await app.press("id:history-groups");await app.press("id:history-group-0");await app.waitFor("id:history-entry-0");
 });
@@ -354,4 +363,21 @@ test("fresh sample reading allows covering and revealing a phrase without a grad
   await app.press("id:cover-answer");await app.press("id:try-answer");await app.waitFor("id:answer-line-0");
   await app.press("id:try-reveal");await app.waitFor("id:answer-text-0");
   expect(app.shows("id:rate-0")).toBe(false);
+});
+
+test("reference only cards leave the random feed without leaving search or ordered reading",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:810});
+  await app.waitFor("1 / 6");await app.press("id:shuffle");
+  await app.rightClick("id:reading-card");await app.chooseMenuItem("仅在原文中显示");
+  await app.waitFor("1 / 5");
+  await app.press("id:reading-ranges");await app.press("id:reference-only");
+  await app.waitFor("1 / 1");await app.waitFor("费曼学习法，用自己的话讲清楚");
+  await app.rightClick("id:reading-card");await app.chooseMenuItem("恢复参与随机阅读");
+  await app.press("id:exit-selection");await app.waitUntil(()=>app.texts().some(x=>x.endsWith(" / 6")));
+});
+
+test("readable search leaves literal URLs, command syntax and code intact",()=>{
+  expect(readableSnippet("> **用途** [连接](https://example.org)\n| 键 | 值 |\n| --- | --- |","a.md","body","连接")).toBe("用途 连接 键 · 值");
+  expect(readableSnippet("a || b && x_y","a.md","code","b")).toBe("a || b && x_y");
+  expect(readableSnippet("[连接](https://example.org)","a.md","body","example")).toContain("example.org");
 });

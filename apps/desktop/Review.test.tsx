@@ -58,6 +58,7 @@ test("update preview counts, lazy details, cancel and cache refresh", async () =
   expect(app.texts()).toContain("甲正文ALPHA（修改）");
   expect(app.texts()).toContain("已收藏");
   expect(app.texts()).not.toContain("旧甲正文ALPHA");
+  await app.press("id:reading-ranges");
   await app.press("id:nav-mastered");
   expect(app.texts()).toContain("乙正文BETA");
   expect(app.texts()).toContain("已掌握");

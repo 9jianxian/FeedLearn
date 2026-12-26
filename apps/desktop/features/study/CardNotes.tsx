@@ -79,7 +79,7 @@ export function CardNotes(p:{s:Study;r:ReturnType<typeof createReader>;phone?:bo
           </View>)}
         </Scroll>
         <Button id="new-memo" label={tr("新建批注")} primary press={s.newMemo}/>
-        <Button id="all-memos" label={tr("高亮与批注")} press={()=>s.open("marks")}/>
+        <Button id="all-memos" label={t("我的摘录","My excerpts")} press={()=>s.open("marks")}/>
       </View>}
     </View>
   </View>;

@@ -11,7 +11,7 @@ const controls = [
   "nav-smart",
   "nav-later",
   "later",
-  "nav-dismissed",
+  "nav-history",
   "settings",
   "card-source",
   "sidebar",
@@ -54,6 +54,9 @@ test("card controls stay inside default and minimum windows at 100-150 percent U
     for (const uiScale of [1, 1.25, 1.5]) {
       const app = await open("../App.tsx", { platform: "windows", width, height, uiScale });
       assertInside(app, controls, width, height);
+      await app.press("id:reading-ranges");
+      assertInside(app, ["nav-mastered","nav-dismissed"],width,height);
+      await app.press("id:paths-close");
       expect(app.shows("id:feed-mixed")||app.shows("id:feed-articles")).toBe(false);
       await app.press("id:library");await app.press("id:library-feeds");
       await app.type("id:feed-url","https://example.org/test.xml");await app.press("id:feed-add");
