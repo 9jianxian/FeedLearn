@@ -473,6 +473,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   }
   let pickedPdf: File | null = null;
   let droppedPdf = "";
+  let temporaryPdf = false;
   const recommendation = computed(() => nativeMessage(session().get(current()?.id ?? -1) ?? ""));
   const archiveSources = computed(() => {
     const counts = new Map<string, number>();
@@ -558,11 +559,13 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       if(c) previewPictures(c);
     }
     if (overlay() === "detail") { activity.flush();activity.target.set(null);study.find.start("",false); study.leave();controls.focus.set(false);position.leave(); original.clear(); pictures.clear(); const c = current(); if (c) previewPictures(c); }
+    if(phone&&selectedLocal){localFile("cancel");selectedLocal=false;}
     imports.reset();
     if (overlay() === "pdf" || overlay() === "pdfOptions" || draft()?.pdf) {
       pdf.clear();
       pickedPdf = null;
       droppedPdf = "";
+      temporaryPdf = false;
     }
     if (overlay() === "feeds" && refreshing()) background=true;
     if (overlay() === "notes") notes.clear();
@@ -906,7 +909,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if(picking||!name)return;
     if(overlay())close();
     returnCard=id;
-    guard(()=>void pick(name,undefined,!phone&&/\.(md|markdown|txt)$/i.test(name)&&localFile<boolean>("known",name)));
+    guard(()=>void pick(name,undefined,(phone?/^[^/\\]+\.(md|markdown|txt|pdf)$/i:/\.(md|markdown|txt)$/i).test(name)&&localFile<boolean>("known",name)));
   }
   async function localPick(reload:string){
     if(!localFile<boolean>(reload?"reload":"pick",reload))return undefined;
@@ -1064,7 +1067,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         previewNote(sharedName(incoming.subject),incoming.text);
         return;
       }
-      const native=!incoming&&!phone?await localPick(reload?expected??"":""):undefined;
+      const native=!incoming?await localPick(reload?expected??"":""):undefined;
       const picked = incoming?await incomingFile(incoming.path,!!phone):native!==undefined?native:(await Picker.pickFiles({
         multiple: false,
         maxSize: pdfLimit,
@@ -1085,6 +1088,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         overlay.set("pdf");
         pickedPdf = picked.file;
         droppedPdf = incoming && !phone ? incoming.path : "";
+        temporaryPdf=!!phone&&(!!incoming||selectedLocal&&!localFile<boolean>("persistent"));
         pdf.start(picked.name, bytes);
         return;
       }
@@ -1103,6 +1107,9 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     } catch (e) {
       notify(reason(e));
     } finally {
+      if(phone&&selectedLocal&&!(overlay()==="pdf"||overlay()==="preview"||overlay()==="pdfOptions")){
+        localFile("cancel");selectedLocal=false;
+      }
       picking = false;
     }
   }
@@ -1117,6 +1124,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     batch(() => {
       omitted.set(new Set());
       imports.preview(name);
+      if(pdf&&temporaryPdf){imports.temporary.set(true);imports.change(true);}
       draft.set({ name, text, pdf, titles: preview.titles, revision: preview.revision });
       review.set(preview);
       decisions.set(new Map());
@@ -1224,7 +1232,10 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         db.saveSelected(data.name, data.text, data.revision, choiceJson(decisions()), JSON.stringify([...retained()])),
       );
       let unlinked=false;
-      if(!phone&&(selectedLocal||droppedPdf)){
+      if(temporaryPdf){
+        try{localFile("pdfUnlink",data.name);}catch{unlinked=true;}
+        unlinked=unlinked||!imports.copy();
+      }else if(selectedLocal||droppedPdf){
         try{unlinked=!localFile<boolean>("bind",data.name,data.pdf?droppedPdf:"");}
         catch{unlinked=true;}
       }
@@ -1233,7 +1244,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         if(changedNote()===data.name)changedNote.set("");
       }
       log.add(data.pdf?"pdf":"import","ok",counts.added+counts.modified);
-      if (data.pdf && pickedPdf) original.imported(data.name, pickedPdf, (selectedLocal||!!droppedPdf)&&!unlinked);
+      if (data.pdf && pickedPdf) original.imported(data.name, pickedPdf, !temporaryPdf&&(selectedLocal||!!droppedPdf)&&!unlinked);
       // Capture before resetting the queue. A matched section keeps its id.
       const previous=returnCard??current()?.id;
       const shelf = readIndex();

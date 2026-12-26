@@ -88,11 +88,12 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
         <View style={{gap:6}}>
           <View style={{...row, gap:8, flexWrap:"wrap"}}>
             <Text style={small()}>{tr("插图 {0}",r.imports.info().count)}</Text>
-            <Button id="image-link" label={tr("关联原件")} primary={!r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(false)} />
+            <Button id="image-link" label={r.imports.temporary()?t("仅导入文字","Text only"):tr("关联原件")} primary={!r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(false)} />
             <Button id="image-copy" label={r.draft()?.pdf?tr("保存 PDF 副本")+" · "+((r.imports.info().size??0)/1048576).toFixed(1)+" MiB":tr("保存插图副本")} primary={r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(true)} />
             {r.imports.copy() && r.imports.info().hosts?.length ? <Button id="image-remote" label={r.imports.network() ? tr("允许联网下载") : tr("仅本地和缓存")} primary={r.imports.network()} disabled={r.imports.busy()} press={() => r.imports.change(true,!r.imports.network())} /> : null}
           </View>
-          <Text style={{...small(),numberOfLines:2}}>{r.imports.copy() ? (r.draft()?.pdf ? tr("保存完整 PDF，插图和原页从副本读取。仅选部分页也会保存整个文件。") : tr("保存时选择笔记所在目录。网络来源需单独授权。")) : tr("按需读取，移走原件后可能无法显示图片。")}{(r.imports.info().hosts ?? []).join(", ")}</Text>
+          {r.imports.temporary()?<Text style={small()}>{t("此文件只有临时读取权限。保存完整副本后，重启仍可查看原页。","Temporary access only. Save a full copy to view original pages after restart.")}</Text>:
+          <Text style={{...small(),numberOfLines:2}}>{r.imports.copy() ? (r.draft()?.pdf ? tr("保存完整 PDF，插图和原页从副本读取。仅选部分页也会保存整个文件。") : tr("保存时选择笔记所在目录。网络来源需单独授权。")) : tr("按需读取，移走原件后可能无法显示图片。")}{(r.imports.info().hosts ?? []).join(", ")}</Text>}
           {r.imports.error() ? <Text style={{...small(),color:palette().warning}}>{r.imports.error()}</Text> : null}
         </View>
       ) : null}

@@ -52,6 +52,8 @@ pub struct Notebook {
     launching: Option<local_note::Launch>,
     #[cfg(windows)]
     sources: local_note::Sources,
+    #[cfg(target_os = "android")]
+    sources: android::Sources,
     pdf: pdf::Session,
     page: Option<page::Render>,
     image: Vec<u8>,
@@ -173,7 +175,7 @@ impl Notebook {
             watcher: None,
             #[cfg(windows)]
             launching: None,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "android"))]
             sources: Default::default(),
             pdf: Default::default(),
             page: None,
@@ -263,7 +265,9 @@ impl Notebook {
     pub fn note_source(&mut self, action: String, input: String, text: String) -> String {
         #[cfg(windows)]
         return reply(local_note::source(self, &action, input, text));
-        #[cfg(not(windows))]
+        #[cfg(target_os = "android")]
+        return reply(android::source(self, &action, input, text));
+        #[cfg(not(any(windows, target_os = "android")))]
         {
             let _ = (action, input, text);
             reply(Ok(false))
@@ -273,7 +277,9 @@ impl Notebook {
     pub fn take_document(&mut self) -> Vec<u8> {
         #[cfg(windows)]
         return std::mem::take(&mut self.sources.bytes);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "android")]
+        return self.sources.take();
+        #[cfg(not(any(windows, target_os = "android")))]
         Vec::new()
     }
     /// Collect the explicit local note launch.
@@ -394,6 +400,8 @@ impl Notebook {
                 .map_err(|e| e.to_string())?;
             #[cfg(windows)]
             local_note::forget(self, &notes);
+            #[cfg(target_os = "android")]
+            android::forget(self, &notes);
             if let Ok(db) = &self.db {
                 let _ = db.collect_assets();
                 let _ = db.collect_cache();
@@ -1019,6 +1027,10 @@ impl Notebook {
             {
                 self.sources.verified_pdf = link.as_ref().map(PathBuf::from);
             }
+            #[cfg(target_os = "android")]
+            {
+                self.sources.verified = android::Grant(link.clone().unwrap_or_default());
+            }
             self.image = image;
             Ok(json!({"path":link}))
         })())
@@ -1029,6 +1041,10 @@ impl Notebook {
     }
     /// Drop any pending or rendered page.
     pub fn cancel_page(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            self.sources.verified = android::Grant::default();
+        }
         #[cfg(windows)]
         {
             self.sources.verified_pdf = None;

@@ -56,7 +56,7 @@ fn path(command: Value) -> Result<PathBuf, String> {
 }
 pub(super) fn pick(folder: bool) -> Result<Option<PathBuf>, String> {
     let file = path(json!({"op": if folder {"folder"} else {"pdf"}}))?;
-    Ok(file.is_absolute().then_some(file))
+    Ok((file.is_absolute() || !folder && is_document(&file)).then_some(file))
 }
 pub(super) fn refresh(root: &str) -> Result<(), String> {
     call(json!({"op":"refresh","root":root}), &[]).map(|_| ())
@@ -96,4 +96,204 @@ pub(super) fn archive(root: PathBuf, restore: bool) -> Result<Job, String> {
             Ok(Completed::Preview(stage, counts))
         })
         .map_err(|e| e.to_string())
+}
+
+const UNAVAILABLE: &str = "无法读取原件，请检查文件位置和系统授权，或重新关联原件";
+pub(super) fn is_document(path: &std::path::Path) -> bool {
+    path.to_str().is_some_and(|s| s.starts_with("saf:"))
+}
+pub(super) fn known(key: &str) -> Result<bool, String> {
+    Ok(call(json!({"op":"documentKnown","token":key}), &[])?.first() == Some(&1))
+}
+fn scratch() -> Result<tempfile::NamedTempFile, String> {
+    tempfile::NamedTempFile::new_in(path(json!({"op":"cache"}))?).map_err(|_| UNAVAILABLE.into())
+}
+pub(super) fn document_bytes(key: &str, pdf: bool) -> Result<Vec<u8>, String> {
+    let file = scratch()?;
+    call(json!({"op":"documentRead","token":key,"file":file.path(),"limit":if pdf{feedlearn_pdf::MAX_BYTES}else{5*1024*1024}}),&[]).map_err(|_|UNAVAILABLE)?;
+    std::fs::read(file.path()).map_err(|_| UNAVAILABLE.into())
+}
+fn key(app: &super::Notebook, name: &str) -> Result<String, String> {
+    let origin = app
+        .db
+        .as_ref()
+        .map_err(Clone::clone)?
+        .note_origin(name)
+        .map_err(|e| e.to_string())?
+        .filter(|n| n.root.is_none())
+        .ok_or("未找到本地笔记")?;
+    Ok(slot(&app.directory, origin.id, name))
+}
+fn slot(root: &std::path::Path, id: i64, name: &str) -> String {
+    format!(
+        "saf:{}",
+        feedlearn_core::media::digest(format!("{}:{id}:{name}", root.display()).as_bytes())
+    )
+}
+fn commit(key: &str, token: &str) -> Result<(), String> {
+    call(json!({"op":"documentCommit","key":key,"token":token}), &[]).map(|_| ())
+}
+pub(super) fn forget(app: &super::Notebook, notes: &[feedlearn_core::NoteInfo]) {
+    for n in notes.iter().filter(|n| n.root.is_none()) {
+        let _ = commit(&slot(&app.directory, n.id, &n.name), "");
+    }
+}
+#[derive(Default)]
+pub(super) struct Grant(pub String);
+impl Drop for Grant {
+    fn drop(&mut self) {
+        if self.0.starts_with("saf:import-") || self.0.starts_with("saf:page-") {
+            let _ = call(json!({"op":"documentCancel","token":self.0}), &[]);
+        }
+    }
+}
+struct Picked {
+    name: String,
+    grant: Grant,
+    bytes: Vec<u8>,
+}
+type Selection = std::thread::JoinHandle<Result<Option<Picked>, String>>;
+#[derive(Default)]
+pub(super) struct Sources {
+    job: Option<Selection>,
+    selected: Option<Picked>,
+    pub verified: Grant,
+}
+impl Sources {
+    pub fn take(&mut self) -> Vec<u8> {
+        self.selected
+            .as_mut()
+            .map(|p| std::mem::take(&mut p.bytes))
+            .unwrap_or_default()
+    }
+    pub fn cancel(&mut self) {
+        self.selected = None;
+    }
+}
+fn pick_note() -> Result<Option<Picked>, String> {
+    #[derive(serde::Deserialize)]
+    struct Info {
+        name: String,
+        token: String,
+    }
+    let file = scratch()?;
+    let data = call(json!({"op":"document","file":file.path()}), &[])?;
+    if data.is_empty() {
+        return Ok(None);
+    }
+    let info: Info = serde_json::from_slice(&data).map_err(|_| UNAVAILABLE)?;
+    Ok(Some(Picked {
+        name: info.name,
+        grant: Grant(info.token),
+        bytes: std::fs::read(file.path()).map_err(|_| UNAVAILABLE)?,
+    }))
+}
+pub(super) fn source(
+    app: &mut super::Notebook,
+    action: &str,
+    input: String,
+    text: String,
+) -> Result<Value, String> {
+    match action {
+        "pick" | "reload" => {
+            if app.sources.job.is_some() {
+                return Err("请先完成文件选择".into());
+            }
+            let previous = if action == "reload" {
+                Some(key(app, &input)?)
+            } else {
+                None
+            };
+            app.sources.cancel();
+            app.sources.job = Some(
+                std::thread::Builder::new()
+                    .spawn(move || {
+                        if let Some(key) = previous {
+                            let bytes =
+                                document_bytes(&key, input.to_ascii_lowercase().ends_with(".pdf"))?;
+                            Ok(Some(Picked {
+                                name: input,
+                                grant: Grant(key),
+                                bytes,
+                            }))
+                        } else {
+                            pick_note()
+                        }
+                    })
+                    .map_err(|_| UNAVAILABLE)?,
+            );
+            Ok(json!(true))
+        }
+        "poll" => {
+            if !app.sources.job.as_ref().ok_or(UNAVAILABLE)?.is_finished() {
+                return Ok(Value::Null);
+            }
+            app.sources.selected = app
+                .sources
+                .job
+                .take()
+                .unwrap()
+                .join()
+                .map_err(|_| UNAVAILABLE)??;
+            Ok(json!(
+                app.sources
+                    .selected
+                    .as_ref()
+                    .map_or("", |p| p.name.as_str())
+            ))
+        }
+        "persistent" => Ok(json!(
+            app.sources
+                .selected
+                .as_ref()
+                .is_some_and(|p| !p.grant.0.is_empty())
+        )),
+        "cancel" => {
+            app.sources.cancel();
+            Ok(json!(true))
+        }
+        "bind" => {
+            let Some(p) = app.sources.selected.take() else {
+                return Ok(json!(false));
+            };
+            if p.name != input || p.grant.0.is_empty() {
+                return Ok(json!(false));
+            }
+            commit(&key(app, &input)?, &p.grant.0)?;
+            Ok(json!(true))
+        }
+        "known" => Ok(json!(known(&key(app, &input)?)?)),
+        "pdfPath" => {
+            let token = key(app, &input)?;
+            if known(&token)? {
+                return Ok(json!(token));
+            }
+            // Only consider legacy links inside the app's own private cache.
+            let legacy = std::path::Path::new(&text);
+            if !text.is_empty()
+                && legacy.parent() == Some(path(json!({"op":"cache"}))?.as_path())
+                && super::page::local_present(legacy).unwrap_or(false)
+            {
+                return Ok(json!(text));
+            }
+            Ok(Value::Null)
+        }
+        "pdfRemember" => {
+            let token = key(app, &input)?;
+            if token == text {
+                return Ok(json!(true));
+            }
+            if app.sources.verified.0 != text || !text.starts_with("saf:page-") {
+                return Ok(json!(false));
+            }
+            commit(&token, &text)?;
+            app.sources.verified = Grant::default();
+            Ok(json!(true))
+        }
+        "pdfUnlink" => {
+            commit(&key(app, &input)?, "")?;
+            Ok(json!(true))
+        }
+        _ => Ok(json!(false)),
+    }
 }

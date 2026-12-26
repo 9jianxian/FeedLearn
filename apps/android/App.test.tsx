@@ -1,4 +1,5 @@
 import { registry } from "./reader";
+import { createOriginal } from "../desktop/features/reader/original";
 import { samplePdf } from "../desktop/pdfFixture";
 import { expect,open,test } from "nsh/test";
 import { createPosition } from "../shared/position";
@@ -561,6 +562,45 @@ test("Android PDF uses shared page preview and original page controls",async()=>
   await app.waitFor("mobile.pdf");
   await app.press("id:detail");
   await app.waitFor("id:pdf-original");
+  await app.press("id:pdf-original");
+  await app.waitFor("id:pdf-image");
+});
+
+test("Android PDF reopens through a document grant and forgets an unlinked grant",async()=>{
+  type Args=Parameters<typeof createOriginal>;
+  const handle="saf:verified";
+  let grant:string|null=handle,lookups=0,reads=0;
+  const db={
+    storagePath:()=>"/private/library",
+    hasPdfCopy:()=>false,
+    noteSource:(op:string,name:string)=>{
+      expect(name).toBe("mobile.pdf");
+      if(op==="pdfUnlink")grant=null;
+      if(op==="pdfPath")lookups++;
+      return JSON.stringify({value:op==="pdfPath"?grant:true});
+    },
+    linkedPage:(id:number,path:string)=>{
+      expect(id).toBe(42);
+      expect(path).toBe(handle);
+      reads++;
+      return JSON.stringify({value:true});
+    },
+    cancelPage:()=>{},
+    pollPage:()=>JSON.stringify({value:false})
+  } as unknown as Args[0];
+  const card={id:42,name:"mobile.pdf",rss:false,trail:"PDF · 第 1 页"} as NonNullable<ReturnType<Args[1]>>;
+  const storage={restricted:false,getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}};
+  const restart=()=>createOriginal(db,()=>card,storage,{page:()=>{},lastPage:()=>0});
+  const reader=restart();
+  await reader.checkLink();
+  expect(reader.linked()).toBe(true);
+  await reader.open();
+  expect(reads).toBe(1);
+  await reader.unlink();
+  const next=restart();
+  await next.checkLink();
+  expect(next.linked()).toBe(false);
+  expect(lookups).toBe(3);
 });
 
 test("Android narrow screen tags are shared across summary and detail",async()=>{

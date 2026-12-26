@@ -5,6 +5,10 @@ pub(super) type Render = JoinHandle<Result<(Vec<u8>, Option<String>), String>>;
 const ERROR: &str = "无法读取关联的 PDF，请重新关联原件";
 
 pub(super) fn check_local(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    if super::android::is_document(path) {
+        return Ok(());
+    }
     if local_present(path)? {
         Ok(())
     } else {
@@ -49,6 +53,10 @@ pub(super) fn local_present(path: &std::path::Path) -> Result<bool, String> {
 }
 
 pub(super) fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    #[cfg(target_os = "android")]
+    if super::android::is_document(path) {
+        return super::android::document_bytes(path.to_str().unwrap_or_default(), true);
+    }
     use std::{fs, io::Read};
     check_local(path)?;
     let mut bytes = vec![];
@@ -105,11 +113,17 @@ pub(super) fn start(
         .name("pdf-page".into())
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
+            #[cfg(target_os = "android")]
+            let mut pending = super::android::Grant::default();
             let (bytes, linked) = if let Some(path) = link {
                 let file = if path.is_empty() {
                     let Some(file) = super::folders::pick_path(false)? else {
                         return Ok((vec![], None));
                     };
+                    #[cfg(target_os = "android")]
+                    {
+                        pending.0 = file.to_string_lossy().into_owned();
+                    }
                     file
                 } else {
                     std::path::PathBuf::from(path)
@@ -130,7 +144,11 @@ pub(super) fn start(
             }
             drop(source);
             render(&bytes, (page - 1) as u32, None)
-                .map(|png| (png, linked))
+                .map(|png| {
+                    #[cfg(target_os = "android")]
+                    pending.0.clear();
+                    (png, linked)
+                })
                 .map_err(|_| "无法显示原页，请检查 PDF 或重新选择文件".into())
         })
         .map_err(|_| "无法启动原页预览".into())

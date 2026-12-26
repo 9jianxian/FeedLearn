@@ -403,10 +403,93 @@ public final class Mobile extends Activity {
         return new byte[]{1};
     }
 
+
+    // The picker grants read access to one document. Keep URIs in private preferences,
+    // never in a library backup. Pending selections are not active links.
+    private static final Map<String,Uri> pendingDocs = new HashMap<>();
+    private static SharedPreferences documents(Context c) {
+        return c.getSharedPreferences("original-documents",MODE_PRIVATE);
+    }
+    private static synchronized void releaseUnused(Context c, Uri uri) {
+        if (uri==null || pendingDocs.containsValue(uri) ||
+                documents(c).getAll().containsValue(uri.toString())) return;
+        try { c.getContentResolver().releasePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch (SecurityException ignored) { }
+    }
+    private static synchronized String stage(Context c, Uri uri, String kind) {
+        try {
+            c.getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException denied) { return ""; }
+        String token="saf:"+kind+"-"+UUID.randomUUID();
+        pendingDocs.put(token,uri);
+        return token;
+    }
+    private static synchronized Uri documentUri(Context c, String token) {
+        Uri staged=pendingDocs.get(token);
+        if(staged!=null)return staged;
+        String value=documents(c).getString(token,null);
+        if(value==null)return null;
+        Uri uri=Uri.parse(value);
+        for(UriPermission grant:c.getContentResolver().getPersistedUriPermissions())
+            if(grant.isReadPermission() && grant.getUri().equals(uri))return uri;
+        return null;
+    }
+    private static synchronized byte[] commitDocument(Context c,JSONObject cmd)throws Exception{
+        String key=cmd.getString("key"), token=cmd.optString("token","");
+        if(!key.matches("saf:[a-f0-9]{64}"))throw new IOException();
+        if(token.equals(key))return new byte[]{1};
+        SharedPreferences prefs=documents(c);
+        String previous=prefs.getString(key,null);
+        SharedPreferences.Editor edit=prefs.edit();
+        if(token.isEmpty())edit.remove(key);
+        else {
+            Uri selected=pendingDocs.get(token);
+            if(selected==null)throw new IOException();
+            edit.putString(key,selected.toString());
+        }
+        if(!edit.commit())throw new IOException();
+        pendingDocs.remove(token);
+        if(previous!=null)releaseUnused(c,Uri.parse(previous));
+        return new byte[]{1};
+    }
+    private static synchronized byte[] cancelDocument(Context c,String token) {
+        releaseUnused(c,pendingDocs.remove(token));
+        return new byte[0];
+    }
+    private static void streamDocument(Context c,Uri uri,String target,long limit) throws Exception {
+        File file=new File(target);
+        if (!c.getCacheDir().getCanonicalFile().equals(file.getCanonicalFile().getParentFile()))throw new IOException();
+        try(InputStream in=c.getContentResolver().openInputStream(uri);
+            OutputStream out=new FileOutputStream(file)){copy(in,out,limit);}
+    }
+    private static byte[] selectDocument(Context c,JSONObject cmd,Selection picked) throws Exception{
+        ContentResolver resolver=c.getContentResolver();
+        String name;
+        try(Cursor cursor=resolver.query(picked.uri,new String[]{Document.COLUMN_DISPLAY_NAME},null,null,null)){
+            if(cursor==null||!cursor.moveToFirst())throw new IOException();
+            name=cursor.getString(0);
+        }
+        if(name==null || name.contains("/") || name.contains("\\") ||
+            !name.toLowerCase(Locale.ROOT).matches(".+[.](txt|md|markdown|pdf)"))throw new IOException();
+        boolean pdf=name.toLowerCase(Locale.ROOT).endsWith(".pdf");
+        streamDocument(c,picked.uri,cmd.getString("file"),(pdf?128:5)*MIB);
+        String token=stage(c,picked.uri,"import");
+        return new JSONObject().put("name",name).put("token",token).toString().getBytes(StandardCharsets.UTF_8);
+    }
+
     public static byte[] run(Context context, String raw, byte[] bytes) throws Exception {
         JSONObject command = new JSONObject(raw);
         String op = command.getString("op");
         switch (op) {
+            case "documentCommit": return commitDocument(context,command);
+            case "documentCancel": return cancelDocument(context,command.getString("token"));
+            case "documentKnown": return new byte[]{(byte)(documentUri(context,command.getString("token"))!=null?1:0)};
+            case "documentRead": {
+                Uri uri=documentUri(context,command.getString("token"));
+                if(uri==null)throw new IOException();
+                streamDocument(context,uri,command.getString("file"),command.getLong("limit"));
+                return new byte[]{1};
+            }
             case "install": return install(context,bytes);
             case "progress": progress(context, command); return new byte[0];
             case "taskTap": return new byte[]{(byte)(showTasks.getAndSet(false)?1:0)};
@@ -438,12 +521,11 @@ public final class Mobile extends Activity {
             selected.close();
             return mirror(context,uri,null);
         }
+        if ("document".equals(op)) return selectDocument(context,command,selected);
         if ("pdf".equals(op)) {
-            File file = File.createTempFile("linked-", ".pdf", context.getCacheDir().getCanonicalFile());
-            try (InputStream in = selected.read(resolver); OutputStream out = new FileOutputStream(file)) {
-                copy(in,out,128*MIB);
-                return path(file);
-            } catch (Exception e) { file.delete(); throw e; }
+            String token=stage(context,uri,"page");
+            if(token.isEmpty())throw new IOException();
+            return token.getBytes(StandardCharsets.UTF_8);
         }
         File zip = new File(command.getString("file"));
         if ("export".equals(op)) {

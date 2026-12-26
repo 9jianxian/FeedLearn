@@ -7,12 +7,12 @@ import type { Card } from "../../reader";
 import { read, reason } from "../native";
 import { pdfLimit } from "../import/pdf";
 
-// Windows keeps verified paths with the library. Virtual and mobile files can lack a stable path.
+// Windows resolves local paths. Android resolves private document grants.
 export function createOriginal(db: Notebook, current: () => Card | undefined,storage:PreferencesStore,
   position:{page:(n:number)=>void;lastPage:()=>number},publish?:(offset:number)=>void) {
   const links = pdfLinks(db.storagePath(),storage);
   const source=<T,>(action:string,name:string,value="")=>read<T>(db.noteSource(action,name,value));
-  // A null result means the desktop picker can remember a new location.
+  // A null result means the native picker can remember a new location.
   // Other hosts return false and keep using their file handles and device preferences.
   async function location(name:string){
     const legacy=await links.get(name);

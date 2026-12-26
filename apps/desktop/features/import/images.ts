@@ -9,6 +9,7 @@ type Failure = {number:number;location:string;reason:string};
 type Result = Progress | {running?:false;missing:number;failures:Failure[]};
 export function imageImport(db: Notebook) {
   const info = signal<Preview>({ count: 0 });
+  const temporary=signal(false);
   const copy = signal(false), network = signal(false), busy = signal(false);
   const error = signal(""), incomplete = signal(false);
   const progress = signal<Progress|null>(null), failures = signal<Failure[]>([]);
@@ -17,6 +18,7 @@ export function imageImport(db: Notebook) {
     generation++;
     failures.set([]); progress.set(null);
     info.set({ count: 0 });
+    temporary.set(false);
     busy.set(false);
     incomplete.set(false);
     error.set("");
@@ -61,5 +63,5 @@ export function imageImport(db: Notebook) {
     failures.set([]); progress.set(null);
     incomplete.set(false); error.set(""); copy.set(save); network.set(remote);
   }
-  return { info, busy, error, incomplete, copy, network, preview, reset, prepare, change, progress, failures };
+  return { info, busy, error, incomplete, temporary, copy, network, preview, reset, prepare, change, progress, failures };
 }
