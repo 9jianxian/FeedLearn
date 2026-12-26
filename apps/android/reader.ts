@@ -82,7 +82,9 @@ export function phone(libraries:Libraries){
   }
   function back(){
     const s=r.study;
-    if(sheet())closeSheet();
+    if(r.paths.screen())r.paths.open("");
+    else if(sheet())closeSheet();
+    else if(r.contextual()&&!r.overlay())r.context();
     else if(r.pictures.viewer.photo())r.pictures.viewer.close();
     else if(r.continuous())r.closeBook();
     else if(r.notes.detail())r.notes.detail.set(null);

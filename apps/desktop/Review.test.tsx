@@ -17,7 +17,7 @@ test("update preview counts, lazy details, cancel and cache refresh", async () =
   expect(app.texts()).toContain("旧甲正文ALPHA");
   await app.press("id:favorite");
   await app.press("id:next");
-  await app.press("id:mastered");
+  await app.keyboard.press("m");
   await app.press("id:next");
   await app.press("id:detail");
   await app.wait(300);
@@ -86,7 +86,7 @@ test("conflicts stay pending, show old bodies and commit explicit choices atomic
   await app.wait(400);
   await app.press("id:favorite");
   await app.press("id:next");
-  await app.press("id:mastered");
+  await app.keyboard.press("m");
   const v2 = "# 同名\n第二版一\n# 同名\n第二版二";
   await chooseText(app, name, v2);
   await app.waitFor("更新预览");
@@ -214,7 +214,7 @@ test("archive manager filters, searches, shows original state and restores witho
   await app.press("确认导入");
   await app.wait(400);
   await app.press("id:next");
-  await app.press("id:mastered");
+  await app.keyboard.press("m");
   await app.press("id:dismissed");
   expect(app.texts()).toContain("恢复显示");
   expect(app.shows("label:归档 1")).toBe(true);

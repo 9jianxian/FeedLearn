@@ -1,3 +1,4 @@
+import {matchingCards} from "./features/reader/paths";
 import {samplePdf} from "./pdfFixture";
 import {activeDelays,type Hint,recentWindow,quickPasses} from "./features/reader/rounds";
 import {passages} from "./features/reader/passages";
@@ -238,4 +239,59 @@ test("internal reading links stay in imported notes and avoid ambiguous headings
   expect(internalTarget(from,"../Other.md#first-topic",[...cards,{...to,id:3}])).toBe(undefined);
   for(const path of ["../../Other.md","file:///Other.md","%2Fother.md","../Other.md#missing","../Missing.md"])
     expect(internalTarget(from,path,cards)).toBe(undefined);
+});
+
+test("path tools open context, collect text, save a shelf range and resume the feed",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.waitFor("1 / 6");
+  await app.rightClick("id:reading-card");await app.chooseMenuItem("查看上下文");
+  await app.waitFor("id:nearby");await app.keyboard.press("escape");await app.waitFor("1 / 6");
+  await app.press("id:import-menu");await app.press("id:import-text");await app.waitFor("id:clip-text");
+  await app.type("id:clip-text","Local clip");await app.press("id:save-clip");
+  await app.waitFor("2 / 7");expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");await app.press("id:reading-ranges");await app.press("id:clip-list");
+  await app.waitFor("Local clip");await app.press("id:exit-selection");await app.waitFor("2 / 7");expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
+  await app.press("id:library");await app.press("id:bookshelf");
+  await app.press("id:shelf-select");await app.press("id:book-0");await app.press("id:save-range");
+  await app.type("id:range-name","Selected notes");await app.press("id:range-save");await app.press("id:close");
+  await app.press("id:reading-ranges");await app.waitFor("Selected notes");await app.press("id:saved-range-0");
+  await app.waitFor("id:exit-selection");
+});
+
+test("path tools read annotations without a rating and jump back to the source",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.press("id:detail");await app.press("id:add-memo");await app.type("id:memo-input","Evening notes");
+  await app.press("id:memo-save");await app.waitFor("Evening notes");
+  await app.keyboard.press("escape");await app.keyboard.press("escape");await app.waitFor("id:reading-card");
+  await app.press("id:reading-ranges");await app.press("id:read-excerpts");
+  await app.waitFor("Evening notes");await app.press("id:excerpt-shuffle");
+  await app.press("id:excerpt-source");await app.waitFor("id:detail-scroll");await app.press("id:close");
+  await app.waitFor("id:reading-card");await app.press("id:reading-ranges");
+  await app.press("id:history-groups");await app.press("id:history-group-0");await app.waitFor("id:history-entry-0");
+});
+
+test("path tools latest changes exclude unchanged sections and imported range expands",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  let note="# Alpha\nFirst paragraph\n# Beta\nSecond paragraph";
+  app.onPick(()=>[{name:"recent.md",data:new TextEncoder().encode(note)}]);
+  const pick=async()=>{
+    await app.press("id:import-menu");await app.press("id:import");await app.waitFor("id:save");
+    await app.press("id:save");await app.waitFor("id:reading-card");
+  };
+  await pick();await app.waitFor("Alpha");
+  note="# Alpha\nFirst paragraph\n# Beta\nSecond paragraph updated\n# Gamma\nNew paragraph";
+  await pick();await app.waitFor("id:read-changes");await app.press("id:read-changes");
+  await app.waitFor("1 / 2");await app.waitFor("Beta");await app.press("id:next");await app.waitFor("Gamma");
+  await app.press("id:exit-selection");await app.waitFor("Alpha");
+  const rule={name:"Technical",files:["file.md"],folders:["Notes/"]};
+  const cards=["file.md","Notes/Today.md","Notes2/Other.md","Notes/Next/Added.txt"].map((name,i)=>({...fixture(i),name}));
+  expect(matchingCards(rule,cards).map(c=>c.id)).toEqual([0,1,3]);
+});
+
+test("nested chapter links restore the intermediate detail and the initial card in both directions",async()=>{
+  const app=await open("./bench/LinkHistory.tsx",{platform:"windows",width:800,height:600});
+  await app.waitFor("card 1");
+  for(const [action,place] of [["link","detail 2"],["link","detail 3"],["back","detail 2"],
+      ["back","card 1"],["forward","detail 2"],["forward","detail 3"]]){
+    await app.press("id:"+action);await app.waitFor(place);
+  }
 });

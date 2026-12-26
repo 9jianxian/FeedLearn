@@ -229,7 +229,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
           if(automatic)report(t("远端有更新，请在备份与同步中预览","Review remote changes in Backup & sync"));
         }
         if(result.diff){diff.set(result.diff);affected.set(result.affected??[]);}
-        if(action==="exportMarks")report(result.cancelled?t("已取消导出","Export cancelled"):t("已导出 Markdown 批注","Markdown exported"));
+        if(action==="exportMarks")report(result.cancelled?t("已取消导出","Export cancelled"):t("已导出 Markdown","Markdown exported"));
         if(result.update!==undefined)update.set(result.update||null);
         if (token !== generation) {
           if (result.preview) db.discardDownload();
@@ -241,7 +241,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
         if(result.repaired)summary.set(t("已校验恢复点并重建索引 · ","Verified and reindexed · ")+new Date(result.repaired).toLocaleString());
         if(result.cleaned!==undefined){status.set(t("已清理远端旧块 ","Unused blocks removed ")+result.cleaned);return;}
         if(result.point){status.set(t("本机备份已校验","Local backup verified"));return;}
-        if(result.log){status.set(action==="exportMarks"?t("已导出 Markdown 批注","Markdown exported"):t("日志已导出","Log exported"));return;}
+        if(result.log){status.set(action==="exportMarks"?t("已导出 Markdown","Markdown exported"):t("日志已导出","Log exported"));return;}
         if(result.update!==undefined){status.set(result.update?t("可更新至 ","Available ")+result.update.version:t("已是最新版本","Up to date"));return;}
         if(result.installer){status.set(t("请在系统安装器中确认","Confirm in the system installer"));return;}
         if(result.delta!==undefined){status.set(result.delta?t("已上传变化块 ","Changed blocks uploaded ")+result.delta:tr("本地与远端已同步"));return;}

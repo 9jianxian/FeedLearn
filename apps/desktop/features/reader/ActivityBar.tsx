@@ -30,9 +30,10 @@ export function ActivityBar(p:Props){
 }
 export function Feedback(p:Props){
   const r=p.r;
-  return <View testID="flag-feedback" style={{pointerEvents:r.reversal()?"auto":"none",...row,alignSelf:"center",gap:12,position:"absolute",bottom:r.phone?146:72,zIndex:40,
+  return <View testID="flag-feedback" style={{pointerEvents:r.reversal()||r.paths.recent()?"auto":"none",...row,alignSelf:"center",gap:12,position:"absolute",bottom:r.phone?146:72,zIndex:40,
     paddingLeft:16,paddingRight:r.reversal()?6:16,minHeight:46,maxWidth:"90%",backgroundColor:c().ink,borderRadius:10}}>
     <Text style={{...small(),color:c().surface,flexShrink:1,numberOfLines:2}}>{r.notice()}</Text>
+    {r.paths.recent()?<Button id="read-changes" label={t("阅读更新","Read changes")} press={()=>{r.notice.set("");r.readSet(r.paths.current().list,false);}}/>:null}
     {r.reversal()?<View role="button" testID="undo-flag" onPress={r.undoFlag}
       style={{...row,cursor:"pointer",minHeight:44,paddingHorizontal:10}}>
       <Text style={{color:c().surface,fontSize:15,fontWeight:"700"}}>{t("撤销","Undo")}</Text>

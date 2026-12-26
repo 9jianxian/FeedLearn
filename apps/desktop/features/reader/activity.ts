@@ -56,6 +56,12 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
   // Local positions use opaque card IDs only. Never store paths, titles or passages in preferences.
   type Point=[number,number,number,number,number];
   const cache=new Map<number,Point>();
+  const localKey="feedlearn.book.last:"+scope;
+  const localId=signal(0);
+  let activeLocal=false;
+  void prefs.getItem(localKey).then(raw=>{const id=Number(raw);if(!activeLocal&&Number.isSafeInteger(id)&&id>0)localId.set(id);}).catch(e=>flash(reason(e)));
+  let override:Point|undefined;
+  function forceLocal(point:Point){override=point;}
   const slot=(id:number)=>"feedlearn.book.v1:"+scope+":"+id;
   let saveTimer:number|undefined,queued:(()=>void)|undefined;
   function flushBook(){
@@ -67,21 +73,27 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
     cache.set(first,point);
     clearTimeout(saveTimer);
     queued=()=>{
-      pending=pending.then(()=>prefs.setItem(slot(first),JSON.stringify(point))).catch(e=>flash(reason(e)));
+      activeLocal=true;localId.set(c.id);
+      pending=pending.then(async()=>{
+        await prefs.setItem(slot(first),JSON.stringify(point));
+        await prefs.setItem(localKey,String(c.id));
+      }).catch(e=>flash(reason(e)));
       if(share()){
         try{read(db.saveProgress(c.id,hash,pct,physical));dirty();}catch(e){flash(reason(e));}
       }
     };
     saveTimer=setTimeout(flushBook,650);
   }
-  async function lastBook(first:number){
+  async function lastBook(first:number,localOnly=false){
+    if(override){const point=override;override=undefined;if(!localOnly&&cache.get(first)?.[0]===point[0])return point;}
     let local=cache.get(first);
     try{
       if(!local){
         const v=JSON.parse((await prefs.getItem(slot(first)))||"null");
         if(Array.isArray(v)&&v.length===5&&v.every(Number.isSafeInteger)&&v[2]>=0&&v[2]<=100&&v[3]>=0)local=v as Point;
       }
-      if(share()){
+      if(local)cache.set(first,local);
+      if(!localOnly&&share()){
         const remote=read<Point|null>(db.progressFor(first));
         if(remote&&(!local||remote[4]>local[4]))return remote;
       }
@@ -97,5 +109,5 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
     page=spot.page;
     target.set(spot.pct);return true;
   }
-  return {lastBook,rememberBook,flushBook,takePage,list,browsing,visits,filter,dwell,clear:()=>save([]),share,enable,anchor,record,flush,resume,target};
+  return {forceLocal,localId,lastBook,rememberBook,flushBook,takePage,list,browsing,visits,filter,dwell,clear:()=>save([]),share,enable,anchor,record,flush,resume,target};
 }

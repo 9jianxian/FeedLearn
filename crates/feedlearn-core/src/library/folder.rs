@@ -712,6 +712,7 @@ impl Library {
         }
         let label = root.file_name().and_then(|n| n.to_str()).unwrap_or("目录");
         let mut seen = HashSet::new();
+        tx.execute("DELETE FROM import_change", [])?;
         let mut first = None;
         for choice in choices {
             let item = scan.items.get(choice.index).ok_or(Error::InvalidDecision)?;
@@ -733,7 +734,12 @@ impl Library {
                     }
                     tx.execute("INSERT INTO document(name) VALUES(?1)", [&display])?;
                     let id = tx.last_insert_rowid();
-                    (id, insert_sections(&tx, id, &parts()?)?)
+                    let start = insert_sections(&tx, id, &parts()?)?;
+                    tx.execute(
+                        "INSERT INTO import_change SELECT id,1 FROM card WHERE document_id=?1",
+                        [id],
+                    )?;
+                    (id, start)
                 }
                 FileChange::Unchanged
                     if item.images && save.contains(&choice.index) != item.saving =>

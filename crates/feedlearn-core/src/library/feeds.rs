@@ -175,6 +175,18 @@ impl Library {
     }
 
     pub fn unsubscribe(&mut self, id: i64) -> Result<()> {
+        self.remove_subscription(id, false)
+    }
+
+    pub fn kept_articles(&self, id: i64) -> Result<i64> {
+        Ok(self.0.query_row("SELECT count(*) FROM rss_item i JOIN card_state s ON s.card_id=i.card_id
+            WHERE source_id=?1 AND (s.favorite OR s.later OR EXISTS(SELECT 1 FROM annotation a WHERE a.card_id=i.card_id))",[id],|r|r.get(0))?)
+    }
+
+    /// Move marked articles to a local text document before deleting the subscription.
+    /// Preserve card identity, including all mark anchors, labels and reading state.
+    pub fn remove_subscription(&mut self, id: i64, keep: bool) -> Result<()> {
+        let preserve = keep && self.kept_articles(id)? > 0;
         let tx = self.0.transaction()?;
         let count: i64 = tx.query_row(
             "SELECT count(*) FROM rss_source WHERE document_id=?1",
@@ -183,6 +195,24 @@ impl Library {
         )?;
         if count != 1 {
             return Err(Error::Stale);
+        }
+        if preserve {
+            let title: String =
+                tx.query_row("SELECT name FROM document WHERE id=?1", [id], |r| r.get(0))?;
+            let host = title.split_once(" · ").map_or("RSS", |(_, v)| v);
+            // A reserved namespace cannot collide with a standalone import or grant disk access.
+            tx.execute("INSERT INTO document(name) VALUES('Clips/new')", [])?;
+            let doc = tx.last_insert_rowid();
+            tx.execute(
+                "UPDATE document SET name=?1 WHERE id=?2",
+                params![format!("Clips/{doc} · {host}.txt"), doc],
+            )?;
+            tx.execute("UPDATE card AS c SET document_id=?2,
+                body=(SELECT coalesce(nullif(i.content,''),c.body)||char(10,10)||coalesce(i.link,s.url)
+                    FROM rss_item i JOIN rss_source s ON i.source_id=s.document_id WHERE i.card_id=c.id)
+                WHERE c.document_id=?1 AND c.id IN
+                    (SELECT i.card_id FROM rss_item i JOIN card_state f ON i.card_id=f.card_id WHERE i.source_id=?1 AND
+                    (f.favorite OR f.later OR EXISTS(SELECT 1 FROM annotation a WHERE a.card_id=i.card_id)))",params![id,doc])?;
         }
         for sql in [
             "DELETE FROM resume WHERE card_id IN (SELECT id FROM card WHERE document_id=?1)",

@@ -12,6 +12,7 @@ const title = (n: Note) => n.relative?.split("/").pop() || n.name;
 const path = (n: Note,phone=false) => n.root ? (phone?"":n.root.split(/[\\/]/).pop() + " / ") + n.relative : tr("单文件导入");
 
 function state(n:Notes,item:Note){
+  if(item.name.startsWith("Clips/"))return t("保存在知识库中，无需关联原件","Saved locally. No file required.");
   const v=n.report(item);
   if(!v)return n.checking()?t("正在检查…","Checking…"):t("未检查","Unchecked");
   return {ok:t("原件可用","Available"),denied:t("无法读取，请检查权限或连接","Check access or connection"),
@@ -21,7 +22,7 @@ function state(n:Notes,item:Note){
 
 function SourceDetail(p:{notes:Notes;item:Note}){
   const n=p.notes,item=p.item,info=()=>n.report(item),close=()=>n.detail.set(null);
-  const pdf=/\.pdf$/i.test(item.name),status=()=>info()?.state;
+  const clip=item.name.startsWith("Clips/"),pdf=/\.pdf$/i.test(item.name),status=()=>info()?.state;
   const relink=()=>status()==="missing"||status()==="unlinked";
   const index=n.filtered().findIndex(v=>v.id===item.id);
   const body=()=> <View style={{width:"100%",maxWidth:540,maxHeight:Math.max(180,windowSize().height-safeArea().top-safeArea().bottom-50),gap:12,padding:18,borderRadius:14,backgroundColor:palette().surface}}>
@@ -31,20 +32,20 @@ function SourceDetail(p:{notes:Notes;item:Note}){
       </View>
       <Scroll style={{flexShrink:1}}>
         <View style={{gap:10}}>
-          <Text style={hint()}>{(item.root?t("文件夹","Folder"):tr("单文件导入"))+"  ·  "+item.name.split(".").pop()?.toUpperCase()+"  ·  "+item.active+tr(" 张卡片")+"  ·  "+t("修订 ","Revision ")+item.revision}</Text>
+          <Text style={hint()}>{(clip?t("随手收集","Clips"):item.root?t("文件夹","Folder"):tr("单文件导入"))+"  ·  "+item.name.split(".").pop()?.toUpperCase()+"  ·  "+item.active+tr(" 张卡片")+"  ·  "+t("修订 ","Revision ")+item.revision}</Text>
           {info()?.location||item.root?<Text style={{fontSize:14,lineHeight:22,userSelect:"text",color:palette().body}}>{info()?.location||(item.root&&!n.phone?item.root+" / "+item.relative:path(item,n.phone))}</Text>:null}
           <Text testID="source-state" style={{fontSize:15,color:status()==="ok"?palette().accent:palette().ink}}>{state(n,item)}</Text>
           {info()&&(pdf||/\.md$|\.markdown$/i.test(item.name))?<Text style={hint()}>{pdf?(info()?.copy?t("已保存 PDF 副本","PDF copy saved"):t("未保存 PDF 副本","No PDF copy")):(info()?.copy?t("已启用插图副本","Image copies enabled"):t("使用关联插图","Linked images"))}</Text>:null}
-          {relink()?<Text style={hint()}>{t("已导入的文字仍可阅读，重新关联前请核对文件。","Imported text remains available. Check the file before relinking.")}</Text>:null}
+          {!clip&&relink()?<Text style={hint()}>{t("已导入的文字仍可阅读，重新关联前请核对文件。","Imported text remains available. Check the file before relinking.")}</Text>:null}
         </View>
       <View style={{...row,flexWrap:"wrap",gap:8,paddingTop:14}}>
-        <Button id="source-recheck" label={t("重新检查","Recheck")} press={()=>n.audit(item.id)} disabled={n.checking()}/>
-        {item.root?<View style={{...row,flexWrap:"wrap"}}>
+        {!clip?<Button id="source-recheck" label={t("重新检查","Recheck")} press={()=>n.audit(item.id)} disabled={n.checking()}/>:null}
+        {clip?null:item.root?<View style={{...row,flexWrap:"wrap"}}>
           <Button id="source-scan" label={t("检查更新","Preview changes")} press={()=>n.folder(item.root!,false)}/>
           <Button id="source-move" label={t("迁移文件夹","Relocate folder")} press={()=>n.folder(item.root!,true)}/>
         </View>:<View style={{...row,flexWrap:"wrap"}}>
           {!pdf&&!n.phone||n.phone&&!!info()&&!relink()?<Button id="source-launch" label={relink()?t("重新关联","Relink"):t("打开原件","Open original")} press={()=>n.launch(item.name,relink())}/>:null}
-          <Button id={"note-reimport-"+index} label={relink()&&(pdf||n.phone)?t("选择原件","Select file"):t("预览更新","Preview update")} press={()=>{close();n.update(item.name);}}/>
+          <Button id={"note-reimport-"+index} label={status()==="denied"?t("重新授权","Allow access"):relink()&&(pdf||n.phone)?status()==="missing"?t("查找原件","Find file"):t("关联本机原件","Link file"):t("预览更新","Preview update")} press={()=>{close();n.update(item.name);}}/>
         </View>}
         {/\.(pdf|md|markdown)$/i.test(item.name)?<Button id={"note-images-"+index} label={tr("插图管理")} press={()=>{close();n.manage(item);}}/>:null}
         {item.archived?<Button id={"note-archive-"+index} label={tr("归档 ")+item.archived} press={()=>{close();n.archive(item.name);}}/>:null}

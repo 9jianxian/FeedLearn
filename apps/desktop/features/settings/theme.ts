@@ -13,7 +13,7 @@ const light = {
 
 const dark: typeof light = {
   surface: "#1b1f25", side: "#22272d", raised: "#232930", control: "#2e353c", hover: "#363f46",
-  ink: "#f3f6f7", body: "#e0e6e9", muted: "#aebbc4", faint: "#859490",
+  ink: "#f3f6f7", body: "#e0e6e9", muted: "#bbc6cb", faint: "#a0aead",
   line: "#353d45", border: "#4e5963", strongBorder: "#629780",
   accent: "#8ee6bd", tint: "#263f38", fill: "#08734e", fillHover: "#096643", progress: "#64b999",
   danger: "#ffaba4", dangerBg: "#482b2b", warning: "#f4bb86", warningBg: "#433325",

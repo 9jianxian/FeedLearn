@@ -46,6 +46,7 @@ export function RangePicker(props:Props){
       {r.mode()==="file"?<Line id="sequence" icon="book" label={t("本篇目录","Contents")}
         press={()=>{p.closeSheet();p.chapters(r.source());}}/>:null}
       {r.scoped()?<Line id="exit-selection" icon="restore" label={t("退出选读，回到原范围","Leave selection")} press={()=>{p.closeSheet();r.exitSelection();}}/>:null}
+      <Line id="reading-ranges" icon="book" label={t("常用范围与最近更新","Reading ranges")} press={()=>{p.closeSheet();r.openPaths("ranges");}}/>
       <Line id="choose-scope" icon="library" label={t("从书架选择资料","Choose from shelf")} press={()=>{p.navigate("library");r.openShelf();}}/>
       {r.delays().size?<Line id="restore-delay" icon="restore" label={t("恢复推迟的卡片","Restore snoozed cards")} press={()=>{p.closeSheet();r.snooze(0);}}/>:null}
       {r.shuffled()?<Line id="quality" icon="shuffle" label={r.normal()?t("减少目录和相似内容","Reduce repetitive cards"):t("恢复普通随机","Normal shuffle")} press={()=>{p.closeSheet();r.toggleQuality();}}/>:null}
@@ -68,7 +69,7 @@ function Summary(props:Props){
     {[r.current()?.id].map(id=><Scroll testID="excerpt" style={{flex:1}} contentOffset={{y:r.excerpt.id===id?r.excerpt.y:0}}
       scrollEventThrottle={60} onScroll={e=>{if(id&&id===r.current()?.id){r.excerpt.id=id;r.excerpt.y=Math.max(0,e.offset.y);}}}>
       <View testID="excerpt-content" style={{paddingTop:(r.current()?.summary.length??0)<140&&!short()?12:0}}>
-        {r.pictures.active(r.current()?.id)?<MarkdownBody r={r} compact={regular} preview/>:
+        {r.contextual()?<Context r={r}/>:r.pictures.active(r.current()?.id)?<MarkdownBody r={r} compact={regular} preview/>:
         r.current()?.rss||/\.txt$/i.test(r.current()?.name??"")?
           <Text style={{...r.appearance.type(false),...r.appearance.paragraph(0),color:c().body}}>{r.current()?.summary}</Text>:
         /\.pdf$/i.test(r.current()?.name??"")?<PdfText r={r} compact={regular} text={()=>r.pdfSummary()?.text??""}/>:
@@ -81,6 +82,7 @@ function Summary(props:Props){
   </View>;
 }
 
+import {Context} from "../desktop/features/reader/ReadingPaths";
 function MenuItems(props:Props){
   const delay=signal(false),follow=signal(false),order=signal(false);
   const p=props.p;
@@ -98,7 +100,8 @@ function MenuItems(props:Props){
       </View>
     </View>:null}
     {r.appearance.value().shortcut?<Line id="menu-detail" icon="book" label={tr("阅读全文")} press={pick(r.openDetail)}/>:null}
-    {!r.current()?.rss&&r.chapterList().length>1?<Line id="read-context" icon="book" label={t("全文连读","Read full text")} press={pick(r.openBook)}/>:null}
+    {!r.current()?.rss&&r.chapterList().length>1?<Line id="read-context" icon="book" label={t("阅读整篇","Read document")} press={pick(r.openBook)}/>:null}
+    {!r.current()?.rss&&r.chapterList().length>1?<Line id="context" icon="file" label={r.contextual()?t("收起上下文","Hide context"):t("查看上下文","Show context")} press={pick(r.context)}/>:null}
     {p.tab()==="read"&&r.followOptions().length?<View>
       <Line id="follow" icon="contents" label={t("顺着读","Read in order")} press={()=>follow.set(!follow())}/>
       {follow()?<View style={{paddingLeft:16,backgroundColor:c().control}}>{r.followOptions().map(v=><Line id={"follow-"+v.kind} icon="book" label={v.label} press={pick(v.run)}/>)}</View>:null}

@@ -4,7 +4,8 @@ import { ReviewButtons,ReviewScopePicker } from "../study/ReviewTools";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
 import { pdfTrail, tr,local as t } from "../i18n";
-import { PanResponder,signal,reduceMotion,fontScale,Text, View, windowSize } from "nsh";
+import {Context} from "./ReadingPaths";
+import { Scroll,PanResponder,signal,reduceMotion,fontScale,Text, View, windowSize } from "nsh";
 import { NoteText } from "./NoteText";
 import { Icon, type Glyph } from "../../Art";
 import { Button,Tag, ReadingProgress, feedback, focusRing, inlineRow as row, small, box, palette, Tip } from "../../Ui";
@@ -162,7 +163,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             {r.recalling()?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:16}}>
               <Text style={{color:palette().muted,fontSize:16}}>{t("先用自己的话回想，再对照原文。","Recall the answer in your own words.")}</Text>
               <Button primary id="recall-reveal" label={t("查看答案","Reveal answer")} press={()=>r.revealed.set(true)}/>
-            </View>:<View testID="summary" style={{ flexShrink: 1, overflow: "hidden",width:"100%",maxWidth:Math.min(840,r.appearance.type(compact()).fontSize*43) }}>
+            </View>:r.contextual()?<Scroll style={{flex:1}}><Context r={r}/></Scroll>:<View testID="summary" style={{ flexShrink: 1, overflow: "hidden",width:"100%",maxWidth:Math.min(840,r.appearance.type(compact()).fontSize*43) }}>
               {r.pictures.active(r.current()?.id) ? <MarkdownBody r={r} compact={compact} preview /> :
               r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
                 <Text style={{ ...r.appearance.type(compact()),...r.appearance.paragraph(0), color: palette().ink }}>{r.current()?.summary}</Text>
@@ -232,13 +233,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               label={r.current()?.later ? tr("已加入稍后") : tr("稍后")}
               onPress={() => r.toggle("later")}
             />
-            {r.mode()!=="smart"?<Action
-              id="mastered" keyHint={r.controls.label("m")}
-              icon="check"
-              active={!!r.current()?.mastered}
-              label={r.current()?.mastered ? tr("已掌握") : tr("掌握")}
-              onPress={() => r.toggle("mastered")}
-            />:null}
+            {r.current()?.mastered&&r.mode()!=="smart"?<Text testID="mastered-state" style={small()}>{tr("已掌握")}</Text>:null}
             <Action
               id="dismissed" keyHint={r.controls.label("h")}
               icon={r.current()?.dismissed ? "restore" : "hide"}

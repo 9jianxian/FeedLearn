@@ -71,7 +71,7 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
     const pct=physical?point[2]:passages(card,r.sectionText(card.id)).locate(point[1],point[2]).pct;
     restore={index,pct};at.set(index);cache?.show(index+1,index+1);
     if(heights.has(index))place(index,heights.get(index)!);
-    else list?.scrollToIndex({index,animated:false});
+    else list?.scrollToIndex({index:Math.floor(index/columns()),animated:false});
   });
   let tap:number|undefined;
   function imageTap(count:number){
@@ -98,7 +98,7 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
   cleanup(()=>{stopped=true;clearTimeout(tap);r.activity.flushBook();cache?.dispose();media.close();});
   return <Dialog open={r.continuous()} onOpenChange={e=>{if(!e.open)close();}}
     style={{alignItems:"center",justifyContent:"center"}} backdropStyle={{backgroundColor:c().dim}}>
-    <View testID="book" style={{width:Math.min(windowSize().width-safeArea().left-safeArea().right,1100),height:height(),backgroundColor:r.appearance.background(),
+    <View testID="book" onAuxClick={e=>{if(e.button==="back")close();else if(e.button==="forward")r.navigateLink(e.button);}} style={{width:Math.min(windowSize().width-safeArea().left-safeArea().right,1100),height:height(),backgroundColor:r.appearance.background(),
       paddingTop:6,paddingBottom:6}}>
       {!hidden()?<View style={{...row,paddingHorizontal:14,height:44,gap:8}}>
         {!r.phone&&windowSize().width>900?<Button id="pin-toc" selected={pin()} label={pin()?t("收起目录","Hide contents"):t("固定目录","Pin contents")} press={()=>pin.set(!pin())}/>:null}
@@ -121,7 +121,7 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
         onWheel={e=>{if(physical&&e.modifiers.control)scale(zoom()*(e.delta.y>0?0.85:1.18));}}
         onPinch={e=>{if(physical)scale(zoom()*(1+e.delta));}}>
         <List testID="book-list" ref={node=>{list=node;}} each={pages()} onScroll={measurePosition} scrollEventThrottle={160} keyExtractor={i=>String(i)} style={{flex:1}}
-          estimatedItemSize={physical?Math.round(bounds().width/original.aspectRatio())+12:360}
+          estimatedItemSize={physical?Math.round(bounds().width/columns()/original.aspectRatio())+12:360}
           initialScrollIndex={initial} viewabilityConfig={physical?{viewAreaCoverageThreshold:0.34}:undefined} onViewableItemsChange={e=>{
             const items=e.viewableItems.map(v=>v.index*columns());
             if(!items.length)return;

@@ -60,17 +60,19 @@ export function Library(props:Props){
       <Section title={t("阅读记录","Reading")}/>
       <Line id="record-history" icon="history" label={t("阅读历史","History")} press={()=>history.set(!history())}/>
       {history()?<View style={{paddingLeft:18,backgroundColor:c().control,borderRadius:10}}>
+        <Line id="history-by-book" icon="folder" label={t("按资料查看","By document")} press={()=>r.openPaths("history")}/>
         <Line id="record-recent" icon="book" label={t("读过全文","Opened")} press={()=>p.choose("history")}/>
         <Line id="record-days" icon="clock" label={t("按日期查看","By day")} press={()=>{r.study.prepareShelf();timeline.set(true);}}/>
       </View>:null}
       <Line id="record-saved" icon="bookmark" label={tr("我的收藏")} press={()=>p.choose("favorite")}/>
       <Line id="record-later" icon="clock" label={tr("稍后再看")} press={()=>p.choose("later")}/>
       <Section title={t("我的标记","My notes")}/>
+      <Line id="record-clips" icon="memo" label={t("翻阅摘录","Read excerpts")} press={()=>r.openPaths("marks")}/>
       {libraryEntries(r).slice(6).map(e=><Line id={"record-"+e.id} icon={e.icon} label={e.title} press={e.go}/>)}
     </Scroll>:r.bookshelf()?<Bookshelf r={r}/>:p.managing()?<Management p={p}/>:<View style={{flex:1}}>
       {folder()?<Line id="parent" icon="back" label={folder()} press={()=>folder.set(folder().split("/").slice(0,-1).join("/"))}/>:
         r.current()?<View testID="current-document" role="button" onPress={r.openDetail} pressedStyle={{opacity:0.7}}
-          style={{gap:8,padding:16,marginTop:14,borderRadius:12,backgroundColor:c().tint}}>
+          style={{gap:6,paddingVertical:16,marginTop:6,borderBottomWidth:1,borderColor:c().line}}>
           <View style={{...row,gap:8}}><Icon name="book" color={c().accent} size={16}/><Text style={{...small(),color:c().accent}}>{t("继续阅读","Continue reading")}</Text></View>
           <Text style={{fontSize:20,lineHeight:28,fontWeight:"600",color:c().ink,numberOfLines:2}}>{r.readingTitle()}</Text>
           <View style={{...row,gap:10}}><Text style={{...small(),flex:1,numberOfLines:1}}>{r.current()?.name}</Text><Icon name="arrow" color={c().accent} size={18}/></View>

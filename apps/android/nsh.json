@@ -1,8 +1,8 @@
 {
   "name": "FeedLearn",
   "id": "io.github.9jianxian.feedlearn",
-  "version": "0.31.0",
-  "build": 68,
+  "version": "0.32.0",
+  "build": 69,
   "icon": "icon.svg",
   "android": { "targetSdk": 36, "allowBackup": false, "libraries": [".nsh/phone.aar"] },
   "schemes": ["feedlearn"],

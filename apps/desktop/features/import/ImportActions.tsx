@@ -2,9 +2,9 @@ import { Text,View } from "nsh";
 import { Popover } from "nsh/base";
 import { Icon,type Glyph } from "../../Art";
 import { box,row,palette,Tip,popupSurface } from "../../Ui";
-import { tr } from "../i18n";
+import { local as t,tr } from "../i18n";
 
-export function ImportActions(p:{shortcut:string;open:boolean;change:(value:boolean)=>void;file:()=>void;folder:()=>void;feed:()=>void}){
+export function ImportActions(p:{shortcut:string;open:boolean;change:(value:boolean)=>void;file:()=>void;clip:()=>void;folder:()=>void;feed:()=>void}){
   const option=(id:string,icon:Glyph,title:string,run:()=>void,key="")=>
     <View testID={id} role="button" accessibilityLabel={title} onPress={()=>{p.change(false);run();}}
       hoverStyle={{backgroundColor:palette().hover}} style={{...row,cursor:"pointer",gap:10,padding:11,borderRadius:6}}>
@@ -22,6 +22,7 @@ export function ImportActions(p:{shortcut:string;open:boolean;change:(value:bool
     </View>}>
     <View testID="import-options" style={{width:Math.max(220,140+p.shortcut.length*8),padding:6}}>
       {option("import","file",tr("导入文件"),p.file,p.shortcut)}
+      {option("import-text","memo",t("粘贴文字","Paste text"),p.clip)}
       {option("import-folder","folder",tr("导入文件夹"),p.folder)}
       {option("import-feed","rss",tr("订阅网站"),p.feed)}
     </View>

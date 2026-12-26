@@ -63,6 +63,8 @@ struct Data {
     anchor: Vec<Anchor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     progress: Vec<Progress>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    changes: Vec<ImportChange>,
 }
 
 // Column names and SQL are fixed at compile time. Bind values only, never package identifiers.
@@ -91,6 +93,7 @@ macro_rules! rows {
 rows!(PdfRule,pdf_rules,document_id:i32,pages:String,length:u32,sentences:bool);
 rows!(Layout,shelf_layout,slot:i32,layout:String);
 rows!(FlagDate,flag_dates,card_id:i32,favorite:i64,later:i64);
+rows!(ImportChange,import_change,card_id:i64,added:bool);
 rows!(Progress,document_progress,document_id:i64,card_id:i64,fingerprint:i32,percent:i32,page:i32,updated:i64);
 rows!(Anchor,reading_anchor,slot:i32,card_id:i32,fingerprint:i32,percent:u8,updated:i64);
 rows!(Arrival,document_arrival,document_id:i32,arrived:i64);
@@ -136,6 +139,7 @@ impl Data {
             dates: FlagDate::collect(db)?,
             anchor: Anchor::collect(db)?,
             progress: Progress::collect(db)?,
+            changes: ImportChange::collect(db)?,
             roots: Root::collect(db)?,
             files: FileSource::collect(db)?,
             subscriptions: Subscription::collect(db)?,
@@ -224,6 +228,7 @@ impl Data {
         Layout::write(&tx, &self.layout)?;
         Anchor::write(&tx, &self.anchor)?;
         Progress::write(&tx, &self.progress)?;
+        ImportChange::write(&tx, &self.changes)?;
         Label::write(&tx, &self.labels)?;
         Member::write(&tx, &self.members)?;
         Annotation::write(&tx, &self.annotations)?;

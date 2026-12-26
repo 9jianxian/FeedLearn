@@ -137,11 +137,11 @@ export function Editor(p:{s:Study;phone?:boolean}){
         style={{flex:1,alignItems:"center",justifyContent:"center",height:48,borderRadius:8,backgroundColor:disabled()?palette().control:palette().fill}}>
         <Text style={{fontSize:16,fontWeight:"600",color:disabled()?palette().muted:"#ffffff"}}>{tr("保存")}</Text>
       </View>
-      <View style={{width:80}}><Button id="memo-tools" label={more()?t("继续写","Write"):t("更多","More")} selected={more()} press={toggleTools}/></View>
+      <View style={{width:80}}><Button id="memo-tools" label={more()?t("继续写","Write"):t("练习工具","Practice")} selected={more()} press={toggleTools}/></View>
     </View>:<View style={{...row,flexWrap:"wrap"}}>
       <Button id="memo-save" primary label={tr("保存")} disabled={disabled()} press={()=>s.saveMark(draft())}/>
       <Button id="memo-back" label={s.hasDraft(mark)?tr("稍后继续"):tr("取消")} press={()=>s.editing.set(null)}/>
-      <Button id="memo-tools" label={t("更多","More")} selected={more()} press={toggleTools}/>
+      <Button id="memo-tools" label={t("练习工具","Practice tools")} selected={more()} press={toggleTools}/>
       {s.hasDraft(mark)?<Button id="memo-discard" label={tr("放弃草稿")} danger press={()=>s.discardDraft(mark)}/>:null}
     </View>}
   </View>;

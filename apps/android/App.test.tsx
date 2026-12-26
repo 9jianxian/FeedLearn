@@ -1039,3 +1039,23 @@ test("Android follows a document and returns to the previous feed position",asyn
   await app.waitFor("id:more-filters");await app.press("id:more-filters");
   await app.press("id:exit-selection");await app.waitFor("1 / 6");
 });
+
+test("Android path tools reopen local draft and clear after save", async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  await app.press("id:detail");await app.press("id:add-memo");await app.type("id:memo-input","Draft survives");
+  const key="feedlearn.memo-drafts.v1:mobile";
+  await app.waitUntil(()=>!!app.storage()[key]?.includes("Draft survives"));
+  const next=await open("./App.tsx",{platform:"android",width:360,height:800,storage:{[key]:app.storage()[key]!}});
+  await next.press("id:detail");await next.press("id:add-memo");await next.waitFor("id:memo-input");
+  expect(next.value("id:memo-input")).toBe("Draft survives");
+  await next.press("id:memo-save");await next.waitUntil(()=>!next.storage()[key]);
+});
+
+test("Android path tools use context and clips without changing the original card",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  await app.waitFor("1 / 6");await app.press("id:card-more");await app.press("id:context");await app.waitFor("id:nearby");
+  await app.back();await app.waitFor("1 / 6");
+  await app.press("id:import");await app.press("id:import-text");await app.type("id:clip-text","Small note");
+  await app.press("id:save-clip");await app.waitFor("2 / 7");expect(app.texts().map(v=>v.replace(/\n/g,""))).toContain("费曼学习法，用自己的话讲清楚");
+  await app.press("id:more-filters");await app.press("id:reading-ranges");await app.press("id:clip-list");await app.waitFor("Small note");
+});

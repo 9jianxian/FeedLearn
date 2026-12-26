@@ -1,3 +1,4 @@
+import type {PreferencesStore} from "../settings/preferences";
 import {createFind} from "../search/find";
 import { listPosition,selectionScope } from "../selection";
 import { computed,signal } from "nsh";
@@ -14,7 +15,7 @@ type Tab="cards"|"marks"|"labels"|"stats";
 const empty:Index={arrivals:[],labels:[],members:[],marks:[],today:[0,0,0],total:[0,0]};
 
 export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefined,
-    jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void,dirty:()=>void=()=>{}){
+    jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void,dirty:()=>void=()=>{},prefs?:PreferencesStore,scopeName=""){
   const learning=createLearning(db);
   const opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
   const scroll={cards:listPosition(),marks:listPosition(),labels:listPosition(),stats:listPosition()};
@@ -31,15 +32,50 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   const draftText=(m:Mark)=>drafts().get(draftKey(m))?.text??m.memo;
   const hasDraft=(m:Mark)=>drafts().has(draftKey(m));
   const newDrafts=computed(()=>[...drafts().values()].filter(d=>!d.mark.id&&byId().has(d.mark.card)));
+  // Drafts live only on this device. Validate the source before offering a recovered draft.
+  const draftStore="feedlearn.memo-drafts.v1:"+scopeName;
+  let pendingWrites=Promise.resolve(),hydrated=false;
+  const changedDrafts=new Set<string>();
+  function persistDrafts(){
+    if(!prefs||!hydrated)return;
+    const state=drafts();
+    pendingWrites=pendingWrites.then(async()=>{
+      if(state!==drafts())return;
+      const rows=[...state.values()].flatMap(({mark,text})=>{
+        const c=byId().get(mark.card);
+        return c?[[c.name,c.title,mark,text]]:[];
+      });
+      if(rows.length)await prefs.setItem(draftStore,JSON.stringify(rows));
+      else await prefs.removeItem(draftStore);
+    }).catch(e=>flash(reason(e)));
+  }
+  if(prefs)void prefs.getItem(draftStore).then(raw=>{
+    const entries=JSON.parse(raw||"[]");
+    if(!Array.isArray(entries))return;
+    const next=new Map(drafts());
+    for(const item of entries){
+      if(!Array.isArray(item)||item.length!==4)continue;
+      const [name,title,m,text]=item;
+      const c=byId().get(m?.card);
+      if(!c||c.name!==name||c.title!==title||!Number.isSafeInteger(m.id)||!Number.isSafeInteger(m.start)||
+          ![m.quote,m.memo,m.anchor,text].every(v=>typeof v==="string"))continue;
+      const key=draftKey(m);
+      if(!changedDrafts.has(key))next.set(key,{mark:m,text});
+    }
+    drafts.set(next);
+  }).catch(e=>flash(reason(e))).finally(()=>{
+    hydrated=true;if(changedDrafts.size)persistDrafts();changedDrafts.clear();
+  });
   function writeDraft(m:Mark,text:string){
     const next=new Map(drafts()),key=draftKey(m);
     if(text===m.memo)next.delete(key);
     else next.set(key,{mark:m,text});
-    drafts.set(next);
+    if(!hydrated)changedDrafts.add(key);
+    drafts.set(next);persistDrafts();
   }
   function discardDraft(m:Mark){writeDraft(m,m.memo);editing.set(null);}
   function pruneDrafts(){
-    drafts.set(new Map([...drafts()].filter(([,d])=>byId().has(d.mark.card))));
+    drafts.set(new Map([...drafts()].filter(([,d])=>byId().has(d.mark.card))));persistDrafts();
   }
   const id=signal(0),kind=signal<"tag"|"folder">("tag"),name=signal(""),color=signal(0),remove=signal("");
   const onlyNotes=signal(false),onlyFavorite=signal(false);
@@ -162,7 +198,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     if(remove()!==key){remove.set(key);return;}
     run(()=>{change(command);
       if(key.startsWith("m"))drafts.set(new Map([...drafts()].filter(([,d])=>"m"+d.mark.id!==key)));
-      remove.set("");revision.set(revision()+1);reload();filters.set(new Set());resetLabel();});
+      persistDrafts();remove.set("");revision.set(revision()+1);reload();filters.set(new Set());resetLabel();});
   }
   function select(quote:string,start:number,anchor:string){
     if(!active || opened())return;
@@ -270,7 +306,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
       dirty();refresh();flash(due);error.set("");return true;
     }catch(e){error.set(reason(e));return false;}
   }
-  return {foreground:()=>foreground,find:createFind(),practice,insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  return {loadMarks:()=>run(reload),foreground:()=>foreground,find:createFind(),practice,insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }

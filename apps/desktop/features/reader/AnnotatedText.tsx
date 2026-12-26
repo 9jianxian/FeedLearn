@@ -45,7 +45,7 @@ export function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styl
         searchMatches={matches()} currentSearchMatch={selected()}/>
     </View>:wrap()?<View style={{padding:12,backgroundColor:palette().control,borderRadius:7}}>
       <TextView selectable document={{blocks:[{type:"paragraph",content:[{type:"text",text:shown()}]}]}} styles={{root:{...p.styles.root,fontFamily:"Consolas",lineHeight:24,color:palette().ink},paragraph:{marginBottom:0}}}/>
-    </View>:p.horizontal?<HorizontalBlock edges={p.horizontal} index={0}>{code()}</HorizontalBlock>:code()}
+    </View>:p.horizontal?<HorizontalBlock edges={p.horizontal} index={0} identity={String(p.block.id??0)}>{code()}</HorizontalBlock>:code()}
   </View>;
 }
 // TextView reports a URL, not a character offset, on a native context-menu click.

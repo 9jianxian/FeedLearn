@@ -185,11 +185,16 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
       }
       try{read(db.bookPage(n));timeout=setTimeout(poll,30);}catch{fail();}
     }
+    let previous=first;
     function show(start:number,end:number){
       const keep=new Set<number>();
       for(let i=start;i<=Math.min(end,start+6);i++)keep.add(i);
-      if(start>1)keep.add(start-1);
-      if(end<pages())keep.add(end+1);
+      // Queue the page in the direction of travel first. Keep a bounded working set.
+      const step=start<previous?-1:1;
+      previous=start;
+      for(const n of step>0?[end+1,start-1,end+2]:[start-1,end+1,start-2]){
+        if(n>=1&&n<=pages()&&keep.size<9)keep.add(n);
+      }
       wanted=[...keep];
       const map=new Map(images());
       for(const [id,img] of map)if(id!==first&&!keep.has(id)){map.delete(id);URL.revokeObjectURL(img.url);}

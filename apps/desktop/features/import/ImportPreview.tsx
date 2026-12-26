@@ -384,7 +384,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
             <View style={{ ...row, flexWrap: "wrap", gap: compact() ? 5 : 7 }}>
               <Tag label={tr("新增 ") + r.review()!.counts.added} color={changeColors().added.color} background={changeColors().added.background} />
               <Tag label={tr("内容修改 ") + r.review()!.counts.modified} color={changeColors().modified.color} background={changeColors().modified.background} />
-              <Tag label={tr("保持不变 ") + r.review()!.counts.unchanged} color={changeColors().unchanged.color} background={changeColors().unchanged.background} />
+              <Text style={{...small(),fontVariant:"tabular-nums"}}>{tr("保持不变 ") + r.review()!.counts.unchanged}</Text>
               <View testID="pending-open" role="button" accessibilityLabel={tr("查看即将归档的章节")}
                 onPress={() => r.pendingOpen.set(true)} style={{ ...row, gap: 3, cursor: "pointer" }}>
                 <Tag label={tr("即将归档 ") + r.archiveTotal()} color={palette().archive} background={palette().archiveBg} />
@@ -488,7 +488,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
           )}
         </List>
       )}
-      <View style={{ ...row,flexWrap:"wrap", gap: 8, justifyContent: "flex-end" }}>
+      <View style={{ ...row,flexWrap:"wrap", gap: 8, justifyContent: "flex-end",borderTopWidth:1,borderColor:palette().line,paddingTop:compact()?6:10 }}>
         {r.undoChoices() ? <Button id="undo-batch" label={tr("撤销批量选择")} press={r.undoBatch} /> : null}
         <View style={{ flex: 1 }} />
         <Button id="review-cancel" label={tr("取消")} press={dismiss} />

@@ -429,3 +429,39 @@ fn description_only_keeps_full_structured_article_and_image_positions() {
         );
     }
 }
+
+#[test]
+fn marked_articles_survive_unsubscribe_in_place_without_a_feed() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("kept.db");
+    let mut db = Library::open(&path).unwrap();
+    let id = db.subscribe(BASE).unwrap();
+    let req = db.refresh_requests(Some(id)).unwrap().pop().unwrap();
+    db.apply_refresh(&req, fresh(RSS)).unwrap();
+    let ids = db.stream_ids(false).unwrap();
+    let text = db.detail(ids[0]).unwrap();
+    db.mark(ids[0], Action::Favorite, true).unwrap();
+    db.mark(ids[0], Action::Resume, true).unwrap();
+    assert_eq!(db.kept_articles(id).unwrap(), 1);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("CREATE TRIGGER fail_keep BEFORE DELETE ON rss_source BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+    assert!(db.remove_subscription(id, true).is_err());
+    assert_eq!(db.kept_articles(id).unwrap(), 1);
+    conn.execute_batch("DROP TRIGGER fail_keep").unwrap();
+    db.remove_subscription(id, true).unwrap();
+    drop(db);
+    let db = Library::open(&path).unwrap();
+    assert!(db.subscriptions().unwrap().is_empty());
+    assert!(db.detail(ids[0]).unwrap().starts_with(&text));
+    assert!(db.detail(ids[1]).is_err());
+    assert_eq!(db.index().unwrap().current, Some(ids[0]));
+    assert_eq!(
+        conn.query_row(
+            "SELECT favorite FROM card_state WHERE card_id=?1",
+            [ids[0]],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+}

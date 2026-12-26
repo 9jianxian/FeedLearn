@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v13"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v14"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,7 +40,7 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 13);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 14);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
@@ -55,7 +55,7 @@ fn v10_upgrade_preserves_unknown_dates_and_records_new_imports() {
     old.import("before.txt", "one", 0).unwrap();
     drop(old);
     let sql = Connection::open(&path).unwrap();
-    sql.execute_batch("DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10; CREATE TRIGGER record_arrival AFTER INSERT ON document BEGIN SELECT 1; END;").unwrap();
+    sql.execute_batch("DROP TABLE import_change; DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10; CREATE TRIGGER record_arrival AFTER INSERT ON document BEGIN SELECT 1; END;").unwrap();
     drop(sql);
     assert!(Library::open(&path).is_err());
     let sql = Connection::open(&path).unwrap();
@@ -82,7 +82,7 @@ fn v11_upgrade_failure_rolls_back_then_reopens_and_keeps_dates() {
     let id = db.index().unwrap().cards[0].0;
     drop(db);
     let legacy = Connection::open(&path).unwrap();
-    legacy.execute_batch("DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; PRAGMA user_version=11; CREATE TABLE reading_anchor(bad);").unwrap();
+    legacy.execute_batch("DROP TABLE import_change; DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; PRAGMA user_version=11; CREATE TABLE reading_anchor(bad);").unwrap();
     assert!(feedlearn_core::Library::open(&path).is_err());
     assert_eq!(version(&legacy), 11);
     assert!(legacy.prepare("SELECT * FROM flag_dates").is_err());
@@ -116,7 +116,7 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=14").unwrap();
+    db.execute_batch("PRAGMA user_version=15").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
 }
 
@@ -161,7 +161,7 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
     for entry in std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v13"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v14"))
     {
         let copy = Connection::open(entry.path()).unwrap();
         assert_eq!(version(&copy), 2);
@@ -206,7 +206,7 @@ fn v3_upgrade_preserves_search_and_rolls_back_failed_schema() {
     let snapshot = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v13"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v14"))
         .unwrap();
     assert_eq!(version(&Connection::open(snapshot.path()).unwrap()), 3);
 }
@@ -296,7 +296,7 @@ fn v5_migration_keeps_cache_and_starts_offline() {
     assert!(db.due_requests().unwrap().is_empty());
     assert_eq!(db.detail(7).unwrap(), "缓存正文");
     assert_eq!(db.index().unwrap().cards[0].4, 8);
-    assert_eq!(version(&Connection::open(&path).unwrap()), 13);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 14);
 }
 
 #[test]
@@ -343,11 +343,11 @@ fn v6_pdf_upgrade_rolls_back_preserves_page_and_reopens() {
         db.pdf_card(2).unwrap(),
         ("PDF · 第 18 页".into(), "中文".into())
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 13);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 14);
     let copies: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v13"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v14"))
         .collect();
     assert_eq!(copies.len(), 2);
     for copy in copies {
@@ -370,7 +370,7 @@ fn v12_progress_upgrade_and_rollback_preserve_old_state() {
     drop(db);
     let old = Connection::open(&path).unwrap();
     old.execute_batch(
-        "DROP TABLE document_progress;PRAGMA user_version=12;CREATE TABLE document_progress(bad);",
+        "DROP TABLE import_change; DROP TABLE document_progress;PRAGMA user_version=12;CREATE TABLE document_progress(bad);",
     )
     .unwrap();
     assert!(Library::open(&path).is_err());
@@ -387,7 +387,59 @@ fn v12_progress_upgrade_and_rollback_preserve_old_state() {
         std::fs::read_dir(dir.path()).unwrap().flatten().any(|e| e
             .file_name()
             .to_string_lossy()
-            .contains("pre-v13")
+            .contains("pre-v14")
             && version(&Connection::open(e.path()).unwrap()) == 12)
     );
+}
+
+#[test]
+fn v13_upgrade_changes_only_include_new_or_edited_text() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("change.db");
+    let mut lib = Library::open(&path).unwrap();
+    lib.import("notes.md", "# One\nhello\n# Two\nworld", 0)
+        .unwrap();
+    assert_eq!(lib.import_changes().unwrap().len(), 2);
+    drop(lib);
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "DROP TABLE import_change;PRAGMA user_version=13;CREATE TABLE import_change(bad)",
+    )
+    .unwrap();
+    assert!(Library::open(&path).is_err());
+    assert_eq!(version(&conn), 13);
+    conn.execute_batch("DROP TABLE import_change").unwrap();
+    drop(conn);
+    let mut db = Library::open(&path).unwrap();
+    assert!(db.import_changes().unwrap().is_empty());
+    db.import(
+        "notes.md",
+        "# Two\nworld\n# One\nhello again\n# Three\nthird",
+        1,
+    )
+    .unwrap();
+    let changes = db.import_changes().unwrap();
+    assert_eq!(changes.len(), 2);
+    assert!(!changes[0].1 && changes[1].1);
+    assert!(db.import("notes.md", "# Bad\nbad", 1).is_err());
+    drop(db);
+    assert_eq!(
+        Library::open(&path).unwrap().import_changes().unwrap(),
+        changes
+    );
+}
+
+#[test]
+fn clips_are_plain_text_and_do_not_replace_the_last_import() {
+    let dir = tempdir().unwrap();
+    let mut lib = Library::open(dir.path().join("clips.db")).unwrap();
+    lib.import("first.md", "# title\nfirst", 0).unwrap();
+    let changed = lib.import_changes().unwrap();
+    let before = lib.index().unwrap().current;
+    let text = "# title\n\n    echo hi\n\nblock 2";
+    let id = lib.collect_text(text).unwrap();
+    assert_eq!(lib.detail(id).unwrap(), text);
+    assert_eq!(before, lib.index().unwrap().current);
+    assert_eq!(lib.import_changes().unwrap(), changed);
+    assert!(lib.collect_text("   ").is_err());
 }

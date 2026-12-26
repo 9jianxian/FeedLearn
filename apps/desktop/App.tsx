@@ -31,6 +31,7 @@ import { ReadingCard } from "./features/reader/ReadingCard";
 import { FeedPanel } from "./FeedPanel";
 import { FolderPanel } from "./FolderPanel";
 import { cleanup, computed, effect, fontScale, Image, keymap, mount, Scroll, Text, View, windowSize } from "nsh";
+import {ReadingPaths} from "./features/reader/ReadingPaths";
 import { Dialog } from "nsh/base";
 import { Application, Tray, Window } from "nsh/desktop";
 import process from "process";
@@ -162,7 +163,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
     </View>
   );
   const counts=computed(()=>countsFor(r.cards()));
-  const shortcut = (run: () => void) => () => { if (!r.continuous() && !quick() && !p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!importMenu()&&!r.study.tagging()) run(); };
+  const shortcut = (run: () => void) => () => { if (!r.paths.screen()&&!r.continuous() && !quick() && !p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!importMenu()&&!r.study.tagging()) run(); };
   const score=(rating:number)=>shortcut(()=>{if(r.mode()==="smart"&&!r.overlay())r.rate(rating);});
   effect(()=>{
     const k=r.controls.keys();
@@ -197,6 +198,11 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         <View style={{ ...row, gap: 8, height: compact() ? 48 : 64, paddingLeft: compact()?4:12 }}>
           <Image src={logo} style={{ width: compact() ? 20 : 28, height: compact() ? 20 : 28 }} />
           <Text testID="brand" style={{ flex:1,numberOfLines:1,color: palette().ink, fontWeight: "600", fontSize: compact() ? 15 : 18 }}>FeedLearn</Text>
+        </View>
+        <View role="button" testID="reading-ranges" onPress={()=>r.openPaths("ranges")}
+          style={{...row,paddingHorizontal:compact()?8:12,minHeight:32,cursor:"pointer",gap:8}} hoverStyle={{backgroundColor:palette().hover}}>
+          <Icon name="folder" size={16} color={palette().muted}/>
+          <Text style={{fontSize:13,color:palette().body}}>{local("阅读范围","Reading ranges")}</Text>
         </View>
         {nav().slice(0,4).map((n) => (
           <View
@@ -289,7 +295,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         </View>
         <SourceTree r={r} outline={outline} compact={compact} />
         <View style={{ ...row, gap: 1, borderTopWidth: 1, borderColor: palette().line, paddingVertical: compact() ? 4 : 8 }}>
-          <ImportActions shortcut={r.controls.label("importFile")} open={importMenu()} change={value=>importMenu.set(value)} file={importFile}
+          <ImportActions shortcut={r.controls.label("importFile")} open={importMenu()} change={value=>importMenu.set(value)} file={importFile} clip={()=>fromSidebar(()=>r.openPaths("collect"))}
             folder={()=>fromSidebar(r.folder.open)} feed={()=>fromSidebar(r.feeds.open)}/>
           {manage("library",tr("知识库"),"library",r.notes.open)}
           {manage("settings", tr("设置"), "settings", () => r.openSettings())}
@@ -309,7 +315,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         <Results r={r}/>
       </View>:null}
       {fullText() ? (
-        <View testID="detail-page" onPress={r.barsHidden()?()=>r.hidden.set(false):undefined} onContextMenu={e=>r.readingMenu(e.pagePosition)} style={{ flex: 1, backgroundColor: r.appearance.background() }}>
+        <View testID="detail-page" onAuxClick={e=>r.navigateLink(e.button)} onPress={r.barsHidden()?()=>r.hidden.set(false):undefined} onContextMenu={e=>r.readingMenu(e.pagePosition)} style={{ flex: 1, backgroundColor: r.appearance.background() }}>
           {!r.barsHidden()?<View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 48 : 56, paddingHorizontal: compact() ? 12 : 24,
             borderBottomWidth: 1, borderColor: palette().line }}>
             {!r.study.drawer()&&!split()?sidebarToggle():null}
@@ -341,7 +347,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           </View>
         </View>
       ) : (
-      <View style={{ flex: 1 }}>
+      <View onAuxClick={e=>r.navigateLink(e.button)} style={{ flex: 1 }}>
         <View style={{ ...row, height: compact() ? 48 : 56, borderBottomWidth: 1, borderColor: palette().line,
           paddingHorizontal: compact() ? 12 : 20, gap: compact() ? 4 : 8 }}>
           {sidebarToggle()}
@@ -371,7 +377,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           <Icon name="right" size={16} color={palette().accent}/>
         </View>:null}
         <ActivityBar r={r}/>
-        {r.notice()&&!r.reversal() ? (
+        {r.notice()&&!r.reversal()&&!r.paths.recent() ? (
           <View
             testID="notice"
             style={{
@@ -407,7 +413,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         )}
       </View>)}
 
-      {r.reversal()&&r.notice()&&!r.study.opened()&&(!r.overlay()||fullText())?<Feedback r={r}/>:null}
+      {(r.reversal()||r.paths.recent())&&r.notice()&&!r.study.opened()&&(!r.overlay()||fullText())?<Feedback r={r}/>:null}
       {fullText() && r.study.drawer()?<CardNotes s={r.study}/>:null}
       {!r.study.opened()&&!r.overlay()?<TaskToast tasks={tasks}/>:null}
       {fullText()&&!r.study.opened()&&tasks.opened()?<Dialog open onOpenChange={e=>{if(!e.open)tasks.close();}}
@@ -513,6 +519,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           ) : null}
         </View>
       </Dialog>
+      <ReadingPaths r={r}/>
     </View>
   );
 }

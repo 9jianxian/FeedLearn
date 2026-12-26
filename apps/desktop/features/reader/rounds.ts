@@ -102,15 +102,22 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
   // Bound the look-ahead even when the entire library contains the same passage.
   if(hints.size){
     const ids=Array.from(order.keys()),names=new Map(list.map(c=>[c.id,c.name]));
+    const positions=new Map(list.map((c,i)=>[c.id,i]));
+    const adjacent=(a:number,b:number)=>names.get(a)===names.get(b)&&Math.abs(positions.get(a)!-positions.get(b)!)===1;
+    const span=Math.min(8,Math.max(2,Math.floor(ids.length/6)));
     const overlaps=(a:number,b:number)=>{
       const x=hints.get(a),y=hints.get(b);
       return !!(x&&y&&(x[0]&&x[0]===y[0]||x[1]&&x[1]===y[1]));
     };
     for(let k=1;k<ids.length;k++){
-      const similar=(id:number)=>overlaps(ids[k-1],id)||k>1&&overlaps(ids[k-2],id);
+      const similar=(id:number)=>{
+        if(adjacent(ids[k-1],id))return true;
+        for(let n=k-1;n>=Math.max(0,k-span);n--)if(overlaps(ids[n],id))return true;
+        return false;
+      };
       if(!similar(ids[k]))continue;
       for(let j=k+1;j<Math.min(ids.length,k+12);j++){
-        if(similar(ids[j])||names.get(ids[j])===names.get(ids[k-1]))continue;
+        if(similar(ids[j])||(names.get(ids[j])===names.get(ids[k-1])&&names.get(ids[k])!==names.get(ids[k-1])))continue;
         [ids[k],ids[j]]=[ids[j],ids[k]];
         break;
       }

@@ -427,7 +427,7 @@ test("outline filtering, background tasks and personal shortcuts",async()=>{
   await app.waitFor("给未来的自己留一点上下文");
 });
 test("reader navigation and marks", async () => {
-  const app = await open("./App.tsx", { width: 1120, height: 800 });
+  const app = await open("./App.tsx", { platform:"windows",width: 1120, height: 800 });
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
   await app.press("收藏");
   expect(app.texts()).toContain("已收藏");
@@ -439,7 +439,7 @@ test("reader navigation and marks", async () => {
   await app.wait(300);
   await app.press("id:close");
   await app.wait(300);
-  await app.press("id:mastered");
+  await app.rightClick("id:reading-card");await app.chooseMenuItem("掌握");
   await app.press("id:nav-mastered");
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
   await app.press("id:dismissed");

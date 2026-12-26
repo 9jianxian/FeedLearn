@@ -27,7 +27,7 @@ export function books(cards:Card[],arrivals:Map<string,number>){
 }
 export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
   const r=props.r,s=r.study;
-  const f=shelfFolders(r.prefs,r.transfer.directory,r.layout),analysis=signal(false),history=signal(false),source=signal(0);
+  const f=shelfFolders(r.prefs,r.transfer.directory,{load:r.layout.load,save:r.paths.mergeFolders}),analysis=signal(false),history=signal(false),source=signal(0);
   const shared=r.activity.share()?r.activity.anchor():null;
   const resume=shared?r.cards().find(c=>c.id===shared[0]&&!c.dismissed):undefined;
   const grid=signal(!r.phone),filter=signal(false),selecting=signal(false),selected=signal(new Set<string>());
@@ -68,7 +68,7 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
   const continueBook=(b:Book)=>void r.resumeDocument(b.last);
   function context(b:Book,at:{x:number;y:number}){
     if(r.phone)return;
-    const local=!b.last.rss&&!b.last.sample;
+    const local=!b.last.rss&&!b.last.sample&&!b.name.startsWith("Clips/");
     const text=local&&/\.(md|markdown|txt)$/i.test(b.name);
     void Menu.popup([
       {label:t("继续阅读","Continue"),onSelect:()=>continueBook(b)},
@@ -88,14 +88,19 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
       (!tag()||s.selectedLabels().get(card.id)?.has(tag()))&&(!unread()||card.lastRead===null)&&(!fav()||card.favorite));
   }
   const unread=signal(false),fav=signal(false);
+  const saveRange=()=><Button id="save-range" label={t("存为常用","Save range")} disabled={!range().length} press={()=>{
+        const folders=!selecting()&&!f.path()&&!tag()&&!source()&&!status()&&!age()&&!unread()&&!fav()?[...directory()]:[];
+        r.paths.start(folders.length?[]:range().map(c=>c.name),folders);
+      }}/>;
   const bulk=()=><View style={{gap:6,paddingVertical:6,borderTopWidth:1,borderColor:c().line,backgroundColor:c().surface}}>
     {one()&&r.phone?<View style={{...row,gap:5,flexWrap:"wrap"}}>
       <Button id="book-contents" label={t("目录","Contents")} press={()=>chapters.set(one()!)}/>
       <Button id="book-continue" label={t("继续阅读","Continue")} press={()=>continueBook(one()!)}/>
-      {!one()!.last.rss&&!one()!.last.sample?<Button id="book-update" label={t("更新","Update")} press={()=>r.refreshNote(one()!.name,one()!.last.id)}/>:null}
+      {!one()!.last.rss&&!one()!.last.sample&&!one()!.name.startsWith("Clips/")?<Button id="book-update" label={t("更新","Update")} press={()=>r.refreshNote(one()!.name,one()!.last.id)}/>:null}
       {!one()!.last.rss&&!one()!.last.sample?<Button id="book-remove" label={t("移除…","Remove…")} press={()=>remove(one()!)}/>:null}
     </View>:null}
     <View style={{...row,gap:6,flexWrap:"wrap"}}>
+      {saveRange()}
       <Button id="books-read" label={t("按序读","Read")} press={()=>r.readSet(range(),false)}/>
       <Button id="books-random" primary label={t("随机读","Shuffle")} press={()=>r.readSet(range(),true)}/>
       <Button id="books-fav" label={chosen().every(card=>card.favorite)?t("取消收藏","Unsave"):t("全部收藏","Save all")} press={()=>mark("favorite")}/>
@@ -151,8 +156,10 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
         </View>}</List>
     </View>:analysis()?<Insights s={s} close={()=>analysis.set(false)}/>:<View style={{flex:1,gap:8}}>
     {!selecting()&&!r.phone?<View style={{...row,gap:8,paddingBottom:6,borderBottomWidth:1,borderColor:c().line}}>
+      <Button id="shelf-ranges" label={t("阅读范围","Read from")} press={()=>r.openPaths("ranges")}/>
       <Button id="shelf-history" label={t("阅读历史","History")} selected={history()} press={()=>history.set(!history())}/>
       {history()?<View style={{...row,flexWrap:"wrap",flex:1}}>
+        <Button id="history-by-book" label={t("按资料查看","By document")} press={()=>r.openPaths("history")}/>
         <Button id="shelf-opened" label={t("读过全文","Opened")} press={()=>r.choose("history")}/>
         <Button id="shelf-insights" label={t("按日期查看","By day")} press={()=>analysis.set(true)}/>
       </View>:<View style={{...row,gap:8}}>
@@ -183,6 +190,7 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
         <View style={{...row,flexWrap:"wrap",gap:5}}>
           <Button id="only-unread" label={t("只读未读卡片","Unread cards")} selected={unread()} press={()=>unread.set(!unread())}/>
           <Button id="only-fav" label={t("只读收藏","Saved cards")} selected={fav()} press={()=>fav.set(!fav())}/>
+          {saveRange()}
           <Button id="shelf-read" label={t("按序读","Read")} press={()=>r.readSet(range(),false)}/>
           <Button id="shelf-random" label={t("随机读","Shuffle")} primary press={()=>r.readSet(range(),true)}/>
         </View>

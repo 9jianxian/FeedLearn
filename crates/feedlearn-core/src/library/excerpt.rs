@@ -228,7 +228,28 @@ fn hint(title: &str, body: &str) -> (u32, u32, bool) {
                         .split(" of ")
                         .all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit())))
         });
+    // A standalone code sample, figure or table can be useful even without prose.
+    let structured = body.contains("![")
+        || body.contains("~~~")
+        || body.contains("```")
+        || body.contains('|')
+        || body.starts_with("    ");
+    let stub = matches!(
+        plain.as_str(),
+        "如下图所示"
+            | "见下图"
+            | "见上图"
+            | "如图所示"
+            | "参考上一章节"
+            | "参考上一节"
+            | "具体操作如下"
+            | "更多内容请参考下一章节"
+            | "seebelow"
+            | "seeabove"
+            | "免责声明"
+    );
     let weak = links
+        || stub
         || boilerplate
         || matches!(
             plain.as_str(),
@@ -254,7 +275,7 @@ fn hint(title: &str, body: &str) -> (u32, u32, bool) {
         }
         if count == 16 { hash.max(1) } else { 0 }
     };
-    (band(0), band(24), weak)
+    (band(0), band(24), weak && !structured)
 }
 
 impl super::Library {
@@ -280,6 +301,10 @@ fn hints_preserve_media_and_match_normalized_text() {
     assert!(!hint("说明", "返回顶部\n实质正文").2);
     assert!(!hint("图片", "![](a.png)").2);
     assert!(!hint("短句", "不").2);
+    assert!(hint("方法", "具体操作如下：").2);
+    assert!(!hint("方法", "具体操作如下：\n```sh\nip a\n```").2);
+    assert!(!hint("工具", "ip a").2);
+    assert!(!hint("方法", "见下图\n![figure](demo.png)").2);
     assert_eq!(
         hint("", "Abcdefgh-ijklmnop").0,
         hint("", "abcdefghijklmnop").0

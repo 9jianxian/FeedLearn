@@ -493,15 +493,33 @@ impl Notebook {
         )
     }
 
-    /// Delete one confirmed subscription and all its local articles.
-    pub fn unsubscribe(&mut self, id: i32) -> String {
+    /// Number of marked articles affected by removal.
+    pub fn kept_articles(&self, id: i32) -> String {
+        self.read(|db| db.kept_articles(id.into()))
+    }
+    /// Store explicitly supplied plain text without a file permission.
+    pub fn collect_text(&mut self, text: String) -> String {
+        reply(
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())
+                .and_then(|db| db.collect_text(&text).map_err(|e| e.to_string())),
+        )
+    }
+    /// Most recent committed notes, excluding metadata-only updates.
+    pub fn import_changes(&self) -> String {
+        self.read(Library::import_changes)
+    }
+    /// Remove a feed, optionally moving the marked articles into local storage.
+    pub fn unsubscribe(&mut self, id: i32, keep: bool) -> String {
         self.cancel_cache();
         if self.refresh.is_some() {
             return reply::<()>(Err("请先停止刷新".into()));
         }
         reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
             let key = db.feed_token(id.into()).map_err(|e| e.to_string())?;
-            db.unsubscribe(id.into()).map_err(|e| e.to_string())?;
+            db.remove_subscription(id.into(), keep)
+                .map_err(|e| e.to_string())?;
             if self.policy.hosts.remove(&key) {
                 let _ = self.policy.persist();
             }

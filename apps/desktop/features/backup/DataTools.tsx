@@ -116,6 +116,7 @@ export function Versions(p:{transfer:Transfer}){
   return <View>
     <Disclosure id="care-release" phone={d.phone} icon="history" label={t("版本记录","Version history")} open={open()} press={()=>open.set(!open())}/>
     {open()?<View style={{gap:8,paddingVertical:8}}>
+      <Text style={hint()}>{"0.32.0   "+t("随手收集、常用范围和最近更新","Clips, saved ranges and recent changes")}</Text>
       <Text style={hint()}>{"0.31.0   "+t("顺着读、分篇续读和单篇恢复","Reading paths, document positions and note recovery")}</Text>
       <Text style={hint()}>{"0.30.0   "+t("切换阅读模式、文件夹混读和更新预览","Reading modes, mixed folders and change previews")}</Text>
       <Text style={hint()}>{"0.29.0   "+t("原文连读、稍后再遇和原件检查","Continuous reading, snooze and source checks")}</Text>
@@ -154,9 +155,10 @@ export function DataTools(p:{transfer:Transfer;disabled:boolean;recovery?:boolea
   return <View style={{gap:12}}>
     {p.recovery&&log.opened()?<View style={{height:360}}><LogPanel transfer={p.transfer}/></View>:d.preview()?<View style={{minHeight:320}}><DavPanel transfer={p.transfer}/></View>:<View style={{gap:12}}>
       {!p.recovery?<View style={{gap:4}}>
-        <View style={{...row,gap:12,padding:12,borderRadius:12,backgroundColor:palette().tint}}>
+        <View style={{...row,gap:12,paddingHorizontal:12,paddingVertical:16,borderRadius:8,backgroundColor:palette().side}}>
           <View style={{flex:1,gap:4}}>
             <Text style={{...title(),fontSize:17}}>{t("本机恢复点","Local recovery")}</Text>
+            {d.bytes().length?<Text style={{...hint(),fontVariant:"tabular-nums"}}>{t("已用空间 ","Used ")+size(d.bytes().reduce((n,v)=>n+v,0))}</Text>:null}
             <Text style={hint()}>{latest()?t("最近备份 ","Last backup ")+date(latest()):t("备份后可从这里恢复到新库。","Back up here to restore into a new library.")}</Text>
           </View>
           <Button id="backup-now" primary label={t("创建恢复点","Create restore point")} disabled={p.disabled} press={()=>d.maintain("backup")}/>

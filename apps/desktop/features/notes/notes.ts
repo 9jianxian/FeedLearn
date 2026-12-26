@@ -34,7 +34,7 @@ export function createNotes(db: Notebook, host: {
     const entry=results().get(n.id);
     return entry?.revision===n.revision?entry:undefined;
   }
-  function problem(n:NoteInfo){const v=report(n);return !!v&&v.state!=="ok";}
+  function problem(n:NoteInfo){const v=report(n);return !n.name.startsWith("Clips/")&&!!v&&v.state!=="ok";}
   function cancel(){
     clearTimeout(auditTimer);
     if(checking())db.cancelAudit();
@@ -121,7 +121,7 @@ export function createNotes(db: Notebook, host: {
   const checkedNotes = selection.checked;
   const scroll=listPosition();
   const scope=selectionScope(ids,checkedNotes);
-  const lost=computed(()=>filteredNotes().filter(n=>!n.root&&checkedNotes().has(n.id)&&["missing","unlinked"].includes(report(n)?.state??"")));
+  const lost=computed(()=>filteredNotes().filter(n=>!n.name.startsWith("Clips/")&&!n.root&&checkedNotes().has(n.id)&&["missing","unlinked"].includes(report(n)?.state??"")));
   const repairList=signal<NoteInfo[]>([]),repairError=signal(""),repairBusy=signal(false);
   function finishRepair(){
     repairList.set([]);repairBusy.set(false);repairError.set("");
@@ -177,7 +177,7 @@ export function createNotes(db: Notebook, host: {
   return {
     lost,repairList,repairNext,repairBusy,repairError,finishRepair,
     phone:host.phone,report,problemCount,checking,issues,audit,cancel,detail,
-    inspect:(note:NoteInfo)=>{detail.set(note);if(!report(note)&&!checking())audit(note.id);},
+    inspect:(note:NoteInfo)=>{detail.set(note);if(!note.name.startsWith("Clips/")&&!report(note)&&!checking())audit(note.id);},
     folder:(root:string,repair:boolean)=>{close();host.folder(root,repair);},
     launch:(name:string,relink:boolean)=>host.launch(name,relink),
     images,managed,linking,picking,manage,back,switchImages,

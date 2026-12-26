@@ -1,4 +1,4 @@
-import { tr, nativeMessage } from "./features/i18n";
+import { tr, local as t, nativeMessage } from "./features/i18n";
 import {Icon} from "./Art";
 import { List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -96,14 +96,19 @@ function RemovePanel(p: { feeds: Feeds }) {
         <View style={{ gap: 14 }}>
           <Text style={{ color: palette().ink, fontSize: 17, fontWeight: "600" }}>{f.removing()?.name}</Text>
           <Text style={hint()}>{f.removing()?.host}</Text>
-          <Text style={{ ...hint(),padding:12,borderRadius:8,backgroundColor:palette().dangerBg,color: palette().danger }}>{tr("将从当前知识库删除此订阅和 ") + f.removing()?.count + tr(" 篇文章，包括收藏、稍后、阅读记录和解析设置。此操作无法撤销。")}</Text>
+          <Text style={{ ...hint(),padding:12,borderRadius:8,backgroundColor:palette().dangerBg,color: palette().danger }}>{tr("将从当前知识库删除此订阅和 ") + ((f.removing()?.count??0)-(f.keepArticles()?f.keepCount():0)) + t(" 篇文章。此操作无法撤销。"," articles. This cannot be undone.")}</Text>
+          {f.keepCount()?<View style={{gap:8}}>
+            <Button id="keep-articles" selected={f.keepArticles()} press={()=>f.keepArticles.set(!f.keepArticles())}
+              label={(f.keepArticles()?t("保留","Keep"):tr("删除"))+" "+f.keepCount()+t(" 篇有标记的文章"," marked articles")}/>
+            <Text style={hint()}>{f.keepArticles()?t("收藏、稍后再看或有批注的文章将转为本地文字笔记，保留原始链接。","Marked articles will be saved locally with source links."):t("收藏、稍后再看和批注也会被删除。","Saved items and annotations will also be removed.")}</Text>
+          </View>:null}
           <Text style={hint()}>{tr("其他订阅、本地笔记和已有备份不受影响。想保留文章，请返回选择暂停。")}</Text>
         </View>
       </Scroll>
       <View style={row}>
         <Button id="remove-cancel" label={tr("取消")} press={() => f.removing.set(null)} />
         <View style={{ flex: 1 }} />
-        <Button id="remove-confirm" label={tr("退订并删除")} danger press={f.removeFeed} />
+        <Button id="remove-confirm" label={f.keepArticles()&&f.keepCount()?t("退订并保留标记","Keep marked items"):tr("退订并删除")} danger press={f.removeFeed} />
       </View>
     </View>
   );
@@ -154,15 +159,15 @@ function FeedList(p: { feeds: Feeds }) {
       ) : (
         <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.subscriptions()} estimatedItemSize={handset()?158:104} style={{ flex: 1 }}>
           {(s, i) => (
-            <View style={{ minHeight: handset()?124:104,paddingVertical:handset()?9:0, justifyContent: "center", borderTopWidth: 1, borderColor: palette().border, gap: 5 }}>
+            <View style={{ minHeight: handset()?128:112,paddingVertical:handset()?10:8, justifyContent: "center", borderTopWidth: 1, borderColor: palette().line, gap: 7 }}>
               <View style={row}>
-                <View style={{width:9,height:9,borderRadius:5,backgroundColor:s().error?palette().danger:!s().enabled?palette().faint:palette().accent}}/>
+                <View style={{width:7,height:7,borderRadius:4,backgroundColor:s().error?palette().danger:!s().enabled?palette().faint:palette().accent}}/>
                 <Text style={{ color: palette().ink, fontSize: 16, fontWeight: "600", flex: 1, numberOfLines: 1 }}>{s().title}</Text>
                 {!s().enabled ? <Text style={{ ...hint(), color: palette().warning }}>{tr("已暂停")}</Text> : null}
                 {s().rules ? <Text style={{ ...hint(), color: palette().accent }}>{tr("手动解析")}</Text> : null}
                 <Text style={hint()}>{s().count + tr(" 篇")}</Text>
               </View>
-              <Text style={{ ...hint(), color: s().error ? palette().danger : palette().muted, numberOfLines: 1 }}>
+              <Text style={{ ...hint(), color: s().error ? palette().danger : palette().muted, numberOfLines: s().error?2:1 }}>
                 {nativeMessage(s().error ?? "") || s().host + " · " + (s().checked ? new Date(s().checked! * 1000).toLocaleString() : tr("尚未刷新"))}
               </Text>
               <View style={{...row,flexWrap:"wrap",gap:handset()?5:8}}>
@@ -171,7 +176,7 @@ function FeedList(p: { feeds: Feeds }) {
                 <Button id={"feed-rules-" + i()} label={tr("解析设置")} disabled={f.refreshing()} press={() => f.editRules(s())} />
                 <View style={{ flex: 1 }} />
                 <Button id={"feed-toggle-" + i()} label={s().enabled ? tr("暂停") : tr("恢复订阅")} disabled={f.refreshing()} press={() => f.enable(s())} />
-                <Button id={"feed-remove-" + i()} label={tr("退订")} disabled={f.refreshing()} press={() => f.removing.set(s())} />
+                <Button id={"feed-remove-" + i()} label={tr("退订")} disabled={f.refreshing()} press={() => {f.keepArticles.set(true);f.removing.set(s());}} />
               </View>
             </View>
           )}

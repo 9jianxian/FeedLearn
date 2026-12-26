@@ -227,14 +227,14 @@ impl Library {
         if version == 0 && !allow_new {
             return Err(Error::Incomplete);
         }
-        if matches!(version, 1..=12) {
+        if matches!(version, 1..=13) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v13-{stamp}.db"));
+            copy.push(format!(".pre-v14-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -251,7 +251,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=13 => {}
+            1..=14 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -289,6 +289,9 @@ impl Library {
         }
         if current < 13 {
             tx.execute_batch(include_str!("../migrations/013.sql"))?;
+        }
+        if current < 14 {
+            tx.execute_batch(include_str!("../migrations/014.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db, Default::default(), Default::default(), 1))
@@ -571,6 +574,7 @@ impl Library {
             }
             _ => return Err(Error::Stale),
         };
+        tx.execute("DELETE FROM import_change", [])?;
         let first = write_sections(
             &tx,
             doc_id,
@@ -737,6 +741,53 @@ impl Library {
             .prepare("SELECT card_id,favorite,later FROM flag_dates")?;
         Ok(q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?)
+    }
+    /// A clip is a single text card. Embedded blank lines are significant.
+    pub fn collect_text(&mut self, text: &str) -> Result<i64> {
+        if text.trim().is_empty() || text.contains('\0') || text.chars().count() > 32768 {
+            return Err(Error::InvalidDecision);
+        }
+        let title: String = text
+            .trim()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(48)
+            .collect();
+        let tx = self.0.transaction()?;
+        tx.execute("INSERT INTO document(name) VALUES('Clips/new')", [])?;
+        let doc = tx.last_insert_rowid();
+        let safe: String = title
+            .chars()
+            .map(|c| {
+                if c.is_control() || "\\/:*?\"<>|".contains(c) {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        tx.execute(
+            "UPDATE document SET name=?1 WHERE id=?2",
+            params![format!("Clips/随手收集 {doc} · {safe}.txt"), doc],
+        )?;
+        let id = insert_sections(
+            &tx,
+            doc,
+            &[Section {
+                title,
+                trail: String::new(),
+                body: text.to_owned(),
+            }],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Active cards from the most recent confirmed note or folder change.
+    pub fn import_changes(&self) -> Result<Vec<(i64, bool)>> {
+        Ok(self.0.prepare("SELECT c.id,x.added FROM import_change x JOIN card c ON c.id=x.card_id WHERE archived=0 ORDER BY document_id,position")?.query_map([],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
     }
     pub fn shelf_layout(&self) -> Result<Option<String>> {
         Ok(self
@@ -1023,6 +1074,16 @@ fn write_sections(
                 id
             }
         };
+        let previous = item
+            .old
+            .filter(|_| item.change != ChangeKind::Added)
+            .map(|i| &old[i]);
+        if previous.is_none_or(|o| o.body != section.body) {
+            tx.execute(
+                "INSERT INTO import_change VALUES(?,?)",
+                params![id, previous.is_none()],
+            )?;
+        }
         first.get_or_insert(id);
     }
     if !retained.is_empty() {

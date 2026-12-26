@@ -35,12 +35,14 @@ function Bottom(props:Props){
   </View>;
 }
 
+import {ReadingPaths} from "../desktop/features/reader/ReadingPaths";
 function ImportSheet(props:Props){
   const p=props.p,r=p.r;
   const select=(fn:()=>void)=>()=>{p.closeSheet();fn();};
   const busy=()=>r.transfer.busy()||r.imageCache.busy()||r.folder.scanning()||r.notes.images.busy();
   return <Tray p={p} kind="import" title={t("导入","Import")}>
     <Line id="import-file" icon="file" label={t("笔记或 PDF","Note or PDF")} hint="MD / TXT / PDF" press={select(()=>void r.pick())}/>
+    <Line id="import-text" icon="memo" label={t("随手收集","Save text")} press={select(()=>r.openPaths("collect"))}/>
     <Line id="import-folder" icon="folder" label={t("本地文件夹","Local folder")} press={select(r.folder.open)}/>
     <Line id="import-feed" icon="rss" label={t("添加订阅","Add feed")} hint="RSS / Atom" press={select(r.feeds.open)}/>
     <View style={{height:1,backgroundColor:c().line,marginVertical:8}}/>
@@ -115,6 +117,9 @@ function Shell(props:Props){
     {!main()&&!full()?<View style={{height:1,marginBottom:12,backgroundColor:c().line}}/>:null}
     {main()&&inbox().length?<View style={{...row,backgroundColor:c().tint,paddingHorizontal:12}}>
       <Text style={{flex:1,fontSize:14,color:c().ink,numberOfLines:2}}>{incomingLabel()}</Text>
+      {"text" in inbox()[0]?<Action id="shared-collect" label={t("存为卡片","Save card")} press={()=>{
+        const first=inbox()[0];if("text" in first){r.openPaths("collect",first.text);receive(false);}
+      }}/>:null}
       <Action id="shared-preview" label={t("预览导入","Preview")} press={()=>receive(true)}/>
       <Action id="shared-dismiss" icon="close" label={t("忽略","Dismiss")} press={()=>receive(false)}/>
     </View>:null}
@@ -130,6 +135,7 @@ function Shell(props:Props){
       <TaskCenter tasks={p.tasks}/>
     </Sheet>
     <PictureViewer viewer={r.pictures.viewer} phone/>
+    <ReadingPaths r={r}/>
   </View>;
 }
 
