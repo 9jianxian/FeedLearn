@@ -86,7 +86,7 @@ export function readingGesture(p:Phone,full=false){
       return started&&!cancelled&&(scrolling||allowed());
     },
     onPanResponderMove:(e,g)=>{
-      if(g.numberActiveTouches>1)cancelled=true;
+      if(g.numberActiveTouches>1||(!scrolling&&Math.abs(g.dy)>24&&Math.abs(g.dy)>Math.abs(g.dx)))cancelled=true;
       if(scrolling){if(!cancelled)edges.touch?.pan(e.pageX-x);return;}
       if(!reduceMotion())offset.set(cancelled?0:clamp(g.dx*0.82+170,340)-170);
     },

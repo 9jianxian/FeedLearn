@@ -1,6 +1,6 @@
 import { Text,View,windowSize } from "nsh";
 import { Menu } from "nsh/desktop";
-import { tr } from "../i18n";
+import { tr,local as t } from "../i18n";
 import { Button,box,feedback,focusRing,row,palette,Tip } from "../../Ui";
 import { Icon } from "../../Art";
 import { scopes,type ReviewScope } from "./learning";
@@ -43,10 +43,10 @@ export function ReviewButtons(p:{r:Reader}){
 export function EmptyReview(p:{r:Reader}){
   return <View style={{...box,cursor:"default",gap:16}}>
     <Text style={{fontSize:19,fontWeight:"600",color:palette().ink}}>{p.r.study.learning.scope()==="due"?tr("暂时没有到期卡片"):tr("当前范围没有可回顾的卡片")}</Text>
+    <Button id="review-resume" primary label={t("继续阅读","Resume reading")} press={p.r.returnToReading}/>
     <View style={row}>
       <ReviewScopePicker r={p.r}/>
       <Button id="review-reload" label={tr("换一轮")} press={p.r.shuffle}/>
-      <Button id="review-stats" label={tr("阅读统计")} press={()=>p.r.study.open("stats")}/>
     </View>
   </View>;
 }

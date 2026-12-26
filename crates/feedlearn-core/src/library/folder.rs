@@ -36,6 +36,8 @@ pub struct FolderScan {
     pub items: Vec<FolderItem>,
     #[serde(skip)]
     root_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repairing: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -412,8 +414,98 @@ impl Library {
             level: self.3,
             root,
             root_id,
+            repairing: None,
             items,
         })
+    }
+
+    /// Only a user-selected destination is inspected. A repair never imports,
+    /// splits, archives or rewrites a card, even when other files are present.
+    pub fn preview_relocation(
+        &self,
+        old_root: &str,
+        mut scan: FolderScan,
+        cancel: &AtomicBool,
+    ) -> Result<FolderScan> {
+        if old_root == scan.root || scan.repairing.is_some() {
+            return Err(Error::InvalidDecision);
+        }
+        let old_id = root_id(&self.0, old_root)?.ok_or(Error::Stale)?;
+        let mut stmt=self.0.prepare("SELECT d.id,d.revision,d.name,f.relative,f.digest FROM folder_source f JOIN document d ON d.id=f.document_id WHERE f.root_id=? ORDER BY f.relative")?;
+        let sources = stmt
+            .query_map([old_id], |r| {
+                Ok(Source {
+                    id: r.get(0)?,
+                    revision: r.get(1)?,
+                    name: r.get(2)?,
+                    relative: r.get(3)?,
+                    digest: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut counts = HashMap::new();
+        for src in &sources {
+            *counts.entry(src.digest.clone()).or_insert(0usize) += 1;
+        }
+        let mut by_digest = HashMap::<Hash, Vec<usize>>::new();
+        let mut paths = HashMap::new();
+        for (i, item) in scan.items.iter().enumerate() {
+            cancelled(cancel)?;
+            paths.insert(item.relative.to_ascii_lowercase(), i);
+            if let Some(hash) = item.digest {
+                by_digest.entry(hash).or_default().push(i);
+            }
+        }
+        let mut repaired = Vec::new();
+        for src in sources {
+            cancelled(cancel)?;
+            let same = paths.get(&src.relative.to_ascii_lowercase()).copied();
+            let hits = by_digest
+                .get(src.digest.as_slice())
+                .map_or(&[][..], Vec::as_slice);
+            let exact = same.filter(|i| {
+                scan.items[*i]
+                    .digest
+                    .as_ref()
+                    .is_some_and(|h| h.as_slice() == src.digest)
+            });
+            let moved = match hits {
+                [i] if counts[&src.digest] == 1
+                    && format(&src.relative) == format(&scan.items[*i].relative) =>
+                {
+                    Some(*i)
+                }
+                _ => None,
+            };
+            let candidate = exact.or(moved).map(|i| &scan.items[i]);
+            let mut item = FolderItem::skipped(src.relative.clone(), String::new());
+            if let Some(file) = candidate.filter(|f| f.change == FileChange::Added) {
+                item.relative = file.relative.clone();
+                item.digest = file.digest;
+                item.change = FileChange::Moved;
+                item.reason = if exact.is_some() {
+                    "路径与内容一致".into()
+                } else {
+                    format!("原位置 · {}", src.relative)
+                };
+                item.previous = Some(src);
+            } else {
+                item.reason = if candidate.is_some() {
+                    "目标文件已关联"
+                } else if !hits.is_empty() {
+                    "内容重复，无法唯一匹配"
+                } else if same.is_some() {
+                    "内容、分卡设置或读取权限不同"
+                } else {
+                    "未匹配，保留原位置"
+                }
+                .into();
+            }
+            repaired.push(item);
+        }
+        scan.items = repaired;
+        scan.repairing = Some(old_root.to_owned());
+        Ok(scan)
     }
 
     fn classify_file(
@@ -586,6 +678,38 @@ impl Library {
                 tx.last_insert_rowid()
             }
         };
+        if let Some(old) = &scan.repairing {
+            let old_id = self::root_id(&tx, old)?.ok_or(Error::Stale)?;
+            let mut first = None;
+            let mut seen = HashSet::new();
+            for choice in choices {
+                let item = scan.items.get(choice.index).ok_or(Error::InvalidDecision)?;
+                if item.change != FileChange::Moved
+                    || choice.link
+                    || !choice.retained.is_empty()
+                    || !choice.decisions.is_empty()
+                    || !seen.insert(choice.index)
+                    || !save.is_empty()
+                {
+                    return Err(Error::InvalidDecision);
+                }
+                let prev = item.previous.as_ref().ok_or(Error::Stale)?;
+                item.checked_text(root, scan.level)?;
+                if item.digest.as_ref().map(|h|h.as_slice())!=Some(prev.digest.as_slice()) ||
+                    tx.execute("UPDATE folder_source SET root_id=?,relative=? WHERE document_id=? AND root_id=? AND relative=? AND digest=?",
+                    params![root_id,item.relative,prev.id,old_id,prev.relative,prev.digest])?!=1 {return Err(Error::Stale);}
+                let label = root.file_name().and_then(|n| n.to_str()).unwrap_or("目录");
+                let name = format!("{label} [{root_id}]/{}", item.relative);
+                if tx.execute("UPDATE document SET name=?,revision=revision+1 WHERE id=? AND revision=? AND name=?",params![name,prev.id,prev.revision,prev.name])?!=1{return Err(Error::Stale);}
+                if first.is_none() {
+                    first=tx.query_row("SELECT id FROM card WHERE document_id=? AND archived=0 ORDER BY position LIMIT 1",[prev.id],|r| r.get::<_,i64>(0)).optional()?;
+                }
+            }
+            tx.execute("DELETE FROM folder_root WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM folder_source WHERE root_id=?1)",[old_id])?;
+            let id=tx.query_row("SELECT c.id FROM resume r JOIN card c ON c.id=r.card_id WHERE r.slot=1 AND c.archived=0",[],|r|r.get(0)).optional()?.or(first).ok_or(Error::Empty)?;
+            tx.commit()?;
+            return Ok(id);
+        }
         let label = root.file_name().and_then(|n| n.to_str()).unwrap_or("目录");
         let mut seen = HashSet::new();
         let mut first = None;

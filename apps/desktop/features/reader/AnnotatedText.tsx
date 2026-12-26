@@ -32,7 +32,7 @@ function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:Text
   }
   const code=()=><TextView selectable document={{blocks:[{type:"codeBlock",code:shown(),language:p.block.language}]}}
     styles={p.styles} codeBlockLanguageLabel={false}/>;
-  return <View style={{gap:6,paddingVertical:6}}>
+  return <View style={{gap:8,paddingVertical:8}}>
     <View style={{...row,flexWrap:"wrap",gap:4}}>
       <Text style={{...hint(),flexGrow:1,numberOfLines:1}}>{(p.block.language||tr("代码"))+" · "+tr("{0} 行",lines().length)}</Text>
       {!matches().length&&lines().length>14?<Button id="code-toggle" label={expanded()?tr("收起代码"):tr("展开代码")} press={()=>expanded.set(!expanded())}/>:null}
@@ -181,7 +181,7 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
       return {part,base,end:pos};
     });
   });
-  return <View>{parts()?parts()!.map(({part,base,end},i)=>{
+  return <View style={{gap:12}}>{parts()?parts()!.map(({part,base,end},i)=>{
     const node=text(()=>part,base,end);
     const b=part.blocks[0];
     return b.type==="table"&&p.horizontal?<HorizontalBlock edges={p.horizontal} table index={i}>{node}</HorizontalBlock>:node;

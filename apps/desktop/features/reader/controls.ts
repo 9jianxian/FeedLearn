@@ -36,7 +36,7 @@ export function keyLabel(key:string){
 }
 export function readingControls(prefs:PreferencesStore,flash:(message:string)=>void){
   const key="feedlearn.controls.v1";
-  const focus=signal(false),width=signal(960),sidebar=signal(0),keys=signal(defaults);
+  const focus=signal(false),width=signal(0),sidebar=signal(0),keys=signal(defaults);
   let previous:"normal"|"maximized"="normal",touched=false;
 
   void prefs.getItem(key).then(raw=>{
@@ -47,7 +47,7 @@ export function readingControls(prefs:PreferencesStore,flash:(message:string)=>v
     if(!value.keys?.quick&&Object.values(value.keys??{}).includes(defaults.quick))
       merged.quick=["mod+shift+p","mod+alt+p",...available].find(k=>!Object.values(merged).includes(k))??defaults.quick;
     if(valid(merged))keys.set(merged);
-    if([680,800,960,1200].includes(value.width))width.set(value.width);
+    if([0,680,800,960,1200].includes(value.width))width.set(value.width);
     if(Number.isInteger(value.sidebar)&&value.sidebar>=190&&value.sidebar<=460)sidebar.set(value.sidebar);
   }).catch(()=>{});
   let pending=Promise.resolve();

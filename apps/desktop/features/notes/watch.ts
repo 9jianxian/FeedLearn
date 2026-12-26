@@ -104,5 +104,5 @@ export function createWatch(db:Notebook, canCheck:()=>boolean, level:()=>number,
     return ()=>{disposed=true;clearTimeout(timer);stop();};
   }
   function invalidate(){stop();reports.set([]);refresh();schedule(1400);}
-  return {automatic,toggleAuto,enabled,reports,pending,busy,error,toggle,check,start,refresh,invalidate,pause:()=>{stop();schedule();}};
+  return {automatic,toggleAuto,forgetAuto:(root:string)=>setAuto(new Set([...automatic()].filter(v=>v!==root))),enabled,reports,pending,busy,error,toggle,check,start,refresh,invalidate,pause:()=>{stop();schedule();}};
 }

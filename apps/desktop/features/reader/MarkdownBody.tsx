@@ -103,7 +103,8 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
           <NoteText horizontal={p.r.horizontal} openWeb={p.r.openWeb} selectable markdown={text()} study={p.preview?undefined:p.r.study} block={(p.r.current()?.rss?"rss-":"md-")+index}
             styles={{
               root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
-              paragraph:p.r.appearance.paragraph(10),
+              paragraph:p.r.appearance.paragraph(12),
+              blockquote:{borderLeftColor:palette().strongBorder,paddingLeft:12,marginVertical:8,color:palette().body},
               codeBlock: { backgroundColor: "#30423b", borderRadius: 8 },
               codeBlockCode: { color: "#eef0fb", ...p.r.appearance.type(p.compact(), true) },
             }} />

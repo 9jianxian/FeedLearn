@@ -239,12 +239,12 @@ export function Reading(props:Props){
     {!r.current()||complete()?<View style={{flex:1,...center,gap:16,padding:24}}>
       <Icon name={review()?"review":"book"} color={c().accent} size={32}/>
       <Text style={{color:c().ink,fontSize:22,fontWeight:"600"}}>{review()&&r.current()?tr("本轮已完成"):tr("这里还没有卡片")}</Text>
-      {review()?<Action id="again" label={tr("综合回顾")} primary press={()=>p.review("all")}/>:
-        r.mode()==="feed"?<Action id="empty-import" primary label={tr("导入文件")} press={()=>p.sheet.set("import")}/>:
+      {review()?<View style={{gap:8}}><Action id="review-resume" primary label={t("继续阅读","Resume reading")} press={()=>p.navigate("read")}/><Action id="again" label={tr("综合回顾")} press={()=>p.review("all")}/></View>:
+        r.mode()==="feed"&&!r.scoped()?<Action id="empty-import" primary label={tr("导入文件")} press={()=>p.sheet.set("import")}/>:
         <Action id="return" label={tr("返回全部卡片")} press={()=>p.choose("feed")}/>}
     </View>:<View style={{flex:1}}>
       <CardBody p={p}/>
-      {review()?<View style={{gap:10,paddingHorizontal:16,paddingTop:short()?4:8,paddingBottom:short()?6:12,width:"100%",maxWidth:640,alignSelf:"center"}}>
+      {review()?<View style={{gap:10,paddingHorizontal:16,paddingTop:short()?4:8,paddingBottom:short()?4:12,width:"100%",maxWidth:640,alignSelf:"center"}}>
         {p.revealed()?<View testID="detail" role="button" accessibilityLabel={tr("阅读全文")} onPress={r.openDetail}
           focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.7}}
           style={{...row,...center,gap:8,minHeight:48,paddingHorizontal:12,borderRadius:10,backgroundColor:c().control}}>
@@ -266,8 +266,8 @@ export function Full(props:Props){
   const r=p.r,s=r.study;
   const swipe=readingGesture(p,true);
   const chapters=()=>r.chapterIndex()>=0&&r.chapterList().length>1;
-  return <View testID="full" onPress={r.barsHidden()?()=>r.hidden.set(false):r.appearance.value().hide?()=>{if(!s.drawer()&&!s.selection()&&!p.sheet()&&!s.tagging())r.hidden.set(true);}:undefined} style={{flex:1,width:"100%",alignSelf:"center",maxWidth:r.controls.width(),backgroundColor:r.appearance.background()}}>
-    <View {...swipe.handlers} testID="full-swipe" style={{flex:1,paddingHorizontal:inset()+r.appearance.margin(),transitionProperty:"transform",transitionDuration:reduceMotion()||swipe.offset()?0:140,paddingVertical:12,gap:12,transform:[{translateX:swipe.offset()}]}}>
+  return <View testID="full" onPress={r.barsHidden()?()=>r.hidden.set(false):r.appearance.value().hide?()=>{if(!s.drawer()&&!s.selection()&&!p.sheet()&&!s.tagging())r.hidden.set(true);}:undefined} style={{flex:1,width:"100%",alignSelf:"center",maxWidth:r.controls.width()||Math.min(920,r.appearance.type(false).fontSize*40+48),backgroundColor:r.appearance.background()}}>
+    <View {...swipe.handlers} testID="full-swipe" style={{flex:1,paddingHorizontal:inset()+r.appearance.margin(),transitionProperty:"transform",transitionDuration:reduceMotion()||swipe.offset()?0:140,paddingVertical:r.barsHidden()?4:12,gap:8,transform:[{translateX:swipe.offset()}]}}>
       {!r.controls.focus()&&!r.barsHidden()?<View style={{...row,gap:8}}>
         <Text style={{flex:1,color:c().ink,fontSize:windowSize().width<390?20:22,lineHeight:32,fontWeight:"600",numberOfLines:2}}>{r.readingTitle()}</Text>
         <CardTags s={s}/>
@@ -279,7 +279,7 @@ export function Full(props:Props){
       {s.selection()?<View style={row}>
         <Action id="highlight" primary label={s.match()?tr("取消高亮"):tr("高亮")} press={()=>s.match()?s.unhighlight(s.match()!):s.annotate(true)}/>
         <Action id="clear-selection" icon="close" label={tr("取消选区")} press={()=>s.selection.set(null)}/>
-      </View>:chapters()?<View style={{...row,gap:8}}>
+      </View>:chapters()?<View style={{...row,gap:windowSize().width<380?0:8}}>
         <Action id="prev-chapter" icon="back" label={tr("上一章")} disabled={r.chapterIndex()===0} press={()=>r.chapter(-1)}/>
         <Chapters r={r}/>
         <Action id="next-chapter" icon="arrow" label={tr("下一章")} disabled={r.chapterIndex()===r.chapterList().length-1} press={()=>r.chapter(1)}/>

@@ -15,6 +15,8 @@ const labels = () => ({
 });
 export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
   const f = p.folder;
+  const repair=()=>!!f.scan()?.repairing;
+  const name=(path:string)=>p.phone?path.split("/").pop():path;
   return (
     <View style={{ flex: 1, gap: 12 }}>
       {f.imports.busy() || f.imports.incomplete() || f.imports.error() ?
@@ -58,10 +60,10 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
             <Text style={{ color: palette().ink, fontSize:16,fontWeight: "600", flex:1 }}>{tr("已添加的文件夹")}</Text>
             {f.watch.enabled().size?<Button id="watch-now" label={f.watch.busy()?tr("检查中…"):tr("立即检查")} disabled={f.watch.busy()} press={()=>f.watch.check()}/>:null}
           </View>
-          {f.roots().length?<Text style={hint()}>{t("每 5 分钟检查。默认只提醒。自动更新仅限已导入的纯文字笔记，新增文件、移动、冲突和归档需确认。","Checks every 5 min. Auto-update applies only to existing text notes. Review new files, moves, conflicts and archives.")}</Text>:null}
+          {f.watch.enabled().size?<Text style={hint()}>{t("每 5 分钟检查。默认只提醒。自动更新仅限已导入的纯文字笔记，新增文件、移动、冲突和归档需确认。","Checks every 5 min. Auto-update applies only to existing text notes. Review new files, moves, conflicts and archives.")}</Text>:null}
           {f.watch.error()?<Text style={{...hint(),color:palette().danger}}>{f.watch.error()}</Text>:null}
           {!f.roots().length ? <Text style={hint()}>{tr("首次确认导入后，可在这里手动重新扫描。")}</Text> : (
-            <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.roots()} style={{ flex: 1 }} estimatedItemSize={102}>
+            <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.roots()} style={{ flex: 1 }} estimatedItemSize={116}>
               {(root, i) => (
                 <View style={{paddingVertical:8,gap:4,borderBottomWidth:1,borderColor:palette().border}}>
                 <View style={{ ...row,minHeight:50 }}>
@@ -75,13 +77,16 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
                   </View>
                   <Button id={"watch-"+i()} primary={f.watch.enabled().has(root())} label={f.watch.enabled().has(root())?tr("监测中"):tr("开启监测")} press={()=>f.watch.toggle(root())}/>
                 </View>
-                {f.watch.enabled().has(root())?<View style={{...row,justifyContent:"flex-end"}}>
+                <View style={{...row,justifyContent:"space-between",flexWrap:"wrap",gap:8}}>
+                  <Button id={"repair-folder-"+i()} label={t("迁移原件位置…","Relocate originals…")} press={()=>f.start("",root())}/>
+                  {f.watch.enabled().has(root())?<View style={{...row,flexWrap:"wrap",gap:8}}>
                   {p.phone&&f.watch.reports().some(v=>v.root===root()&&v.unavailable)?
                     <Button id={"grant-"+i()} label={t("重新授权原目录","Grant access again")} press={()=>f.start("")}/>:null}
                   <Button id={"auto-folder-"+i()} primary={f.watch.automatic().has(root())}
                     label={f.watch.automatic().has(root())?t("自动更新已开启","Auto-update on"):t("开启自动更新","Enable auto-update")}
                     press={()=>f.watch.toggleAuto(root())}/>
                 </View>:null}
+                </View>
                 </View>
               )}
             </List>
@@ -90,23 +95,23 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
       ) : (
         <View style={{ flex: 1, gap: 9 }}>
           <View style={row}>
-            <Text style={{ ...hint(), flex: 1, numberOfLines: 2 }}>{p.phone?f.scan()?.root.split("/").pop():f.scan()?.root}</Text>
+            <Text style={{ ...hint(), flex: 1, numberOfLines: 2 }}>{repair()?name(f.scan()!.repairing!)+"  →  "+name(f.scan()!.root):name(f.scan()?.root??"")}</Text>
             <View role="button" testID="folder-back" onPress={f.reset} style={button()}>
               <Text style={{ fontSize: 13, color: palette().accent }}>{tr("返回")}</Text>
             </View>
           </View>
           <View style={{ ...row,flexWrap:"wrap", justifyContent: "space-between" }}>
             <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 14 }}>
-              {(f.scan()?.items.length ?? 0) + tr(" 项 · ") + f.changeTotal() + tr(" 项变更")}
+              {repair()?t("匹配 "+f.available().length+" / "+f.scan()!.items.length+" 份","Matched "+f.available().length+" / "+f.scan()!.items.length):(f.scan()?.items.length ?? 0) + tr(" 项 · ") + f.changeTotal() + tr(" 项变更")}
             </Text>
             {f.scan()?.items.some(item=>item.images) ? <Button id="folder-copy" label={tr("切换全部图片副本")} press={()=>f.folderCopy()} /> : null}
             {f.available().length ? (
               <View role="button" testID="folder-all" onPress={f.selectAll} style={{ paddingVertical: 5, cursor: "pointer" }}>
-                <Text style={{ fontSize: 13, color: palette().accent }}>{f.selected().size === f.available().length ? tr("取消全选") : tr("全选可导入项")}</Text>
+                <Text style={{ fontSize: 13, color: palette().accent }}>{f.selected().size === f.available().length ? tr("取消全选") : repair()?t("全选匹配项","Select matches"):tr("全选可导入项")}</Text>
               </View>
             ) : null}
           </View>
-          <Text style={hint()}>{tr("缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。")}</Text>
+          <Text style={hint()}>{repair()?t("仅更新勾选的原件位置。卡片、批注和收藏不变。未匹配的笔记仍保留原位置。","Only selected paths change. Cards and annotations stay intact. Unmatched notes keep their original locations."):tr("缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。")}</Text>
           {!f.scan()?.items.length ? <Text style={hint()}>{tr("文件夹为空")}</Text> : (
             <List contentOffset={f.previewScroll.start()} onScroll={f.previewScroll.scroll} each={f.scan()?.items ?? []} estimatedItemSize={p.phone?120:68} style={{ flex: 1 }}>
               {(entry, i) => {
@@ -149,7 +154,7 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
           )}
           <View style={{ ...row, justifyContent: "flex-end" }}>
             <Text style={{ ...hint(), flex: 1 }}>{tr("已选 ") + f.selected().size + tr(" 个文件")}</Text>
-            <Button id="folder-apply" primary disabled={!f.selected().size} press={f.apply} label={tr("确认同步")} />
+            <Button id="folder-apply" primary disabled={!f.selected().size} press={f.apply} label={repair()?t("确认修复","Confirm move"):tr("确认同步")} />
           </View>
         </View>
       )}

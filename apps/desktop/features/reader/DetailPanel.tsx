@@ -35,16 +35,17 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
     if (span && r.original.url()) return tr("PDF · 第 {0} 页", span.first + r.original.offset());
     return r.pdfRange(showJoined()) || displayTrail(r.current()) || tr("正文");
   };
+  const quiet=()=>!r.fromSearch()&&!r.original.url()&&(r.barsHidden()||r.controls.focus());
   const pdfText = () => showJoined()?.text ?? r.body();
   return (
-    <View style={{ flex: 1, gap: compact() ? 8 : 15, overflow: "hidden" }}>
-      <View style={{...row,gap:8}}><Text style={{ ...small(), flex:1,numberOfLines: 1 }}>
+    <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
+      {!quiet()?<View style={{...row,gap:8}}><Text style={{ ...small(), flex:1,numberOfLines: 1 }}>
         {r.current()?.name + "   /   " + sourceLabel()}
       </Text>
       {r.canOpenNote()?r.changedNote()===r.current()?.name?
         <Button id="preview-changed" label={t("原件已修改 · 预览更新","Review changes")} press={()=>r.refreshNote(r.current()!.name,r.current()!.id)}/>:
         <Button id="open-note" label={r.missingNote()===r.current()?.name?t("重新关联原件…","Relink original…"):t("打开原始笔记","Open original note")} disabled={r.launching()} press={()=>r.openNote(r.missingNote()===r.current()?.name)}/>:null}
-      {!r.original.url()?<Text testID="read-percent" style={{...small(),fontVariant:"tabular-nums",color:palette().accent}}>{percent()+"%"}</Text>:null}</View>
+      {!r.original.url()?<Text testID="read-percent" style={{...small(),fontVariant:"tabular-nums",color:palette().accent}}>{percent()+"%"}</Text>:null}</View>:null}
       {r.fromSearch()?<View style={{...row,gap:6}}>
         <Text testID="match-count" style={{...small(),flex:1,numberOfLines:1,color:palette().accent}}>{findLabel()}</Text>
         {find.hits().length>1?<View style={{...row,gap:4}}>
@@ -118,7 +119,8 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             r.activity.record(card,passage.hash(percent(),r.position.lastPage()),percent());
           }
         }}>
-        <View onLayout={e=>{body=e.bounds.size.height;progress(r.position.y());}}>
+        <View style={{paddingBottom:32}} onLayout={e=>{body=e.bounds.size.height;progress(r.position.y());}}>
+        {r.controls.focus()||r.barsHidden()?<Text style={{fontSize:compact()?20:26,lineHeight:compact()?30:36,fontWeight:"600",color:palette().ink,marginBottom:16,userSelect:"text"}}>{r.readingTitle()}</Text>:null}
         {r.pictures.active(r.current()?.id) ? (
           <View style={{gap:12}}>
             <MarkdownBody r={r} compact={compact} />
@@ -135,6 +137,9 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         </View>
       </Scroll>
       )}
+      {quiet()?<View style={{position:"absolute",bottom:0,right:0,paddingHorizontal:8,paddingVertical:4,borderRadius:6,backgroundColor:r.appearance.background()}}>
+        <Text testID="read-percent" style={{...small(),fontVariant:"tabular-nums",fontSize:12}}>{percent()+"%"}</Text>
+      </View>:null}
     </View>
   );
 }

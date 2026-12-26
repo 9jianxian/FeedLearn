@@ -1,38 +1,58 @@
 import type { Card,Mode } from "../../reader";
 
 // Use IDs only. A round stays fixed while reading, including after opening full text.
-export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000),arrivals=new Map<string,number>(),quiet=new Set<string>()){
+type Pick = {id:number; name:string; score:number; fresh:boolean};
+
+// Take the highest ranked alternative even if it is thousands of cards away.
+// All deferred cards have the same source. Each card enters the buffer once.
+function spread(items:Pick[],last:string|undefined){
+  const out:Pick[]=[],held:Pick[]=[];
+  let head=0;
+  for(const item of items){
+    if(head<held.length&&held[head].name!==last){
+      last=held[head].name;
+      out.push(held[head++]);
+    }
+    if(item.name===last)held.push(item);
+    else{out.push(item);last=item.name;}
+  }
+  for(;head<held.length;head++)out.push(held[head]);
+  return out;
+}
+
+export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000),arrivals=new Map<string,number>(),quiet=new Set<string>(),draw=()=>Math.random()){
   const sizes=new Map<string,number>();
   for(const c of list)sizes.set(c.name,(sizes.get(c.name)??0)+1);
   const seen=new Map(recent.map((id,i)=>[id,i]));
-  const picks=list.map(c=>{
+  const ordinary:Pick[]=[],fresh:Pick[]=[],cooldown:Pick[]=[];
+  const order=new Map<number,number>();
+  let last=list.find(c=>c.id===recent[recent.length-1])?.name;
+  for(const c of list){
+    if(c.id===anchor){order.set(c.id,0);last=c.name;continue;}
     const rank=seen.get(c.id);
     const age=c.lastRead===null?30:Math.max(0,(now-c.lastRead)/86400);
-    // Exponential sampling without replacement. Huge documents get more
-    // slots, but no longer drown out small notes at the beginning of a round.
-    const fresh=(arrivals.get(c.name)??0)>now-7*86400;
-    const weight=(0.22+Math.min(1,age/14))*(fresh?1.35:1)*(quiet.has(c.name)?0.12:1)*
-      (c.mastered?0.18:1)/(sizes.get(c.name)!**0.82);
-    const score=rank===undefined?-Math.log(Math.max(1e-12,Math.random()))/weight:1e12+rank;
-    return {id:c.id,name:c.name,score:c.id===anchor?-1:score};
-  }).sort((a,b)=>a.score-b.score);
-  let last=list.find(c=>c.id===recent[recent.length-1])?.name;
-  for(let i=0;i<picks.length;i++){
-    // Bounded lookahead keeps the single-source case linear after sorting.
-    if(picks[i].name===last&&picks[i].id!==anchor){
-      for(let j=i+1;j<Math.min(i+13,picks.length);j++){
-        if(picks[j].name!==last && picks[j].id!==recent[recent.length-1]){
-          [picks[i],picks[j]]=[picks[j],picks[i]];
-          break;
-        }
-      }
-    }
-    last=picks[i].name;
+    const isNew=arrivals.has(c.name)&&arrivals.get(c.name)!>now-7*86400;
+    const weight=(0.12+Math.min(1.4,age/14))*(isNew?1.2:1)*(quiet.has(c.name)?0.12:1)*
+      (c.mastered?0.15:1)/(sizes.get(c.name)!**0.82);
+    const score=rank??(-Math.log(Math.max(1e-12,draw()))/weight);
+    (rank!==undefined?cooldown:isNew?fresh:ordinary).push({id:c.id,name:c.name,score,fresh:isNew});
   }
-  if(!anchor&&picks.length>1&&picks[0].id===recent[recent.length-1]){
-    [picks[0],picks[1]]=[picks[1],picks[0]];
+  const byScore=(a:Pick,b:Pick)=>a.score-b.score;
+  const old=spread(ordinary.sort(byScore),last),added=spread(fresh.sort(byScore),last);
+  let i=0,j=0,previousNew=false;
+  function put(card:Pick){order.set(card.id,order.size);last=card.name;previousNew=card.fresh;}
+  while(i<old.length||j<added.length){
+    // New arrivals can fill gaps, but never form a wall ahead of older notes.
+    if(i===old.length||j<added.length&&(old[i].name===last||
+      !previousNew&&added[j].name!==last&&added[j].score<old[i].score))put(added[j++]);
+    else put(old[i++]);
   }
-  return new Map(picks.map((c,i)=>[c.id,i]));
+  const tail=spread(cooldown.sort(byScore),last);
+  if(!order.size&&tail.length>1&&tail[0].id===recent[recent.length-1]){
+    [tail[0],tail[1]]=[tail[1],tail[0]];
+  }
+  for(const card of tail)put(card);
+  return order;
 }
 
 export function orderedCards(list:Card[],order:Map<number,number>){
@@ -52,13 +72,14 @@ export function restoreRound(list:Card[],saved:number[]){
   return order;
 }
 
-export type Round={scoped?:boolean;mode:Mode;ordered:boolean;id:number|null;ids:number[];prior:number[]};
+export type Round={scoped?:boolean;mode:Mode;ordered:boolean;id:number|null;ids:number[];prior:number[];forward?:number[];members?:number[];quiet?:number[];skip?:number[]};
 export function parseRound(value:string|null):Round|null{
   if(!value)return null;
   try{
     const data:Round=JSON.parse(value);
     const valid=(ids:number[])=>Array.isArray(ids)&&ids.length<=500000&&ids.every(id=>Number.isSafeInteger(id)&&id>0);
     if(!data||!(data.id===null||Number.isSafeInteger(data.id))||typeof data.ordered!=="boolean"||!valid(data.ids)||!valid(data.prior)||
+      [data.forward,data.members,data.quiet,data.skip].some(ids=>ids!==undefined&&!valid(ids))||
       !["mixed","articles","notes","later","feed","favorite","mastered","dismissed","history","file"].includes(data.mode))return null;
     return data;
   }catch{return null;}
@@ -81,7 +102,11 @@ export function contextLabel(c:Card|undefined,short:boolean){
   const file=c.name.split(/[\\/]/).pop()??"";
   if(!c.trail||/\.pdf$/i.test(file))return file;
   const stem=file.replace(/\.[^.]+$/,"");
-  const parents=c.trail.split(" / ").filter(v=>v&&v!==stem&&v!==c.title);
+  const parents=c.trail.split(" / ").filter((v,i,a)=>v&&v!==stem&&v!==c.title&&v!==a[i-1]);
+  // A generic heading needs the subject even on a narrow phone.
+  if(short&&parents.length>1&&/^(常见错误|注意事项|示例|小结|步骤|说明|总结|排错|问题|解决方案|examples?|notes?|troubleshooting)$/i.test(c.title.trim())){
+    return parents.slice(-2).join(" › ");
+  }
   if(!parents.length)return file;
   return [short&&stem.length>12?stem.slice(0,10)+"…":file,...parents.slice(short?-1:-2)].join(" › ");
 }

@@ -292,7 +292,10 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
 
           </View>
           {r.mode()==="smart"?<View style={{...row,paddingHorizontal:compact()?12:24,paddingBottom:compact()?8:16,backgroundColor:palette().surface}}>
-            {!r.recalling()?<ReviewButtons r={r}/>:null}
+            {r.study.learning.answered().size>=r.visible().length?
+              <View style={{...row,flex:1,justifyContent:"center"}}>
+                <Button id="review-resume" primary label={t("继续阅读","Resume reading")} press={r.returnToReading}/>
+              </View>:!r.recalling()?<ReviewButtons r={r}/>:null}
           </View>:null}
         </View>
       </View>

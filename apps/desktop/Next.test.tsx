@@ -111,6 +111,10 @@ test("reader can browse chapters and view dated activity",async()=>{
   await app.press("id:detail");
   await app.press("id:chapters");
   await app.waitFor("id:toc-1");
+  await app.type("id:toc-query","missing-xyz");
+  await app.waitFor("id:toc-reset");
+  await app.press("id:toc-reset");
+  await app.waitFor("id:toc-1");
   await app.press("id:toc-1");
   await app.waitFor("id:detail-scroll");
   await app.press("id:close");

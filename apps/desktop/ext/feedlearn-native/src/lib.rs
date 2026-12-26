@@ -1183,6 +1183,21 @@ impl Notebook {
         self.read(Library::folders)
     }
 
+    /// Only the native picker can supply the new root for a repair.
+    pub fn relocate_folder(&mut self, old: String) -> String {
+        reply((|| -> Result<bool, String> {
+            let db = self.db.as_ref().map_err(Clone::clone)?;
+            if !db.folders().map_err(|e| e.to_string())?.contains(&old) {
+                return Err("请重新选择已导入的文件夹".into());
+            }
+            self.folder.start(
+                db.scan_reader().map_err(|e| e.to_string())?,
+                String::new(),
+                Some(old),
+            )
+        })())
+    }
+
     /// Scan an absolute path, or open the native directory picker for an empty path.
     pub fn scan_folder(&mut self, path: String) -> String {
         reply(
@@ -1190,7 +1205,7 @@ impl Notebook {
                 .as_ref()
                 .map_err(Clone::clone)
                 .and_then(|db| db.scan_reader().map_err(|e| e.to_string()))
-                .and_then(|reader| self.folder.start(reader, path)),
+                .and_then(|reader| self.folder.start(reader, path, None)),
         )
     }
 

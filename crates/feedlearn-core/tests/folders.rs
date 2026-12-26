@@ -228,3 +228,68 @@ fn progress_cancellation_and_retry_never_commit_an_unconfirmed_scan() {
     );
     assert_eq!(db.export_json().unwrap(), before);
 }
+
+#[test]
+fn relocation_preserves_cards_and_rechecks_every_file() {
+    let dir = tempdir().unwrap();
+    let old = dir.path().join("old");
+    let new = dir.path().join("new");
+    fs::create_dir(&old).unwrap();
+    for (f, text) in [
+        ("one.md", "one"),
+        ("two.md", "two"),
+        ("three.md", "three"),
+        ("four.md", "four"),
+    ] {
+        fs::write(old.join(f), text).unwrap();
+    }
+    let mut db = memory();
+    let scan = db.scan_folder(&old, &RUN).unwrap();
+    let first = db
+        .apply_folder(&scan, &[pick(0), pick(1), pick(2), pick(3)])
+        .unwrap();
+    db.mark(first, feedlearn_core::Action::Favorite, true)
+        .unwrap();
+    let initial = db.detail(first).unwrap();
+    fs::rename(&old, &new).unwrap();
+    fs::rename(new.join("one.md"), new.join("renamed.md")).unwrap();
+    fs::write(new.join("two.md"), "edited").unwrap();
+    fs::rename(new.join("three.md"), new.join("a.md")).unwrap();
+    fs::write(new.join("b.md"), "three").unwrap();
+    let plan = db
+        .preview_relocation(&scan.root, db.scan_folder(&new, &RUN).unwrap(), &RUN)
+        .unwrap();
+    let choices = plan
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.change == Moved)
+        .map(|(i, _)| pick(i))
+        .collect::<Vec<_>>();
+    assert_eq!(choices.len(), 2);
+    assert!(
+        plan.items
+            .iter()
+            .any(|f| f.relative == "renamed.md" && f.change == Moved)
+    );
+    let target = new.join(&plan.items[choices[1].index].relative);
+    let original = fs::read(&target).unwrap();
+    fs::write(&target, "changed after scan").unwrap();
+    assert!(db.apply_folder(&plan, &choices).is_err());
+    assert_eq!(db.folders().unwrap(), vec![scan.root.clone()]);
+    fs::write(&target, original).unwrap();
+    assert_eq!(db.apply_folder(&plan, &choices).unwrap(), first);
+    assert_eq!(db.detail(first).unwrap(), initial);
+    assert_eq!(
+        db.notes().unwrap().iter().map(|n| n.favorites).sum::<u32>(),
+        1
+    );
+    assert_eq!(db.notes().unwrap().len(), 4);
+    assert_eq!(db.folders().unwrap().len(), 2);
+    assert!(db.apply_folder(&plan, &choices).is_err());
+    let again = db.scan_folder(&new, &RUN).unwrap();
+    assert_eq!(
+        again.items.iter().filter(|i| i.change == Unchanged).count(),
+        2
+    );
+}

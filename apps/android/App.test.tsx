@@ -912,3 +912,47 @@ test("Android home keeps two actions and opens import destinations",async()=>{
   await app.keyboard.press("mod+shift+t");
   await app.waitFor("id:task-popup");
 });
+
+test("Android chapter sheet finds the parent context and returns to reading",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:720});
+  const data=new TextEncoder().encode("# 运维\n## 缓存\n### 常见错误\n目录无法写入\n## 服务\n### 常见错误\n端口占用");
+  app.onPick(()=>[{name:"ops.md",data}]);
+  await app.press("id:import");
+  await app.press("id:import-file");
+  await app.waitFor("id:confirm");
+  await app.press("id:confirm");
+  await app.waitFor("id:detail");
+  await app.press("id:detail");
+  await app.waitFor("id:chapters");
+  await app.press("id:chapters");
+  await app.waitFor("id:toc-query");
+  await app.type("id:toc-query","不存在");
+  await app.waitFor("id:toc-reset");
+  await app.press("id:toc-reset");
+  await app.waitFor("id:toc-1");
+  await app.type("id:toc-query","服务");
+  await app.waitUntil(()=>!app.shows("id:toc-0"));
+  await app.press("id:toc-1");
+  await app.waitFor("端口占用");
+  await app.press("id:chapters");
+  await app.press("id:toc-resume");
+  await app.waitFor("id:detail-scroll");
+});
+
+test("finished review resumes the exact reading card on android",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  await app.waitFor("1 / 6");
+  await app.drag("id:swipe-heading",{x:-132,y:0});
+  await app.waitFor("2 / 6");
+  await app.press("id:tab-review");
+  for(let n=0;n<6;n++){
+    await app.waitFor("id:reveal");
+    await app.press("id:reveal");
+    await app.waitFor("id:rate-1");
+    await app.press("id:rate-1");
+  }
+  await app.waitFor("id:review-resume");
+  await app.press("id:review-resume");
+  await app.waitFor("2 / 6");
+  expect(app.shows("id:review-resume")).toBe(false);
+});

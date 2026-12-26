@@ -327,9 +327,9 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               <Text style={{color:palette().body,fontSize:18,fontWeight:"700"}}>···</Text>
             </View>
           </View>:null}
-          <View style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: r.controls.width(),
+          <View style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: r.original.url()?undefined:r.controls.width()||Math.max(680,Math.min(1040,r.appearance.type(compact()).fontSize*42+80)),
             paddingHorizontal: (compact() ? 20 : 36)+r.appearance.margin(), paddingVertical: compact() ? 12 : 24, gap: 12 }}>
-            {r.original.url() || r.original.busy() ? null : <View style={{...row,gap:8}}><Text style={{ flex:1,color: palette().ink, fontSize: compact() ? 20 : 26, lineHeight: compact() ? 28 : 36,
+            {r.barsHidden() || r.controls.focus() || r.original.url() || r.original.busy() ? null : <View style={{...row,gap:8}}><Text style={{ flex:1,color: palette().ink, fontSize: compact() ? 20 : 26, lineHeight: compact() ? 28 : 36,
               fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.readingTitle()}</Text><CardTags s={r.study}/></View>}
             {r.study.focus()?.quote?<Text style={{...hint(),color:palette().accent,numberOfLines:2}}>{tr("摘录")+" · "+r.study.focus()!.quote}</Text>:null}
             <DetailPanel r={r} compact={compact} />
@@ -401,7 +401,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             <Icon name="book" size={34} color={palette().muted} />
             <Text style={{ color: palette().ink, fontSize: 19, fontWeight: "600" }}>{tr("这里还没有卡片")}</Text>
             {r.mode() === "articles" ? <Button id="empty-feeds" label={tr("订阅管理")} press={r.feeds.open} primary />
-              : r.mode() === "feed" || r.mode() === "notes" ? <Button id="empty-import" label={tr("导入文件")} press={() => void r.pick()} primary />
+              : r.mode() === "feed"&&!r.scoped() || r.mode() === "notes" ? <Button id="empty-import" label={tr("导入文件")} press={() => void r.pick()} primary />
               : <Button id="empty-return" label={tr("返回全部卡片")} press={() => r.choose("feed")} />}
           </View>
         )}

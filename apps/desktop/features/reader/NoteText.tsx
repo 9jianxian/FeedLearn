@@ -109,7 +109,7 @@ export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selecta
     }
     return groups.some(g=>g.scroll)?groups:null;
   });
-  return <View>
+  return <View style={{gap:8}}>
     {p.study?<AnnotatedText horizontal={p.horizontal} study={p.study} block={p.block??"md"} styles={styles()} document={noteDocument(p.markdown)} link={url=>void follow(url)}/>:
     parts()?parts()!.map((part,i)=>{
       const text=<TextView selectable={p.selectable} document={{blocks:part.blocks}} styles={styles()}

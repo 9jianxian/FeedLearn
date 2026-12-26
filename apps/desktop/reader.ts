@@ -79,7 +79,7 @@ type FolderEntry = {
   legacy: boolean;
   counts: ReviewCounts;
 };
-type FolderScan = { root: string; items: FolderEntry[] };
+type FolderScan = { repairing?: string; root: string; items: FolderEntry[] };
 type Draft = { pdf?: PdfReport; name: string; text: string; revision: number; titles: string[] };
 type FeedRules = { title: string; summary: string; content: string; length: number };
 type Subscription = {
@@ -217,7 +217,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   const canTune=()=>["feed","mixed","articles","notes"].includes(mode());
   const subset=(list:Card[])=>canTune()?list.filter(c=>(!scoped()||readingIds().has(c.id))&&!skipped().has(c.name)):list;
   function randomOrder(list:Card[],anchor:number|null){
-    const seen=Array.from(new Set([...activity.visits().slice(0,20).reverse(),...recent]));
+    const seen=Array.from(new Set([...recent].reverse().concat(activity.visits().slice(0,20)))).slice(0,20).reverse();
     return makeRound(list,anchor,seen,Math.floor(Date.now()/1000),new Map(study.data().arrivals),muted());
   }
   function tune(kind:"skip"|"less"|"reset"){
@@ -272,7 +272,15 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if(!randomEnabled||!shuffled()||mode()==="smart")return;
     const place=capture();
     // No source paths or note contents in the device's round snapshot.
-    const value=JSON.stringify({scoped:scoped(),mode:place.mode,ordered:place.ordered,ids:place.ids,prior,id:place.id});
+    const representatives=(names:Set<string>)=>{
+      if(!names.size)return undefined;
+      const ids:number[]=[],left=new Set(names);
+      for(const c of cards())if(left.delete(c.name))ids.push(c.id);
+      return ids;
+    };
+    const value=JSON.stringify({scoped:scoped(),mode:place.mode,ordered:place.ordered,ids:place.ids,prior,id:place.id,
+      forward:forward.length?forward:undefined,members:scoped()&&skipped().size?[...readingIds()]:undefined,
+      quiet:representatives(muted()),skip:representatives(skipped())});
     shuffleWrite=shuffleWrite.then(()=>prefs.setItem(roundKey,value)).catch(e=>flash(reason(e)));
   }
   function returnToReading(){
@@ -303,8 +311,14 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       const c=cards().find(v=>v.id===id);
       if(saved&&c&&saved.ids.includes(c.id)&&(!c.dismissed||saved.mode==="dismissed")){
         const name=saved.mode==="file"?c.name:saved.mode==="feed"&&saved.scoped?"@selection":"";
-        if(name==="@selection")readingIds.set(new Set(saved.ids));
-        places.set(scopeKey(saved.mode,name,saved.ordered),{...saved,name,id:c.id,forward:[]});
+        const names=(ids:number[]|undefined)=>{
+          const keys=new Set(ids);
+          return new Set(ids?cards().filter(item=>keys.has(item.id)).map(item=>item.name):[]);
+        };
+        if(name==="@selection")readingIds.set(new Set(saved.members??saved.ids));
+        muted.set(names(saved.quiet));
+        skipped.set(names(saved.skip));
+        places.set(scopeKey(saved.mode,name,saved.ordered),{...saved,name,id:c.id,forward:saved.forward??[]});
         loadingRound=true;
         try{choose(saved.mode,name,c.id,saved.ordered);}finally{loadingRound=false;}
       }else{
@@ -706,7 +720,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     try {ranked=buildSession(db,which,scope);}
     catch(e){notify(reason(e));return;}
     if(!loadingRound&&!visiting)keepPlace();
-    if(which==="feed"&&!name&&!visiting&&(skipped().size||muted().size)){
+    if(!loadingRound&&which==="feed"&&!name&&!visiting&&(skipped().size||muted().size)){
       skipped.set(new Set());muted.set(new Set());places.clear();
     }
     if(which==="smart"&&mode()!=="smart")saveRound();
@@ -724,7 +738,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       selected.set(id);
       startRound(saved,id);
     });
-    saveRound();
+    if(!visiting)saveRound();
     const c = current();
     if (c) {
       guard(() => {
@@ -1349,13 +1363,13 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     },
   });
   const scanning = scanTask.busy;
-  function scanFolder(path: string) {
+  function scanFolder(path: string,repair?:string) {
     if (overlay() !== "folder") return;
     watch.pause();
     resetFolder();
     scanTask.run(() => {
       read(db.markdownLevel(markdownLevel()));
-      return read(db.scanFolder(path));
+      return read(repair?db.relocateFolder(repair):db.scanFolder(path));
     });
   }
   function toggleFile(index: number, link = false) {
@@ -1414,13 +1428,29 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         decisions: Array.from(reviewed().get(index)?.choices ?? [], ([index, oldId]) => ({ index, oldId })),
       }));
       const commitFiles=()=>{
+        const repair=scan()?.repairing;
+        const resumeId=repair?current()?.id:undefined;
         const id = read<number>(db.applyFolder(JSON.stringify(selected)));
         log.add("import","ok",selected.length);
         resetFolder();
         watch.invalidate();
         const shelf = readIndex();
-        resetCards(shelf.cards);
+        batch(()=>{
+          if(repair&&mode()==="file"){
+            const renamed=shelf.cards.find(c=>c.id===resumeId);
+            if(renamed)source.set(renamed.name);
+          }
+          resetCards(shelf.cards);
+        });
         archiveCount.set(read<number>(db.archiveCount()));
+        if(repair){
+          const active=current();
+          if(active)ensureSummary(active);
+          roots.set(read<string[]>(db.folders()));
+          if(!roots().includes(repair)&&watch.automatic().has(repair))watch.forgetAuto(repair);
+          flash(t("已修复 "+selected.length+" 份笔记的原件位置","Reconnected "+selected.length+" notes"));
+          return;
+        }
         choose("feed", "", id);
         flash(tr("已同步 ") + selected.length + tr(" 个文件，原文件保持不变"));
       };

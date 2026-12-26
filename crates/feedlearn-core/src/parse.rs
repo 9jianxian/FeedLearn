@@ -195,17 +195,31 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -
     if levels.len() < cards.len() {
         levels.push(path.last().map_or(0, |p| p.0));
     }
-    if minimum == 0 {
+    let auto = minimum == 0;
+    if auto {
         minimum = if h1 == 1 { 2 } else { 1 };
     }
     // Carry introductory prose to a descendant only. A branch without
     // children keeps its own card so no text leaks into a sibling chapter.
-    if minimum > 1 {
+    if minimum > 1 || auto {
         let mut index = cards.len();
         while index > 1 {
             index -= 1;
             let level = levels[index - 1];
-            if level == 0 || level >= minimum || levels[index] <= level {
+            // A short instruction ending in a colon belongs with its first
+            // worked example. Manual heading levels always take precedence.
+            let lead = cards[index - 1].body.trim();
+            let next = cards[index].body.trim_start();
+            let example = auto
+                && lead.chars().take(101).count() <= 100
+                && !lead.contains('\n')
+                && (lead.ends_with([':', '：'])
+                    || (lead.chars().count() <= 40
+                        && !lead.starts_with(['!', '<', '|', '`', '~'])
+                        && (next.starts_with("```")
+                            || next.starts_with("~~~")
+                            || next.starts_with('|'))));
+            if level == 0 || (level >= minimum && !example) || levels[index] <= level {
                 continue;
             }
             let parent = &cards[index - 1];
@@ -298,4 +312,21 @@ fn add(cards: &mut Vec<Section>, fallback: &str, path: &[(u8, String)], body: &s
         body: body.to_owned(),
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod reading_tests {
+    use super::*;
+    #[test]
+    fn automatic_split_carries_instruction_into_its_example_only() {
+        let text = "# 手册\n## 配置\n先检查当前用户权限：\n### 终端\n```sh\nwhoami\n```\n## 排错\n单独一节";
+        let cards = with_level("note.md", text, 0).unwrap();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].trail, "手册 / 配置");
+        assert!(cards[0].body.starts_with("先检查当前用户权限：\n\n```"));
+        assert_eq!(cards[1].body, "单独一节");
+        assert_eq!(with_level("note.md", text, 2).unwrap().len(), 3);
+        let other = "# 甲\n## 说明\n短句。\n### 乙\n详细说明\n## 丙\n另一个标题：\n## 丁\n内容";
+        assert_eq!(with_level("n.md", other, 0).unwrap().len(), 4);
+    }
 }

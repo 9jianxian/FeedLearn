@@ -1,5 +1,5 @@
 import { ReadingExtras } from "./ReadingExtras";
-import { tr } from "../i18n";
+import { tr,local as t } from "../i18n";
 import { Scroll, Text, View, colorScheme } from "nsh";
 import { Button, focusRing, hint, palette, row } from "../../Ui";
 import type { createReader } from "../../reader";
@@ -33,7 +33,7 @@ export function ReadingOptions(p: { r: Reader }) {
       <View style={{ gap: 16, paddingVertical: 4 }}>
         {!p.r.phone?<View style={{...row,flexWrap:"wrap"}}>
           <Text style={label()}>{tr("正文宽度")}</Text>
-          {[680,800,960,1200].map(n=><Button id={"width-"+n} label={n+" px"} selected={p.r.controls.width()===n} press={()=>p.r.controls.setWidth(n)}/>)}
+          {[0,680,800,960,1200].map(n=><Button id={"width-"+n} label={n?n+" px":t("自适应","Auto")} selected={p.r.controls.width()===n} press={()=>p.r.controls.setWidth(n)}/>)}
         </View>:null}
         <View style={{ backgroundColor: a.background(), padding: 20, gap: 8, borderRadius: 12, borderWidth: 1, borderColor: palette().line }}>
           <Text style={{ ...hint(), color: palette().accent }}>{tr("排版预览")}</Text>

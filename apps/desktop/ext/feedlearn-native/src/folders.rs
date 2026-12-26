@@ -31,7 +31,12 @@ impl Worker {
         self.ready = None;
     }
 
-    pub fn start(&mut self, reader: Library, path: String) -> Result<bool, String> {
+    pub fn start(
+        &mut self,
+        reader: Library,
+        path: String,
+        repair: Option<String>,
+    ) -> Result<bool, String> {
         self.clear();
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
@@ -51,12 +56,22 @@ impl Worker {
                         Some(PathBuf::from(path))
                     };
                     root.map(|root| {
-                        reader
+                        if repair.as_deref().is_some_and(|s| PathBuf::from(s) == root) {
+                            return Err("请选择搬迁后的新文件夹，原目录可直接重新扫描".into());
+                        }
+                        let scan = reader
                             .scan_folder_with_progress(&root, &flag, |completed, total| {
                                 progress.total.store(total, Ordering::Relaxed);
                                 progress.completed.store(completed, Ordering::Release);
                             })
-                            .map_err(|e| e.to_string())
+                            .map_err(|e| e.to_string())?;
+                        if let Some(old) = repair {
+                            reader
+                                .preview_relocation(&old, scan, &flag)
+                                .map_err(|e| e.to_string())
+                        } else {
+                            Ok(scan)
+                        }
                     })
                     .transpose()
                 })();

@@ -37,13 +37,21 @@ pub(super) fn summary(text: &str, name: &str, rss: bool) -> String {
         if boundary
             && end >= target
             && markdown
-            && text[..end].trim_end().ends_with(':')
+            && text[..end].trim_end().ends_with([':', '：'])
             && !next.is_empty()
         {
             continue;
         }
         if boundary && end >= target && end <= target + 512 {
             return text[..end].trim_end().to_owned();
+        }
+        if boundary
+            && markdown
+            && end < target
+            && text[..end].trim_end().ends_with([':', '：'])
+            && !next.is_empty()
+        {
+            continue;
         }
         if end <= target {
             if boundary {
@@ -109,6 +117,18 @@ pub(super) fn summary(text: &str, name: &str, rss: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instruction_keeps_a_short_table_or_list() {
+        for block in ["|项|值|\n|---|---|\n|甲|乙|", "1. 先保存\n2. 再退出"] {
+            let instructions = format!("{}：", "示".repeat(799));
+            let body = format!("{instructions}\n\n{block}\n\n{}", "尾".repeat(5000));
+            assert_eq!(
+                summary(&body, "read.md", false),
+                format!("{instructions}\n\n{block}")
+            );
+        }
+    }
 
     #[test]
     fn complete_code_and_table_without_touching_plain_or_rss() {

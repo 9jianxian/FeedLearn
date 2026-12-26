@@ -51,7 +51,7 @@ export function TaskButton(p:{tasks:Tasks;workspace?:boolean}){
     trigger={<View testID={p.workspace?"dialog-tasks":"tasks"} role="button"
     accessibilityLabel={tr("后台任务")} tooltip={<Tip label={tr("后台任务")+" · "+t.shortcut()}/>}
     hoverStyle={{backgroundColor:palette().hover}} style={{...row,...box,gap:4,height:34,paddingHorizontal:8,borderRadius:6}}>
-    <Icon name="tasks" color={n()?palette().accent:palette().body} size={18}/>
+    <Icon name="tasks" color={n()?palette().accent:palette().muted} size={n()?18:16}/>
     {n()?<Text style={{fontSize:13,color:palette().accent,fontWeight:"700"}}>{n()}</Text>:null}
   </View>}>
     <TaskCenter tasks={t}/>

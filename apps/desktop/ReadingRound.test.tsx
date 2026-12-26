@@ -83,3 +83,37 @@ test("Windows shuffled browsing keeps card and reverses at round boundary",async
   await app.press("id:prev");
   expect(app.texts()).toEqual(last);
 });
+
+test("reading round separates a long run, keeps the recent tail and limits arrivals",()=>{
+  const now=2000000;
+  const list=Array.from({length:96},(_,i)=>({...fixture(i+1),name:i<64?"big.md":"other.md"}));
+  const mixed=orderedCards(list,makeRound(list,1,[3,5],now,new Map(),new Set(),()=>0.5));
+  expect(mixed.slice(0,64).every((c,i)=>!i||c.name!==mixed[i-1].name)).toBe(true);
+  expect(mixed.slice(-2).map(c=>c.id)).toEqual([3,5]);
+  const additions=Array.from({length:20},(_,i)=>({...fixture(100+i),name:i+".new.md"}));
+  const arrivals=new Map(additions.map(c=>[c.name,now]));
+  const first=orderedCards([...list,...additions],makeRound([...list,...additions],null,[],now,arrivals,new Set(),()=>0.5)).slice(0,30);
+  expect(first.filter(c=>arrivals.has(c.name)).length<=15).toBe(true);
+  const states=[{...fixture(1),mastered:true},{...fixture(2),lastRead:now},fixture(3)];
+  expect(orderedCards(states,makeRound(states,null,[],now,new Map(),new Set(),()=>0.5))[0].id).toBe(3);
+  expect(contextLabel({...fixture(5),title:"常见错误"},true)).toBe("Linux › Nginx");
+  const snap={ordered:false,mode:"feed",id:3,ids:[3,4],prior:[],forward:[4,3],members:[3,4,5],skip:[5],quiet:[4]};
+  expect(parseRound(JSON.stringify(snap))?.forward).toEqual([4,3]);
+  expect(parseRound(JSON.stringify({...snap,skip:[-5]}))).toBe(null);
+});
+
+test("finished review resumes the exact reading card on desktop",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1140,height:800});
+  await app.waitFor("1 / 6");
+  await app.press("id:next");
+  await app.waitFor("2 / 6");
+  await app.press("id:nav-smart");
+  for(let n=0;n<6;n++){
+    await app.waitFor("id:rate-1");
+    await app.press("id:rate-1");
+  }
+  await app.waitFor("id:review-resume");
+  await app.press("id:review-resume");
+  await app.waitFor("2 / 6");
+  expect(app.shows("id:review-resume")).toBe(false);
+});
