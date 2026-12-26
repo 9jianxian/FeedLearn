@@ -85,7 +85,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
       if(token===generation && current()?.id===card.id)error.set(reason(e));
     }
   }
-  async function open(associate = false, pageOffset = position.lastPage()) {
+  async function open(associate = false, pageOffset = position.lastPage(),silent=false) {
     const range=span();
     if(!range || pageOffset>range.last-range.first)pageOffset=0;
     const card = current();
@@ -103,6 +103,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
       const useCopy = !associate && db.hasPdfCopy(card.id);
       let file = !useCopy && cached?.name === card.name ? cached.file : null;
       const resolved = associate ? "" : file || useCopy ? undefined : await location(name);
+      if(silent&&!useCopy&&!file&&!resolved){if(token===generation)busy.set(false);return;}
       const path = resolved===null ? "" : resolved;
       if (token !== generation) return;
       if (!useCopy && path === undefined && !file) {
@@ -201,5 +202,5 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
     }
     return {images,failed,show,dispose};
   }
-  return { pages,physical,pageCache,size, supply, link, span, offset, checkLink, linked, stored, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
+  return { available:()=>stored()||linked()||cached?.name===current()?.name,pages,physical,pageCache,size, supply, link, span, offset, checkLink, linked, stored, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
 }

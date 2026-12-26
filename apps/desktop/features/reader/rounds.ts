@@ -1,5 +1,29 @@
 import type { Card,Mode } from "../../reader";
 
+export function recentWindow(size:number){
+  return Math.max(1,Math.min(80,Math.floor(size/3),Math.ceil(Math.sqrt(size)*1.5)));
+}
+
+// Session-only feedback. Count runs of fast forward swipes, never a lone skip.
+export function quickPasses(){
+  let previous=0,run=0;
+  const until=new Map<number,number>();
+  function flip(id:number,forward:boolean,now=Date.now()){
+    const gap=now-previous;
+    previous=forward?now:0;
+    run=forward&&gap>0&&gap<1100?run+1:0;
+    if(run>=2){
+      until.set(id,now+15*60000);
+      if(until.size>128)until.delete(until.keys().next().value!);
+    }
+  }
+  function active(now=Date.now()){
+    for(const [id,end] of until)if(end<=now)until.delete(id);
+    return new Set(until.keys());
+  }
+  return {flip,active,read:(id:number)=>{until.delete(id);run=0;previous=0;}};
+}
+
 export type Hint=[number,number,boolean];
 export function activeDelays(raw:string|null,now=Date.now()){
   const result=new Map<number,number>();
@@ -32,7 +56,7 @@ function spread(items:Pick[],last:string|undefined){
   return out;
 }
 
-export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000),arrivals=new Map<string,number>(),quiet=new Set<string>(),draw=()=>Math.random(),hints=new Map<number,Hint>(),marked=new Set<number>()){
+export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000),arrivals=new Map<string,number>(),quiet=new Set<string>(),draw=()=>Math.random(),hints=new Map<number,Hint>(),marked=new Set<number>(),passed=new Set<number>()){
   const sizes=new Map<string,number>();
   for(const c of list)sizes.set(c.name,(sizes.get(c.name)??0)+1);
   const seen=new Map(recent.map((id,i)=>[id,i]));
@@ -44,10 +68,14 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
     const rank=seen.get(c.id);
     const age=c.lastRead===null?30:Math.max(0,(now-c.lastRead)/86400);
     const isNew=arrivals.has(c.name)&&arrivals.get(c.name)!>now-7*86400;
-    const revisit=age>=14&&(c.favorite||marked.has(c.id))?1.35:1;
+    const saved=c.favorite||marked.has(c.id);
+    const revisit=age>=14&&saved?1.35:1;
+    const oldEnough=age>=60||(c.lastRead===null&&(arrivals.get(c.name)??now)<now-60*86400);
+    const rediscover=oldEnough?1.35+Math.min(0.65,age/365):1;
+    const transient=passed.has(c.id)&&!saved?0.45:1;
     const quality=hints.get(c.id)?.[2]&&!c.favorite&&!marked.has(c.id)?0.08:1;
-    const weight=revisit*quality*(0.12+Math.min(1.4,age/14))*(isNew?1.2:1)*(quiet.has(c.name)?0.12:1)*
-      (c.mastered?0.15:1)/(sizes.get(c.name)!**0.82);
+    const weight=rediscover*transient*revisit*quality*(0.12+Math.min(1.4,age/14))*(isNew?1.2:1)*(quiet.has(c.name)?0.12:1)*
+      (c.mastered?0.15:1)/(sizes.get(c.name)!**0.94);
     const score=rank??(-Math.log(Math.max(1e-12,draw()))/weight);
     (rank!==undefined?cooldown:isNew?fresh:ordinary).push({id:c.id,name:c.name,score,fresh:isNew});
   }

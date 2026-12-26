@@ -1,3 +1,4 @@
+import {Modes} from "./Modes";
 import {Continuous} from "./Continuous";
 import {passages} from "./passages";
 import { displayTrail, tr,local as t } from "../i18n";
@@ -10,7 +11,9 @@ import type { createReader } from "../../reader";
 
 export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
   const { r, compact } = p;
-  const percent=signal(0);
+  const percent=signal(0),expandedSource=signal<number|null>(null);
+  const linked=()=>!!r.current()&&/\.pdf$/i.test(r.current()!.name)&&r.original.linked()&&!r.original.stored();
+  const expanded=()=>linked()&&expandedSource()===r.current()?.id;
   const find=r.study.find;
   const findLabel=()=>find.hits().length?(find.index()+1)+" / "+find.hits().length:t("标题或来源命中","Title or source");
   let passage:ReturnType<typeof passages>|undefined,active=0;
@@ -41,11 +44,16 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
       {r.continuous()?<Continuous r={r}/>:null}
-      {!quiet()?<View style={{...row,gap:8}}><Text style={{ ...small(), flex:1,numberOfLines: 1 }}>
-        {r.current()?.name + "   /   " + sourceLabel()}
-      </Text>
-      {!r.current()?.rss&&(r.original.url()?r.original.pages()>1:r.chapterList().length>1)?<Button id="continuous" label={r.phone?t("连读","Read"):t("在原文中阅读","Read in context")} press={r.openBook}/>:null}
-      {r.phoneOriginal()?<Button id="external-note" label={t("打开原件","Open file")} press={()=>r.viewOriginal(r.current()!.name)}/>:null}
+      {!quiet()?<View style={{...row,gap:8}}><View style={{flex:1,flexDirection:"row",alignItems:"center",gap:4,minHeight:r.phone&&linked()?42:0}} role={linked()?"button":undefined} testID="reading-source"
+        accessibilityLabel={linked()?t("原件关联选项","Original file options"):undefined}
+        onPress={linked()?()=>expandedSource.set(expanded()?null:r.current()!.id):undefined}>
+        <Text style={{...small(),flexShrink:1,numberOfLines:r.phone?2:1,cursor:linked()?"pointer":"default"}}>
+          {r.current()?.name + (r.phone&&linked()?"\n":"   /   ") + sourceLabel()}
+        </Text>
+        {linked()?<Text style={{...small(),color:palette().accent,cursor:"pointer"}}>{expanded()?"▴":"▾"}</Text>:null}
+      </View>
+      {!r.phone?<Modes r={r}/>:null}
+      {r.phoneOriginal()?<Button id="external-note" label={t("外部打开","Open file")} press={()=>r.viewOriginal(r.current()!.name)}/>:null}
       {r.canOpenNote()?r.changedNote()===r.current()?.name?
         <Button id="preview-changed" label={t("原件已修改 · 预览更新","Review changes")} press={()=>r.refreshNote(r.current()!.name,r.current()!.id)}/>:
         <Button id="open-note" label={r.missingNote()===r.current()?.name?t("重新关联原件…","Relink original…"):t("打开原始笔记","Open original note")} disabled={r.launching()} press={()=>r.openNote(r.missingNote()===r.current()?.name)}/>:null}
@@ -60,22 +68,14 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       </View>:null}
       {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
         <View style={{ gap: 6 }}>
-          <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10 }}>
-            {r.original.url() ? (
-              <Button id="pdf-text" label={tr("返回文字")} press={r.original.clear} />
-            ) : (
-              <Button id="pdf-original" label={r.original.busy() ? tr("正在渲染原页…") : tr("查看原页")}
-                press={() => void r.original.open()} disabled={r.original.busy()} />
-            )}
-            {!r.original.url() && r.pdfDetail() ? (
-              <Button id="pdf-continue" label={r.showContinuation() ? tr("仅看本卡") : tr("显示续文")}
-                press={() => r.showContinuation.set(!r.showContinuation())} />
-            ) : null}
+          {!linked()||expanded()||(!r.original.url()&&r.pdfDetail())?<View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 8 }}>
+            {!r.original.url()&&r.pdfDetail()?<Button id="pdf-continue" label={r.showContinuation()?tr("仅看本卡"):tr("显示续文")}
+              press={()=>r.showContinuation.set(!r.showContinuation())}/>:null}
             {r.original.stored() ? <Text testID="pdf-copy-status" style={small()}>{tr("使用知识库中的 PDF 副本")}</Text> : r.original.linked()
-              ? <Button id="pdf-unlink" label={tr("取消关联")} press={() => void r.original.unlink()} disabled={r.original.busy()} />
+              ? expanded()?<Button id="pdf-unlink" label={tr("取消关联")} press={() => {expandedSource.set(null);void r.original.unlink();}} disabled={r.original.busy()} />:null
               : <Button id="pdf-locate" label={tr("关联原件")} press={() => void r.original.open(true)} disabled={r.original.busy()} />}
-            {!r.original.stored() ? <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : tr("关联后将在本机记住原件路径")}</Text> : null}
-          </View>
+            {!r.original.stored()&&(!linked()||expanded()) ? <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : t("仅在本机使用","On this device")}</Text> : null}
+          </View>:null}
           {r.original.url() && r.original.span() ? (
             <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10,backgroundColor:palette().raised,borderRadius:9,padding:4 }}>
               <Button id="pdf-prev-page" label={tr("上一页")} disabled={r.original.offset() === 0}

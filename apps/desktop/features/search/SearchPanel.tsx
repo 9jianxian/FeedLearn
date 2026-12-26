@@ -9,9 +9,9 @@ import type { createReader } from "../../reader";
 
 export function Results(p:{r:ReturnType<typeof createReader>}){
   const r=p.r;
-  return <List style={{flex:1}} contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} each={r.results()} estimatedItemSize={92}>
+  return <List style={{flex:1}} contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} each={r.results()} estimatedItemSize={108}>
     {item=><View role="button" testID={"preview-"+item().id} onPress={()=>r.openHit(item())}
-      style={{height:92,gap:6,paddingHorizontal:12,justifyContent:"center",cursor:"pointer",borderBottomWidth:1,borderColor:palette().line,
+      style={{height:108,gap:6,paddingHorizontal:12,justifyContent:"center",cursor:"pointer",borderBottomWidth:1,borderColor:palette().line,
         backgroundColor:r.current()?.id===item().id?palette().tint:palette().surface}} hoverStyle={{backgroundColor:palette().control}}>
       <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={15}/>
       <Match text={item().summary.replace(/\s+/g," ")} term={r.query().trim()} multi={r.allWords()}/>
@@ -86,10 +86,10 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           </View>
         </View>
       ) : (
-        <List contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 76 : 94}>
+        <List contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 94 : 110}>
           {(item) => (
             <View role="button" testID={"hit-" + item().id}
-              style={{ height: compact() ? 76 : 94, gap: compact() ? 3 : 5, cursor: "pointer",
+              style={{ height: compact() ? 94 : 110, gap: compact() ? 3 : 5, cursor: "pointer",
                 paddingHorizontal: 10, justifyContent: "center",borderBottomWidth:1,borderColor:palette().line }}
               hoverStyle={{ backgroundColor: palette().control }}
               onPress={() => r.openHit(item())}

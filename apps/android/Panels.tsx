@@ -8,7 +8,7 @@ import { FolderPanel } from "../desktop/FolderPanel";
 import { StudyPanel } from "../desktop/features/study/StudyPanel";
 import { Search } from "./Search";
 import { ManageCards } from "./ManageCards";
-import { chapterHint,ImportPreview } from "../desktop/features/import/ImportPreview";
+import { Comparison,chapterHint,ImportPreview } from "../desktop/features/import/ImportPreview";
 import { PdfProgress } from "../desktop/features/import/PdfPreview";
 import { PdfOptions } from "../desktop/features/import/PdfOptions";
 import { ArchiveList } from "../desktop/features/notes/ArchiveList";
@@ -151,15 +151,16 @@ function QuickPreview(props:Props){
     <Text style={{color:c().ink,fontSize:20,fontWeight:"600",numberOfLines:2}}>{r.draft()?.name}</Text>
     <Text style={small()}>{((r.draft()?.titles.length??0)-r.omitted().size)+tr(" 张卡片")}</Text>
     </View>
+    <Comparison r={r}/>
     {risk()?<Text style={{...small(),color:c().warning}}>{t("同名更新涉及归档或匹配冲突，已保留旧卡。请进入更新审查。","Review archived or conflicting sections before updating.")}</Text>:null}
-    <List style={{flex:1}} each={r.draft()?.titles??[]} estimatedItemSize={44}>
-      {(title,i)=><View style={{...row,minHeight:52,gap:4,borderBottomWidth:1,borderColor:c().line}}>
+    <List style={{flex:1}} each={r.previewItems()} estimatedItemSize={52}>
+      {item=>{const i=()=>item().index;return <View style={{...row,minHeight:52,gap:4,borderBottomWidth:1,borderColor:c().line}}>
         <View role="button" testID={"view-chapter-"+i()} onPress={()=>{p.advanced.set(true);r.openReviewDetail(i());}} style={{flex:1,paddingVertical:12}}>
-          <Text style={{fontSize:16,lineHeight:24,color:r.omitted().has(i())?c().muted:c().body,numberOfLines:2}}>{(i()+1)+".  "+title()}</Text>
+          <Text style={{fontSize:16,lineHeight:24,color:r.omitted().has(i())?c().muted:c().body,numberOfLines:2}}>{(i()+1)+".  "+item().title}</Text>
         </View>
         <Text style={small()}>{chapterHint(r.review()?.items[i()])}</Text>
         {!r.draft()?.revision?<Action id={"skip-chapter-"+i()} label={r.omitted().has(i())?t("恢复","Undo"):t("跳过","Skip")} press={()=>r.omit(i())}/>:null}
-      </View>}
+      </View>;}}
     </List>
     <Action id="advanced" label={risk()?t("进入更新审查","Review changes"):t("查看正文、切分与插图选项","Content, splitting and images")} press={()=>p.advanced.set(true)}/>
     <View style={{...row,gap:8}}>

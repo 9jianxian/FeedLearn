@@ -44,10 +44,10 @@ export function Search(props:Props){
       {r.archiveCount()?<Action id="search-archives" label={tr("查看归档")} press={()=>{
         const q=r.query();r.close();r.openArchives();r.archiveQuery.set(q);
       }}/>:null}
-    </View>:<List contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} style={{flex:1}} each={r.searching()?[]:r.results()} estimatedItemSize={96}>
+    </View>:<List contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} style={{flex:1}} each={r.searching()?[]:r.results()} estimatedItemSize={110}>
       {item=><View testID={"hit-"+item().id} role="button" onPress={()=>r.openHit(item())}
         pressedStyle={{backgroundColor:c().hover}}
-        style={{height:96,gap:4,justifyContent:"center",borderBottomWidth:1,borderColor:c().line}}>
+        style={{minHeight:110,paddingVertical:9,gap:4,justifyContent:"center",borderBottomWidth:1,borderColor:c().line}}>
         <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={16}/>
         <Match text={item().summary.replace(/\s+/g," ")} term={r.query().trim()} multi={r.allWords()}/>
         <Match text={source(item().id,item().name)} term={r.query().trim()} multi={r.allWords()} source/>

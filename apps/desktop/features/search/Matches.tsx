@@ -26,7 +26,7 @@ export function pieces(text:string,term:string,multi:boolean){
 }
 export function Match(p:{text:string;term:string;multi:boolean;titleSize?:number;source?:boolean}){
   const chunks=computed(()=>pieces(p.text,p.term,p.multi));
-  return <Text style={{...small(),numberOfLines:1,...(p.titleSize?{fontSize:p.titleSize,fontWeight:"600" as const,color:palette().ink}:p.source?{fontSize:13,color:palette().accent}:{})}}>
+  return <Text style={{...small(),numberOfLines:p.titleSize||p.source?1:2,...(p.titleSize||p.source?{}:{fontSize:14,lineHeight:20,color:palette().body}),...(p.titleSize?{fontSize:p.titleSize,fontWeight:"600" as const,color:palette().ink}:p.source?{fontSize:13,color:palette().accent}:{})}}>
     {chunks().map(piece=><Text style={piece.hit?{color:palette().highlightInk,backgroundColor:palette().highlight,fontWeight:"600"}:{}}>{piece.value}</Text>)}
   </Text>;
 }

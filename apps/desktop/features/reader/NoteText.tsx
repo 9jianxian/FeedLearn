@@ -70,10 +70,12 @@ export function noteDocument(text:string) {
 // Native Markdown defaults do not all inherit the Android paper and text colors.
 function readingStyles(base:TextViewStyles):TextViewStyles{
   const c=palette();
+  const tableHeaderCell={color:c.ink,backgroundColor:c.control,fontWeight:"600" as const,paddingVertical:9,paddingHorizontal:12};
+  const tableCell={color:c.body,borderColor:c.border,paddingVertical:8,paddingHorizontal:12};
   if(colorScheme()!=="dark"&&paperScheme()<3)return {...base,
     codeBlock:[base.codeBlock,{backgroundColor:c.side,borderColor:c.line}],
     codeBlockCode:[base.codeBlockCode,{color:c.ink}],
-    tableGrid:{borderColor:c.border},tableHeaderCell:{color:c.ink,backgroundColor:c.control},tableCell:{color:c.body,borderColor:c.border},
+    tableGrid:{borderColor:c.border},tableHeaderCell,tableCell,
   };
   return {...base,
     heading:{color:c.ink},strong:{color:c.ink},listMarker:{color:c.muted},
@@ -82,8 +84,8 @@ function readingStyles(base:TextViewStyles):TextViewStyles{
     codeBlock:[base.codeBlock,{backgroundColor:c.side,borderColor:c.border}],
     codeBlockCode:[base.codeBlockCode,{color:c.body,filter:"brightness(1.5)"}],
     blockquote:[base.blockquote,{color:c.body,borderLeftColor:c.accent,backgroundColor:c.side}],
-    tableGrid:{borderColor:c.border},tableCell:{color:c.body,backgroundColor:c.side,borderColor:c.border},
-    tableHeaderCell:{color:c.ink,backgroundColor:c.control},
+    tableGrid:{borderColor:c.border},tableCell:{...tableCell,backgroundColor:c.side},
+    tableHeaderCell,
   };
 }
 

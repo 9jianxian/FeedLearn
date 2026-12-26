@@ -79,8 +79,11 @@ test("long content and dialogs remain usable at minimum window and 150 percent U
     assertInside(app, controls, 890, 660);
     expect(app.layout("id:source-list").height >= 34).toBe(true);
     await app.press("id:library");
+    await app.waitFor("id:note-source-0");
+    assertInside(app, ["note-file", "library-folder", "library-archive", "note-select-0", "note-source-0", "note-remove"], 890, 660);
+    await app.press("id:note-source-0");
     await app.waitFor("id:note-delete-0");
-    assertInside(app, ["note-file", "library-folder", "library-archive", "note-select-0", "note-delete-0", "note-remove"], 890, 660);
+    assertInside(app, ["note-delete-0","note-images-0","note-reimport-0"], 890, 660);
     await app.press("id:note-delete-0");
     await app.waitFor("id:note-confirm");
     assertInside(app, ["note-cancel", "note-confirm"], 890, 660);

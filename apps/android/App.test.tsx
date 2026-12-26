@@ -699,8 +699,11 @@ test("Android management panels and confirmation buttons fit a narrow phone",asy
   await app.waitFor("id:tab-library");
   await app.press("id:tab-library");
   await app.press("id:library-notes");
+  await app.waitFor("id:note-source-0");
+  for(const id of ["note-open-0","note-source-0","note-remove"])inside(id);
+  await app.press("id:note-source-0");
   await app.waitFor("id:note-delete-0");
-  for(const id of ["note-open-0","note-images-0","note-reimport-0","note-delete-0","note-remove"])inside(id);
+  for(const id of ["note-images-0","note-reimport-0","note-delete-0"])inside(id);
   await app.press("id:note-images-0");
   await app.back();
   await app.waitFor("id:note-list");
@@ -1006,7 +1009,8 @@ test("Android context reading leaves the shuffle and card intact after a chapter
   await app.waitFor("id:continuous");await app.press("id:continuous");await app.waitFor("id:book-list");
   const back=app.layout("id:book-back")!;
   expect(back.y+back.height<=708).toBe(true);
-  await app.type("id:book-number","2");await app.press("id:book-jump");await app.press("id:book-back");
+  await app.press("id:book-number");await app.press("id:jump-key-2");await app.press("id:book-jump");
+  await app.waitUntil(()=>!app.shows("id:jump-key-2"));await app.press("id:book-back");
   await app.waitFor("id:detail-scroll");await app.back();await app.waitFor("id:card-more");
   expect(app.texts()).toContain("S1");
 });

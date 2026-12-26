@@ -61,6 +61,8 @@ pub struct Notebook {
     audit: Option<audit::Job>,
     image: Vec<u8>,
     pictures: pictures::Pictures,
+    book_pictures: pictures::Pictures,
+    book_diagram: Option<std::thread::JoinHandle<Option<feedlearn_diagrams::Diagram>>>,
     saving_picture: Option<std::thread::JoinHandle<Result<bool, String>>>,
     diagram: Option<std::thread::JoinHandle<Option<feedlearn_diagrams::Diagram>>>,
     search: Option<search::Search>,
@@ -186,6 +188,8 @@ impl Notebook {
             audit: None,
             image: vec![],
             pictures: Default::default(),
+            book_pictures: Default::default(),
+            book_diagram: None,
             saving_picture: None,
             diagram: None,
             search: None,
@@ -612,6 +616,65 @@ impl Notebook {
         reply(Ok(diagram.map_or(json!(false), |d| json!(d))))
     }
 
+    /// Serialized offline media for the continuous viewport, independent of the active card.
+    pub fn book_media(&mut self, id: i32, index: u32) -> String {
+        reply(self.db.as_ref().map_err(Clone::clone).and_then(|db| {
+            let blocks = db.media_blocks(id.into()).map_err(|e| e.to_string())?;
+            if let Some(feedlearn_core::pictures::Block::Diagram { mermaid }) =
+                blocks.get(index as usize)
+            {
+                let code = mermaid.clone();
+                self.book_diagram = Some(
+                    std::thread::Builder::new()
+                        .stack_size(8 * 1024 * 1024)
+                        .spawn(move || feedlearn_diagrams::render(&code))
+                        .map_err(|_| "无法渲染图表")?,
+                );
+                return Ok(());
+            }
+            self.book_pictures.start(
+                db,
+                id.into(),
+                index as usize,
+                false,
+                self.recent.clone(),
+                None,
+                self.policy.bytes(),
+                true,
+            )
+        }))
+    }
+    /// Return metadata for an offline image, or an inline diagram.
+    pub fn poll_book_media(&mut self) -> String {
+        if let Some(work) = self.book_diagram.as_ref() {
+            if !work.is_finished() {
+                return reply(Ok(serde_json::Value::Null));
+            }
+            let value = self
+                .book_diagram
+                .take()
+                .and_then(|j| j.join().ok().flatten());
+            return reply(Ok(value.map_or(json!(false), |d| json!(d))));
+        }
+        reply(self.book_pictures.poll())
+    }
+    /// Consume the current illustration.
+    pub fn take_book_media(&mut self) -> Vec<u8> {
+        self.book_pictures.take()
+    }
+    /// Drop the viewport media queue.
+    pub fn close_book_media(&mut self) {
+        self.book_pictures.cancel();
+        self.book_diagram = None;
+    }
+    /// Compare a pending draft with other active note bodies, without granting access.
+    pub fn equivalent_sources(&self) -> String {
+        self.read(Library::equivalent_sources)
+    }
+    /// Only annotation IDs needed for update preview counts.
+    pub fn annotated_ids(&self, name: String) -> String {
+        self.read(|db| db.annotated_ids(&name))
+    }
     /// Split Markdown into static text, alerts, diagrams and authorized image spans.
     pub fn picture_blocks(&self, id: i32, article_preview: bool) -> String {
         self.read(|db| {

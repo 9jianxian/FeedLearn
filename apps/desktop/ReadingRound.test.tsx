@@ -1,5 +1,5 @@
 import {samplePdf} from "./pdfFixture";
-import {activeDelays,type Hint} from "./features/reader/rounds";
+import {activeDelays,type Hint,recentWindow,quickPasses} from "./features/reader/rounds";
 import {passages} from "./features/reader/passages";
 import {expect,test,open} from "nsh/test";
 import type {Card} from "./reader";
@@ -57,6 +57,8 @@ test("first import can omit a chapter and scope shuffle to one book",async()=>{
   await app.waitFor("id:shuffle");
   await app.press("id:next");
   expect(app.shows("One")).toBe(false);
+  await app.press("id:exit-selection");await app.waitFor("Two");
+  expect(app.shows("id:exit-selection")).toBe(false);
 });
 
 test("folder automatic updates refuse risky or partial batches",()=>{
@@ -171,4 +173,47 @@ test("context reading renders adjacent physical pages and keeps the original pre
   await app.type("id:book-number","2");await app.press("id:book-jump");
   await app.waitFor("id:book-image-2");await app.press("id:book-fit");await app.press("id:book-back");
   await app.waitFor("id:pdf-image");
+});
+
+test("context reading limits fast skips to a session and scales recent history",()=>{
+  expect(recentWindow(6)).toBe(2);
+  expect(recentWindow(100)).toBe(15);
+  expect(recentWindow(100000)).toBe(80);
+  const s=quickPasses();
+  s.flip(1,true,3000);s.flip(2,true,3300);
+  expect(s.active(3400).size).toBe(0);
+  s.flip(3,true,3800);s.flip(4,true,4000);
+  expect([...s.active(4500)]).toEqual([3,4]);
+  s.read(3);
+  expect([...s.active(5000)]).toEqual([4]);
+  expect(s.active(904000).size).toBe(0);
+  expect(quickPasses().active(5000).size).toBe(0);
+});
+
+test("context reading renders diagrams in full text and recognizes a renamed import",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1100,height:800});
+  let name="Drawing.md";
+  const data=new TextEncoder().encode("# First\n\n~~~mermaid\nflowchart LR\n A-->B\n~~~\n\n# End\nTail");
+  app.onPick(()=>[{name,data}]);
+  async function pick(){
+    await app.press("id:import-menu");await app.press("id:import");await app.waitFor("确认导入");
+  }
+  await pick();await app.press("id:save");await app.wait(400);
+  await app.press("id:detail");await app.waitFor("id:continuous");await app.press("id:continuous");
+  await app.waitFor("id:book-list");await app.waitUntil(()=>app.shows("id:book-diagram-1")||app.shows("id:book-diagram-0"));
+  await app.press("id:pin-toc");await app.waitFor("id:book-sidebar");
+  await app.press("id:book-section");await app.waitFor("id:detail-page");
+  await app.press("id:close");await app.waitFor("id:reading-card");name="Renamed.md";await pick();await app.waitFor("id:same-content");
+});
+
+test("context reading filters chapter changes without hiding saved-card impact",async()=>{
+  const app=await open("./App.tsx",{width:1130,height:820});
+  let edit="";
+  app.onPick(()=>[{name:"Collection.md",data:new TextEncoder().encode(
+    Array.from({length:9},(_,i)=>"# Chapter "+i+"\nUseful details about topic "+i+(i===0?edit:"")).join("\n\n"))}]);
+  async function pick(){await app.press("id:import-menu");await app.press("id:import");await app.waitFor("id:save");}
+  await pick();await app.press("id:save");await app.waitFor("Chapter 0");await app.press("id:favorite");
+  edit=" and one new sentence.";await pick();await app.waitFor("id:update-impact");
+  await app.waitFor("显示 1 / 9");await app.press("id:changes-only");await app.waitFor("显示 9 / 9");
+  expect(app.shows("id:update-impact")).toBe(true);
 });

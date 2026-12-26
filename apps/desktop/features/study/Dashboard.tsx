@@ -51,14 +51,14 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         <Metric label={tr("阅读卡片")} ratio={goals()?today().cards/a.value().readGoal:-1} value={String(today().cards)}/>
         <Metric label={tr("全文时长")} ratio={goals()?today().seconds/(a.value().timeGoal*60):-1} value={duration(today().seconds)}/>
         <Metric label={tr("复习次数")} ratio={goals()?today().reviews/a.value().reviewGoal:-1} value={String(today().reviews)}/>
-        <Metric label={tr("全库掌握率")} ratio={goals()?progress().percent/100:-1} value={progress().percent+"%"}/>
+        {goals()?<Metric label={tr("全库掌握率")} ratio={progress().percent/100} value={progress().percent+"%"}/>:null}
       </View>
       <View style={{...row,flexWrap:"wrap"}}>
         <Text style={{...hint(),flex:1}}>{tr("已读 {0} · 已掌握 {1} · 共 {2} 张",progress().opened,progress().mastered,progress().total)}</Text>
         {next()?<Text style={hint()}>{next()}</Text>:null}
       </View>
       <View style={{...row,flexWrap:"wrap"}}>
-        <Text style={{...hint(),flexGrow:1,color:palette().ink}}>{!goals()?t("按自己的节奏阅读","Read at your own pace"):t("阅读 ","Read ")+today().cards+" / "+a.value().readGoal+t("   复习 ","   Review ")+today().reviews+" / "+a.value().reviewGoal+t("   时长 ","   Time ")+Math.floor(today().seconds/60)+" / "+a.value().timeGoal+t(" 分"," min")}</Text>
+        <Text style={{...hint(),flexGrow:1,color:palette().ink}}>{!goals()?"":t("阅读 ","Read ")+today().cards+" / "+a.value().readGoal+t("   复习 ","   Review ")+today().reviews+" / "+a.value().reviewGoal+t("   时长 ","   Time ")+Math.floor(today().seconds/60)+" / "+a.value().timeGoal+t(" 分"," min")}</Text>
         <Button id="daily-goals" label={t("每日目标","Daily goals")} selected={goals()} press={()=>goals.set(!goals())}/>
       </View>
       {goals()?<View style={{gap:8}}>

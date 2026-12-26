@@ -162,7 +162,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
     </View>
   );
   const counts=computed(()=>countsFor(r.cards()));
-  const shortcut = (run: () => void) => () => { if (!quick() && !p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!importMenu()&&!r.study.tagging()) run(); };
+  const shortcut = (run: () => void) => () => { if (!r.continuous() && !quick() && !p.device.prompt() && !r.pictures.viewer.photo()&&!r.study.opened()&&!tasks.opened()&&!importMenu()&&!r.study.tagging()) run(); };
   const score=(rating:number)=>shortcut(()=>{if(r.mode()==="smart"&&!r.overlay())r.rate(rating);});
   effect(()=>{
     const k=r.controls.keys();

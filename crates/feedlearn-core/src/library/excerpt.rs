@@ -3,7 +3,10 @@ pub(super) fn summary(text: &str, name: &str, rss: bool) -> String {
     let ext = name.rsplit('.').next().unwrap_or_default();
     let limit = |n| text.char_indices().nth(n).map_or(text.len(), |p| p.0);
     let target = limit(800);
-    if rss || ext.eq_ignore_ascii_case("pdf") {
+    if ext.eq_ignore_ascii_case("pdf") && !rss {
+        return sentence(text, target);
+    }
+    if rss {
         return text[..target].to_owned();
     }
     let markdown = !ext.eq_ignore_ascii_case("txt");
@@ -103,13 +106,31 @@ pub(super) fn summary(text: &str, name: &str, rss: bool) -> String {
     if last_row >= target / 2 {
         return text[..last_row].trim_end().to_owned();
     }
+    sentence(text, target)
+}
+
+// Avoid cutting a sentence at a decimal point, URL, version or English initial.
+fn sentence(text: &str, target: usize) -> String {
+    if target == text.len() {
+        return text.to_owned();
+    }
+    let complete = |at: usize, c: char| {
+        let rest = &text[at + c.len_utf8()..];
+        c != '.' || rest.is_empty() || rest.starts_with(char::is_whitespace)
+    };
     let prefix = &text[..target];
     if let Some((at, c)) = prefix
         .rmatch_indices(['。', '！', '？', '.', '!', '?'])
-        .next()
+        .find(|&(at, c)| c != "." || complete(at, '.'))
         && at >= target / 2
     {
         return prefix[..at + c.len()].to_owned();
+    }
+    for (i, c) in text[target..].char_indices().take(96) {
+        if c == '\n' || matches!(c, '。' | '！' | '？' | '.' | '!' | '?') && complete(target + i, c)
+        {
+            return text[..target + i + c.len_utf8()].trim_end().to_owned();
+        }
     }
     prefix.to_owned()
 }
@@ -191,7 +212,24 @@ fn hint(title: &str, body: &str) -> (u32, u32, bool) {
         .take(64)
         .flat_map(char::to_lowercase)
         .collect();
+    let boilerplate = lines.len() <= 5
+        && lines.iter().all(|s| {
+            let lower = s.trim_matches([' ', '-', '*', '_']).to_lowercase();
+            lower.starts_with("copyright ")
+                || lower.starts_with('©')
+                || lower.starts_with("版权所有")
+                || lower.starts_with("all rights reserved")
+                || matches!(
+                    lower.as_str(),
+                    "返回顶部" | "上一页" | "下一页" | "back to top" | "目录" | "table of contents"
+                )
+                || (lower.starts_with("page ")
+                    && lower[5..]
+                        .split(" of ")
+                        .all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit())))
+        });
     let weak = links
+        || boilerplate
         || matches!(
             plain.as_str(),
             "todo" | "待补充" | "待完善" | "暂无" | "未完待续" | "tbd"
@@ -237,10 +275,25 @@ impl super::Library {
 fn hints_preserve_media_and_match_normalized_text() {
     assert!(hint("目录", "# 目录\n- [概述](#intro)\n- [示例](#example)").2);
     assert!(hint("配置", "TODO").2);
+    assert!(hint("Page", "Page 24 of 50").2);
+    assert!(hint("版权", "© 2020\nAll rights reserved").2);
+    assert!(!hint("说明", "返回顶部\n实质正文").2);
     assert!(!hint("图片", "![](a.png)").2);
     assert!(!hint("短句", "不").2);
     assert_eq!(
         hint("", "Abcdefgh-ijklmnop").0,
         hint("", "abcdefghijklmnop").0
     );
+}
+
+#[test]
+fn excerpt_prefers_complete_sentences_without_splitting_version_numbers() {
+    let text = format!("{} v2.0 {}。下一句", "前".repeat(770), "文".repeat(48));
+    for file in ["a.md", "b.txt", "c.pdf"] {
+        assert_eq!(
+            summary(&text, file, false),
+            text.strip_suffix("下一句").unwrap()
+        );
+    }
+    assert_eq!(summary("hello. world", "a.txt", false), "hello. world");
 }

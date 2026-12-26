@@ -116,6 +116,7 @@ export function Versions(p:{transfer:Transfer}){
   return <View>
     <Disclosure id="care-release" phone={d.phone} icon="history" label={t("版本记录","Version history")} open={open()} press={()=>open.set(!open())}/>
     {open()?<View style={{gap:8,paddingVertical:8}}>
+      <Text style={hint()}>{"0.30.0   "+t("切换阅读模式、文件夹混读和更新预览","Reading modes, mixed folders and change previews")}</Text>
       <Text style={hint()}>{"0.29.0   "+t("原文连读、稍后再遇和原件检查","Continuous reading, snooze and source checks")}</Text>
       <Text style={hint()}>{"0.28.1   "+t("记住单文件 PDF 的原件位置，重启后可直接查看原页","Keep original PDF locations across restarts")}</Text>
       <Text style={hint()}>{"0.28.0   "+t("分卡上下文、随机续读和文件夹迁移","Card context, shuffle resume and folder relocation")}</Text>

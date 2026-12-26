@@ -4,6 +4,7 @@ import { Popover } from "nsh/base";
 import { MarkdownBody } from "../desktop/features/reader/MarkdownBody";
 import { NoteText } from "../desktop/features/reader/NoteText";
 import { PdfText } from "../desktop/features/reader/PdfText";
+import {Modes} from "../desktop/features/reader/Modes";
 import { DetailPanel } from "../desktop/features/reader/DetailPanel";
 import { CardTags } from "../desktop/features/study/Tags";
 import { CardNotes } from "../desktop/features/study/CardNotes";
@@ -44,6 +45,7 @@ export function RangePicker(props:Props){
     <Tray p={p} kind="filters" title={t("阅读范围","Read from")}>
       {r.mode()==="file"?<Line id="sequence" icon="book" label={t("本篇目录","Contents")}
         press={()=>{p.closeSheet();p.chapters(r.source());}}/>:null}
+      {r.scoped()?<Line id="exit-selection" icon="restore" label={t("退出选读，回到原范围","Leave selection")} press={()=>{p.closeSheet();r.exitSelection();}}/>:null}
       <Line id="choose-scope" icon="library" label={t("从书架选择资料","Choose from shelf")} press={()=>{p.navigate("library");r.openShelf();}}/>
       {r.delays().size?<Line id="restore-delay" icon="restore" label={t("恢复推迟的卡片","Restore snoozed cards")} press={()=>{p.closeSheet();r.snooze(0);}}/>:null}
       {r.shuffled()?<Line id="quality" icon="shuffle" label={r.normal()?t("减少目录和相似内容","Reduce repetitive cards"):t("恢复普通随机","Normal shuffle")} press={()=>{p.closeSheet();r.toggleQuality();}}/>:null}
@@ -74,7 +76,7 @@ function Summary(props:Props){
             styles={{root:{...r.appearance.type(false),color:c().body},paragraph:r.appearance.paragraph(8),
             listItem:{marginBottom:0},blockquote:{padding:12,backgroundColor:c().control,borderLeftWidth:3,borderLeftColor:c().accent}}}/>}
       </View>
-      <View style={{height:p.tab()==="read"?76:8}}/>
+      <View style={{height:p.tab()==="read"?(p.dock.anchor().fraction>0.92?68:20):8}}/>
     </Scroll>)}
   </View>;
 }
@@ -286,6 +288,7 @@ export function Full(props:Props){
       </View>:null}
       <DetailPanel r={r} compact={regular}/>
     </View>
+    {!r.barsHidden()&&!s.selection()&&!r.controls.focus()&&!s.drawer()?<Modes r={r}/>:null}
     {!r.barsHidden()?<View style={{...row,justifyContent:"space-between",borderTopWidth:1,borderColor:c().line,paddingHorizontal:12,paddingVertical:4}}>
       <Action id="add-memo" icon="memo" label={tr("批注")+" "+s.marks().length} active={!!s.marks().length} press={s.showDrawer}/>
       {s.selection()?<View style={row}>

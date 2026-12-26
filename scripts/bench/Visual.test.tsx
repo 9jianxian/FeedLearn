@@ -200,9 +200,11 @@ test("visual stress screenshots", async () => {
   await app.wait(500);
   await app.press("id:library");
   await app.waitFor("id:library-folder");
-  await app.waitFor("id:note-delete-0");
+  await app.waitFor("id:note-source-0");
   await app.wait(300);
   await app.screenshot(shots + "windows-notes.png");
+  await app.rightClick("id:note-open-0");
+  await app.waitFor("id:note-delete-0");
   await app.press("id:note-delete-0");
   await app.waitFor("id:note-confirm");
   await app.screenshot(shots + "windows-notes-confirm.png");

@@ -1045,6 +1045,8 @@ test("manage imports, cancel a deletion and remove a filtered batch", async () =
   await app.press("id:library-notes");
   expect(app.value("id:note-query")).toBe("周记");
   await app.waitFor("2 份笔记");
+  await app.waitFor("id:note-source-0");
+  await app.press("id:note-source-0");
   await app.press("id:note-delete-0");
   await app.waitFor("从知识库删除 1 份笔记？");
   await app.press("id:note-cancel");
@@ -1509,6 +1511,8 @@ test("a full PDF copy covers repeated pictures in a new library", async () => {
   await app.press("id:save");
   await app.waitFor("id:picture-0");
   await app.press("id:library");
+  await app.waitFor("id:note-source-0");
+  await app.press("id:note-source-0");
   await app.waitFor("id:note-images-0");
   await app.press("id:note-images-0");
   await app.waitFor("已保存 12 / 12 张");
@@ -1533,6 +1537,8 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.press("id:pdf-text");
   await app.press("id:close");
   await app.press("id:library");
+  await app.waitFor("id:note-source-0");
+  await app.press("id:note-source-0");
   await app.waitFor("id:note-images-0");
   await app.press("id:note-images-0");
   await app.waitFor("已保存 1 / 1 张");
@@ -1547,6 +1553,8 @@ test("Saving an illustrated PDF works without an associated original", async () 
   expect(app.shows("id:pdf-locate")).toBe(true);
   await app.press("id:close");
   await app.press("id:library");
+  await app.waitFor("id:note-source-0");
+  await app.press("id:note-source-0");
   await app.waitFor("id:note-images-0");
   await app.press("id:note-images-0");
   await app.waitFor("当前使用原件");

@@ -150,3 +150,70 @@ impl Library {
         Ok(false)
     }
 }
+
+impl Library {
+    /// Suggestions only. Never merge notes based on a file name or a partial prefix.
+    pub fn equivalent_sources(&self) -> Result<Vec<String>> {
+        let draft = self.1.borrow();
+        let Some(d) = draft.as_ref() else {
+            return Ok(vec![]);
+        };
+        let Some(first) = d.sections.first() else {
+            return Ok(vec![]);
+        };
+        let mut query=self.0.prepare(
+            "SELECT d.id,d.name FROM document d JOIN card c ON c.id=(SELECT id FROM card WHERE document_id=d.id AND archived=0 ORDER BY position,id LIMIT 1)
+            WHERE d.sample=0 AND d.name<>?1
+            AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id)
+            AND c.body=?2 ORDER BY d.id DESC")?;
+        let mut rows = query.query(rusqlite::params![d.name, first.body])?;
+        let mut result = Vec::new();
+        let mut sections = self.0.prepare(
+            "SELECT body FROM card WHERE document_id=?1 AND archived=0 ORDER BY position,id",
+        )?;
+        while let Some(row) = rows.next()? {
+            let id: i64 = row.get(0)?;
+            let mut parts = sections.query([id])?;
+            let mut same = true;
+            for s in d.sections.iter() {
+                if parts
+                    .next()?
+                    .map(|r| r.get::<_, String>(0))
+                    .transpose()?
+                    .as_ref()
+                    != Some(&s.body)
+                {
+                    same = false;
+                    break;
+                }
+            }
+            if same && parts.next()?.is_none() {
+                result.push(row.get(1)?);
+                if result.len() >= 4 {
+                    break;
+                }
+            }
+        }
+        Ok(result)
+    }
+    pub fn annotated_ids(&self, name: &str) -> Result<Vec<i64>> {
+        let mut stmt=self.0.prepare("SELECT DISTINCT a.card_id FROM annotation a JOIN card c ON c.id=a.card_id JOIN document d ON c.document_id=d.id WHERE d.name=?1")?;
+        Ok(stmt
+            .query_map([name], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+#[test]
+fn duplicate_advice_checks_the_full_draft_and_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Library::open(dir.path().join("db.sqlite")).unwrap();
+    let body = "# First\nOne\n# Second\nTwo";
+    db.import("first.md", body, 0).unwrap();
+    db.preview("next.md", body).unwrap();
+    assert_eq!(db.equivalent_sources().unwrap(), vec!["first.md"]);
+    db.preview("next.md", &body.replace("Two", "Different"))
+        .unwrap();
+    assert!(db.equivalent_sources().unwrap().is_empty());
+    assert_eq!(db.notes().unwrap().len(), 1);
+}

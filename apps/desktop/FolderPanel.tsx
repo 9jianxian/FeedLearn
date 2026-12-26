@@ -1,7 +1,7 @@
 import { tr, nativeMessage, local as t } from "./features/i18n";
 import {Icon} from "./Art";
 import { ImageReview } from "./features/import/ImageProgress";
-import { List, Text, View } from "nsh";
+import { computed,signal,List, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
@@ -16,6 +16,9 @@ const labels = () => ({
 export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
   const f = p.folder;
   const repair=()=>!!f.scan()?.repairing;
+  const only=signal(false);
+  const canFilter=computed(()=>!repair()&&!!f.changeTotal()&&!!f.scan()?.items.some(v=>v.change==="unchanged"));
+  const rows=computed(()=>(f.scan()?.items??[]).map((value,index)=>({value,index})).filter(v=>!only()||!canFilter()||v.value.change!=="unchanged"));
   const name=(path:string)=>p.phone?path.split("/").pop():path;
   return (
     <View style={{ flex: 1, gap: 12 }}>
@@ -104,6 +107,7 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
             <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 14 }}>
               {repair()?t("匹配 "+f.available().length+" / "+f.scan()!.items.length+" 份","Matched "+f.available().length+" / "+f.scan()!.items.length):(f.scan()?.items.length ?? 0) + tr(" 项 · ") + f.changeTotal() + tr(" 项变更")}
             </Text>
+            {canFilter()?<Button id="folder-changes" selected={only()} label={only()?t("全部文件","All files"):t("只看变更","Changes only")} press={()=>{f.previewScroll.reset();only.set(!only());}}/>:null}
             {f.scan()?.items.some(item=>item.images) ? <Button id="folder-copy" label={tr("切换全部图片副本")} press={()=>f.folderCopy()} /> : null}
             {f.defaultFiles().length ? (
               <View role="button" testID="folder-all" onPress={f.selectAll} style={{ paddingVertical: 5, cursor: "pointer" }}>
@@ -113,8 +117,9 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
           </View>
           <Text style={hint()}>{repair()?t("仅更新勾选的原件位置。卡片、批注和收藏不变。未匹配的笔记仍保留原位置。","Only selected paths change. Cards and annotations stay intact. Unmatched notes keep their original locations."):tr("缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。")}</Text>
           {!f.scan()?.items.length ? <Text style={hint()}>{tr("文件夹为空")}</Text> : (
-            <List contentOffset={f.previewScroll.start()} onScroll={f.previewScroll.scroll} each={f.scan()?.items ?? []} estimatedItemSize={p.phone?120:68} style={{ flex: 1 }}>
-              {(entry, i) => {
+            <List contentOffset={f.previewScroll.start()} onScroll={f.previewScroll.scroll} each={rows()} estimatedItemSize={p.phone?120:68} style={{ flex: 1 }}>
+              {(record) => {
+                const i=()=>record().index,entry=()=>record().value;
                 const counts = () => f.reviewed().get(i())?.counts ?? entry().counts;
                 const locked = () => !f.available().includes(i()) || !!counts().conflicts;
                 return (

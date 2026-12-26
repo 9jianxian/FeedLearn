@@ -32,19 +32,32 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
   const resume=shared?r.cards().find(c=>c.id===shared[0]&&!c.dismissed):undefined;
   const grid=signal(!r.phone),filter=signal(false),selecting=signal(false),selected=signal(new Set<string>());
   const status=signal(0),age=signal(0),tag=signal(0);
-  const directory=signal("");
+  const directory=signal(new Set<string>());
+  function toggleDirectory(d:string){
+    const next=new Set(directory());
+    if(next.has(d))next.delete(d);else next.add(d);
+    directory.set(next);selected.set(new Set());
+  }
   const all=computed(()=>books(r.cards(),new Map(s.data().arrivals)));
   const visible=computed(()=>{
     const date=new Date();
     const since=new Date(date.getFullYear(),date.getMonth(),date.getDate()-age()+1).getTime()/1000;
-    return all().filter(b=>(!directory()||b.name.startsWith(directory()))&&f.matches(b.name)&&(!source()||b.last.rss===(source()===2))&&
+    return all().filter(b=>(!directory().size||[...directory()].some(prefix=>b.name.startsWith(prefix)))&&f.matches(b.name)&&(!source()||b.last.rss===(source()===2))&&
       [true,!b.read,b.read>0&&b.read<b.cards.length,b.read===b.cards.length,b.known===b.cards.length][status()]&&
       (!age()||(age()===-1?!b.arrival:b.arrival>=since))&&
       (!tag()||b.cards.some(card=>s.selectedLabels().get(card.id)?.has(tag()))));
   });
   const wide=()=>!r.phone&&windowSize().width>=1120;
   const columns=()=>grid()?(wide()?3:windowSize().width<342?1:2):1;
-  const directories=computed(()=>Array.from(new Set(all().map(b=>b.name.slice(0,b.name.lastIndexOf("/")+1)).filter(Boolean))));
+  const directories=computed(()=>{
+    const paths=new Set<string>();
+    for(const b of all())if(!b.last.rss){
+      const parts=b.name.split("/");parts.pop();
+      let parent="";
+      for(const part of parts){parent+=part+"/";paths.add(parent);}
+    }
+    return [...paths].sort();
+  });
   const chapters=signal<Book|null>(null);
   const one=()=>selected().size===1?visible().find(b=>selected().has(b.name)):undefined;
   function remove(b:Book){
@@ -149,7 +162,7 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
       <Text style={{...small(),flexGrow:1}}>{selecting()?chosen().length+t(" 张卡片"," cards"):visible().length+t(" 份资料"," sources")}</Text>
       {!selecting()||chosen().length?<Button id="shelf-folders" label={selecting()?t("移入","Move"):t("分组","Folders")} selected={f.open()||!!f.path()} press={()=>{filter.set(false);f.open.set(!f.open());}}/>:null}
       {!selecting()?<Button id="shelf-view" label={grid()?t("列表","List"):t("网格","Grid")} press={()=>grid.set(!grid())}/>:null}
-      {!selecting()?<Button id="shelf-filter" label={t("筛选","Filter")} selected={filter()||!!(status()||age()||tag()||source()||directory()||unread()||fav())} press={()=>{f.open.set(false);filter.set(!filter());}}/>:null}
+      {!selecting()?<Button id="shelf-filter" label={t("筛选","Filter")} selected={filter()||!!(status()||age()||tag()||source()||directory().size||unread()||fav())} press={()=>{f.open.set(false);filter.set(!filter());}}/>:null}
       <Button id="shelf-select" label={selecting()?t("取消","Cancel"):t("多选","Select")} press={()=>{if(selecting())clear();else{filter.set(false);f.open.set(false);selecting.set(true);}}}/>
     </View>
     {filter()?<View style={{...row,gap:8,flexWrap:"wrap"}}>
@@ -172,7 +185,9 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
           <Button id="shelf-random" label={t("随机读","Shuffle")} primary press={()=>r.readSet(range(),true)}/>
         </View>
         {directories().length?<View style={{...row,flexWrap:"wrap",gap:5}}>
-          {directories().map((d,i)=><Button id={"folder-filter-"+i} label={d} selected={directory()===d} press={()=>directory.set(directory()===d?"":d)}/>)}
+          <Text style={small()}>{t("文件夹可多选","Choose folders")}</Text>
+          {directory().size?<Button id="clear-folders" label={t("清除","Clear")} press={()=>directory.set(new Set())}/>:null}
+          {directories().map((d,i)=><Button id={"folder-filter-"+i} label={d} selected={directory().has(d)} press={()=>toggleDirectory(d)}/> )}
         </View>:null}
         <View style={{...row,flexWrap:"wrap",gap:5}}>
           {[t("全部","All"),t("未读","Unread"),t("在读","Reading"),t("读完","Read"),t("已掌握","Known")].map((v,i)=><Button id={"shelf-status-"+i} label={v} selected={status()===i} press={()=>status.set(i)}/>)}

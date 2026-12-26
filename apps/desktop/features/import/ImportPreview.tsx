@@ -29,9 +29,21 @@ export function chapterHint(item?:ReviewItem){
   if(/^(返回顶部|导航|版权声明|navigation|back to top|copyright)$/i.test(item.title.trim()))return t("可能无关","Navigation");
   return (item.length??100)<24?t("短章","Short"):"";
 }
+export function Comparison(p:{r:ReturnType<typeof createReader>}){
+  const r=p.r;
+  return <View style={{gap:4}}>
+    {r.equivalent().length?<Text testID="same-content" style={{...small(),color:palette().warning,numberOfLines:2}}>
+      {t("已有相同正文 · ","Same text in ")+r.equivalent().join("、")+t("。继续将按当前文件名保存。"," · Saved separately under this name.")}</Text>:null}
+    {r.impact()?<Text testID="update-impact" style={{...small(),color:palette().warning,numberOfLines:2}}>{r.impact()}</Text>:null}
+    {r.draft()?.revision&&r.review()?.counts.unchanged&&!r.conflictsOnly()?<View style={{...row,gap:8}}>
+      <Text style={{...small(),flex:1}}>{t("显示 ","Showing ")+r.previewItems().length+" / "+r.review()?.items.length}</Text>
+      <Button id="changes-only" label={r.changesOnly()?t("全部章节","All sections"):t("只看变化","Changes only")} selected={r.changesOnly()} press={()=>r.changesOnly.set(!r.changesOnly())}/>
+    </View>:null}
+  </View>;
+}
 export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: () => boolean; dismiss: () => void }) {
   const { r, compact, dismiss } = p;
-  const list = computed(() => r.conflictsOnly() ? r.unresolved() : r.review()?.items ?? []);
+  const list = computed(() => r.conflictsOnly() ? r.unresolved() : r.previewItems());
   const changeLabel = (item: ReviewItem) => {
     const base = changeLabels()[item.change];
     if (item.group !== null && item.resolved) {
@@ -81,13 +93,14 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
           <Button id="pdf-options" label={tr("章节与切分")} press={r.editPdf} />
         ) : null}
       </View>
+      {!r.reviewDetail()&&!r.pendingOpen()&&(r.draft()?.revision||r.equivalent().length)?<Comparison r={r}/>:null}
       {r.draft()?.pdf && !r.reviewDetail() ? <PdfSummary info={r.draft()!.pdf!} /> : null}
       {r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() && /\.(md|markdown)$/i.test(r.draft()?.name ?? "") ?
         <HeadingLevel markdownLevel={r.folder.markdownLevel} selectLevel={r.folder.selectLevel}/> : null}
       {(r.imports.info().count || r.imports.info().pdf) && r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() ? (
         <View style={{gap:6}}>
           <View style={{...row, gap:8, flexWrap:"wrap"}}>
-            <Text style={small()}>{tr("插图 {0}",r.imports.info().count)}</Text>
+            {r.imports.info().count?<Text style={small()}>{tr("插图 {0}",r.imports.info().count)}</Text>:null}
             <Button id="image-link" label={r.imports.temporary()?t("仅导入文字","Text only"):tr("关联原件")} primary={!r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(false)} />
             <Button id="image-copy" label={r.draft()?.pdf?tr("保存 PDF 副本")+" · "+((r.imports.info().size??0)/1048576).toFixed(1)+" MiB":tr("保存插图副本")} primary={r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(true)} />
             {r.imports.copy() && r.imports.info().hosts?.length ? <Button id="image-remote" label={r.imports.network() ? tr("允许联网下载") : tr("仅本地和缓存")} primary={r.imports.network()} disabled={r.imports.busy()} press={() => r.imports.change(true,!r.imports.network())} /> : null}
@@ -396,7 +409,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
             {r.conflicts.checked().size ? (
               <Text style={{ ...small(), color: palette().warning }}>{tr("新卡不继承学习记录。未匹配旧卡默认归档，可在归档预览中调整。")}</Text>
             ) : !r.review()!.counts.conflicts ? (
-              <Text style={small()}>{r.folderItem() !== null ? tr("保存选择后返回文件夹，确认同步时才写入") : tr("原文件不变。确认后将更新匹配的卡片，点开章节可对比原文")}</Text>
+              <Text style={small()}>{r.folderItem() !== null ? tr("保存选择后返回文件夹，确认同步时才写入") : r.changesOnly()&&!list().length?t("没有章节内容变化","No section changes"):t("点章节对比原文","Select a section to compare")}</Text>
             ) : null}
             <List each={list()} style={{ flex: 1 }} estimatedItemSize={compact() ? 48 : 58}>
               {(item) => (

@@ -78,6 +78,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
         >
           {r.mode()==="smart"?<ReviewScopePicker r={r}/>:r.mode()!=="file" && !stream() && !compact() ? <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink, maxWidth: 190, numberOfLines: 1 }}>{heading()}</Text> : null}
           {r.mode()==="smart"?<Text style={{...small(),fontVariant:"tabular-nums"}}>{tr("已评 {0}",r.study.learning.answered().size)}</Text>:null}
+          {r.scoped()?<Button id="exit-selection" label={t("退出选读","Leave selection")} press={r.exitSelection}/>:null}
           <View style={{flex:1}}/>
           {r.mode() === "mixed" ? (
             <View testID="edit-quota" role="button" onPress={r.editQuota} style={{ cursor: "pointer", paddingVertical: 4 }}>
@@ -161,7 +162,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             {r.recalling()?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:16}}>
               <Text style={{color:palette().muted,fontSize:16}}>{t("先用自己的话回想，再对照原文。","Recall the answer in your own words.")}</Text>
               <Button primary id="recall-reveal" label={t("查看答案","Reveal answer")} press={()=>r.revealed.set(true)}/>
-            </View>:<View testID="summary" style={{ flexShrink: 1, overflow: "hidden" }}>
+            </View>:<View testID="summary" style={{ flexShrink: 1, overflow: "hidden",width:"100%",maxWidth:Math.min(840,r.appearance.type(compact()).fontSize*43) }}>
               {r.pictures.active(r.current()?.id) ? <MarkdownBody r={r} compact={compact} preview /> :
               r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
                 <Text style={{ ...r.appearance.type(compact()),...r.appearance.paragraph(0), color: palette().ink }}>{r.current()?.summary}</Text>
