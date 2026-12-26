@@ -347,3 +347,62 @@ fn answer_cover_is_independent_of_highlights_and_survives_reopen() {
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].memo, "Keep");
 }
+
+#[test]
+fn relink_preserves_memos_and_rejects_stale_or_foreign_selections() {
+    let mut db = Library::open(":memory:").unwrap();
+    let id = db
+        .import("guide.md", "# Intro\nport 1234\n# More\nport 4567", 0)
+        .unwrap();
+    for (prefix, memo) in [("", "local only"), ("cover:1:", "")] {
+        let key = format!("{prefix}md-0");
+        let mark = db
+            .study_change(Change::Annotate {
+                id: 0,
+                card: id,
+                quote: "1234".into(),
+                memo: memo.into(),
+                anchor: key.clone(),
+                start: 5,
+            })
+            .unwrap();
+        let move_to = |card, anchor: String| Change::Relink {
+            id: mark,
+            card,
+            previous: (key.clone(), 5, "1234".into()),
+            quote: "4567".into(),
+            anchor,
+            start: 7,
+        };
+        assert!(db.study_change(move_to(id + 1, key.clone())).is_err());
+        assert!(
+            db.study_change(move_to(
+                id,
+                if prefix.is_empty() {
+                    "cover:1:md-0".into()
+                } else {
+                    "md-0".into()
+                }
+            ))
+            .is_err()
+        );
+        assert!(db.study_change(move_to(id, key.clone())).is_ok());
+        assert!(db.study_change(move_to(id, key.clone())).is_err());
+        let saved = db
+            .study_index(DAY, id)
+            .unwrap()
+            .marks
+            .into_iter()
+            .find(|v| v.id == mark)
+            .unwrap();
+        assert_eq!(
+            (
+                saved.memo.as_str(),
+                saved.quote.as_str(),
+                saved.start,
+                saved.anchor
+            ),
+            (memo, "4567", 7, key)
+        );
+    }
+}

@@ -124,7 +124,9 @@ test("reader can browse chapters and view dated activity",async()=>{
   await app.press("id:shelf-history");await app.press("id:shelf-insights");
   await app.waitFor("id:insight-item-0");
   expect(app.shows("id:insight-texts")).toBe(false);
-  await app.press("id:insight-close");
+  expect(app.shows("id:insight-close")).toBe(false);
+  expect(app.shows("id:insight-weak")).toBe(false);
+  await app.press("id:paths-close");
   await app.press("id:manage-duplicates");
   await app.press("id:insight-texts");
   await app.waitFor("id:insight-close");

@@ -1,11 +1,14 @@
 use super::{Error, Library, Result};
 use rusqlite::params;
 use serde::Serialize;
+use std::collections::HashMap;
 
 /// The order is frozen for the lifetime of the search dialog.
 pub struct SearchHits {
     ids: Vec<i64>,
     term: String,
+    documents: HashMap<i64, i64>,
+    counts: HashMap<i64, usize>,
 }
 
 #[derive(Serialize, Debug)]
@@ -14,6 +17,7 @@ pub struct SearchPage {
     pub total: usize,
     pub pages: usize,
     pub rows: Vec<SearchRow>,
+    pub sources: usize,
 }
 
 #[derive(Serialize, Debug)]
@@ -22,6 +26,7 @@ pub struct SearchRow {
     pub title: String,
     pub name: String,
     pub summary: String,
+    pub matches: usize,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -41,13 +46,29 @@ impl Library {
         self.search_in(query, "")
     }
     pub fn search_in(&self, query: &str, scope: &str) -> Result<SearchHits> {
+        // Finish every filter before freezing source counts and pagination.
+        let grouped = scope.starts_with("group:");
+        let mut hits = self.match_query(query, scope.strip_prefix("group:").unwrap_or(scope))?;
+        let mut first = HashMap::new();
+        for (index, id) in hits.ids.iter().enumerate() {
+            let doc = hits.documents[id];
+            first.entry(doc).or_insert(index);
+            *hits.counts.entry(doc).or_default() += 1;
+        }
+        if grouped {
+            hits.ids.sort_by_key(|id| first[&hits.documents[id]]);
+        }
+        Ok(hits)
+    }
+
+    fn match_query(&self, query: &str, scope: &str) -> Result<SearchHits> {
         let q = query.trim();
         if q.contains('\0') || q.chars().count() > 512 {
             return Err(Error::InvalidQuery);
         }
         if let Some(source) = scope.strip_prefix("all:") {
             let mut words = q.split_whitespace();
-            let mut hits = self.search_in(words.next().unwrap_or(""), source)?;
+            let mut hits = self.match_query(words.next().unwrap_or(""), source)?;
             for (index, word) in words.enumerate() {
                 if index >= 11 {
                     return Err(Error::InvalidQuery);
@@ -56,7 +77,7 @@ impl Library {
                     break;
                 }
                 let matches: std::collections::HashSet<_> =
-                    self.search_in(word, source)?.ids.into_iter().collect();
+                    self.match_query(word, source)?.ids.into_iter().collect();
                 hits.ids.retain(|id| matches.contains(id));
             }
             return Ok(hits);
@@ -64,12 +85,12 @@ impl Library {
         if let Some(raw) = scope.strip_prefix("set:") {
             let selected: Vec<i64> = serde_json::from_str(raw).map_err(|_| Error::InvalidQuery)?;
             let selected: std::collections::HashSet<_> = selected.into_iter().collect();
-            let mut hits = self.search_in(q, "")?;
+            let mut hits = self.match_query(q, "")?;
             hits.ids.retain(|id| selected.contains(id));
             return Ok(hits);
         }
         if scope == "code" {
-            let mut hits = self.search_in(q, "")?;
+            let mut hits = self.match_query(q, "")?;
             let mut stmt = self.0.prepare("SELECT body FROM card WHERE id=?1")?;
             let mut ids = Vec::new();
             let term = q.to_lowercase();
@@ -111,25 +132,38 @@ impl Library {
             )
         };
         let sql = format!(
-            "SELECT c.id FROM card c JOIN document d ON d.id=c.document_id
+            "SELECT c.id,d.id FROM card c JOIN document d ON d.id=c.document_id
             WHERE c.archived=0 AND ({filter}
               OR c.id IN (SELECT card_id FROM annotation WHERE instr(lower(memo),lower(?2)) OR instr(lower(quote),lower(?2)))
               OR c.id IN (SELECT card_id FROM study_member JOIN study_label ON label_id=id WHERE instr(lower(name),lower(?2)))) AND (
               ?3='' OR (?3='rss' AND EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id))
               OR (?3='notes' AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id))
               OR (?3='favorite' AND EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND favorite=1))
+              OR (?3='later' AND EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND later=1))
+              OR (?3='history' AND EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND last_read IS NOT NULL))
               OR (?3='marks' AND (EXISTS(SELECT 1 FROM annotation WHERE card_id=c.id AND (instr(lower(memo),lower(?2)) OR instr(lower(quote),lower(?2)))) OR EXISTS(SELECT 1 FROM study_member JOIN study_label ON label_id=id WHERE card_id=c.id AND instr(lower(name),lower(?2)))))
               OR (substr(?3,1,5)='file:' AND d.name=substr(?3,6)))
-            ORDER BY d.sample,d.id DESC,c.position,c.id"
+            ORDER BY d.sample,
+              CASE WHEN ?2='' OR instr(lower(c.title),lower(?2)) THEN 0 ELSE 1 END,
+              CASE WHEN ?2<>'' AND (EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND favorite=1)
+                   OR EXISTS(SELECT 1 FROM annotation WHERE card_id=c.id)) THEN 0 ELSE 1 END,
+              d.id DESC,c.position,c.id"
         );
         let mut stmt = self.0.prepare(&sql)?;
         let values = [term.as_str(), q, scope];
         let args = &values[..stmt.parameter_count()];
-        let ids = stmt
-            .query_map(rusqlite::params_from_iter(args), |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+        let mut ids = Vec::new();
+        let mut documents = HashMap::new();
+        let mut rows = stmt.query(rusqlite::params_from_iter(args))?;
+        while let Some(row) = rows.next()? {
+            let id = row.get(0)?;
+            ids.push(id);
+            documents.insert(id, row.get(1)?);
+        }
         Ok(SearchHits {
             ids,
+            documents,
+            counts: HashMap::new(),
             term: q.to_owned(),
         })
     }
@@ -157,11 +191,13 @@ impl Library {
                         title: r.get(0)?,
                         name: r.get(1)?,
                         summary: r.get(2)?,
+                        matches: hits.counts[&hits.documents[&id]],
                     })
                 })
             })
             .collect::<rusqlite::Result<_>>()?;
         Ok(SearchPage {
+            sources: hits.counts.len(),
             page,
             total,
             pages,

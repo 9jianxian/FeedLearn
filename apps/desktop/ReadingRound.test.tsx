@@ -1,6 +1,7 @@
 import {matchingCards} from "./features/reader/paths";
 import {samplePdf} from "./pdfFixture";
-import {activeDelays,type Hint,recentWindow,quickPasses} from "./features/reader/rounds";
+import {replacement,quoteRange} from "./features/study/Practice";
+import {previewText,needsLead,leadFrom,activeDelays,type Hint,recentWindow,quickPasses} from "./features/reader/rounds";
 import {passages} from "./features/reader/passages";
 import {expect,test,open} from "nsh/test";
 import {internalTarget,type Card} from "./reader";
@@ -263,7 +264,10 @@ test("path tools read annotations without a rating and jump back to the source",
   await app.press("id:memo-save");await app.waitFor("Evening notes");
   await app.keyboard.press("escape");await app.keyboard.press("escape");await app.waitFor("id:reading-card");
   await app.press("id:reading-ranges");await app.press("id:read-excerpts");
-  await app.waitFor("Evening notes");await app.press("id:excerpt-shuffle");
+  await app.waitFor("Evening notes");await app.press("id:excerpt-memo");await app.press("id:excerpt-list");
+  await app.type("id:path-filter","evening");await app.waitFor("id:excerpt-entry-0");
+  await app.press("id:excerpt-entry-0");await app.press("id:excerpt-filter-source");
+  await app.waitFor("id:clear-excerpt-source");await app.press("id:excerpt-shuffle");
   await app.press("id:excerpt-source");await app.waitFor("id:detail-scroll");await app.press("id:close");
   await app.waitFor("id:reading-card");await app.press("id:reading-ranges");
   await app.press("id:history-groups");await app.press("id:history-group-0");await app.waitFor("id:history-entry-0");
@@ -294,4 +298,60 @@ test("nested chapter links restore the intermediate detail and the initial card 
       ["back","card 1"],["forward","detail 2"],["forward","detail 3"]]){
     await app.press("id:"+action);await app.waitFor(place);
   }
+});
+
+test("section hints, page furniture and recovery suggestions never change the original",()=>{
+  const card={...fixture(1),summary:"old"};
+  expect(needsLead("第二种方法","修改上述配置")).toBe(true);
+  expect(needsLead("安装","独立步骤")).toBe(false);
+  expect(leadFrom(card,"配置命令如下")).toBe("配置 · 配置命令如下");
+  expect(card.summary).toBe("old");
+  expect(previewText("第 7 页\n原文\n— 7 —","",false,true)).toBe("原文");
+  expect(previewText("新闻\n摘要\n阅读全文","新闻",true)).toBe("摘要");
+  const m={id:1,anchor:"cover:1:md-0",card:1,memo:"",start:0,quote:"Redis 端口 6379 默认值"};
+  expect(quoteRange("前文 "+m.quote,m)?.start).toBe(3);
+  expect(quoteRange("两次 "+m.quote+" "+m.quote,m)).toBe(null);
+  const newer="Redis 端口 6380 默认值";
+  expect(replacement(newer,m)?.quote).toBe(newer);
+  expect(replacement(newer+" "+newer,m)).toBe(null);
+  expect(replacement("无关内容",m)).toBe(null);
+});
+
+test("optimized rounds interrupt long consecutive code blocks without dropping a card",()=>{
+  const cards=[1,2,3,4].map(fixture);
+  const hints=new Map<number,Hint>(cards.map(c=>[c.id,[0,0,false,c.id<3]]));
+  const ranked=makeRound(cards,1,[],1000,new Map(),new Set(),()=>0.5,hints);
+  expect(ranked.size).toBe(4);expect(ranked.get(1)).toBe(0);
+  expect(ranked.get(2)===1).toBe(false);
+});
+
+test("reselecting an outdated cover keeps the old quote until confirmed",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  let body="读书摘记".repeat(9);
+  app.onPick(()=>[{name:"Repair.md",data:new TextEncoder().encode("# Repair\n"+body)}]);
+  async function openNote(){
+    await app.press("id:import-menu");await app.press("id:import");await app.waitFor("id:save");
+    await app.press("id:save");await app.waitFor("id:reading-card");await app.press("id:detail");
+    await app.waitFor("id:text-md-0");
+  }
+  await openNote();await app.drag("id:text-md-0",{x:-130});
+  await app.waitFor("id:cover-answer");await app.press("id:cover-answer");await app.waitFor("id:try-answer");
+  await app.press("id:close");await app.waitFor("id:reading-card");
+  body="备忘段落".repeat(9);
+  await openNote();await app.press("id:add-memo");await app.waitFor("id:select-link-1");
+  await app.press("id:select-link-1");await app.waitFor("id:cancel-relink");await app.press("id:cancel-relink");
+  await app.press("id:add-memo");await app.waitFor("id:select-link-1");await app.press("id:select-link-1");
+  await app.drag("id:text-md-0",{x:-130});await app.press("id:apply-relink");
+  await app.waitFor("已重新关联原文");await app.press("id:add-memo");await app.waitFor("id:uncover-1");
+  expect(app.shows("id:select-link-1")).toBe(false);
+  await app.press("id:preview-answer");await app.waitFor("id:answer-line-0");
+});
+
+test("fresh sample reading allows covering and revealing a phrase without a grade",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.waitFor("1 / 6");await app.press("id:detail");await app.waitFor("id:text-md-0");
+  await app.drag("id:text-md-0",{x:-248,y:-74});await app.waitFor("id:cover-answer");
+  await app.press("id:cover-answer");await app.press("id:try-answer");await app.waitFor("id:answer-line-0");
+  await app.press("id:try-reveal");await app.waitFor("id:answer-text-0");
+  expect(app.shows("id:rate-0")).toBe(false);
 });

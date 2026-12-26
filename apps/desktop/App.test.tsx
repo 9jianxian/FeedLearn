@@ -19,7 +19,8 @@ test("incoming local files keep Unicode, reject non-local drops and sanitize sha
 });
 test("reader hides toolbar shortcuts while preserving keyboard access in full text",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
-  await app.waitFor("id:tasks");
+  await app.waitFor("id:detail");
+  expect(app.shows("id:tasks")).toBe(false);
   expect(app.shows("id:quick-open")).toBe(false);
   await app.press("id:detail");
   await app.waitFor("id:detail-page");
@@ -33,7 +34,8 @@ test("reader hides toolbar shortcuts while preserving keyboard access in full te
   await app.press("id:quick-close");
   await app.waitUntil(()=>!app.shows("id:quick-palette"));
   await app.press("id:close");
-  await app.waitFor("id:tasks");
+  await app.waitFor("id:detail");
+  expect(app.shows("id:tasks")).toBe(false);
 });
 test("quick open, keyboard selection and searchable settings share routes",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1024,height:740});
@@ -407,7 +409,8 @@ test("outline filtering, background tasks and personal shortcuts",async()=>{
   await app.type("id:tree-filter","给未来");
   await app.waitFor("给未来的自己留一点上下文");
   await app.press("id:tree-clear");
-  await app.press("id:tasks");
+  expect(app.shows("id:tasks")).toBe(false);
+  await app.keyboard.press("mod+shift+t");await app.waitFor("id:tasks");
   await app.waitFor("暂无后台任务");
   expect(app.layout("id:task-popup")!.y>=app.layout("id:tasks")!.y+app.layout("id:tasks")!.height).toBe(true);
   await app.press("id:tasks-close");
@@ -440,7 +443,7 @@ test("reader navigation and marks", async () => {
   expect(app.texts()).toContain("给未来的自己留一点上下文");
   await app.press("我的收藏");
   expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
-  await app.press("阅读全文");
+  await app.press("查看本节");
   await app.wait(300);
   await app.press("id:close");
   await app.wait(300);

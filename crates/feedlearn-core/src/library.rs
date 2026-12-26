@@ -1317,3 +1317,39 @@ fn review_metadata(
             .collect(),
     })
 }
+
+#[cfg(test)]
+#[test]
+fn full_volume_during_update_keeps_original_state_on_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("limited.db");
+    let mut db = Library::open(&path).unwrap();
+    let id = db.import("test.md", "# Note\nbefore", 0).unwrap();
+    db.mark(id, Action::Favorite, true).unwrap();
+    // Limit only this disposable SQLite connection, never the host volume.
+    let pages: i64 =
+        db.0.query_row("PRAGMA page_count", [], |r| r.get(0))
+            .unwrap();
+    db.0.pragma_update(None, "max_page_count", pages).unwrap();
+    let body = format!("# Note\n{}", "中文资料".repeat(30000));
+    let revision = db.preview("test.md", &body).unwrap().revision;
+    let result = db.import("test.md", &body, revision);
+    assert!(
+        matches!(result,Err(Error::Storage(ref e)) if e.sqlite_error_code()==Some(rusqlite::ErrorCode::DiskFull))
+    );
+    drop(db);
+    let reopened = Library::open(&path).unwrap();
+    assert_eq!(reopened.detail(id).unwrap(), "before");
+    assert!(
+        reopened
+            .shelf()
+            .unwrap()
+            .cards
+            .iter()
+            .any(|c| c.id == id && c.favorite)
+    );
+    assert_eq!(
+        reopened.preview("test.md", &body).unwrap().revision,
+        revision
+    );
+}

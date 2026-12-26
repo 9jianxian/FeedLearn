@@ -126,3 +126,36 @@ fn seeded_review_filters_and_reduces_recent_or_mastered_priority() {
             .any(|r| r.0 == id(2) && r.1 == "一周未读")
     );
 }
+
+#[test]
+fn grouped_search_counts_the_entire_filtered_result_before_paging() {
+    let mut db = Library::open(":memory:").unwrap();
+    let body = (0..30)
+        .map(|i| format!("## Example {i}\nproxy_pass host-{i}\n"))
+        .collect::<String>();
+    let first = db.import("manual.md", &body, 0).unwrap();
+    let best = db
+        .import(
+            "notes.md",
+            "# proxy_pass\nhost-1\n# Other\nproxy_pass elsewhere",
+            0,
+        )
+        .unwrap();
+    db.mark(first, Action::Later, true).unwrap();
+    db.mark(first, Action::Read, true).unwrap();
+    let hits = db.search_in("proxy_pass", "group:notes").unwrap();
+    let page = db.search_page(&hits, 0).unwrap();
+    assert_eq!((page.sources, page.total, page.pages), (2, 32, 2));
+    assert_eq!(page.rows[0].id, best);
+    assert_eq!(page.rows[1].name, "notes.md");
+    assert_eq!(page.rows[2].matches, 30);
+    assert_eq!(db.search_page(&hits, 1).unwrap().rows[0].matches, 30);
+    for scope in ["group:later", "history", "group:all:later"] {
+        let hits = db.search_in("proxy_pass", scope).unwrap();
+        let page = db.search_page(&hits, 0).unwrap();
+        assert_eq!(
+            (page.total, page.rows[0].matches, page.rows[0].id),
+            (1, 1, first)
+        );
+    }
+}

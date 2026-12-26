@@ -248,7 +248,17 @@ fn hint(title: &str, body: &str) -> (u32, u32, bool) {
             | "seeabove"
             | "免责声明"
     );
-    let weak = links
+    let reference = matches!(
+        title.trim().to_ascii_lowercase().as_str(),
+        "目录" | "参考链接" | "参考文献" | "版权声明" | "contents" | "references" | "copyright"
+    ) && lines.iter().all(|l| {
+        l.contains("://")
+            || l.starts_with('©')
+            || l.contains("版权所有")
+            || l.ends_with(|c: char| c.is_ascii_digit())
+    });
+    let weak = reference
+        || links
         || stub
         || boilerplate
         || matches!(
@@ -278,15 +288,27 @@ fn hint(title: &str, body: &str) -> (u32, u32, bool) {
     (band(0), band(24), weak && !structured)
 }
 
+pub type ReadingHint = (i64, u32, u32, bool, bool);
+
 impl super::Library {
-    pub fn reading_hints(&self) -> super::Result<Vec<(i64, u32, u32, bool)>> {
+    pub fn reading_hints(&self) -> super::Result<Vec<ReadingHint>> {
         let mut stmt = self
             .0
             .prepare("SELECT id,title,substr(body,1,384) FROM card WHERE archived=0")?;
         Ok(stmt
             .query_map([], |row| {
-                let (a, b, weak) = hint(&row.get::<_, String>(1)?, &row.get::<_, String>(2)?);
-                Ok((row.get(0)?, a, b, weak))
+                let body: String = row.get(2)?;
+                let (a, b, weak) = hint(&row.get::<_, String>(1)?, &body);
+                let dense = body.len() >= 180
+                    && (body.contains("```")
+                        || body.contains("~~~")
+                        || body
+                            .lines()
+                            .filter(|l| l.matches('|').count() >= 2)
+                            .take(3)
+                            .count()
+                            == 3);
+                Ok((row.get(0)?, a, b, weak, dense))
             })?
             .collect::<rusqlite::Result<_>>()?)
     }

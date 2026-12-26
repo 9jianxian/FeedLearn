@@ -21,7 +21,7 @@ export function Results(p:{r:ReturnType<typeof createReader>}){
 }
 
 export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
-  const { r, compact } = p,advanced=signal(["range","folder","marks","code"].includes(p.r.scope()));
+  const { r, compact } = p,advanced=signal(["range","folder","marks","code","history","later"].includes(p.r.scope()));
   function source(id:number,name:string){
     const term=r.query().trim().toLowerCase();
     const count=r.grouped()&&r.canGroup()?r.groupSize(name):0;
@@ -32,7 +32,7 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
     return trail?.toLowerCase().includes(term)?name+" / "+trail:name;
   }
   return (
-    <View style={{ flex: 1, gap: compact() ? 8 : 12 }}>
+    <View style={{ flex: 1, gap: compact() ? 6 : 10 }}>
       <Input
         autoFocus={!r.returnedSearch()}
         testID="query"
@@ -42,22 +42,22 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         style={{
           fontSize: compact() ? 14 : 16,
           paddingHorizontal: compact() ? 10 : 12,
-          height: compact() ? 38 : 44,
+          height: compact() ? 40 : 46,
           borderWidth: 1,
           borderColor: palette().strongBorder,
-          borderRadius: 9,
+          borderRadius: 7,
           backgroundColor: palette().side,
           color: palette().ink,
         }}
       />
       <View style={{...row,gap:5,flexWrap:"wrap"}}>
         {[["",tr("全部")],["notes",tr("本地笔记")],...(r.feeds.available()?[["rss",tr("订阅文章")]]:[]),["favorite",tr("我的收藏")],
-          ...(r.current()?[["file:"+r.current()!.name,tr("当前来源")]]:[])].map(([key,label])=>
+          ...(r.current()?[["file:"+r.current()!.name,t("当前资料","This document")]]:[])].map(([key,label])=>
           <Button id={"scope-search-"+key.split(":")[0]} label={label} selected={r.scope()===key} press={()=>r.filterSource(key)}/>)}
         <Button id="search-more" label={t("更多范围","More")} selected={advanced()} press={()=>advanced.set(!advanced())}/>
       </View>
       {advanced()?<View style={{...row,gap:6,flexWrap:"wrap"}}>
-        {[[ "range",t("当前阅读范围","Reading scope")],["code",t("代码块","Code blocks")],["marks",t("批注与标签","Notes and tags")],...(r.directory()?[["folder",t("当前文件夹","Folder")]]:[])].map(([key,label])=>
+        {[[ "range",t("当前阅读范围","Reading scope")],["later",tr("稍后再看")],["history",t("读过全文","Reading history")],["code",t("代码块","Code blocks")],["marks",t("批注与标签","Notes and tags")],...(r.directory()?[["folder",t("当前文件夹","Folder")]]:[])].map(([key,label])=>
         <Button id={"scope-search-"+key} label={label} selected={r.scope()===key} press={()=>r.filterSource(key)}/>)}
       </View>:null}
       <SearchTools r={r}/>

@@ -1,5 +1,5 @@
 import {bookMedia} from "./features/reader/bookMedia";
-import {quickPasses,recentWindow,activeDelays,type Hint} from "./features/reader/rounds";
+import {leadFrom,needsLead,previewText,quickPasses,recentWindow,activeDelays,type Hint} from "./features/reader/rounds";
 import {activity as createActivity} from "./features/reader/activity";
 import {local as t} from "./features/i18n";
 import {orderedCards,makeRound,restoreRound,parseRound} from "./features/reader/rounds";
@@ -29,7 +29,7 @@ import { createStorage } from "./features/backup/storage";
 import {createWatch,safeUpdates} from "./features/notes/watch";
 import { readShelf, type Shelf } from "./features/reader/shelf";
 import {related,type Candidates} from "./features/reader/suggestions";
-import {prompts as buildPrompts} from "./features/study/Answers";
+import {prompts as buildPrompts,selectionBlocks} from "./features/study/Answers";
 import {paths as createPaths} from "./features/reader/paths";
 import { read, reason } from "./features/native";
 import { Clipboard,batch, computed, signal, Picker, openUrl } from "nsh";
@@ -320,7 +320,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     const seen=Array.from(new Set([...recent].reverse().concat(activity.visits().slice(0,limit)))).slice(0,limit).reverse();
     if(!normal()&&!hints){
       hints=new Map();
-      for(const [id,a,b,weak] of read<[number,number,number,boolean][]>(db.readingHints()))hints.set(id,[a,b,weak]);
+      for(const [id,a,b,weak,dense] of read<[number,number,number,boolean,boolean][]>(db.readingHints()))hints.set(id,[a,b,weak,dense]);
     }
     return makeRound(list,anchor,seen,Math.floor(Date.now()/1000),new Map(study.data().arrivals),muted(),undefined,
       normal()?new Map():hints,new Set(study.data().marks.map(m=>m.card)),normal()?new Set():passes.active());
@@ -562,7 +562,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     return summary === undefined ? card : { ...card, summary };
   });
   const hidden=signal(false),revealed=signal(false),bookshelf=signal(false),duplicates=signal(false);
-  const barsHidden=()=>hidden()&&!study.drawer()&&!study.selection()&&!study.tagging()&&!original.url();
+  const barsHidden=()=>hidden()&&!study.binding()&&!study.drawer()&&!study.selection()&&!study.tagging()&&!original.url();
   const recalling=()=>mode()==="smart"&&!revealed()&&(!!appearance.value().recall||prompts().count>0);
   function feedback(){if(appearance.value().haptic)phone?.feedback?.();}
   const readingTitle = computed(() => {
@@ -590,7 +590,12 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     cards.set(readIndex().cards);
     if(old!==current()?.id && overlay()==="detail")close();
     if(!overlay() && current())ensureSummary(current()!);
-  },flash,()=>transfer.dav.changed(),prefs,libraryScope);
+  },flash,()=>transfer.dav.changed(),prefs,libraryScope,!!phone);
+  const noteBlocks=computed(()=>{
+    const card=current();
+    if(card&&study.drawer())try{return selectionBlocks(db,cards(),card,readingTitle());}catch{return null;}
+    return null;
+  });
   const prompts=computed(()=>{
     const card=current();
     if(card){
@@ -643,6 +648,19 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     }
     return positions.get(current()?.id??-1)??-1;
   }
+  const previewBody=computed(()=>{
+    const c=current();
+    return c?previewText(c.summary,c.title,c.rss):"";
+  });
+  const previewPdf=computed(()=>previewText(pdfSummary()?.text??"","",false,true));
+  const lead=computed(()=>{
+    const c=current();
+    if(!c||c.rss||mode()==="smart"||paths.context()===c.id||!c.summary||!needsLead(c.title,c.summary))return "";
+    const prev=chapterList()[chapterIndex()-1];
+    if(!prev||prev.name!==c.name||prev.dismissed||prev.trail!==c.trail)return "";
+    try{return leadFrom(prev,prev.summary||summaries().byId.get(prev.id)||read<string>(db.summary(prev.id)));}
+    catch{return "";}
+  });
   const contextual=()=>!!current()&&paths.context()===current()?.id;
   function context(){
     paths.context.set(contextual()?0:current()?.id??0);
@@ -1328,13 +1346,12 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       label,disabled,when:"notEditing",onSelect:actions[shortcut],
     });
     void Menu.popup([
-      detail?item("escape",tr("返回卡片")):item("enter",c.rss?tr("查看详情与出处"):tr("阅读全文")),
-      {type:"separator"},
+      detail?item("escape",tr("返回卡片")):item("enter",c.rss?tr("查看详情与出处"):chapterList().length>1?t("查看本节","Read section"):tr("阅读全文")),
       !c.rss&&(chapterList().length>1||!!original.url())&&{label:t("阅读整篇","Read document"),onSelect:openBook},
       !detail&&!c.rss&&chapterList().length>1&&{label:contextual()?t("收起上下文","Hide context"):t("查看上下文","Show context"),onSelect:context},
-      !detail&&{label:t("常用范围与最近更新","Ranges & changes"),onSelect:()=>openPaths("ranges")},
       !!followOptions().length&&{label:t("顺着读","Read in order"),submenu:followOptions().map(v=>({label:v.label,onSelect:v.run}))},
       scoped()&&{label:t("退出选读","Leave selection"),onSelect:exitSelection},
+      {type:"separator"},
       !detail&&{label:t("选择阅读范围…","Choose reading scope…"),onSelect:openShelf},
       canTune()&&visible().length>1&&{label:t("推迟这张卡片","Snooze card"),submenu:[
         {label:t("今天不再看","Until tomorrow"),onSelect:()=>snooze(1)},
@@ -1353,8 +1370,9 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       canOpenNote()&&missingNote()!==c.name&&{label:t("打开原始笔记","Open original note"),onSelect:()=>openNote()},
       canOpenNote()&&missingNote()!==c.name&&{label:t("打开所在文件夹","Show folder"),onSelect:()=>openNote(false,c.name,true)},
       canOpenNote()&&missingNote()===c.name&&{label:t("重新关联原件…","Relink original…"),onSelect:()=>openNote(true)},
+      {type:"separator"},
       item("f",c.favorite?tr("取消收藏"):tr("收藏")),
-      item("l",c.later?tr("移出稍后再看"):tr("稍后再看")),
+      item("l",c.later&&mode()==="later"?t("读完并移出","Done · remove"):c.later?tr("移出稍后再看"):tr("稍后再看")),
       item("m",c.mastered?tr("取消掌握"):tr("掌握")),
       item("h",c.dismissed?tr("恢复显示"):tr("不感兴趣")),
       {label:tr("整理此卡"),onSelect:()=>study.open("cards",true)},
@@ -2290,7 +2308,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     previewNote,
     incoming:(item:{path:string}|{subject:string;text:string})=>pick(undefined,item),
     trayAvailable: () => db.trayAvailable(),
-    pdf, editPdf, returnPdf, original, readingTitle, pdfRange, pdfSummary, pdfDetail, showContinuation, pictures, sequence, sequential, quota, editQuota, saveQuota,
+    pdf, editPdf, returnPdf, original, noteBlocks,lead, previewBody,previewPdf,readingTitle, pdfRange, pdfSummary, pdfDetail, showContinuation, pictures, sequence, sequential, quota, editQuota, saveQuota,
     save,
     transfer,
     shuffle,

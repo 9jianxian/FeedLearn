@@ -2,13 +2,43 @@ import { Answers } from "./Answers";
 import type {createReader} from "../../reader";
 import { signal,Scroll,Text,View,windowSize } from "nsh";
 import { IconButton,Button,hint,row,palette } from "../../Ui";
-import {displayMemo} from "./Practice";
+import {displayMemo,quoteRange,replacement} from "./Practice";
 import { tr,local as t } from "../i18n";
 import { Drafts,Editor } from "./StudyPanel";
-import type { Study } from "./study";
+import type { Study,Mark } from "./study";
+
+export function RelinkBar(p:{s:Study}){
+  const s=p.s;
+  return <View style={{padding:10,gap:6,backgroundColor:palette().surface}}>
+    <Text style={{...hint(),numberOfLines:2}}>{t("原摘录 · ","Previous · ")+s.binding()?.quote}</Text>
+    <View style={{...row,gap:8}}>
+      <Text style={{flex:1,color:palette().ink,numberOfLines:2}}>{s.selection()?.quote||t("请在本节重新选字","Select a passage here")}</Text>
+      <Button id="cancel-relink" label={tr("取消")} press={()=>s.bind(null)}/>
+      <Button id="apply-relink" primary disabled={!s.selection()} label={t("确认关联","Relink")} press={()=>s.relink(s.binding()!,s.selection())}/>
+    </View>
+  </View>;
+}
+
+function PassageRepair(p:{s:Study;r:ReturnType<typeof createReader>;m:Mark}){
+  const m=p.m;
+  const text=()=>p.r.noteBlocks()?.(m.anchor.replace(/^cover:1:/,""))??"";
+  const match=()=>quoteRange(text(),m);
+  const next=()=>replacement(text(),m);
+  return m.anchor&&m.quote&&!match()?<View style={{gap:6,paddingVertical:8}}>
+    <Text style={hint()}>{next()?t("核对新原文 · ","Check new text · ")+next()!.quote:t("找不到原位置，已保留摘录。","Original passage unavailable. Excerpt kept.")}</Text>
+    <View style={{...row,gap:6,flexWrap:"wrap"}}>
+      {next()?<Button id={"accept-link-"+m.id} label={t("使用这段","Use passage")} press={()=>p.s.relink(m,next())}/>:null}
+      <Button id={"select-link-"+m.id} label={t("重新选字","Reselect")} press={()=>p.s.bind(m)}/>
+    </View>
+  </View>:null;
+}
 
 export function CardNotes(p:{s:Study;r:ReturnType<typeof createReader>;phone?:boolean}){
   const s=p.s,shown=signal(false);
+  const sorted=()=>{
+    const id=s.focus()?.id;
+    return id?[...s.marks()].sort((a,b)=>Number(b.id===id)-Number(a.id===id)):s.marks();
+  };
   return <View testID="card-notes" style={{flex:p.phone?1:undefined,width:p.phone?"100%":Math.min(344,Math.max(226,windowSize().width*.3)),
     backgroundColor:palette().raised,borderLeftWidth:1,borderColor:palette().line}}>
     <View style={{...row,height:56,paddingHorizontal:15,borderBottomWidth:1,borderColor:palette().line}}>
@@ -26,16 +56,18 @@ export function CardNotes(p:{s:Study;r:ReturnType<typeof createReader>;phone?:bo
           <Drafts s={s} card={s.marks()[0]?.card??s.readingId()}/>
           {s.covers().length?<Text style={{...hint(),marginVertical:8}}>{t("回顾时遮挡","Hidden in review")+"  "+s.covers().length}</Text>:null}
           {s.covers().length&&p.r.prompts().count?<Button id="preview-answer" label={t("试一试","Preview answers")} press={()=>s.previewAnswer.set(true)}/>:null}
-          {s.covers().map(m=><View style={{...row,gap:10,paddingVertical:8,borderBottomWidth:1,borderColor:palette().line}}>
+          {s.covers().map(m=><View><View style={{...row,gap:10,paddingVertical:8,borderBottomWidth:1,borderColor:palette().line}}>
             <Text style={{flex:1,color:palette().ink,fontSize:15,lineHeight:23,numberOfLines:3}}>{(p.r.prompts().missing.has(m.id)?t("原文已变，请重新选字 · ","No match. Select again · "):"")+m.quote}</Text>
             <Button id={"uncover-"+m.id} label={t("取消遮挡","Remove")} press={()=>s.removeCover(m)}/>
-          </View>)}
+          </View><PassageRepair r={p.r} s={s} m={m}/></View>)}
           {s.covers().length&&s.marks().length?<Text style={{...hint(),marginTop:20,marginBottom:6}}>{tr("本卡批注")+"  "+s.marks().length}</Text>:null}
-          {s.marks().map(m=><View style={{paddingVertical:12,gap:8,borderBottomWidth:1,borderColor:palette().line}}>
-            {m.quote?<View role="button" testID={"excerpt-"+m.id} onPress={()=>s.focus.set({...m})}
-              style={{borderLeftWidth:3,borderColor:m.anchor?"#e3b634":palette().border,paddingLeft:10,cursor:m.anchor?"pointer":"default"}}>
+          {sorted().map(m=><View style={{paddingVertical:12,gap:8,borderBottomWidth:1,borderColor:palette().line,
+            backgroundColor:s.focus()?.id===m.id?palette().tint:palette().raised}}>
+            {m.quote?<View role="button" testID={"excerpt-"+m.id} onPress={()=>{if(p.phone)s.hideDrawer();s.focus.set({...m});}}
+              style={{borderLeftWidth:3,borderColor:m.anchor?palette().accent:palette().border,paddingLeft:10,cursor:m.anchor?"pointer":"default"}}>
               <Text style={{fontWeight:"600",fontSize:14,lineHeight:22,color:palette().ink,numberOfLines:5}}>{m.quote}</Text>
             </View>:null}
+            <PassageRepair r={p.r} s={s} m={m}/>
             {m.memo?<Text style={{fontSize:14,lineHeight:22,color:palette().body,userSelect:"text"}}>{displayMemo(m.memo)}</Text>:null}
             <View style={{...row,gap:2}}>
               <View style={{flex:1}}/>
@@ -46,7 +78,7 @@ export function CardNotes(p:{s:Study;r:ReturnType<typeof createReader>;phone?:bo
             </View>
           </View>)}
         </Scroll>
-        <Button id="new-memo" label={"＋  "+tr("新建批注")} primary press={s.newMemo}/>
+        <Button id="new-memo" label={tr("新建批注")} primary press={s.newMemo}/>
         <Button id="all-memos" label={tr("高亮与批注")} press={()=>s.open("marks")}/>
       </View>}
     </View>

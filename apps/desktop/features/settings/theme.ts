@@ -2,19 +2,19 @@ import { signal,colorScheme,platform } from "nsh";
 
 const light = {
   surface: "#ffffff", side: "#f2f5f3", raised: "#f6f8f7", control: "#edf1ef", hover: "#e6ebe8",
-  ink: "#192723", body: "#303b40", muted: "#52605c", faint: "#657472",
+  ink: "#192723", body: "#303b40", muted: "#52605c", faint: "#586966",
   line: "#e1e6e3", border: "#ced6d1", strongBorder: "#83bda4",
   accent: "#09634f", tint: "#deeee7", fill: "#10644f", fillHover: "#00583a", progress: "#85ac9c",
   danger: "#a83228", dangerBg: "#feeae8", warning: "#994621", warningBg: "#fff1e3",
   archive: "#8a3f58", archiveBg: "#fdecf1", success: "#186755", successBg: "#e6f1eb",
-  blue: "#315c85", blueBg:"#e8eff8", highlight:"#ffedb4", highlightInk:"#603b07",
+  blue: "#315c85", blueBg:"#e8eff8", highlight:"#feefbf", highlightInk:"#583804",
   dim: "#11292170", paper: ["#ffffff", "#fbf4e4", "#eaf4eb"],
 };
 
 const dark: typeof light = {
   surface: "#1b1f25", side: "#22272d", raised: "#232930", control: "#2e353c", hover: "#363f46",
   ink: "#f3f6f7", body: "#e0e6e9", muted: "#c3cdd1", faint: "#abb9bd",
-  line: "#353d45", border: "#4e5963", strongBorder: "#629780",
+  line: "#3d4650", border: "#586572", strongBorder: "#629780",
   accent: "#8ee6bd", tint: "#263f38", fill: "#08734e", fillHover: "#096643", progress: "#64b999",
   danger: "#ffaba4", dangerBg: "#482b2b", warning: "#f4bb86", warningBg: "#433325",
   archive: "#f5afc7", archiveBg: "#442a36", success: "#93dac1", successBg: "#213e35",

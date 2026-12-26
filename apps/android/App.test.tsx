@@ -721,7 +721,7 @@ test("Android card gestures, reading actions and type controls",async()=>{
   await app.drag("id:card-swipe",{x:-36,y:2});
   expect(app.shows("1 / 6")).toBe(true);
   await app.press("id:card-more");
-  await app.press("id:card-font");
+  await app.press("id:order-tools");await app.press("id:card-font");
   await app.press("id:font-19");
   await app.back();
   await app.touch([{id:1,actions:[{type:"down",target:"id:excerpt"},{type:"up"}]}]);
@@ -1049,7 +1049,7 @@ test("Android path tools reopen local draft and clear after save", async()=>{
 
 test("Android path tools use context and clips without changing the original card",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:800});
-  await app.waitFor("1 / 6");await app.press("id:card-more");await app.press("id:context");await app.waitFor("id:nearby");
+  await app.waitFor("1 / 6");await app.press("id:card-more");await app.press("id:order-tools");await app.press("id:context");await app.waitFor("id:nearby");
   await app.back();await app.waitFor("1 / 6");
   await app.press("id:import");await app.press("id:import-text");await app.type("id:clip-text","Small note");
   await app.press("id:save-clip");await app.waitFor("2 / 7");expect(app.texts().map(v=>v.replace(/\n/g,""))).toContain("费曼学习法，用自己的话讲清楚");
@@ -1137,4 +1137,38 @@ test("ordinary review opens immediately without requiring a rating",async()=>{
   await app.press("id:detail");await app.waitFor("id:full");await app.back();
   await app.press("id:review-range");expect(app.shows("id:scope-covers")).toBe(false);
   await app.back();await app.press("id:tab-read");await app.waitFor("id:card-more");
+});
+
+test("Android secondary reading actions and history filters stay inside their sheets",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:760});
+  await app.waitFor("id:card-more");await app.press("id:card-more");
+  await app.waitFor("id:order-tools");expect(app.shows("id:context")).toBe(false);
+  await app.press("id:order-tools");await app.waitFor("id:context");await app.press("id:context");
+  await app.waitFor("id:nearby");await app.press("id:detail");await app.waitFor("id:full");
+  await app.back();await app.waitFor("id:card-more");
+  await app.press("id:search");await app.press("id:search-range");await app.press("id:scope-search-history");
+  await app.waitFor("1 张匹配的卡片");
+  await app.back();await app.waitFor("id:tab-library");await app.press("id:tab-library");
+  await app.press("id:library-records");await app.press("id:record-history");
+  await app.press("id:shelf-insights");await app.waitFor("id:insight-item-0");
+  expect(app.shows("id:insight-close")).toBe(false);
+  expect(app.shows("id:insight-weak")).toBe(false);
+  await app.press("id:paths-close");await app.waitFor("id:record-history");
+});
+
+test("fresh sample reading keeps the whole table scrollable after copying the code example",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:320,height:760});
+  await app.waitFor("1 / 6");
+  for(const n of [2,3]){
+    await app.drag("id:swipe-heading",{x:-116,y:0});await app.waitFor(n+" / 6");
+  }
+  await app.press("id:detail");await app.waitFor("id:code-copy");await app.press("id:code-copy");
+  await app.waitFor("已复制");
+  expect(app.clipboardItem()?.text.trim()).toBe('mine = ["山海经"]\nshared = mine\nshared.append("水经注")\nprint(mine, mine is shared)');
+  await app.back();await app.waitFor("3 / 6");
+  await app.drag("id:swipe-heading",{x:-116,y:0});await app.waitFor("4 / 6");
+  await app.press("id:detail");await app.waitFor("id:horizontal-block-1");
+  await app.drag("id:horizontal-block-1",{x:-84,y:0});
+  expect(app.layout("id:horizontal-content-1")!.x<app.layout("id:horizontal-block-1")!.x).toBe(true);
+  await app.back();await app.waitFor("4 / 6");
 });

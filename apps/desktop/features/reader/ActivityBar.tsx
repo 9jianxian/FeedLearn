@@ -26,7 +26,7 @@ export function ActivityBar(p:Props){
           selected={a.filter()===name} press={()=>r.selectActivity(false,name)}/>)}
       </View>
     </Scroll>
-    {r.current()?<Button id="remove-current" label={t("移出","Remove")} press={()=>r.toggle(r.mode()==="favorite"?"favorite":"later")}/>:null}
+    {r.current()?<Button id="remove-current" label={r.mode()==="later"?t("读完并移出","Done · remove"):t("移出","Remove")} press={()=>r.toggle(r.mode()==="favorite"?"favorite":"later")}/>:null}
   </View>:null}</View>;
 }
 export function Feedback(p:Props){

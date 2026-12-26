@@ -19,7 +19,7 @@ function Metric(p:{label:string;value:string;ratio:number}){
 export function Dashboard(p:{r:ReturnType<typeof createReader>}){
   const r=p.r,l=r.study.learning;
   const a=r.appearance;
-  const goals=signal(false),weak=signal(false);
+  const goals=signal(false),weak=signal(false),calendarOpen=signal(false);
   const focus=signal(""),reading=signal(true);
   const selected=computed(()=>l.month().find(d=>d.day===focus())??l.history()[l.period()-1]);
   const today=()=>l.history()[l.period()-1];
@@ -47,7 +47,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         <Button id="start-due" label={tr("到期复习")+"  "+l.stats().due} primary disabled={!l.stats().due} press={()=>r.startReview("due")}/>
         <Button id="start-weak" label={tr("薄弱卡片")+"  "+l.stats().weak} disabled={!l.stats().weak} press={()=>r.startReview("weak")}/>
       </View>
-      <View style={{...row,flexWrap:"wrap",gap:16,padding:compressed()?10:16,borderRadius:12,backgroundColor:palette().raised}}>
+      <View style={{...row,flexWrap:"wrap",gap:16,padding:compressed()?10:16,borderRadius:12,backgroundColor:palette().side}}>
         <Metric label={tr("阅读卡片")} ratio={goals()?today().cards/a.value().readGoal:-1} value={String(today().cards)}/>
         <Metric label={tr("全文时长")} ratio={goals()?today().seconds/(a.value().timeGoal*60):-1} value={duration(today().seconds)}/>
         <Metric label={tr("复习次数")} ratio={goals()?today().reviews/a.value().reviewGoal:-1} value={String(today().reviews)}/>
@@ -101,6 +101,8 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
         <Text style={hint()}>{today().day.slice(5)}</Text>
       </View>
       {narrow()?dayLabel():null}
+      <Button id="calendar-toggle" label={calendarOpen()?t("收起月历与评分","Hide calendar"):t("月历与评分明细","Calendar and ratings")} selected={calendarOpen()} press={()=>calendarOpen.set(!calendarOpen())}/>
+      {calendarOpen()?<View style={{gap:12}}>
       <View style={{...row,paddingVertical:12,borderTopWidth:1,borderColor:palette().line}}>
         {(["忘记了","有印象","已掌握"] as const).map((key,i)=><View style={{flex:1,gap:8}}>
           <Text style={{...hint(),color:palette().ink}}>{tr(key)+"   "+l.summary().ratings[i]}</Text>
@@ -126,6 +128,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
           </View>)}
         </View>)}
       </View>
+      </View>:null}
       <View testID="daily-report" style={{gap:6}}>
         <Text style={heading()}>{selected().day+"   "+t("学习日报","Daily report")}</Text>
         <Text style={{...hint(),color:palette().ink}}>{t("初读 ","First reads ")+(selected().fresh??0)+t(" 张 · 复习 "," · Reviewed ")+selected().reviews+t(" 次 · 评为掌握 "," · Rated learned ")+selected().ratings[2]+t(" 次","")}</Text>

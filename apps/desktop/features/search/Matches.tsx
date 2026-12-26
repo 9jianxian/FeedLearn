@@ -34,7 +34,7 @@ export function SearchTools(p:{r:ReturnType<typeof createReader>}){
   const r=p.r;
   return <View style={{...row,gap:4,flexWrap:"wrap"}}>
     <Button id="search-words" label={r.allWords()?t("包含所有词","All words"):t("精确短语","Phrase")} selected={r.allWords()} press={r.toggleWords}/>
-    {r.canGroup()?<Button id="group-results" label={t("本页按资料分组","Group page")} selected={r.grouped()} press={r.toggleGroup}/>:null}
+    {r.canGroup()?<Button id="group-results" label={t("按资料分组","Group by source")} selected={r.grouped()} press={r.toggleGroup}/>:null}
     {(!r.query()||r.returnedSearch())&&r.recentQueries().length?<View style={{...row,flexWrap:"wrap",gap:4,flex:1}}>
       {r.recentQueries().slice(0,r.phone?2:4).map((q,i)=><Button id={"recent-"+i} label={q.length>9?q.slice(0,8)+"…":q} press={()=>r.setQuery(q)}/>)}
       <Button id="forget-search" label={t("清空","Clear")} press={()=>r.historySearch("")}/>

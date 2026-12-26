@@ -140,7 +140,11 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
   });
   const text=(doc:()=>TextViewDocument,base=0,end=Infinity)=><TextView ref={node=>{views.set(base,node);}}
     testID={"text-"+p.block+(base?"-"+base:"")} selectable document={doc()} styles={{...p.styles,...searchColors}} links="report"
-    onLinkPress={e=>{if(!e.url.startsWith("feedlearn-mark:"))p.link?.(e.url);}}
+    onLinkPress={e=>{
+      if(!e.url.startsWith("feedlearn-mark:")){p.link?.(e.url);return;}
+      const m=target(e.url);
+      if(s.phone&&m&&!s.binding()){s.selection.set(null);s.focus.set(m);s.showDrawer();}
+    }}
     renderCodeBlock={block=><Code horizontal={p.horizontal} block={block} styles={p.styles} words={s.find.words()} at={active()?.start}/>}
     currentSearchMatch={activeIndex(base,end)}
     searchMatches={ranges().filter(r=>r.start>=base&&r.end<=end).map(r=>({start:r.start-base,end:r.end-base}))}

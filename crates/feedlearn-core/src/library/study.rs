@@ -29,6 +29,14 @@ pub enum Change {
         field: String,
         value: bool,
     },
+    Relink {
+        id: i64,
+        card: i64,
+        previous: (String, u32, String),
+        quote: String,
+        anchor: String,
+        start: u32,
+    },
     Unhighlight {
         id: i64,
         card: i64,
@@ -391,6 +399,39 @@ impl Library {
                     )?)?;
                     result = id;
                 }
+            }
+            Change::Relink {
+                id,
+                card,
+                previous: (old, offset, text),
+                quote,
+                anchor,
+                start,
+            } => {
+                check(card)?;
+                let block = anchor.strip_prefix("cover:1:").unwrap_or(&anchor);
+                if old.is_empty()
+                    || quote.trim().is_empty()
+                    || quote.encode_utf16().count() > 4096
+                    || block.is_empty()
+                    || anchor.len() > 512
+                    || !block
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    || old.starts_with("cover:1:") != anchor.starts_with("cover:1:")
+                {
+                    return Err(Error::InvalidDecision);
+                }
+                // Compare the previous selection. Never replace a concurrently edited
+                // location or merge two different highlights onto the same range.
+                affected(tx.execute(
+                    "UPDATE annotation SET anchor=?1,start=?2,quote=?3
+                    WHERE id=?4 AND card_id=?5 AND anchor=?6 AND start=?7 AND quote=?8
+                    AND NOT EXISTS(SELECT 1 FROM annotation WHERE card_id=?5 AND id<>?4
+                        AND anchor=?1 AND start=?2 AND quote=?3)",
+                    params![anchor, start, quote, id, card, old, offset, text],
+                )?)?;
+                result = id;
             }
             Change::Unhighlight { id, card } => {
                 check(card)?;

@@ -67,7 +67,7 @@ export function draggable(dock:ReturnType<typeof createDock>){
 export function readingGesture(p:Phone,full=false){
   const r=p.r,offset=signal(0);
   const allowed=()=>p.tab()!=="review"&&r.mode()!=="smart"&&!p.sheet()&&!p.tasks.opened()&&!r.study.tagging()&&!r.study.drawer()
-    &&!r.pictures.viewer.photo()&&!r.study.opened()&&(full?r.overlay()==="detail"&&!r.study.selection()&&!r.original.url()&&!r.continuous():!r.overlay());
+    &&!r.pictures.viewer.photo()&&!r.study.opened()&&(full?r.overlay()==="detail"&&!r.study.binding()&&!r.study.selection()&&!r.original.url()&&!r.continuous():!r.overlay());
   function turn(step:number){
     if(!full)return r.move(step);
     const next=r.index()+step;
@@ -109,7 +109,10 @@ export function readingGesture(p:Phone,full=false){
     // A horizontal child snapshots its boundaries before the touch bubbles back up.
     onTouchStartCapture:()=>{started=false;scrolling=false;edges.touch=undefined;},
     onTouchStart:(e:{pageX:number;pageY:number;touches:unknown[]})=>{
-      started=true;cancelled=e.touches.length!==1;x=e.pageX;y=e.pageY;
+      x=e.pageX;y=e.pageY;
+      // Leave the two screen edges to Android's back gesture.
+      started=x>=14&&x<=windowSize().width-14;
+      cancelled=e.touches.length!==1;
     },
   }};
 }

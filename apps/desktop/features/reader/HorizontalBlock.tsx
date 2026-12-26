@@ -33,7 +33,7 @@ export function HorizontalBlock(p:{edges:HorizontalEdges;index:number;identity?:
     <View testID={"horizontal-content-"+p.index} style={{flexShrink:0,minWidth:"100%",position:"relative",left:-x()}}
       onLayout={e=>{content.set(e.bounds.size.width);resize();}}>{p.children}</View>
     {p.table&&limit()-x()>2&&width()>0?<View style={{position:"absolute",right:0,top:0,bottom:0,width:16,pointerEvents:"none",backgroundImage:"linear-gradient(to right, "+palette().surface+"00, "+palette().surface+")"}}/>:null}
-    {limit()>2&&width()>0?<View style={{position:"absolute",bottom:0,height:2,borderRadius:1,width:thumb(),
-      left:x()/limit()*(width()-thumb()),backgroundColor:palette().muted,opacity:0.48,pointerEvents:"none"}}/>:null}
+    {limit()>2&&width()>0?<View style={{position:"absolute",bottom:0,height:3,borderRadius:2,width:thumb(),
+      left:x()/limit()*(width()-thumb()),backgroundColor:palette().accent,opacity:0.62,pointerEvents:"none"}}/>:null}
   </View>;
 }

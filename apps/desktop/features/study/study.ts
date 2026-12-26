@@ -16,7 +16,7 @@ type Tab="cards"|"marks"|"labels"|"stats";
 const empty:Index={arrivals:[],labels:[],members:[],marks:[],today:[0,0,0],total:[0,0]};
 
 export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefined,
-    jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void,dirty:()=>void=()=>{},prefs?:PreferencesStore,scopeName=""){
+    jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void,dirty:()=>void=()=>{},prefs?:PreferencesStore,scopeName="",phone=false){
   const learning=createLearning(db);
   const opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
   const scroll={cards:listPosition(),marks:listPosition(),labels:listPosition(),stats:listPosition()};
@@ -27,6 +27,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   const tagging=signal(0),options=signal<[number,string,number][]>([]);
   const previewAnswer=signal(false),justCovered=signal(0);
   const drawer=signal(false),revision=signal(0);
+  const binding=signal<Mark|null>(null);
   const focus=signal<Mark|null>(null),editing=signal<Mark|null>(null),selection=signal<Mark|null>(null);
   const byId=computed(()=>new Map(cards().map(c=>[c.id,c] as const)));
   // Drafts never change the persisted annotation until Save succeeds. The same
@@ -109,7 +110,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   function resume(){if(foreground && active && !opened()&&!tagging())since=Date.now();}
   function windowFocus(value:boolean){foreground=value;if(!value)pause();else resume();}
   function leave(){
-    hideDrawer();pause();active=0;selection.set(null);focus.set(null);entries.set([]);
+    hideDrawer();binding.set(null);pause();active=0;selection.set(null);focus.set(null);entries.set([]);
   }
   function enter(card:number,resuming:boolean){
     leave();active=card;
@@ -270,6 +271,19 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     run(()=>{change({op:"remove",card:m.card,id:m.id});changed();flash(t("已取消遮挡","Cover removed"));});
     if(error())flash(error());
   }
+  function bind(m:Mark|null){
+    selection.set(null);binding.set(m);hideDrawer();
+  }
+  function relink(m:Mark, to:Mark|null){
+    if(!active||active!==m.card||!to||to.card!==m.card||!to.anchor||!to.quote.trim())return;
+    run(()=>{
+      change({op:"relink",id:m.id,card:active,previous:[m.anchor,m.start,m.quote],
+        anchor:(isCover(m)?coverPrefix:"")+to.anchor,quote:to.quote,start:to.start});
+      changed();binding.set(null);focus.set({...to,id:m.id});
+      flash(t("已重新关联原文","Passage linked"));
+    });
+    if(error())flash(error());
+  }
   function hideDrawer(){
     previewAnswer.set(false);drawer.set(false);editing.set(null);remove.set("");error.set("");
   }
@@ -326,7 +340,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     try{return read<[number,string,number][]>(db.insights(kind,page));}
     catch(e){error.set(reason(e));return [];}
   }
-  return {previewAnswer,justCovered,readMarks,cardMarks:()=>currentInfo().marks,covers,coverLabel,toggleCover,removeCover,loadMarks:()=>run(reload),foreground:()=>foreground,find:createFind(),insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  return {phone,binding,bind,relink,previewAnswer,justCovered,readMarks,cardMarks:()=>currentInfo().marks,covers,coverLabel,toggleCover,removeCover,loadMarks:()=>run(reload),foreground:()=>foreground,find:createFind(),insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }

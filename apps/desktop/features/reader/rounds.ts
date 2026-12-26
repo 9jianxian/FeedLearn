@@ -24,7 +24,7 @@ export function quickPasses(){
   return {flip,active,read:(id:number)=>{until.delete(id);run=0;previous=0;}};
 }
 
-export type Hint=[number,number,boolean];
+export type Hint=[number,number,boolean,boolean?];
 export function activeDelays(raw:string|null,now=Date.now()){
   const result=new Map<number,number>();
   try{
@@ -112,6 +112,7 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
     for(let k=1;k<ids.length;k++){
       const similar=(id:number)=>{
         if(adjacent(ids[k-1],id))return true;
+        if(hints.get(id)?.[3]&&hints.get(ids[k-1])?.[3])return true;
         for(let n=k-1;n>=Math.max(0,k-span);n--)if(overlaps(ids[n],id))return true;
         return false;
       };
@@ -184,9 +185,39 @@ export function contextLabel(c:Card|undefined,short:boolean){
   const stem=file.replace(/\.[^.]+$/,"");
   const parents=c.trail.split(" / ").filter((v,i,a)=>v&&v!==stem&&v!==c.title&&v!==a[i-1]);
   // A generic heading needs the subject even on a narrow phone.
-  if(short&&parents.length>1&&/^(使用方法|配置示例|常见问题|原理分析|常见错误|注意事项|示例|小结|步骤|说明|总结|排错|问题|解决方案|examples?|notes?|troubleshooting)$/i.test(c.title.trim())){
+  if(short&&parents.length>1&&/^(?:第?[一二三四五六七八九十0-9]+种?方法|方法[一二三四五六七八九十0-9]+|其他|补充|使用方法|配置示例|常见问题|原理分析|常见错误|注意事项|示例|小结|步骤|说明|总结|排错|问题|解决方案|examples?|notes?|troubleshooting)$/i.test(c.title.trim())){
     return parents.slice(-2).join(" › ");
   }
   if(!parents.length)return file;
   return [short&&stem.length>12?stem.slice(0,10)+"…":file,...parents.slice(short?-1:-2)].join(" › ");
+}
+
+// Only add an attributed prompt on a dependent card. Never alter its stored summary.
+export function needsLead(title:string,body:string){
+  const text=body.trim();
+  return /^(?:上述|如上|在此基础上|接下来|修改上述|然后|继续上|由此|同理|按照上述|as above\b|after that\b)/i.test(text)||
+    /^(?:第?[一二三四五六七八九十0-9]+种?方法|方法[一二三四五六七八九十0-9]+|注意事项|其他|补充|示例|notes?|examples?)$/i.test(title.trim())||
+    (/^(?:```|~~~|\|.+\||[a-z]:\\|\/[a-z0-9]+\/|\$ |\.\/)/i.test(text)&&text.length<512);
+}
+
+export function leadFrom(previous:Card,summary:string){
+  const first=displayExcerpt(summary,previous.title).split(/\n\s*\n/).map(s=>s.trim())
+    .find(s=>s&&!/^(?:[|#`~<>!]|https?:|[-*] )/.test(s));
+  const line=first?.replace(/\s+/g," ").replace(/\*\*/g,"")??"";
+  return previous.title+(line&&line!==previous.title?" · "+Array.from(line).slice(0,82).join("")+(Array.from(line).length>82?"…":""):"");
+}
+
+export function previewText(text:string,title:string,rss:boolean,pdf=false){
+  if(!rss&&!pdf)return text;
+  const lines=text.split("\n");
+  if(pdf){
+    const counter=/^\s*(?:第\s*\d+\s*页|page\s+\d+(?:\s+of\s+\d+)?|[-–—]\s*\d+\s*[-–—])\s*$/i;
+    if(counter.test(lines[0]))lines.shift();
+    if(lines.length&&counter.test(lines[lines.length-1]))lines.pop();
+  }else{
+    if(lines[0].trim()===title.trim())lines.shift();
+    while(lines.length&&/^(?:阅读全文|查看原文|点击阅读原文|read more|continue reading)[….\s]*$/i.test(lines[lines.length-1].trim()))lines.pop();
+  }
+  const result=lines.join("\n");
+  return result.trim()?result.replace(/^\s*\n/,""):text;
 }

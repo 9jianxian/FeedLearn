@@ -46,7 +46,7 @@ export type Tasks=ReturnType<typeof createTasks>;
 export function TaskButton(p:{tasks:Tasks;workspace?:boolean}){
   const n=()=>p.tasks.running().length;
   const t=p.tasks;
-  return <Popover open={t.opened()&&!!p.workspace===t.inPanel()} onOpenChange={e=>e.open?t.open():t.close()}
+  return <View>{n()||t.opened()?<Popover open={t.opened()&&!!p.workspace===t.inPanel()} onOpenChange={e=>e.open?t.open():t.close()}
     placement="bottom" align="end" offset={6} popupStyle={popupSurface()}
     trigger={<View testID={p.workspace?"dialog-tasks":"tasks"} role="button"
     accessibilityLabel={tr("后台任务")} tooltip={<Tip label={tr("后台任务")+" · "+t.shortcut()}/>}
@@ -55,7 +55,7 @@ export function TaskButton(p:{tasks:Tasks;workspace?:boolean}){
     {n()?<Text style={{fontSize:13,color:palette().accent,fontWeight:"700"}}>{n()}</Text>:null}
   </View>}>
     <TaskCenter tasks={t}/>
-  </Popover>;
+  </Popover>:null}</View>;
 }
 export function TaskToast(p:{tasks:Tasks}){
   const t=p.tasks;

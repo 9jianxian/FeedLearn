@@ -13,7 +13,7 @@ const controls = [
   "later",
   "nav-dismissed",
   "settings",
-  "tasks",
+  "card-source",
   "sidebar",
   "card-tags",
   "search",
@@ -219,7 +219,10 @@ test("English controls fit the minimum window and expanded full text", async () 
     await app.press("id:study-close");
     await app.wait(350);
     await app.press("id:nav-feed");
-    assertInside(app,["brand","library","tasks"],890,660);
+    expect(app.shows("id:tasks")).toBe(false);
+    await app.keyboard.press("mod+shift+t");await app.waitFor("id:task-popup");
+    assertInside(app,["brand","library","tasks","task-popup"],890,660);
+    await app.press("id:tasks-close");
     expect(app.layout("id:brand")!.height<35).toBe(true);
     assertInside(app, [...controls, "toggle-sidebar"], 890, 660);
     await app.press("id:settings");

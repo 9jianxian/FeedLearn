@@ -12,7 +12,25 @@ export function quoteRange(text:string,m:Mark){
   return {start,end:start+m.quote.length};
 }
 
-
+// Suggest a changed phrase only if both ends occur together exactly once.
+// This is a preview, never an automatic change to the user's note.
+export function replacement(text:string,m:Mark){
+  if(m.quote.length<6||m.quote.length>512||text.includes(m.quote))return null;
+  const edge=Math.max(2,Math.min(16,Math.floor(m.quote.length/4)));
+  const left=m.quote.slice(0,edge),right=m.quote.slice(-edge);
+  if(!left.trim()||!right.trim())return null;
+  let start=-1,found:Mark|null=null;
+  while((start=text.indexOf(left,start+1))>=0){
+    const end=text.indexOf(right,start+edge);
+    if(end<0)break;
+    const quote=text.slice(start,end+edge);
+    if(Math.abs(quote.length-m.quote.length)>Math.max(3,m.quote.length/4)||quote.includes("\n"))continue;
+    const next=text.indexOf(right,end+1);
+    if(found||next>=0&&next-start+edge<=m.quote.length+Math.max(3,m.quote.length/4))return null;
+    found={...m,anchor:m.anchor.replace(/^cover:1:/,""),quote,start};
+  }
+  return found;
+}
 
 export function mask(text:string){
   return text.replace(/\{\{([^{}]+)\}\}/g,"〔　　　　〕");

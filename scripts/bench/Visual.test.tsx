@@ -52,7 +52,7 @@ test("visual stress screenshots", async () => {
   await app.waitFor("id:import-folder");
   await app.screenshot(shots+"windows-import-menu.png");
   await app.keyboard.press("escape");
-  await app.press("id:tasks");
+  await app.keyboard.press("mod+shift+t");
   await app.waitFor("id:tasks-close");
   await app.screenshot(shots+"windows-task-popup.png");
   await app.press("id:tasks-close");

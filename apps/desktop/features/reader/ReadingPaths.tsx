@@ -1,6 +1,6 @@
 import {Clipboard,computed,keyboardFrame,safeArea,Scroll,signal,Text,View,windowSize} from "nsh";
 import {Insights} from "../notes/Insights";
-import {displayMemo} from "../study/Practice";
+import {displayMemo,markdown} from "../study/Practice";
 import {NoteText} from "./NoteText";
 import {displayExcerpt} from "./rounds";
 import {Dialog,Input,Sheet} from "nsh/base";
@@ -9,6 +9,14 @@ import {local as t} from "../i18n";
 import {matchingCards} from "./paths";
 import type {Card,createReader} from "../../reader";
 type Props={r:ReturnType<typeof createReader>};
+
+export function Lead(p:Props){
+  const r=p.r;
+  return r.lead()?<View testID="previous-lead" role="button" onPress={r.context}
+    style={{borderLeftWidth:2,borderColor:c().accent,paddingLeft:10,paddingVertical:5,marginBottom:12,cursor:"pointer"}}>
+    <Text style={{fontSize:14,lineHeight:21,color:c().body,numberOfLines:2}}>{t("上节 · ","Previous · ")+r.lead()}</Text>
+  </View>:null;
+}
 
 export function Context(p:Props){
   const r=p.r;
@@ -67,14 +75,37 @@ function PathPanel(p:Props){
     {hint?<Text style={muted()}>{hint}</Text>:null}
   </View>;
   const historyDays=signal(false),limit=signal(8),page=signal(0),expanded=signal(""),at=signal(0),shuffle=signal(false);
+  const recentOnly=signal(false),filter=signal(""),listView=signal(false),written=signal(false),source=signal("");
+  const match=(text:string)=>text.toLowerCase().includes(filter().trim().toLowerCase());
+  function reset(){
+    limit.set(8);expanded.set("");page.set(0);at.set(0);shuffle.set(false);
+  }
+  const history=computed(()=>{
+    const cards=recentOnly()?r.activity.visits().map(id=>byId().get(id)).filter((v):v is Card=>!!v):
+      r.cards().filter(c=>c.lastRead!==null&&!c.dismissed).sort((a,b)=>(b.lastRead??0)-(a.lastRead??0));
+    return filter().trim()?cards.filter(v=>match(v.title+" "+v.name+" "+v.trail)):cards;
+  });
   const groups=computed(()=>{
     const map=new Map<string,Card[]>();
-    for(const v of r.cards().filter(c=>c.lastRead!==null&&!c.dismissed).sort((a,b)=>(b.lastRead??0)-(a.lastRead??0))){
+    for(const v of history()){
       const list=map.get(v.name)??[];list.push(v);map.set(v.name,list);
     }
     return [...map.entries()];
   });
-  const notes=computed(()=>r.study.data().marks.filter(m=>byId().has(m.card)));
+  const notes=computed(()=>r.study.data().marks.filter(m=>{
+    const card=byId().get(m.card);
+    return !!card&&(!source()||source()===card.name)&&(!written()||m.memo.trim())&&
+      (!filter().trim()||match([card.name,card.title,m.quote,displayMemo(m.memo)].join(" ")));
+  }));
+  function exportNotes(){
+    const selected=notes();
+    if(!selected.length)return;
+    if(selected.reduce((n,m)=>n+m.memo.length+m.quote.length,0)>3500000){
+      x.error.set(t("内容过长，请先按资料筛选","Filter by source before exporting."));return;
+    }
+    const output=markdown(selected,byId());
+    close();r.transfer.dav.exportMarks(output);
+  }
   const order=signal<number[]>([]);
   const mark=()=>notes()[shuffle()?order()[at()]:at()];
   function mix(){
@@ -97,11 +128,27 @@ function PathPanel(p:Props){
         <Text style={{flex:1,fontSize:19,fontWeight:"600",color:c().ink}}>{name}</Text>
         <Button id="paths-close" label={t("关闭","Close")} press={close}/>
       </View>
-      {mode==="history"?<View style={{...row,flexWrap:"wrap",gap:4}}>
-        <Button id="shelf-visits" label={t("最近翻过","Recent")} press={()=>{close();r.choose("history");r.selectActivity(true);}}/>
-        <Button id="shelf-opened" label={t("读过全文","Opened")} press={()=>{close();r.choose("history");}}/>
-        <Button id="history-by-book" label={t("按资料","By document")} selected={!historyDays()} press={()=>historyDays.set(false)}/>
-        <Button id="shelf-insights" label={t("按日期","By day")} selected={historyDays()} press={()=>historyDays.set(true)}/>
+      {mode==="history"||mode==="marks"?<View style={{gap:8}}>
+        <Input testID="path-filter" value={filter()} onChange={e=>{filter.set(e.value);reset();}}
+          placeholder={mode==="history"?t("搜索标题、章节或资料名","Search titles, sections or sources"):t("搜索摘录、批注或资料名","Search excerpts, notes or sources")}
+          style={{...field(),fontSize:15,height:42,paddingVertical:8}}/>
+        {mode==="history"?<View style={{gap:6}}>
+          <View style={{...row,flexWrap:"wrap",gap:6}}>
+            <Button id="shelf-opened" label={t("读过全文","Opened")} selected={!recentOnly()} press={()=>{recentOnly.set(false);reset();}}/>
+            <Button id="shelf-visits" label={t("最近翻过","Recent")} selected={recentOnly()} press={()=>{recentOnly.set(true);historyDays.set(false);reset();}}/>
+            <View style={{flex:1}}/>
+            {history().length?<Button id="history-play" label={t("翻看","Read")} press={()=>{if(filter().trim())play(history());else{close();r.choose("history");r.selectActivity(recentOnly());}}}/>:null}
+          </View>
+          {!recentOnly()?<View style={{...row,gap:8}}>
+            <Button id="history-by-book" label={t("按资料","By document")} selected={!historyDays()} press={()=>{historyDays.set(false);reset();}}/>
+            <Button id="shelf-insights" label={t("按日期","By day")} selected={historyDays()} press={()=>{historyDays.set(true);reset();}}/>
+          </View>:null}
+        </View>:<View style={{...row,flexWrap:"wrap",gap:5}}>
+          <Button id="excerpt-list" label={listView()?t("逐条看","Reader"):t("列表","List")} selected={listView()} press={()=>{listView.set(!listView());reset();}}/>
+          <Button id="excerpt-memo" label={t("仅批注","Notes only")} selected={written()} press={()=>{written.set(!written());reset();}}/>
+          <Button id="export-excerpts" label={t("导出 MD","Export MD")} disabled={!notes().length||r.transfer.busy()} press={exportNotes}/>
+        </View>}
+        {mode==="marks"&&source()?<Button id="clear-excerpt-source" label={t("清除资料筛选","Clear source filter")} press={()=>{source.set("");reset();}}/>:null}
       </View>:null}
       {mode==="collect"?<View style={{gap:12}}>
         <Input testID="clip-text" multiline value={x.text()} onChange={e=>x.text.set(e.value)}
@@ -116,12 +163,20 @@ function PathPanel(p:Props){
         <Input testID="range-name" autoFocus value={x.text()} onChange={e=>x.text.set(e.value)} placeholder={t("范围名称","Name")} style={{...field(),height:46}}/>
         <Button primary id="range-save" label={t("保存","Save")} disabled={!x.text().trim()} press={x.save}/>
       </View>:mode==="marks"?<View style={{gap:12}}>
-        {mark()?<View style={{gap:12}}>
+        {listView()&&notes().length?<Scroll style={{maxHeight:Math.min(space()*0.48,Math.max(124,space()-268))}}>
+          {notes().slice(0,limit()).map((m,i)=>line("excerpt-entry-"+i,
+            displayMemo(m.memo)||m.quote,[byId().get(m.card)?.title,byId().get(m.card)?.name].join(" · "),
+            ()=>{at.set(i);listView.set(false);}))}
+          {notes().length>limit()?<Button id="more-excerpts" label={t("展开更多","More")} press={()=>limit.set(limit()+12)}/>:null}
+        </Scroll>:mark()?<View style={{gap:10}}>
           <View style={{...row,gap:8}}>
             <Text style={{...muted(),flex:1}}>{byId().get(mark().card)?.title}</Text>
             <Button id="excerpt-shuffle" selected={shuffle()} label={t("随机","Shuffle")} press={mix}/>
           </View>
-          {[mark().id].map(()=> <Scroll style={{maxHeight:windowSize().height*0.43}}>
+          <View role="button" testID="excerpt-filter-source" onPress={()=>{source.set(source()?"":byId().get(mark().card)!.name);reset();}} style={{cursor:"pointer",paddingVertical:6}}>
+            <Text style={{...muted(),color:c().accent}}>{(source()?t("来自 · ","From · "):t("只看这份资料 · ","Only this source · "))+byId().get(mark().card)?.name}</Text>
+          </View>
+          {[mark().id].map(()=> <Scroll style={{maxHeight:Math.max(80,space()-340)}}>
             {mark().quote?<Text style={{userSelect:"text",...r.appearance.type(false),color:c().ink,padding:12,backgroundColor:c().control}}>{mark().quote}</Text>:null}
             {mark().memo?<Text style={{userSelect:"text",...r.appearance.type(false),color:c().body,marginTop:14}}>{displayMemo(mark().memo)}</Text>:null}
           </Scroll>)}
@@ -129,13 +184,19 @@ function PathPanel(p:Props){
             <Button id="excerpt-prev" label={t("上一条","Previous")} disabled={!at()} press={()=>at.set(at()-1)}/>
             <Text style={small()}>{(at()+1)+" / "+notes().length}</Text>
             <Button id="excerpt-next" label={t("下一条","Next")} disabled={notes().length===1} press={()=>at.set((at()+1)%notes().length)}/>
-            <Button id="excerpt-source" label={t("看原文","Source")} press={()=>jump(byId().get(mark().card)!)}/>
+            <Button id="excerpt-source" label={t("看原文","Source")} press={()=>{const m=mark();jump(byId().get(m.card)!);if(m.anchor)r.study.focus.set(m);}}/>
           </View>
-        </View>:<Text style={small()}>{t("在正文中高亮或写批注后，可以在这里翻阅。","Highlight passages or add notes to read them here.")}</Text>}
-      </View>:mode==="history"&&historyDays()?<View style={{height:space()*0.56}}>
+        </View>:<Text style={small()}>{filter()||written()||source()?t("没有匹配的摘录","No matching excerpts"):t("在正文中高亮或写批注后，可以在这里翻阅。","Highlight passages or add notes to read them here.")}</Text>}
+      </View>:mode==="history"&&(recentOnly()||historyDays()&&!!filter().trim())?
+      <Scroll style={{maxHeight:Math.max(120,space()-248)}}>
+        {!history().length?<Text style={small()}>{t("没有匹配记录","No matching history")}</Text>:null}
+        {history().slice(0,limit()).map((v,i)=>line("visit-"+i,v.title,
+          (!recentOnly()&&v.lastRead?new Date(v.lastRead*1000).toLocaleDateString()+" · ":"")+v.name,()=>jump(v)))}
+        {history().length>limit()?<Button id="more-visits" label={t("展开更多","More")} press={()=>limit.set(limit()+16)}/>:null}
+      </Scroll>:mode==="history"&&historyDays()?<View style={{height:Math.max(120,space()-244)}}>
         <Insights s={r.study} visit={id=>{const card=byId().get(id);if(card)jump(card);}} close={close}/>
-      </View>:mode==="history"?<Scroll style={{maxHeight:space()*0.56}}>
-        {!groups().length?<Text style={small()}>{t("还没有打开过正文","No reading history yet")}</Text>:null}
+      </View>:mode==="history"?<Scroll style={{maxHeight:Math.max(120,space()-244)}}>
+        {!groups().length?<Text style={small()}>{filter()?t("没有匹配记录","No matching history"):t("还没有打开过正文","No reading history yet")}</Text>:null}
         {historyPage().map(([key,list],i)=><View>
           {line("history-group-"+i,key,list.length+t(" 张 · "," cards · ")+list[0].title,()=>{limit.set(8);expanded.set(expanded()===key?"":key);})}
           {expanded()===key?<View style={{paddingLeft:14}}>
@@ -151,10 +212,7 @@ function PathPanel(p:Props){
       </Scroll>:<Scroll style={{maxHeight:windowSize().height*0.65}}>
         {device()&&!device()?.dismissed?line("continue-local",t("本机续读 · ","On this device · ")+device()!.title,device()!.name,()=>{close();void r.resumeDocument(device()!,true);}):null}
         {last()&&!last()!.dismissed?line("continue-shared",t("共享位置 · ","Shared · ")+last()!.title,last()!.name+" · "+anchor()![2]+"%",()=>{const card=last()!;close();r.resumeShared(card);}):null}
-        {recent().list.length?line("latest-changes",t("最近更新","Recent changes"),t("新增 ","New ")+recent().added+t(" 张，修改 ",", changed ")+recent().edited+t(" 张",""),()=>play(recent().list)):<View style={{gap:5,paddingVertical:12,borderBottomWidth:1,borderColor:c().line}}>
-          <Text style={{color:c().ink,fontSize:16,fontWeight:"500"}}>{t("最近更新","Recent changes")}</Text>
-          <Text style={muted()}>{t("导入或更新笔记后，可单独阅读有变化的卡片。","Import or update notes to read just the changes.")}</Text>
-        </View>}
+        {recent().list.length?line("latest-changes",t("最近更新","Recent changes"),t("新增 ","New ")+recent().added+t(" 张，修改 ",", changed ")+recent().edited+t(" 张",""),()=>play(recent().list)) :null}
         {x.collected().length?<View style={{...row,gap:8}}>
           <View style={{flex:1}}>{line("clip-list",t("随手收集","Clips"),x.collected().length+t(" 张卡片"," cards"),()=>play(x.collected()))}</View>
           <Button id="clip-export" label={t("导出 MD","Export MD")} disabled={r.transfer.busy()} press={exportClips}/>

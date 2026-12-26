@@ -1,6 +1,6 @@
 import { CardTags } from "./features/study/Tags";
 import { ImportActions } from "./features/import/ImportActions";
-import { CardNotes } from "./features/study/CardNotes";
+import { CardNotes,RelinkBar } from "./features/study/CardNotes";
 import {droppedPath} from "./features/import/incoming";
 import {QuickOpen} from "./features/QuickOpen";
 import { libraryEntries, Workspace } from "./features/Workspace";
@@ -316,7 +316,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
       </View>:null}
       {fullText() ? (
         <View testID="detail-page" onAuxClick={e=>r.navigateLink(e.button)} onPress={r.barsHidden()?()=>r.hidden.set(false):undefined} onContextMenu={e=>r.readingMenu(e.pagePosition)} style={{ flex: 1, backgroundColor: r.appearance.background() }}>
-          {!r.barsHidden()?<View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 48 : 56, paddingHorizontal: compact() ? 12 : 24,
+          {r.study.binding()?<RelinkBar s={r.study}/>:!r.barsHidden()?<View style={{ ...row, gap:tightTools()?4:8, height: compact() ? 48 : 56, paddingHorizontal: compact() ? 12 : 24,
             borderBottomWidth: 1, borderColor: palette().line }}>
             {!r.study.drawer()&&!split()?sidebarToggle():null}
             {!r.fromSearch()?<View testID="close" role="button" accessibilityLabel={tr("返回卡片")} onPress={r.close}

@@ -15,7 +15,7 @@ export function QuickOpen(p:{r:ReturnType<typeof createReader>;open:boolean;clos
       {id:"search",label:tr("搜索卡片"),group,shortcut:k.search,go:r.search},
       {id:"file",label:tr("导入文件"),group,shortcut:k.importFile,go:()=>void r.pick()},
       {id:"shelf",label:t("书架","Bookshelf"),group,go:()=>{r.notes.open();r.study.prepareShelf();r.bookshelf.set(true);}},
-      ...(["smart","later","favorite","history"] as const).map((mode,i)=>({id:mode,label:[tr("智能回顾"),tr("稍后再看"),tr("我的收藏"),tr("阅读历史")][i],group,go:()=>r.choose(mode)})),
+      ...(["smart","later","favorite","history"] as const).map((mode,i)=>({id:mode,label:[t("回顾","Review"),tr("稍后再看"),tr("我的收藏"),tr("阅读历史")][i],group,go:()=>r.choose(mode)})),
       ...libraryEntries(r).map(e=>({id:e.id,label:e.title,group:tr("知识库"),go:e.go})),
       ...catalog().map(e=>({id:e.id,label:e.label,group:tr("设置"),keywords:e.keywords,go:()=>r.openSettings(e.id)})),
     ];

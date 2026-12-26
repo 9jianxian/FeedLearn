@@ -5,7 +5,7 @@ import { ReviewButtons,ReviewScopePicker } from "../study/ReviewTools";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
 import { pdfTrail, tr,local as t } from "../i18n";
-import {Context} from "./ReadingPaths";
+import {Context,Lead} from "./ReadingPaths";
 import { Scroll,PanResponder,signal,reduceMotion,fontScale,Text, View, windowSize } from "nsh";
 import { NoteText } from "./NoteText";
 import { Icon, type Glyph } from "../../Art";
@@ -166,11 +166,12 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               <Text style={{color:palette().muted,fontSize:16}}>{t("先用自己的话回想，再对照原文。","Recall the answer in your own words.")}</Text>
               <Button primary id="recall-reveal" label={t("查看答案","Reveal answer")} press={()=>r.revealed.set(true)}/>
             </View>:r.contextual()?<Scroll style={{flex:1}}><Context r={r}/></Scroll>:<View testID="summary" style={{ flexShrink: 1, overflow: "hidden",width:"100%",maxWidth:Math.min(840,r.appearance.type(compact()).fontSize*43) }}>
+              <Lead r={r}/>
               {r.pictures.active(r.current()?.id) ? <MarkdownBody r={r} compact={compact} preview /> :
               r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
-                <Text style={{ ...r.appearance.type(compact()),...r.appearance.paragraph(0), color: palette().ink }}>{r.current()?.summary}</Text>
+                <Text style={{ ...r.appearance.type(compact()),...r.appearance.paragraph(0), color: palette().ink }}>{r.previewBody()}</Text>
               ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
-                <PdfText r={r} compact={compact} text={() => r.pdfSummary()?.text ?? ""} />
+                <PdfText r={r} compact={compact} text={r.previewPdf} />
               ) : (
                 <NoteText openWeb={r.openWeb}
                   markdown={displayExcerpt(r.current()?.summary??"",r.readingTitle())}
@@ -207,7 +208,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               onPress={r.openDetail}
               testID="detail" role="button" focusVisibleStyle={focusRing()} hoverStyle={{opacity:0.76}}
             >
-              <Text style={{ color:shortText()?palette().muted:palette().accent, fontSize:compact()?13:14,fontWeight:shortText()?"400":"600" }}>{r.current()?.rss ? tr("查看详情与出处") : tr("阅读全文")}</Text>
+              <Text style={{ color:shortText()?palette().muted:palette().accent, fontSize:compact()?13:14,fontWeight:shortText()?"400":"600" }}>{r.current()?.rss ? tr("查看详情与出处") : r.chapterList().length>1?t("查看本节","Read section"):tr("阅读全文")}</Text>
               {!shortText()?<Icon name="arrow" color={palette().accent} size={compact() ? 14 : 16} />:null}
             </View>
           </View>

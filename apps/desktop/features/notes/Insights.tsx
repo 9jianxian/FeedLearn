@@ -12,10 +12,10 @@ export function Insights(p:{s:Study;visit?:(id:number)=>void;weak?:boolean;dupli
   const info=(date:string,n:number)=>kind()==="history"?date+"   "+Math.floor(n/60)+"′ "+n%60+"″":kind()==="weak"?date+t("   遗忘 ","   Forgot ")+n+t(" 次",""):
     (kind()==="titles"?date:"#"+date)+"  ·  "+n+t(" 处"," matches");
   return <View style={{flex:1,gap:8}}>
-    <View style={{...row,flexWrap:"wrap",gap:5}}>
+    {p.visit?null:<View style={{...row,flexWrap:"wrap",gap:5}}>
       <Button id="insight-close" label={t("返回","Back")} press={p.close}/>
       {tabs().map(([k,label])=><Button id={"insight-"+k} label={label} selected={kind()===k} press={()=>load(k)}/>)}
-    </View>
+    </View>}
     {kind()!=="history"&&kind()!=="weak"?<Text style={small()}>{t("按已导入的内容比对，仅列出候选项，点开核对原文。","Compare imported content. Open a match to verify.")}</Text>:null}
     {s.error()?<Text style={{...small(),color:c().danger}}>{s.error()}</Text>:null}
     {!data().length?<Text style={small()}>{t("暂无匹配记录","No matches")}</Text>:null}

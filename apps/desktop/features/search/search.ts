@@ -6,7 +6,7 @@ import { read } from "../native";
 import { createTask } from "../task";
 
 type SearchRow = Pick<Card, "id" | "title" | "name" | "summary">;
-type SearchPage = { page: number; total: number; pages: number; rows: SearchRow[] };
+type SearchPage = { sources:number; page: number; total: number; pages: number; rows: (SearchRow & {matches:number})[] };
 
 import type {PreferencesStore} from "../settings/preferences";
 export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => boolean, resolve:(scope:string)=>string, guard: (run: () => void) => void) {
@@ -28,19 +28,10 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
   const scope=signal("");
   const page = signal<SearchPage | null>(null);
   const grouped=signal(false);
-  const groups=computed(()=>{
-    const map=new Map<string,SearchPage["rows"]>();
-    for(const hit of page()?.rows??[]){
-      let list=map.get(hit.name);
-      if(!list){list=[];map.set(hit.name,list);}
-      list.push(hit);
-    }
-    return map;
-  });
-  const canGroup=()=>groups().size>1&&groups().size<(page()?.rows.length??0);
-  const results=computed(()=>grouped()&&canGroup()?[...groups().values()].flat():page()?.rows??[]);
-  const groupSize=(name:string)=>groups().get(name)?.length??0;
-  function toggleGroup(){searchScroll.reset();grouped.set(!grouped());}
+  const canGroup=()=>!!page()&&page()!.sources>1&&page()!.sources<page()!.total;
+  const results=computed(()=>page()?.rows??[]);
+  const groupSize=(name:string)=>results().find(v=>v.name===name)?.matches??0;
+  function toggleGroup(){grouped.set(!grouped());setQuery(query());}
   const task = createTask<SearchPage>({
     guard, interval: 16,
     cancel: () => db.cancelSearch(),
@@ -50,7 +41,7 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
   function clear() {
     task.cancel();
     query.set("");
-    scope.set("");
+    scope.set("");grouped.set(false);
     page.set(null);
   }
   function setQuery(text: string) {
@@ -59,7 +50,7 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
     searchScroll.reset();
     query.set(text);
     page.set(null);
-    task.run(() => read(db.beginSearch(text,(allWords()?"all:":"")+resolve(scope()))), text ? 120 : 0);
+    task.run(() => read(db.beginSearch(text,(grouped()?"group:":"")+(allWords()?"all:":"")+resolve(scope()))), text ? 120 : 0);
   }
   function turnPage(delta: number) {
     const data = page();

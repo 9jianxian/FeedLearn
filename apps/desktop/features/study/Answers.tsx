@@ -15,11 +15,15 @@ import type {Mark} from "./study";
 // original selection, never a second copy of the surrounding paragraphs.
 export function prompts(db:Notebook,cards:Card[],card:Card,title:string,marks:Mark[]){
   if(!marks.some(isCover))return questions(marks,()=>"");
+  return questions(marks,selectionBlocks(db,cards,card,title));
+}
+
+export function selectionBlocks(db:Notebook,cards:Card[],card:Card,title:string){
   const detail=(id:number)=>read<string>(db.detail(id));
   const body=detail(card.id);
   const rich=textBlocks(db,card.id,card.name,body,card.rss);
   const blocks=rich??[{text:body}];
-  return questions(marks,key=>{
+  return (key:string)=>{
     if(key==="plain")return body;
     const [kind,...indices]=key.split("-");
     const path=indices.map(Number);
@@ -36,7 +40,7 @@ export function prompts(db:Notebook,cards:Card[],card:Card,title:string,marks:Ma
     if(!run)return "";
     if(run.kind==="table")return run.text.trimEnd().split("\n")[path[1]]?.split("\t")[path[2]]?.trim()??"";
     return run.text;
-  });
+  };
 }
 
 export function Answers(p:{r:ReturnType<typeof createReader>;shown:()=>boolean;reveal:()=>void}){
