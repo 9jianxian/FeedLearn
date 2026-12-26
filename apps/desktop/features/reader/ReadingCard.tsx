@@ -89,7 +89,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             tooltip={<Tip label={tr("阅读统计")}/>} style={{...row,cursor:"pointer",gap:5,paddingVertical:4}}>
             <Icon name="chart" color={palette().muted} size={16}/>
             {!compact()?<Text style={small()}>{tr("阅读统计")}</Text>:null}
-          </View>:!r.current()?.rss && !r.current()?.dismissed ? (
+          </View>:!r.scoped()&&!r.current()?.rss && !r.current()?.dismissed ? (
             <View testID="sequence" role="button" focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().control}} onPress={r.sequence} style={{ cursor: "pointer", paddingVertical: 4 }}>
               <Text style={{ ...small(), color: r.sequential()?palette().accent:palette().body }}>{r.sequential() ? tr("退出顺读") : tr("顺序阅读")}</Text>
             </View>

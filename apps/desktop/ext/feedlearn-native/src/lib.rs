@@ -1419,6 +1419,15 @@ impl Notebook {
         )
     }
     /// Read the last shared full-text position.
+    pub fn progress_for(&self, id: i32) -> String {
+        self.read(|db| db.progress_for(id.into()))
+    }
+    pub fn save_progress(&mut self, id: i32, hash: i32, pct: i32, page: i32) -> String {
+        reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
+            db.save_progress(id.into(), hash, pct, page)
+                .map_err(|e| e.to_string())
+        }))
+    }
     pub fn anchor(&self) -> String {
         self.read(Library::anchor)
     }
@@ -1811,6 +1820,39 @@ impl Notebook {
                     Ok(json!({"preview":counts}))
                 }
             }
+        })())
+    }
+    pub fn missing_notes(&self) -> String {
+        reply((|| -> Result<_, String> {
+            let dir = self.download.as_ref().ok_or("请先预览备份")?;
+            let existing = self
+                .db
+                .as_ref()
+                .map_err(Clone::clone)?
+                .notes()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|n| n.name.to_ascii_lowercase())
+                .collect::<std::collections::HashSet<_>>();
+            let mut notes = Library::open_selected(dir.path())
+                .and_then(|db| db.notes())
+                .map_err(|e| e.to_string())?;
+            notes.retain(|n| !existing.contains(&n.name.to_ascii_lowercase()));
+            Ok(notes)
+        })())
+    }
+    pub fn recover_note(&mut self, id: i32) -> String {
+        reply((|| -> Result<(), String> {
+            if self.dav.is_some() || self.refresh.is_some() {
+                return Err("请等待当前操作结束".into());
+            }
+            let dir = self.download.as_ref().ok_or("请先预览备份")?;
+            let source = Library::open_selected(dir.path()).map_err(|e| e.to_string())?;
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())?
+                .restore_missing(&source, id.into())
+                .map_err(|e| e.to_string())
         })())
     }
     /// Drop only the private download staging area.

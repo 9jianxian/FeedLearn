@@ -646,6 +646,7 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   expect(app.shows("id:detail-scroll")).toBe(true);
   expect(app.shows("id:pdf-image")).toBe(false);
   await app.press("id:pdf-original");
+  await app.waitFor("id:book-list");await app.press("id:book-back");
   await app.waitFor("id:pdf-image");
   expect(app.shows("id:pdf-text")).toBe(true);
   const page = app.layout("id:pdf-image")!;
@@ -666,6 +667,7 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   await app.waitFor("id:detail-scroll");
   expect(app.texts()).toContain("Second page");
   await app.press("id:pdf-original");
+  await app.waitFor("id:book-list");await app.press("id:book-back");
   await app.waitFor("id:pdf-image");
   await app.press("id:close");
   await app.wait(350);
@@ -1679,6 +1681,7 @@ test("PDF chapter cards really span pages, verify originals and stop at the next
   expect(app.texts().some(s => s.includes("Page one ends.") && s.includes("Page two continues."))).toBe(true);
   expect(app.texts().some(s => s.includes("5.2 Another section"))).toBe(false);
   await app.press("id:pdf-original");
+  await app.waitFor("id:book-list");await app.press("id:book-back");
   await app.waitFor("id:pdf-image");
   await app.press("id:pdf-next-page");
   await app.waitFor("id:pdf-image");
@@ -1766,6 +1769,7 @@ test("outline opens nested PDF bookmarks and targets the right card by id", asyn
   await app.press("id:detail");
   await app.waitFor("id:pdf-original");
   await app.press("id:pdf-original");
+  await app.waitFor("id:book-list");await app.press("id:book-back");
   await app.waitFor("id:pdf-image");
   await app.press("id:pdf-next-page");
   await app.waitFor("id:pdf-image");

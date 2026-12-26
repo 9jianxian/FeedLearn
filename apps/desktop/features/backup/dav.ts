@@ -13,7 +13,7 @@ type DavResult = {repaired?:number;cleaned?:number;diff?:number[];affected?:[num
 type DavAccount = "save" | "load" | "forget";
 type DavTask = "cleanDelta" | "delta" | "test" | "sync" | "list" | "download" | "upload";
 
-export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,report: (text: string) => void, restored?:(path:string,open:boolean)=>Promise<void>) {
+export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,report: (text: string) => void, restored?:(path:string,open:boolean)=>Promise<void>,recovered?:()=>void) {
   const visible = signal(false), busy = signal(false), saved = signal(false);
   const address = signal(""), user = signal(""), password = signal("");
   const status = signal(""), error = signal("");
@@ -139,9 +139,19 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
       status.set(action === "forget" ? tr("已删除本机保存的连接") : action === "save" ? tr("连接已加密保存到本机数据库") : tr("已载入保存的连接"));
     } catch (e) { log.error(action,e);error.set(reason(e)); }
   }
+  type Missing={id:number;name:string;active:number;favorites:number};
+  const missing=signal<Missing[]>([]),recovering=signal(0);
+  function recoverOne(id:number){
+    if(busy()||!preview()||!missing().some(v=>v.id===id))return;
+    if(recovering()!==id){recovering.set(id);return;}
+    try{
+      read(db.recoverNote(id));missing.set(missing().filter(v=>v.id!==id));recovering.set(0);
+      recovered?.();changed();error.set("");report(t("已恢复到当前知识库","Restored to this library"));
+    }catch(e){error.set(reason(e));}
+  }
   function discard(){
     db.discardDownload();
-    preview.set(null);summary.set("");diff.set([]);affected.set([]);
+    preview.set(null);summary.set("");diff.set([]);affected.set([]);missing.set([]);recovering.set(0);
   }
   async function accept(change:boolean){
     if(busy())return;
@@ -254,7 +264,10 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
         } else if (result.uploaded) {
           ids.set([result.uploaded, ...ids()]);
           status.set(tr("上传和回读校验成功"));
-        } else if (result.preview) preview.set(result.preview);
+        } else if (result.preview) {
+          missing.set([]);recovering.set(0);preview.set(result.preview);
+          if(action==="recoverTrash")missing.set(read<Missing[]>(db.missingNotes()));
+        }
       } catch (e) { failed(e); }
     }
     try {
@@ -268,5 +281,5 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     if(busy()||preview()){report(t("请先完成数据任务","Finish pending tasks first"));return;}
     start("exportMarks",markdown);
   }
-  return { plan,configure,pending,review,percent,retry,trash,bytes,diff,affected,inspectFiles,focus,changed,exportMarks,log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
+  return { missing,recoverOne,recovering,plan,configure,pending,review,percent,retry,trash,bytes,diff,affected,inspectFiles,focus,changed,exportMarks,log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
 }

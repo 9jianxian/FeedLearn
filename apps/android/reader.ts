@@ -55,7 +55,7 @@ export function phone(libraries:Libraries){
     selected:mode=>{revealed.set(false);tab.set(mode==="smart"?"review":"read");}});
   const device=createDeviceSettings({tray:()=>{},quit:()=>{}},r.prefs,true);
   const tasks=createTasks(r),dock=createDock();
-  const folder=signal(""),managing=signal(false);
+  const folder=signal(""),managing=signal(false),records=signal(false);
   const sheet=signal<""|"filters"|"scopes"|"actions"|"font"|"flags"|"assign"|"remove"|"search"|"import">("");
   const closeSheet=()=>sheet.set("");
   const page=signal<"source"|"chapters"|"">(""), document=signal("");
@@ -107,6 +107,7 @@ export function phone(libraries:Libraries){
     else if(page())page.set("");
     else if(tab()==="library"&&r.duplicates())r.duplicates.set(false);
     else if(tab()==="library"&&r.bookshelf())r.bookshelf.set(false);
+    else if(tab()==="library"&&records())records.set(false);
     else if(tab()==="library"&&managing())managing.set(false);
     else if(tab()==="library"&&folder())folder.set(folder().split("/").slice(0,-1).join("/"));
     else if(tab()!=="read")navigate("read");
@@ -115,7 +116,7 @@ export function phone(libraries:Libraries){
     return true;
   }
   function rate(n:number){r.rate(n);revealed.set(false);}
-  return {r,device,libraries,tasks,dock,tab,folder,managing,sheet,closeSheet,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
+  return {r,device,libraries,tasks,dock,tab,folder,managing,records,sheet,closeSheet,page,document,advanced,revealed,docs,choose,review,navigate,chapters,jump,back,rate};
 }
 export type Phone=ReturnType<typeof phone>;
 export type Props={p:Phone};

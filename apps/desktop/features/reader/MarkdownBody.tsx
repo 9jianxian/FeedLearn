@@ -58,7 +58,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
               <View testID={"mermaid-block-" + index} style={{ gap: 6 }}>
                 <View role="button" testID={"mermaid-" + index} accessibilityLabel={tr("Mermaid 图表")}
                   onPress={() => photos.openDiagram(index)}
-                  style={{ alignSelf: "center", width: "100%", maxWidth: p.preview ? 260 : Math.max(320, diagram()!.width),
+                  style={{ alignSelf: "center", width: "100%", maxWidth: p.preview ? 440 : Math.max(320, diagram()!.width),
                     overflow: "hidden", borderRadius: 8, backgroundColor: "#ffffff",
                     borderWidth: 1, borderColor: palette().line, padding: p.preview ? 5 : 12 }}>
                   <Image src={url} onError={() => photos.rejectDiagram(index, url)}
@@ -116,7 +116,7 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
                 tooltip={<Tip label={tr("放大")}/>}
                 onPress={() => photos.openPicture(index)}
                 style={{ alignSelf: "center",cursor:"pointer", width: block.percent ? `${block.percent}%` as const : "100%",
-                  maxWidth: Math.min(p.preview ? 260*image()!.width/image()!.height : 8192,
+                  maxWidth: Math.min(p.preview ? (photos.blocks().filter(v=>v.text?.trim()).length?280:460)*image()!.width/image()!.height : 8192,
                     block.width || (block.percent ? 8192 : image()!.width*(block.zoom??100)/100)) }}>
                 <Image testID={"picture-" + index} src={image()!.url}
                   style={{ width:"100%", aspectRatio: image()!.width / image()!.height }}

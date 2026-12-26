@@ -11,11 +11,38 @@ export function DavPanel(p: { transfer: Transfer }) {
   const input = { flex: 1, height: d.phone?44:40, borderRadius: 8, borderWidth: 1, borderColor: palette().line,
     paddingHorizontal: 10, fontSize: 14, color: palette().ink } as const;
   const blocked = () => p.transfer.busy();
+  const query=signal(""),page=signal(0),pageSize=12;
+  const matches=()=>{
+    const q=query().trim().toLowerCase();
+    return q?d.missing().filter(v=>v.name.toLowerCase().includes(q)):d.missing();
+  };
+  const last=()=>Math.max(0,Math.ceil(matches().length/pageSize)-1);
+  const current=()=>Math.min(last(),page());
+  function turn(n:number){page.set(n);d.recovering.set(0);}
   return <View style={{flex:1}}>{d.preview()?<Scroll style={{flex:1}}><View style={{gap:16,padding:14,borderRadius:10,backgroundColor:palette().raised}}>
     <Text style={{fontSize:16,color:palette().ink}}>{d.summary()||tr("完整备份已通过校验")}</Text>
     <Text style={hint()}>{tr("{0} 份笔记 · {1} 张卡片",d.preview()?.[0]??0,d.preview()?.[1]??0)}</Text>
     {d.diff().length?<Text style={hint()}>{t("仅本地 ","Local only ")+d.diff()[0]+t(" · 仅远端 "," · Remote only ")+d.diff()[1]+t(" · 同名笔记版本或统计不同 "," · Names with different revisions or counts ")+d.diff()[2]}</Text>:null}
     {d.affected().map(([kind,name])=><Text style={{...hint(),numberOfLines:2,color:palette().body}}>{[t("仅本机","Local"),t("仅远端","Remote"),t("版本或统计不同","Different")][kind]+"   "+name}</Text>)}
+    {d.missing().length?<View style={{gap:8,paddingVertical:12,borderTopWidth:1,borderColor:palette().line}}>
+      <Text style={{fontSize:15,color:palette().ink,fontWeight:"600"}}>{t("单篇恢复到当前库","Restore individual notes")}</Text>
+      <Text style={hint()}>{t("仅列出当前库缺少的笔记。保留标记和副本，原件权限需另行确认。","Only missing notes. Marks and copies are kept. Check file access separately.")}</Text>
+      {d.missing().length>pageSize||query()?<Input testID="recover-filter" value={query()} placeholder={t("筛选笔记名","Filter by name")}
+        onChange={e=>{query.set(e.value);turn(0);}} style={{...input,flex:undefined}}/>:null}
+      {!matches().length?<Text style={hint()}>{t("没有匹配的笔记","No matching notes")}</Text>:null}
+      {last()>0?<View style={{...row,gap:10}}>
+        <Button id="recover-prev" label={t("上一页","Previous")} disabled={!current()} press={()=>turn(current()-1)}/>
+        <Text style={hint()}>{(current()+1)+" / "+(last()+1)}</Text>
+        <Button id="recover-next" label={t("下一页","Next")} disabled={current()===last()} press={()=>turn(current()+1)}/>
+      </View>:null}
+      {matches().slice(current()*pageSize,(current()+1)*pageSize).map(v=><View style={{...row,gap:8}}>
+        <View style={{flex:1,gap:4}}><Text style={{color:palette().ink,fontSize:14,numberOfLines:2}}>{v.name}</Text>
+        <Text style={hint()}>{v.active+tr(" 张卡片  ·  ")+v.favorites+tr(" 张收藏")}</Text></View>
+        <Button id={"recover-note-"+v.id} label={d.recovering()===v.id?t("确认恢复","Confirm"):t("恢复这篇","Restore")} press={()=>d.recoverOne(v.id)} disabled={blocked()}/>
+      </View>)}
+      {d.error()?<Text style={{...hint(),color:palette().danger}}>{d.error()}</Text>:null}
+      <Text style={{fontSize:15,color:palette().ink,fontWeight:"600"}}>{t("另存整个知识库","Save a full copy")}</Text>
+    </View>:null}
     <Text style={hint()}>{tr("恢复到新目录，原库保留。切换后自动刷新关闭，请重新配置 WebDAV。仅打开可信备份。")}</Text>
     <View style={{...row,flexWrap:"wrap"}}>
       <Button id="dav-discard" label={tr("取消")} press={d.discard}/>

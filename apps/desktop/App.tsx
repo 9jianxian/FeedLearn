@@ -494,6 +494,11 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
                 {!r.notes.managed()?<View style={row}>
                   <Button id="sources-view" label={local("来源管理","Sources")} selected={!r.duplicates()&&!r.bookshelf()} press={()=>{r.duplicates.set(false);r.bookshelf.set(false);}}/>
                   <Button id="bookshelf" label={local("书架","Bookshelf")} selected={!r.duplicates()&&r.bookshelf()} press={()=>{r.duplicates.set(false);r.study.prepareShelf();r.bookshelf.set(true);}}/>
+                  {r.bookshelf()&&!r.duplicates()&&!split()?<Button id="library-tree" label={local("转到目录","Go to contents")} press={()=>{
+                    dismiss();r.controls.focus.set(false);
+                    if(p.device.value().collapsed)void p.device.save({collapsed:false});
+                    outline.locate();
+                  }}/>:null}
                   <Button id="manage-duplicates" label={local("查重","Duplicates")} selected={r.duplicates()} press={()=>{r.study.prepareShelf();r.duplicates.set(true);}}/>
                 </View>:null}
                 {r.duplicates()?<Insights s={r.study} duplicates close={()=>r.duplicates.set(false)}/>:r.bookshelf()?<Bookshelf r={r}/>:<NotesPanel notes={r.notes} cards={r.cards}/>}

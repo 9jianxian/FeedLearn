@@ -217,3 +217,97 @@ fn duplicate_advice_checks_the_full_draft_and_changes_nothing() {
     assert!(db.equivalent_sources().unwrap().is_empty());
     assert_eq!(db.notes().unwrap().len(), 1);
 }
+
+impl Library {
+    /// Only accept a checked backup. Never overwrite a surviving note or import source permissions.
+    pub fn restore_missing(&mut self, source: &Library, note: i64) -> Result<()> {
+        let name = source
+            .notes()?
+            .into_iter()
+            .find(|n| n.id == note)
+            .ok_or(Error::Stale)?
+            .name;
+        if self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM document WHERE name=?)",
+            [&name],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Err(Error::Stale);
+        }
+        let path = source
+            .0
+            .path()
+            .filter(|p| !p.is_empty())
+            .ok_or(Error::Incomplete)?;
+        let keys=source.0.prepare("SELECT DISTINCT digest FROM picture_copy p JOIN card c ON c.id=p.card_id WHERE c.document_id=?")?.query_map([note],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let from = source.store()?;
+        let to = self.store()?;
+        for key in keys {
+            let data = from.read(&key)?;
+            if to.save(&data)? != key || to.read(&key)? != data {
+                return Err(Error::Incomplete);
+            }
+        }
+        self.0.execute("ATTACH DATABASE ? AS rescued", [path])?;
+        let result = (|| -> Result<()> {
+            let tx = self
+                .0
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if tx.execute("INSERT INTO main.document(name,sample,revision) SELECT name,0,revision FROM rescued.document WHERE id=?1 AND name=?2 AND sample=0",rusqlite::params![note,name])?!=1{return Err(Error::Stale);}
+            let new_id = tx.last_insert_rowid();
+            let params = rusqlite::params![note, new_id];
+            tx.execute("INSERT INTO main.folder_source SELECT ?2,r.id,f.relative,f.digest FROM rescued.folder_source f JOIN rescued.folder_root old ON old.id=f.root_id JOIN main.folder_root r ON r.path=old.path WHERE f.document_id=?1",params)?;
+            tx.execute("INSERT INTO main.pdf_rules SELECT ?2,pages,length,sentences FROM rescued.pdf_rules WHERE document_id=?1",params)?;
+            tx.execute("INSERT INTO main.picture_mode SELECT ?2 FROM rescued.picture_mode WHERE document_id=?1",params)?;
+            tx.execute_batch(
+                "CREATE TEMP TABLE remap(old INTEGER PRIMARY KEY,fresh INTEGER UNIQUE);",
+            )?;
+            tx.execute("INSERT INTO remap SELECT id,(SELECT coalesce(max(id),0) FROM main.card)+row_number() OVER(ORDER BY id) FROM rescued.card WHERE document_id=?",[note])?;
+            tx.execute("INSERT INTO main.card SELECT fresh,?1,position,title,trail,body,archived FROM rescued.card JOIN remap ON old=id",[new_id])?;
+            tx.execute_batch("INSERT INTO main.study_label(kind,name,color) SELECT DISTINCT l.kind,l.name,l.color FROM rescued.study_label l JOIN rescued.study_member m ON m.label_id=l.id JOIN remap ON old=m.card_id WHERE true ON CONFLICT(kind,name) DO NOTHING;
+          INSERT INTO main.study_member SELECT fresh,l.id FROM rescued.study_member m JOIN remap ON old=m.card_id JOIN rescued.study_label t ON t.id=m.label_id JOIN main.study_label l ON t.kind=l.kind AND l.name=t.name;
+          INSERT INTO main.annotation(card_id,quote,memo,anchor,start) SELECT fresh,quote,memo,anchor,start FROM rescued.annotation JOIN remap ON old=card_id;")?;
+            for (table, fields) in [
+                ("card_state", "favorite,mastered,dismissed,last_read,later"),
+                ("recall", "rating"),
+                ("review_plan", "due,streak"),
+                ("flag_dates", "favorite,later"),
+                ("study_day", "day,opens,seconds"),
+                ("review_day", "day,forgot,familiar,learned"),
+                ("figure", "ordinal,anchor,src,alt"),
+                ("picture_copy", "src,digest"),
+            ] {
+                tx.execute_batch(&format!("INSERT INTO main.{table}(card_id,{fields}) SELECT fresh,{fields} FROM rescued.{table} JOIN remap ON old=card_id;"))?;
+            }
+            tx.execute("INSERT INTO main.document_progress SELECT ?1,fresh,fingerprint,percent,page,updated FROM rescued.document_progress JOIN remap ON old=card_id",[new_id])?;
+            tx.execute_batch("DROP TABLE remap;")?;
+            tx.commit()?;
+            Ok(())
+        })();
+        self.0.execute_batch("DETACH DATABASE rescued")?;
+        result
+    }
+}
+#[test]
+fn recover_one_keeps_newer_notes_and_rekeys_annotations() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut old = Library::open(temp.path().join("backup.db")).unwrap();
+    old.import("lost.md", "# Title\nMy note", 0).unwrap();
+    let note = old.notes().unwrap()[0].id;
+    let id = old.first_active(note).unwrap().unwrap();
+    old.mark(id, crate::Action::Favorite, true).unwrap();
+    old.0
+        .execute("INSERT INTO annotation VALUES(1,?1,'','keep','',0)", [id])
+        .unwrap();
+    old.save_progress(id, 1, 50, 0).unwrap();
+    let mut live = Library::open(":memory:").unwrap();
+    live.import("kept.md", "# Title\nMy new note", 0).unwrap();
+    live.restore_missing(&old, note).unwrap();
+    assert_eq!(live.notes().unwrap().len(), 2);
+    assert_eq!(live.detail(id).unwrap(), "My new note");
+    let restored = live.annotated_ids("lost.md").unwrap()[0];
+    assert_ne!(restored, id);
+    assert_eq!(live.progress_for(restored).unwrap().unwrap().2, 50);
+    assert_eq!(live.notes().unwrap()[0].favorites, 1);
+    assert!(live.restore_missing(&old, note).is_err());
+}

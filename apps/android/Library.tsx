@@ -18,14 +18,14 @@ function Management(props:Props){
     {entries().slice(0,4).map(e=><Line id={e.id} icon={e.icon} label={e.title} press={e.go}/>)}
     <View style={{height:1,backgroundColor:c().line,marginTop:8}}/>
     <Line id="manage-duplicates" icon="search" label={t("检查重复内容","Check duplicates")} press={()=>{p.r.study.prepareShelf();p.r.duplicates.set(true);}}/>
-    <Section title={t("学习记录","Study")}/>
+    <Section title={t("卡片与标记","Cards and notes")}/>
     {entries().slice(4).map(e=><Line id={e.id} icon={e.icon} label={e.title} press={e.go}/>)}
   </Scroll>}</View>;
 }
 
 export function Library(props:Props){
   const p=props.p;
-  const r=p.r,folder=p.folder;
+  const r=p.r,folder=p.folder,history=signal(false),timeline=signal(false);
   const tree=computed(()=>sourceTree(Array.from(p.docs(),([name,list])=>({name,count:list.length}))));
   const current=computed(()=>{
     let f:Folder=tree();
@@ -37,24 +37,37 @@ export function Library(props:Props){
     ...current().files.map(f=>({title:f.name.split("/").pop()!,path:"",file:f.name,count:f.count})),
   ]);
   return <View style={{flex:1,paddingHorizontal:inset()}}>
-    <View style={{...row,gap:20,borderBottomWidth:1,borderColor:c().line}}>
-      {[false,true].map(manage=>
-        <View role="button" testID={manage?"library-manage":"library-browse"} accessibilityState={{selected:!r.bookshelf()&&p.managing()===manage}}
-          onPress={()=>{r.bookshelf.set(false);p.managing.set(manage);}} style={{...row,minHeight:48,borderBottomWidth:3,
-            borderColor:!r.bookshelf()&&p.managing()===manage?c().accent:"transparent"}}>
-          <Text style={{fontSize:16,fontWeight:!r.bookshelf()&&p.managing()===manage?"600":"400",color:!r.bookshelf()&&p.managing()===manage?c().accent:c().muted}}>
-            {manage?t("管理","Manage"):t("目录","Contents")}
+    <View style={{...row,gap:14,borderBottomWidth:1,borderColor:c().line}}>
+      {["browse","records","manage"].map((key,i)=>{
+        const active=()=>i===2?p.managing():i===1?p.records():!p.managing()&&!p.records();
+        return <View role="button" testID={"library-"+key} accessibilityState={{selected:active()}}
+          onPress={()=>{history.set(false);timeline.set(false);r.duplicates.set(false);p.managing.set(i===2);p.records.set(i===1);r.bookshelf.set(false);}}
+          style={{minHeight:48,justifyContent:"center",borderBottomWidth:3,borderColor:active()?c().accent:"transparent"}}>
+          <Text style={{fontSize:16,fontWeight:active()?"600":"400",color:active()?c().accent:c().muted}}>
+            {[t("资料","Files"),t("记录","Activity"),t("管理","Manage")][i]}
           </Text>
-        </View>)}
-      <View testID="bookshelf" role="button" onPress={()=>{r.study.prepareShelf();r.bookshelf.set(true);p.managing.set(false);}}
-        style={{...row,minHeight:48,borderBottomWidth:3,borderColor:r.bookshelf()?c().accent:"transparent"}}>
-        <Text style={{fontSize:16,color:r.bookshelf()?c().accent:c().muted}}>{t("书架","Shelf")}</Text>
-      </View>
+        </View>;
+      })}
       <View style={{flex:1}}/>
-      {!r.bookshelf()&&!p.managing()?<Action id="locate" label={t("定位当前卡片","Locate card")} icon="locate" disabled={!r.current()}
+      {!p.managing()&&!p.records()?<View testID="bookshelf" role="button" style={{minHeight:44,width:46,alignItems:"center",justifyContent:"center"}}
+        onPress={()=>{if(!r.bookshelf())r.study.prepareShelf();r.bookshelf.set(!r.bookshelf());}}>
+        <Text style={{fontSize:14,color:c().accent}}>{r.bookshelf()?t("目录","Tree"):t("书架","Shelf")}</Text>
+      </View>:null}
+      {!p.records()&&!p.managing()?<Action id="locate" label={t("定位当前卡片","Locate card")} icon="locate" disabled={!r.current()}
         press={()=>p.chapters(r.current()!.name)}/>:null}
     </View>
-    {r.bookshelf()?<Bookshelf r={r}/>:p.managing()?<Management p={p}/>:<View style={{flex:1}}>
+    {p.records()&&!r.bookshelf()?timeline()?<Insights s={r.study} close={()=>timeline.set(false)}/>:<Scroll style={{flex:1}}>
+      <Section title={t("阅读记录","Reading")}/>
+      <Line id="record-history" icon="history" label={t("阅读历史","History")} press={()=>history.set(!history())}/>
+      {history()?<View style={{paddingLeft:18,backgroundColor:c().control,borderRadius:10}}>
+        <Line id="record-recent" icon="book" label={t("读过全文","Opened")} press={()=>p.choose("history")}/>
+        <Line id="record-days" icon="clock" label={t("按日期查看","By day")} press={()=>{r.study.prepareShelf();timeline.set(true);}}/>
+      </View>:null}
+      <Line id="record-saved" icon="bookmark" label={tr("我的收藏")} press={()=>p.choose("favorite")}/>
+      <Line id="record-later" icon="clock" label={tr("稍后再看")} press={()=>p.choose("later")}/>
+      <Section title={t("我的标记","My notes")}/>
+      {libraryEntries(r).slice(6).map(e=><Line id={"record-"+e.id} icon={e.icon} label={e.title} press={e.go}/>)}
+    </Scroll>:r.bookshelf()?<Bookshelf r={r}/>:p.managing()?<Management p={p}/>:<View style={{flex:1}}>
       {folder()?<Line id="parent" icon="back" label={folder()} press={()=>folder.set(folder().split("/").slice(0,-1).join("/"))}/>:
         r.current()?<View testID="current-document" role="button" onPress={r.openDetail} pressedStyle={{opacity:0.7}}
           style={{gap:8,padding:16,marginTop:14,borderRadius:12,backgroundColor:c().tint}}>

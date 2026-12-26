@@ -14,7 +14,7 @@ export function quoteRange(text:string,m:Mark){
 }
 
 const searchColors={searchMatch:{backgroundColor:"#f5cf5570"},currentSearchMatch:{backgroundColor:"#eb9425bc"}};
-function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:TextViewStyles;words:string[];at?:number}){
+export function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:TextViewStyles;words:string[];at?:number}){
   const matches=computed(()=>findRanges(p.block.code,p.words));
   const selected=()=>{
     if(p.at===undefined)return null;

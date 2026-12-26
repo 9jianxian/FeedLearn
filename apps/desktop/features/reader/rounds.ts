@@ -59,6 +59,13 @@ function spread(items:Pick[],last:string|undefined){
 export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000),arrivals=new Map<string,number>(),quiet=new Set<string>(),draw=()=>Math.random(),hints=new Map<number,Hint>(),marked=new Set<number>(),passed=new Set<number>()){
   const sizes=new Map<string,number>();
   for(const c of list)sizes.set(c.name,(sizes.get(c.name)??0)+1);
+  const folders=new Map<string,Set<string>>();
+  for(const name of sizes.keys()){
+    const root=name.split("/")[0];
+    if(root&&name.includes("/")&&!name.startsWith("RSS/")){
+      const group=folders.get(root)??new Set<string>();group.add(name);folders.set(root,group);
+    }
+  }
   const seen=new Map(recent.map((id,i)=>[id,i]));
   const ordinary:Pick[]=[],fresh:Pick[]=[],cooldown:Pick[]=[];
   const order=new Map<number,number>();
@@ -74,7 +81,10 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
     const rediscover=oldEnough?1.35+Math.min(0.65,age/365):1;
     const transient=passed.has(c.id)&&!saved?0.45:1;
     const quality=hints.get(c.id)?.[2]&&!c.favorite&&!marked.has(c.id)?0.08:1;
-    const weight=rediscover*transient*revisit*quality*(0.12+Math.min(1.4,age/14))*(isNew?1.2:1)*(quiet.has(c.name)?0.12:1)*
+    // Temper the first few screens when many files were imported under one root.
+    const bulk=folders.get(c.name.split("/")[0])?.size??1;
+    const folderWeight=bulk>6?(6/bulk)**0.65:1;
+    const weight=folderWeight*rediscover*transient*revisit*quality*(0.12+Math.min(1.4,age/14))*(isNew?1.2:1)*(quiet.has(c.name)?0.12:1)*
       (c.mastered?0.15:1)/(sizes.get(c.name)!**0.94);
     const score=rank??(-Math.log(Math.max(1e-12,draw()))/weight);
     (rank!==undefined?cooldown:isNew?fresh:ordinary).push({id:c.id,name:c.name,score,fresh:isNew});

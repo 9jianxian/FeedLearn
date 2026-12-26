@@ -82,7 +82,7 @@ function Summary(props:Props){
 }
 
 function MenuItems(props:Props){
-  const delay=signal(false);
+  const delay=signal(false),follow=signal(false),order=signal(false);
   const p=props.p;
   const r=p.r,s=r.study;
   const pick=(fn:()=>void)=>()=>{p.closeSheet();fn();};
@@ -98,7 +98,11 @@ function MenuItems(props:Props){
       </View>
     </View>:null}
     {r.appearance.value().shortcut?<Line id="menu-detail" icon="book" label={tr("阅读全文")} press={pick(r.openDetail)}/>:null}
-    {!r.current()?.rss&&r.chapterList().length>1?<Line id="read-context" icon="book" label={t("在原文中阅读","Read in context")} press={pick(r.openBook)}/>:null}
+    {!r.current()?.rss&&r.chapterList().length>1?<Line id="read-context" icon="book" label={t("全文连读","Read full text")} press={pick(r.openBook)}/>:null}
+    {p.tab()==="read"&&r.followOptions().length?<View>
+      <Line id="follow" icon="contents" label={t("顺着读","Read in order")} press={()=>follow.set(!follow())}/>
+      {follow()?<View style={{paddingLeft:16,backgroundColor:c().control}}>{r.followOptions().map(v=><Line id={"follow-"+v.kind} icon="book" label={v.label} press={pick(v.run)}/>)}</View>:null}
+    </View>:null}
     <Line id="favorite" icon="bookmark" choice active={r.current()?.favorite}
       label={r.current()?.favorite?tr("取消收藏"):tr("收藏")} press={pick(r.actions.f)}/>
     <Line id="later" icon="clock" choice active={r.current()?.later}
@@ -106,6 +110,8 @@ function MenuItems(props:Props){
     <Line id="memo" icon="memo" label={tr("批注")} hint={s.count()?String(s.count()):undefined}
       press={pick(()=>{r.openDetail();s.showDrawer();})}/>
     {p.tab()==="read"?<View>
+      <Line id="order-tools" icon="settings" label={t("调整阅读内容","Reading options")} press={()=>order.set(!order())}/>
+      {order()?<View style={{paddingLeft:14,backgroundColor:c().control}}>
       <Line id="mastered" choice icon="check" label={r.current()?.mastered?tr("取消掌握"):tr("掌握")} press={pick(r.actions.m)}/>
       {r.canTune()&&r.visible().length>1?<View>
         <Line id="snooze" icon="clock" label={t("推迟这张卡片","Snooze card")} press={()=>delay.set(!delay())}/>
@@ -116,8 +122,10 @@ function MenuItems(props:Props){
         </View>:null}
       </View>:null}
       {r.canTune()&&r.visible().some(v=>v.name!==r.current()?.name)?<Line id="skip-source" icon="arrow" label={t("本轮跳过这份资料","Skip source")} press={pick(()=>r.tune("skip"))}/>:null}
+      {r.canTune()&&r.directory()?<Line id="skip-folder" icon="folder" label={t("本轮跳过文件夹","Skip folder")} press={pick(r.skipFolder)}/>:null}
       {r.canTune()&&r.shuffled()?<Line id="less-source" icon="down" label={t("少看这份资料","Show less")} press={pick(()=>r.tune("less"))}/>:null}
       <Line id="hidden" choice icon={r.current()?.dismissed?"restore":"hide"} label={r.current()?.dismissed?tr("恢复显示"):tr("隐藏")} press={pick(r.actions.h)}/>
+      </View>:null}
     </View>:null}
     <Line id="copy-card" icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
     <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>

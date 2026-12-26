@@ -143,7 +143,7 @@ test("Android bookshelf supports long press, filters, bulk changes and goals",as
   await app.longPress("id:book-0");
   await app.waitFor("id:books-later");
   await app.press("id:books-later");
-  await app.press("id:shelf-later");
+  await app.press("id:library-records");await app.press("id:record-later");
   await app.waitFor("id:source");
   await app.press("id:tab-library");
   await app.press("id:library-manage");
@@ -563,6 +563,7 @@ test("Android PDF uses shared page preview and original page controls",async()=>
   await app.press("id:detail");
   await app.waitFor("id:pdf-original");
   await app.press("id:pdf-original");
+  await app.waitFor("id:book-image-1");await app.press("id:book-back");
   await app.waitFor("id:pdf-image");
 });
 
@@ -1018,7 +1019,7 @@ test("Android context reading leaves the shuffle and card intact after a chapter
 test("Android snooze persists across restart and can be restored from the range sheet",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:800});
   await app.waitFor("1 / 6");
-  await app.press("id:card-more");await app.press("id:snooze");
+  await app.press("id:card-more");await app.press("id:order-tools");await app.press("id:snooze");
   await app.press("id:delay-week");await app.waitFor("1 / 5");
   const key="feedlearn.snooze.v1:mobile";
   await app.waitUntil(()=>!!app.storage()[key]);
@@ -1029,4 +1030,12 @@ test("Android snooze persists across restart and can be restored from the range 
   await next.press("id:more-filters");await next.press("id:restore-delay");
   await next.waitUntil(()=>next.storage()[key]==="[]");
   await next.press("id:card-more");await next.waitFor("2 / 6");
+});
+
+test("Android follows a document and returns to the previous feed position",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  await app.waitFor("1 / 6");await app.press("id:card-more");
+  await app.press("id:follow");await app.press("id:follow-document");
+  await app.waitFor("id:more-filters");await app.press("id:more-filters");
+  await app.press("id:exit-selection");await app.waitFor("1 / 6");
 });

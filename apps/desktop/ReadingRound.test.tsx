@@ -2,7 +2,7 @@ import {samplePdf} from "./pdfFixture";
 import {activeDelays,type Hint,recentWindow,quickPasses} from "./features/reader/rounds";
 import {passages} from "./features/reader/passages";
 import {expect,test,open} from "nsh/test";
-import type {Card} from "./reader";
+import {internalTarget,type Card} from "./reader";
 import {safeUpdates} from "./features/notes/watch";
 import {displayExcerpt,makeRound,restoreRound,orderedCards,contextLabel,parseRound} from "./features/reader/rounds";
 
@@ -169,7 +169,10 @@ test("context reading renders adjacent physical pages and keeps the original pre
   await app.press("id:import-menu");await app.press("id:import");await app.waitFor("确认导入");
   await app.press("id:save");await app.wait(400);
   await app.press("id:detail");await app.waitFor("id:pdf-original");await app.press("id:pdf-original");
-  await app.waitFor("id:pdf-image");await app.press("id:continuous");await app.waitFor("id:book-list");
+  await app.waitFor("id:book-list");await app.waitFor("id:book-image-1");
+  await app.press("id:book-dual");await app.waitFor("id:book-image-2");
+  await app.press("id:book-dual");await app.press("id:book-back");await app.waitFor("id:pdf-image");
+  await app.press("id:pdf-original");await app.waitFor("id:book-list");
   await app.type("id:book-number","2");await app.press("id:book-jump");
   await app.waitFor("id:book-image-2");await app.press("id:book-fit");await app.press("id:book-back");
   await app.waitFor("id:pdf-image");
@@ -216,4 +219,23 @@ test("context reading filters chapter changes without hiding saved-card impact",
   edit=" and one new sentence.";await pick();await app.waitFor("id:update-impact");
   await app.waitFor("显示 1 / 9");await app.press("id:changes-only");await app.waitFor("显示 9 / 9");
   expect(app.shows("id:update-impact")).toBe(true);
+});
+
+test("context reading follows a document and restores the starting card",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1100,height:820});
+  await app.waitFor("1 / 6");await app.press("id:next");await app.waitFor("2 / 6");
+  await app.rightClick("id:reading-card");await app.chooseMenuItem("顺着读 > 顺着本篇读");
+  await app.waitFor("id:exit-selection");await app.waitFor("2 / 6");await app.press("id:next");
+  await app.waitFor("3 / 6");await app.press("id:exit-selection");await app.waitFor("2 / 6");
+});
+
+test("internal reading links stay in imported notes and avoid ambiguous headings",()=>{
+  const from={...fixture(1),name:"Dir/Notes.md"};
+  const to={...fixture(2),name:"Other.md",title:"First Topic"};
+  const cards=[from,to];
+  expect(internalTarget(from,"../Other.md#First%20Topic",cards)?.id).toBe(2);
+  expect(internalTarget(from,"#配置",cards)?.id).toBe(1);
+  expect(internalTarget(from,"../Other.md#first-topic",[...cards,{...to,id:3}])).toBe(undefined);
+  for(const path of ["../../Other.md","file:///Other.md","%2Fother.md","../Other.md#missing","../Missing.md"])
+    expect(internalTarget(from,path,cards)).toBe(undefined);
 });

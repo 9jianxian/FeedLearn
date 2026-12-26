@@ -25,6 +25,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
+pub type ProgressPoint = (i64, i32, i32, i32, i64);
 pub struct Library(
     Connection,
     std::cell::RefCell<Option<Draft>>,
@@ -226,14 +227,14 @@ impl Library {
         if version == 0 && !allow_new {
             return Err(Error::Incomplete);
         }
-        if matches!(version, 1..=11) {
+        if matches!(version, 1..=12) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v12-{stamp}.db"));
+            copy.push(format!(".pre-v13-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -250,7 +251,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=12 => {}
+            1..=13 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -285,6 +286,9 @@ impl Library {
         }
         if current < 12 {
             tx.execute_batch(include_str!("../migrations/012.sql"))?;
+        }
+        if current < 13 {
+            tx.execute_batch(include_str!("../migrations/013.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db, Default::default(), Default::default(), 1))
@@ -745,6 +749,16 @@ impl Library {
     pub fn save_layout(&mut self, layout: &str) -> Result<()> {
         self.0
             .execute("INSERT OR REPLACE INTO shelf_layout VALUES(1,?)", [layout])?;
+        Ok(())
+    }
+    pub fn progress_for(&self, id: i64) -> Result<Option<ProgressPoint>> {
+        Ok(self.0.query_row("SELECT p.card_id,p.fingerprint,p.percent,p.page,p.updated FROM document_progress p JOIN card c ON c.id=p.card_id AND c.document_id=p.document_id WHERE c.archived=0 AND p.document_id=(SELECT document_id FROM card WHERE id=?1)",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional()?)
+    }
+    pub fn save_progress(&mut self, id: i64, hash: i32, pct: i32, page: i32) -> Result<()> {
+        let tx = self.0.transaction()?;
+        if tx.execute("INSERT OR REPLACE INTO document_progress SELECT document_id,id,?2,?3,?4,CAST(unixepoch('subsec')*1000 AS INTEGER) FROM card WHERE id=?1 AND archived=0",params![id,hash,pct,page])?!=1{return Err(Error::Stale);}
+        tx.execute("INSERT OR REPLACE INTO reading_anchor SELECT 1,card_id,fingerprint,percent,updated FROM document_progress WHERE card_id=?1",[id])?;
+        tx.commit()?;
         Ok(())
     }
     pub fn anchor(&self) -> Result<Option<(i64, i32, u8)>> {

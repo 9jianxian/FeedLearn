@@ -61,6 +61,39 @@ impl Library {
             }
             return Ok(hits);
         }
+        if let Some(raw) = scope.strip_prefix("set:") {
+            let selected: Vec<i64> = serde_json::from_str(raw).map_err(|_| Error::InvalidQuery)?;
+            let selected: std::collections::HashSet<_> = selected.into_iter().collect();
+            let mut hits = self.search_in(q, "")?;
+            hits.ids.retain(|id| selected.contains(id));
+            return Ok(hits);
+        }
+        if scope == "code" {
+            let mut hits = self.search_in(q, "")?;
+            let mut stmt = self.0.prepare("SELECT body FROM card WHERE id=?1")?;
+            let mut ids = Vec::new();
+            let term = q.to_lowercase();
+            for id in hits.ids {
+                let body: String = stmt.query_row([id], |r| r.get(0))?;
+                let mut block = false;
+                if pulldown_cmark::Parser::new(&body).any(|v| match v {
+                    pulldown_cmark::Event::Start(pulldown_cmark::Tag::CodeBlock(_)) => {
+                        block = true;
+                        false
+                    }
+                    pulldown_cmark::Event::End(pulldown_cmark::TagEnd::CodeBlock) => {
+                        block = false;
+                        false
+                    }
+                    pulldown_cmark::Event::Text(t) if block => t.to_lowercase().contains(&term),
+                    _ => false,
+                }) {
+                    ids.push(id);
+                }
+            }
+            hits.ids = ids;
+            return Ok(hits);
+        }
         let (filter, term) = if q.is_empty() {
             ("?1=''", String::new())
         } else if q.chars().count() < 3 {
@@ -79,10 +112,13 @@ impl Library {
         };
         let sql = format!(
             "SELECT c.id FROM card c JOIN document d ON d.id=c.document_id
-            WHERE c.archived=0 AND {filter} AND (
+            WHERE c.archived=0 AND ({filter}
+              OR c.id IN (SELECT card_id FROM annotation WHERE instr(lower(memo),lower(?2)) OR instr(lower(quote),lower(?2)))
+              OR c.id IN (SELECT card_id FROM study_member JOIN study_label ON label_id=id WHERE instr(lower(name),lower(?2)))) AND (
               ?3='' OR (?3='rss' AND EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id))
               OR (?3='notes' AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id))
               OR (?3='favorite' AND EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND favorite=1))
+              OR (?3='marks' AND (EXISTS(SELECT 1 FROM annotation WHERE card_id=c.id AND (instr(lower(memo),lower(?2)) OR instr(lower(quote),lower(?2)))) OR EXISTS(SELECT 1 FROM study_member JOIN study_label ON label_id=id WHERE card_id=c.id AND instr(lower(name),lower(?2)))))
               OR (substr(?3,1,5)='file:' AND d.name=substr(?3,6)))
             ORDER BY d.sample,d.id DESC,c.position,c.id"
         );
@@ -105,7 +141,9 @@ impl Library {
             return Err(Error::Stale);
         }
         let mut stmt=self.0.prepare("SELECT c.title,d.name,
-            substr(c.body,CASE WHEN ?2='' THEN 1 ELSE max(1,instr(lower(c.body),lower(?2))-32) END,160)
+            CASE WHEN ?2<>'' AND instr(lower(c.body),lower(?2))=0 THEN coalesce(
+             (SELECT '✎ '||substr(memo,max(1,instr(lower(memo),lower(?2))-24),145) FROM annotation WHERE card_id=c.id AND instr(lower(memo),lower(?2)) LIMIT 1),
+             (SELECT '#'||name FROM study_member JOIN study_label ON label_id=id WHERE card_id=c.id AND instr(lower(name),lower(?2)) LIMIT 1),substr(c.body,1,160)) ELSE substr(c.body,CASE WHEN ?2='' THEN 1 ELSE max(1,instr(lower(c.body),lower(?2))-32) END,160) END
             FROM card c JOIN document d ON d.id=c.document_id WHERE c.id=?1 AND c.archived=0")?;
         let rows = hits
             .ids
@@ -357,4 +395,35 @@ mod insight_tests {
         assert!(db.insights("history", 0).unwrap().is_empty());
         assert!(db.insights("texts", -1).is_err());
     }
+}
+
+#[test]
+fn scoped_search_keeps_code_and_annotation_context() {
+    let mut db = Library::open(":memory:").unwrap();
+    db.import(
+        "scoped.md",
+        "# A\n~~~sh\nprintf a-b.c\n~~~\n# B\nprintf a-b.c",
+        0,
+    )
+    .unwrap();
+    let id = db.search_in("a-b.c", "code").unwrap().ids;
+    assert_eq!(id.len(), 1);
+    db.0.execute(
+        "INSERT INTO annotation VALUES(1,?1,'','port:8080','',0)",
+        [id[0]],
+    )
+    .unwrap();
+    let hits = db.search_in("port:8080", "marks").unwrap();
+    assert_eq!(hits.ids, id);
+    assert!(
+        db.search_page(&hits, 0).unwrap().rows[0]
+            .summary
+            .contains("8080")
+    );
+    assert_eq!(
+        db.search_in("a-b.c", &format!("set:[{}]", id[0]))
+            .unwrap()
+            .ids,
+        id
+    );
 }

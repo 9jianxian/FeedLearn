@@ -58,7 +58,7 @@ fn v7_snapshot_reopen_and_failed_upgrade() {
         let id = db.import("old.txt", "original", 0).unwrap();
         drop(db);
         let sql = Connection::open(&path).unwrap();
-        sql.execute_batch("DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; DROP TABLE review_plan; DROP TABLE review_day; DROP TRIGGER clear_rating; DROP TRIGGER unfile; DROP TABLE study_day; DROP TABLE annotation; DROP TABLE recall; DROP TABLE study_member; DROP TABLE study_label; DROP TABLE figure; DROP TABLE picture_mode; DROP TABLE picture_copy; PRAGMA user_version=7;").unwrap();
+        sql.execute_batch("DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; DROP TABLE review_plan; DROP TABLE review_day; DROP TRIGGER clear_rating; DROP TRIGGER unfile; DROP TABLE study_day; DROP TABLE annotation; DROP TABLE recall; DROP TABLE study_member; DROP TABLE study_label; DROP TABLE figure; DROP TABLE picture_mode; DROP TABLE picture_copy; PRAGMA user_version=7;").unwrap();
         if fail {
             sql.execute_batch("CREATE TABLE picture_mode(dummy INT)")
                 .unwrap();
@@ -84,7 +84,7 @@ fn v7_snapshot_reopen_and_failed_upgrade() {
         let snapshots = fs::read_dir(tmp.path())
             .unwrap()
             .flatten()
-            .filter(|v| v.file_name().to_string_lossy().contains("pre-v12"))
+            .filter(|v| v.file_name().to_string_lossy().contains("pre-v13"))
             .collect::<Vec<_>>();
         assert_eq!(snapshots.len(), 1);
         let old = Connection::open(snapshots[0].path()).unwrap();

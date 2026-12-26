@@ -27,7 +27,7 @@ export function books(cards:Card[],arrivals:Map<string,number>){
 }
 export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
   const r=props.r,s=r.study;
-  const f=shelfFolders(r.prefs,r.transfer.directory,r.layout),analysis=signal(false),source=signal(0);
+  const f=shelfFolders(r.prefs,r.transfer.directory,r.layout),analysis=signal(false),history=signal(false),source=signal(0);
   const shared=r.activity.share()?r.activity.anchor():null;
   const resume=shared?r.cards().find(c=>c.id===shared[0]&&!c.dismissed):undefined;
   const grid=signal(!r.phone),filter=signal(false),selecting=signal(false),selected=signal(new Set<string>());
@@ -65,7 +65,7 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
     const entry=r.notes.imports().find(n=>n.name===b.name);
     if(entry){r.bookshelf.set(false);r.notes.deleting.set([entry]);}
   }
-  const continueBook=(b:Book)=>r.choose("file",b.name,b.last.id,!b.last.rss);
+  const continueBook=(b:Book)=>void r.resumeDocument(b.last);
   function context(b:Book,at:{x:number;y:number}){
     if(r.phone)return;
     const local=!b.last.rss&&!b.last.sample;
@@ -115,7 +115,7 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
     s.flagShelf(chosen().map(card=>card.id),field,!chosen().every(card=>card[field]));
     if(!s.error())clear();
   }
-  const label=(b:Book)=>t("已读 ","Read ")+Math.floor(b.read*100/b.cards.length)+"%   "+t("掌握 ","Known ")+Math.floor(b.known*100/b.cards.length)+"%";
+  const label=(b:Book)=>b.read===0?t("未读","Unread"):b.read===b.cards.length?t("读完","Finished"):t("已读 ","Read ")+Math.floor(b.read*100/b.cards.length)+"%";
   const tile=(b:Book,i:number)=><View testID={"book-"+i} role="button" accessibilityLabel={b.name+" "+label(b)}
     onContextMenu={e=>context(b,e.pagePosition)} onLongPress={()=>toggle(b)} onPress={()=>selecting()?toggle(b):continueBook(b)}
     accessibilityState={{selected:selected().has(b.name)}} focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}}
@@ -128,15 +128,16 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
         <View style={{...row,gap:5}}>
           <Icon name={selecting()?selected().has(b.name)?"tick":"stream":b.last.rss?"rss":"book"} size={15}
             color={b.last.rss?c().warning:/\.pdf$/i.test(b.name)?c().blue:c().accent}/>
-          <Text style={{...small(),flex:1,numberOfLines:1,color:c().body}}>{b.cards.length+t(" 张"," cards")}</Text>
+          <Text style={{...small(),flex:1,numberOfLines:1,color:c().body}}>{b.cards.length+t(" 张"," cards")+(!grid()?"   ·   "+label(b):"")}</Text>
           {selecting()?<Text style={{color:c().accent,fontWeight:"600"}}>{selected().has(b.name)?"✓":"○"}</Text>:null}
         </View>
-        <Text style={{fontSize:grid()?17:16,lineHeight:23,fontWeight:"600",color:c().ink,numberOfLines:grid()?3:1}}>{b.name}</Text>
+        <Text style={{fontSize:grid()?17:16,lineHeight:23,fontWeight:"600",color:c().ink,numberOfLines:grid()?3:1}}>{b.last.rss?b.name:b.name.split("/").pop()}</Text>
         {grid()?<View style={{flex:1}}/>:null}
-        <Text style={{...small(),fontSize:12,numberOfLines:1}}>{f.map().get(b.name)||(b.arrival?day(new Date(b.arrival*1000)):b.last.rss?"RSS":t("本地笔记","Local note"))}</Text>
+        {!grid()&&b.read>0&&b.cards.length>1?<Text style={{...small(),color:c().body,numberOfLines:1}}>{b.last.title}</Text>:null}
+        <Text style={{...small(),fontSize:12,numberOfLines:1}}>{f.map().get(b.name)||(!b.last.rss&&b.name.includes("/")?b.name.slice(0,b.name.lastIndexOf("/")):"")||(b.arrival?day(new Date(b.arrival*1000)):b.last.rss?"RSS":t("本地笔记","Local note"))}</Text>
       </View>
     </View>
-    <Text style={{...small(),fontVariant:"tabular-nums",fontSize:12}}>{label(b)}</Text>
+    {grid()?<Text style={{...small(),fontVariant:"tabular-nums",fontSize:12}}>{label(b)}</Text>:null}
     <View style={{height:3,backgroundColor:c().line}}>
       <View style={{height:3,width:`${100*b.read/b.cards.length}%`,backgroundColor:c().accent}}/>
     </View>
@@ -149,14 +150,15 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
           <Text style={{color:c().ink,numberOfLines:1,fontSize:16}}>{(i()+1)+"   "+card().title}</Text>
         </View>}</List>
     </View>:analysis()?<Insights s={s} close={()=>analysis.set(false)}/>:<View style={{flex:1,gap:8}}>
-    {!selecting()?<View style={{...row,gap:4,paddingBottom:6,borderBottomWidth:1,borderColor:c().line}}>
-      {(["history","favorite","later","insights"] as const).map((mode,i)=>
-        <View role="button" testID={"shelf-"+mode} onPress={()=>mode==="insights"?analysis.set(true):r.choose(mode)} focusVisibleStyle={focusRing()}
-          style={{...row,flexDirection:r.phone?"column":"row",flex:i===3&&r.phone?1.35:1,minHeight:48,paddingVertical:6,borderRadius:7,
-            justifyContent:"center",gap:5,cursor:"pointer"}} hoverStyle={{backgroundColor:c().hover}} pressedStyle={{opacity:0.65}}>
-          <Icon name={i===0?"history":i===1?"bookmark":i===2?"clock":"chart"} color={c().accent} size={18}/>
-          <Text style={{...small(),fontSize:r.phone?12:14,textAlign:"center",color:c().body}}>{[t("最近阅读","Recent"),t("收藏","Saved"),t("稍后再看","Later"),t("阅读足迹","Activity")][i]}</Text>
-        </View>)}
+    {!selecting()&&!r.phone?<View style={{...row,gap:8,paddingBottom:6,borderBottomWidth:1,borderColor:c().line}}>
+      <Button id="shelf-history" label={t("阅读历史","History")} selected={history()} press={()=>history.set(!history())}/>
+      {history()?<View style={{...row,flexWrap:"wrap",flex:1}}>
+        <Button id="shelf-opened" label={t("读过全文","Opened")} press={()=>r.choose("history")}/>
+        <Button id="shelf-insights" label={t("按日期查看","By day")} press={()=>analysis.set(true)}/>
+      </View>:<View style={{...row,gap:8}}>
+        <Button id="shelf-favorite" label={t("我的收藏","Saved")} press={()=>r.choose("favorite")}/>
+        <Button id="shelf-later" label={t("稍后再看","Later")} press={()=>r.choose("later")}/>
+      </View>}
     </View>:null}
     <View style={{...row,gap:6,flexWrap:"wrap"}}>
       <Text style={{...small(),flexGrow:1}}>{selecting()?chosen().length+t(" 张卡片"," cards"):visible().length+t(" 份资料"," sources")}</Text>

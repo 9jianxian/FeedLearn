@@ -3,6 +3,7 @@ import { Dialog,Input } from "nsh/base";
 import type {createReader} from "../../reader";
 import { Button,inlineRow as row,small,palette as c } from "../../Ui";
 import {local as t} from "../i18n";
+import {passages} from "./passages";
 import {Chapters} from "./Chapters";
 import {BookText} from "./BookText";
 import {PagePicker} from "./PagePicker";
@@ -12,7 +13,9 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
   const r=p.r,original=r.original,physical=!!original.url(),chapters=r.chapterList();
   const total=physical?original.pages():chapters.length;
   const initial=physical?original.physical()-1:Math.max(0,r.chapterIndex());
-  const pages=Array.from({length:total},(_,i)=>i);
+  const dual=signal(false),measure=signal(800),rail=signal(226);
+  const columns=()=>physical&&dual()&&windowSize().width>900?2:1;
+  const pages=computed(()=>Array.from({length:Math.ceil(total/columns())},(_,i)=>i*columns()));
   const media=r.bookMedia(),pin=signal(false),hidden=signal(false);
   const sidebar=()=>pin()&&windowSize().width>900;
   let toc:ListRef|undefined;
@@ -29,22 +32,70 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
   let list:ListRef|undefined,field:{blur():void}|undefined;
   const bounds=signal({width:Math.max(100,windowSize().width-32),height:windowSize().height-140});
   const scale=(value:number)=>zoom.set(Math.min(4,Math.max(1,value)));
+  const heights=new Map<number,number>();
+  let stopped=false,moved=false,seq=0;
+  let restore:{index:number;pct:number}|undefined;
+  function cardIndex(i:number){
+    if(!physical)return i;
+    let j=0;while(j+1<chapters.length&&pageOf(j+1)<=i)j++;return j;
+  }
+  function remember(i:number,offset:number){
+    const card=chapters[cardIndex(i)];
+    if(stopped||!card||i<0||i>=total)return;
+    const pct=Math.max(0,Math.min(100,Math.round(offset*100/Math.max(1,heights.get(i)??1))));
+    const hash=passages(card,physical?"":r.sectionText(card.id)).hash(pct,physical?Math.max(0,i-pageOf(cardIndex(i))):0);
+    r.activity.rememberBook(chapters[0].id,card,hash,pct,physical?i+1:0);
+  }
+  function measurePosition(){
+    const token=++seq;
+    void list?.measureScrollPosition().then(p=>{
+      if(stopped||!p||token!==seq||restore)return;
+      const i=p.index*columns();
+      if(!moved&&i===initial&&p.offset<2)return;
+      moved=true;remember(i,p.offset);
+    }).catch(()=>{});
+  }
+  function place(index:number,h:number){
+    heights.set(index,h);
+    if(restore?.index!==index||!h)return;
+    const pct=restore.pct;restore=undefined;
+    list?.scrollToIndex({index:Math.floor(index/columns()),animated:false,viewOffset:-h*pct/100});
+  }
+  if(chapters.length)void r.activity.lastBook(chapters[0].id).then(point=>{
+    if(stopped||moved||!point||physical!==!!point[3])return;
+    const index=physical?point[3]-1:chapters.findIndex(c=>c.id===point[0]);
+    const card=chapters[cardIndex(index)];
+    if(index<0||index>=total||!card||card.id!==point[0])return;
+    // A card opened deliberately in another chapter always starts at that chapter.
+    if(card.id!==chapters[cardIndex(initial)]?.id)return;
+    const pct=physical?point[2]:passages(card,r.sectionText(card.id)).locate(point[1],point[2]).pct;
+    restore={index,pct};at.set(index);cache?.show(index+1,index+1);
+    if(heights.has(index))place(index,heights.get(index)!);
+    else list?.scrollToIndex({index,animated:false});
+  });
+  let tap:number|undefined;
+  function imageTap(count:number){
+    clearTimeout(tap);
+    if(count===2)scale(zoom()>1?1:2);
+    else if(r.phone)tap=setTimeout(()=>hidden.set(!hidden()),300);
+  }
   function jump(i:number){
     if(!Number.isInteger(i)||i<0||i>=total)return;
+    moved=true;restore=undefined;seq++;remember(i,0);
     field?.blur();
     if(r.phone)setTimeout(()=>Keyboard.dismiss(),60);
     number.set("");at.set(i);cache?.show(i+1,i+1);
-    list?.scrollToIndex({index:i,animated:false,viewPosition:0});
+    list?.scrollToIndex({index:Math.floor(i/columns()),animated:false,viewPosition:0});
   }
   // The Android dialog host already positions its content below the status bar.
   const height=()=>r.phone?Math.max(156,windowSize().height-safeArea().top-Math.max(12,safeArea().bottom,keyboardFrame().height)):windowSize().height;
   const close=r.closeBook;
   cache?.show(initial+1,initial+1);
   if(!r.phone)cleanup(keymap.bind({
-    pageup:()=>jump(at()-1),pagedown:()=>jump(at()+1),
+    pageup:()=>jump(at()-columns()),pagedown:()=>jump(at()+columns()),
     "mod+=":()=>scale(zoom()*1.2),"mod+-":()=>scale(zoom()/1.2),"mod+0":()=>scale(1)
   },{when:"notEditing"}));
-  cleanup(()=>{cache?.dispose();media.close();});
+  cleanup(()=>{stopped=true;clearTimeout(tap);r.activity.flushBook();cache?.dispose();media.close();});
   return <Dialog open={r.continuous()} onOpenChange={e=>{if(!e.open)close();}}
     style={{alignItems:"center",justifyContent:"center"}} backdropStyle={{backgroundColor:c().dim}}>
     <View testID="book" style={{width:Math.min(windowSize().width-safeArea().left-safeArea().right,1100),height:height(),backgroundColor:r.appearance.background(),
@@ -52,44 +103,49 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
       {!hidden()?<View style={{...row,paddingHorizontal:14,height:44,gap:8}}>
         {!r.phone&&windowSize().width>900?<Button id="pin-toc" selected={pin()} label={pin()?t("收起目录","Hide contents"):t("固定目录","Pin contents")} press={()=>pin.set(!pin())}/>:null}
         <Text style={{flex:1,color:c().ink,fontSize:15,fontWeight:"600",numberOfLines:1}}>{name.split(/[\\/]/).pop()}</Text>
+        {!r.phone&&windowSize().width>900?(physical?<Button id="book-dual" label={dual()?t("单页","Single"):t("双页","Two pages")} selected={dual()} press={()=>{const i=at();dual.set(!dual());scale(1);jump(i);}}/>:
+          <Button id="book-width" label={measure()===800?t("窄栏","Narrow"):measure()===650?t("宽栏","Wide"):t("标准","Standard")} press={()=>measure.set(measure()===800?650:measure()===650?980:800)}/>):null}
         {physical?<Button id="book-fit" label={fit()?t("适宽","Fit width"):t("整页","Fit page")} press={()=>{fit.set(!fit());scale(1);}}/>:null}
         {!r.phone?<Text style={{...small(),fontVariant:"tabular-nums"}}>{at()+1+" / "+total}</Text>:null}
       </View>:null}
       <View style={{flex:1,flexDirection:"row"}}>
       {sidebar()?<List testID="book-sidebar" ref={v=>{toc=v;}} each={chapters} keyExtractor={v=>String(v.id)}
-        initialScrollIndex={chapter()} estimatedItemSize={54} style={{width:226,borderRightWidth:1,borderColor:c().line}}>
+        initialScrollIndex={chapter()} estimatedItemSize={54} style={{width:rail(),borderRightWidth:1,borderColor:c().line}}>
         {(card,i)=><View role="button" onPress={()=>jump(physical?pageOf(i()):i())}
           style={{height:54,paddingHorizontal:12,justifyContent:"center",cursor:"pointer",backgroundColor:i()===chapter()?c().tint:c().surface}}>
           <Text style={{fontSize:14,color:i()===chapter()?c().accent:c().body,numberOfLines:2}}>{card().title}</Text>
         </View>}
       </List>:null}
+      {sidebar()?<View testID="toc-handle" style={{width:9,cursor:"col-resize",backgroundColor:c().line}} hoverStyle={{backgroundColor:c().accent}} onPanEnd={e=>rail.set(Math.max(160,Math.min(400,rail()+e.translation.x)))}/>:null}
       <View style={{flex:1,overflow:"hidden"}} onLayout={e=>bounds.set(e.bounds.size)}
         onWheel={e=>{if(physical&&e.modifiers.control)scale(zoom()*(e.delta.y>0?0.85:1.18));}}
         onPinch={e=>{if(physical)scale(zoom()*(1+e.delta));}}>
-        <List testID="book-list" ref={node=>{list=node;}} each={pages} keyExtractor={i=>String(i)} style={{flex:1}}
+        <List testID="book-list" ref={node=>{list=node;}} each={pages()} onScroll={measurePosition} scrollEventThrottle={160} keyExtractor={i=>String(i)} style={{flex:1}}
           estimatedItemSize={physical?Math.round(bounds().width/original.aspectRatio())+12:360}
           initialScrollIndex={initial} viewabilityConfig={physical?{viewAreaCoverageThreshold:0.34}:undefined} onViewableItemsChange={e=>{
-            const items=e.viewableItems.map(v=>v.index);
+            const items=e.viewableItems.map(v=>v.index*columns());
             if(!items.length)return;
             at.set(Math.min(...items));
             if(sidebar())toc?.scrollToIndex({index:chapter(),animated:false,viewPosition:0.4});
-            cache?.show(at()+1,Math.max(...items)+1);
+            cache?.show(at()+1,Math.min(total,Math.max(...items)+columns()));
           }}>
           {index=>{
             const n=()=>index()+1;
             const img=()=>cache?.images().get(n());
+            const other=()=>columns()===2&&n()<total?cache?.images().get(n()+1):undefined;
             const ratio=()=>img()?.ratio??original.aspectRatio();
-            const width=()=>Math.max(1,(fit()?Math.min(bounds().width,(bounds().height-12)*ratio()):bounds().width)*zoom());
+            const width=()=>Math.max(1,(fit()?Math.min(bounds().width/columns(),(bounds().height-12)*ratio()):bounds().width/columns())*zoom());
             const card=()=>chapters[index()];
             const body=computed(()=>physical?"":r.sectionText(card().id));
-            return physical?<View style={{alignItems:"center",height:width()/ratio()+12,paddingBottom:12}}>
+            return physical?<View onLayout={e=>place(index(),e.bounds.size.height)} style={{alignItems:"center",height:width()/Math.min(ratio(),other()?.ratio??ratio())+12,paddingBottom:12}}>
               <Scroll horizontal style={{width:"100%",flex:1}}>
-                <View style={{width:Math.max(width(),bounds().width),alignItems:"center",justifyContent:"center"}} onPress={e=>{if(e.clickCount===2)scale(zoom()>1?1:2);}}>
+                <View style={{width:Math.max(width()*columns(),bounds().width),flexDirection:"row",alignItems:"flex-start",justifyContent:"center"}} onPress={e=>imageTap(e.clickCount)}>
                   {img()?<Image testID={"book-image-"+n()} src={img()!.url} style={{width:width(),height:width()/ratio()}}/>:
                     <Text style={small()}>{cache?.failed().has(n())?t("无法显示第 "+n()+" 页","Cannot render page "+n()):String(n())}</Text>}
+                  {other()?<Image testID={"book-image-"+(n()+1)} src={other()!.url} style={{width:width(),height:width()/other()!.ratio}}/>:null}
                 </View>
               </Scroll>
-            </View>:<View onPress={r.phone?()=>hidden.set(!hidden()):undefined} style={{width:"100%",maxWidth:800,alignSelf:"center",paddingHorizontal:r.phone?18:32,paddingTop:24,paddingBottom:26,
+            </View>:<View onLayout={e=>place(index(),e.bounds.size.height)} onPress={r.phone?()=>hidden.set(!hidden()):undefined} style={{width:"100%",maxWidth:measure(),alignSelf:"center",paddingHorizontal:r.phone?18:32,paddingTop:24,paddingBottom:26,
               borderTopWidth:index()?1:0,borderColor:c().line,gap:14}}>
               <Text style={{...small(),color:index()===initial?c().accent:c().muted,numberOfLines:1}}>{n()+"   "+card().trail}</Text>
               <Text style={{fontSize:22,lineHeight:31,fontWeight:"600",color:c().ink,userSelect:"text"}}>{card().title}</Text>

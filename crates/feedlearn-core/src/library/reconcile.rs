@@ -29,6 +29,8 @@ struct Base {
     #[serde(default)]
     anchor: Option<(i64, i64, i32, u8)>,
     #[serde(default)]
+    progress: BTreeMap<i64, (i64, i64, i32, i32, i32)>,
+    #[serde(default)]
     dates: BTreeMap<i64, (i64, i64)>,
     days: Vec<(i64, String, [i64; 5])>,
 }
@@ -101,6 +103,7 @@ impl Library {
             content: h.finalize().into(),
             flags,
             layout: self.shelf_layout()?,
+            progress: db.prepare("SELECT document_id,updated,card_id,fingerprint,percent,page FROM document_progress")?.query_map([],|r|Ok((r.get(0)?,(r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))))?.collect::<rusqlite::Result<_>>()?,
             dates: self
                 .flag_dates()?
                 .into_iter()
@@ -146,6 +149,12 @@ impl Library {
                 "INSERT OR REPLACE INTO reading_anchor VALUES(1,?1,?2,?3,?4)",
                 params![id, hash, pct, stamp],
             )?;
+        }
+        for (doc, point) in &local.progress {
+            if remote.progress.get(doc).is_none_or(|v| point > v) {
+                let (stamp, id, hash, pct, page) = point;
+                tx.execute("INSERT OR REPLACE INTO document_progress SELECT document_id,id,?3,?4,?5,?6 FROM card WHERE id=?1 AND document_id=?2",params![id,doc,hash,pct,page,stamp])?;
+            }
         }
         for (id, b) in &base.flags {
             let a = local.flags.get(id).ok_or(Error::Stale)?;
@@ -213,6 +222,23 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn concurrent_progress_is_independent_by_document() {
+        let mut a = Library::open(":memory:").unwrap();
+        let mut b = Library::open(":memory:").unwrap();
+        for db in [&mut a, &mut b] {
+            db.import("two.md", "# Second\nhello", 0).unwrap();
+        }
+        let base = a.learning_base().unwrap();
+        let second = a.notes().unwrap()[0].id;
+        let id = a.first_active(second).unwrap().unwrap();
+        a.save_progress(id, 32, 60, 0).unwrap();
+        b.save_progress(1, 23, 50, 2).unwrap();
+        b.reconcile_learning(&base, &a.learning_base().unwrap())
+            .unwrap();
+        assert_eq!(b.progress_for(id).unwrap().unwrap().2, 60);
+        assert_eq!(b.progress_for(1).unwrap().unwrap().3, 2);
+    }
     #[test]
     fn divergent_layouts_are_kept_for_review_and_one_sided_changes_merge() {
         let mut a = Library::open(":memory:").unwrap();

@@ -14,6 +14,7 @@ type NoteInfo = {
 
 export function createNotes(db: Notebook, host: {
   phone:boolean;
+  repair:(name:string,revision:number,valid:()=>boolean)=>Promise<boolean>;
   folder:(path:string,repair:boolean)=>void;
   launch:(name:string,relink:boolean)=>void;
   originalFor: (name:string) => Promise<{path?:string; file:File|null}>;
@@ -120,7 +121,29 @@ export function createNotes(db: Notebook, host: {
   const checkedNotes = selection.checked;
   const scroll=listPosition();
   const scope=selectionScope(ids,checkedNotes);
+  const lost=computed(()=>filteredNotes().filter(n=>!n.root&&checkedNotes().has(n.id)&&["missing","unlinked"].includes(report(n)?.state??"")));
+  const repairList=signal<NoteInfo[]>([]),repairError=signal(""),repairBusy=signal(false);
+  function finishRepair(){
+    repairList.set([]);repairBusy.set(false);repairError.set("");
+  }
+  async function repairNext(skip=false){
+    const list=repairList(),next=list[0];
+    if(repairBusy()||!next)return;
+    const valid=()=>repairList()===list&&overlay()==="notes";
+    repairError.set("");repairBusy.set(true);
+    try{
+      if(!skip){
+        if(!await host.repair(next.name,next.revision,valid)||!valid())return;
+        results.set(new Map(results()).set(next.id,{...report(next)!,state:"ok",location:null}));
+        const remaining=new Set(checkedNotes());remaining.delete(next.id);checkedNotes.set(remaining);
+      }
+      if(list.length>1)repairList.set(list.slice(1));
+      else{finishRepair();audit();}
+    }catch(e){if(valid())repairError.set(reason(e));}
+    finally{repairBusy.set(false);}
+  }
   function clear() {
+    finishRepair();
     cancel();detail.set(null);results.set(new Map());issues.set(false);
     back();
     deleting.set([]);
@@ -152,6 +175,7 @@ export function createNotes(db: Notebook, host: {
     });
   }
   return {
+    lost,repairList,repairNext,repairBusy,repairError,finishRepair,
     phone:host.phone,report,problemCount,checking,issues,audit,cancel,detail,
     inspect:(note:NoteInfo)=>{detail.set(note);if(!report(note)&&!checking())audit(note.id);},
     folder:(root:string,repair:boolean)=>{close();host.folder(root,repair);},

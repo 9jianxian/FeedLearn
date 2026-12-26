@@ -17,6 +17,8 @@ export function Search(props:Props){
     return trail?.toLowerCase().includes(term)?name+" / "+trail:name;
   }
   const scopes=()=>[["",tr("全部")],["notes",tr("本地笔记")],["rss",tr("订阅文章")],["favorite",tr("我的收藏")],
+    ["range",t("当前阅读范围","Reading scope")],["code",t("代码块","Code blocks")],["marks",t("批注与标签","Notes and tags")],
+    ...(r.directory()?[["folder",t("当前文件夹","Folder")]]:[]),
     ...(r.current()?[["file:"+r.current()!.name,tr("当前来源")]]:[])];
   const page=()=>r.page()?.page??0,pages=()=>r.page()?.pages??0;
   return <View style={{flex:1,gap:8}}>

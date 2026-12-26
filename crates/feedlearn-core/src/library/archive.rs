@@ -181,6 +181,9 @@ pub fn unpack(file: &Path, root: &Path) -> Result<[i64; 2]> {
     let reference = Library::open(":memory:")?;
     let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
     // Compare against a trusted schema before opening or upgrading an extracted database.
+    if version < 13 {
+        reference.0.execute_batch("DROP TABLE document_progress;")?;
+    }
     if version < 12 {
         reference.0.execute_batch("DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor;")?;
     }
@@ -189,7 +192,7 @@ pub fn unpack(file: &Path, root: &Path) -> Result<[i64; 2]> {
             .0
             .execute_batch("DROP TRIGGER record_arrival; DROP TABLE document_arrival;")?;
     }
-    if !matches!(version, 10..=12) || schema(&db)? != schema(&reference.0)? {
+    if !matches!(version, 10..=13) || schema(&db)? != schema(&reference.0)? {
         return Err(Error::Archive);
     }
     drop(db);
@@ -245,7 +248,7 @@ mod tests {
         legacy
             .0
             .execute_batch(
-                "DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10;",
+                "DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10;",
             )
             .unwrap();
         drop(legacy);

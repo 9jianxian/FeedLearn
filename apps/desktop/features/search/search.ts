@@ -9,7 +9,7 @@ type SearchRow = Pick<Card, "id" | "title" | "name" | "summary">;
 type SearchPage = { page: number; total: number; pages: number; rows: SearchRow[] };
 
 import type {PreferencesStore} from "../settings/preferences";
-export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => boolean, guard: (run: () => void) => void) {
+export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => boolean, resolve:(scope:string)=>string, guard: (run: () => void) => void) {
   const searchScroll=listPosition();
   const query = signal("");
   const allWords=signal(false),recentQueries=signal<string[]>([]);
@@ -46,7 +46,7 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
     searchScroll.reset();
     query.set(text);
     page.set(null);
-    task.run(() => read(db.beginSearch(text,(allWords()?"all:":"")+scope())), text ? 120 : 0);
+    task.run(() => read(db.beginSearch(text,(allWords()?"all:":"")+resolve(scope()))), text ? 120 : 0);
   }
   function turnPage(delta: number) {
     const data = page();

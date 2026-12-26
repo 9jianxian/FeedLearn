@@ -7,11 +7,12 @@ import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 
 export function createTransfer(db: Notebook,prefs:PreferencesStore,log:EventLog, host: {
+  recovered:()=>void;
   refreshing: () => boolean;
   flash: (text: string) => void;
 }, restored?:(path:string,open:boolean)=>Promise<void>) {
   const { flash, refreshing } = host;
-  const dav = createDav(db,prefs,log,flash,restored);
+  const dav = createDav(db,prefs,log,flash,restored,host.recovered);
   const usage = signal({saved:0,cached:0,limit:256});
   const busy = () => refreshing() || dav.busy();
   const imageCache = createImageCache(db,inspect,log);

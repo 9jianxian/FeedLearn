@@ -85,7 +85,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
       if(token===generation && current()?.id===card.id)error.set(reason(e));
     }
   }
-  async function open(associate = false, pageOffset = position.lastPage(),silent=false) {
+  async function open(associate = false, pageOffset = position.lastPage(),silent=false,ready?:()=>void) {
     const range=span();
     if(!range || pageOffset>range.last-range.first)pageOffset=0;
     const card = current();
@@ -150,6 +150,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
           aspectRatio.set(size().width / size().height);
           url.set(URL.createObjectURL(new Blob([png], { type: "image/png" })));
           busy.set(false);
+          ready?.();
         } catch (e) { failed(e); }
       }
       poll();

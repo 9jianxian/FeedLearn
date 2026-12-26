@@ -388,6 +388,7 @@ test("visual stress screenshots", async () => {
   expect(app.texts().some(s => s.includes("Begin on this page\n\nLeave space between examples"))).toBe(true);
   await app.screenshot(shots + "windows-pdf-continuation.png");
   await app.press("id:pdf-original");
+  await app.waitFor("id:book-list");await app.press("id:book-back");
   await app.waitFor("id:pdf-image");
   expect(app.shows("id:pdf-text")).toBe(true);
   const nextPageY = app.layout("id:pdf-next-page")!.y;

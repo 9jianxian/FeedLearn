@@ -33,8 +33,8 @@ export function Workspace(p:{device:DeviceSettings;settings?:boolean;group:strin
         {entries().map((item,i)=><View>
           {p.settings&&!query().trim()&&(item.id==="settings-space"||item.id==="settings-keys")?
             <View style={{height:1,marginHorizontal:8,marginVertical:small()?4:8,backgroundColor:c().line}}/>:null}
-          {!p.settings&&(i===0||i===4)?rail()?<View style={{height:1,marginVertical:6,backgroundColor:c().border}}/>:
-            <Text style={{color:c().muted,fontWeight:"500",fontSize:12,marginLeft:10,marginTop:i?16:4,marginBottom:8}}>{i?t("学习记录","Study"):t("资料来源","Sources")}</Text>:null}
+          {!p.settings&&(i===0||i===3||i===6)?rail()?<View style={{height:1,marginVertical:6,backgroundColor:c().border}}/>:
+            <Text style={{color:c().muted,fontWeight:"500",fontSize:12,marginLeft:10,marginTop:i?16:4,marginBottom:8}}>{i===6?t("我的记录","My activity"):i===3?t("整理","Organize"):t("我的资料","My library")}</Text>:null}
           <View testID={item.id} role="button" accessibilityLabel={item.title} tooltip={<Tip label={item.title}/>}
             onPress={()=>{query.set("");item.go();}} accessibilityState={{selected:item.active}} focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}}
             style={{...row,...feedback,gap:9,paddingHorizontal:small()?8:12,justifyContent:rail()?"center":"flex-start",

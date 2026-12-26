@@ -212,13 +212,15 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -
             let next = cards[index].body.trim_start();
             let example = auto
                 && lead.chars().take(101).count() <= 100
-                && !lead.contains('\n')
+                && lead.lines().count() <= 2
                 && (lead.ends_with([':', '：'])
-                    || (lead.chars().count() <= 40
+                    || (lead.chars().count() <= 80
                         && !lead.starts_with(['!', '<', '|', '`', '~'])
                         && (next.starts_with("```")
                             || next.starts_with("~~~")
-                            || next.starts_with('|'))));
+                            || next.starts_with('|')
+                            || next.starts_with("![")
+                            || next.starts_with("    "))));
             if level == 0 || (level >= minimum && !example) || levels[index] <= level {
                 continue;
             }
@@ -238,6 +240,9 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -
                 cards[index - 1].body = intro;
             }
         }
+    }
+    if auto {
+        split_long(cards)?;
     }
     // Preserve document-wide reference definitions when headings separate them.
     if text.contains("![") && text.contains("]:") {
@@ -270,6 +275,84 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -
         }
     }
     Ok(())
+}
+
+// Only cut between complete blocks, never inside tables, fenced examples or lists.
+fn split_long(cards: &mut Vec<Section>) -> Result<()> {
+    let mut result = Vec::new();
+    for card in cards.drain(..) {
+        let text = &card.body;
+        if text.len() < 3200
+            || text.chars().take(3201).count() <= 3200
+            || text.contains("<details")
+            || text.contains("]:")
+        {
+            result.push(card);
+            continue;
+        }
+        let mut cuts = vec![0];
+        let mut depth = 0usize;
+        let mut previous = 0;
+        let mut count = 0;
+        for (event, span) in Parser::new_ext(text, Options::ENABLE_TABLES).into_offset_iter() {
+            match event {
+                Event::Start(tag) => {
+                    if depth == 0 {
+                        let at = span.start;
+                        count += text[previous..at].chars().count();
+                        previous = at;
+                        if count >= 2000
+                            && text[at..].chars().take(500).count() == 500
+                            && matches!(tag, Tag::Paragraph | Tag::List(_))
+                            && !text[..at].trim_end().ends_with([':', '：', '`', '~'])
+                        {
+                            cuts.push(at);
+                            count = 0;
+                        }
+                    }
+                    depth += 1;
+                }
+                Event::End(_) => depth -= 1,
+                _ => {}
+            }
+        }
+        cuts.push(text.len());
+        for (i, pair) in cuts.windows(2).enumerate() {
+            let title = if i == 0 {
+                card.title.clone()
+            } else {
+                format!("{} · {}", card.title, i + 1)
+            };
+            if title.len() > 2048 || result.len() >= 5000 {
+                return Err(Error::TooComplex);
+            }
+            result.push(Section {
+                title,
+                trail: card.trail.clone(),
+                body: text[pair[0]..pair[1]].trim_end_matches('\n').to_owned(),
+            });
+        }
+    }
+    if result.len() > 5000 {
+        return Err(Error::TooComplex);
+    }
+    *cards = result;
+    Ok(())
+}
+#[test]
+fn automatic_blocks_preserve_examples_and_manual_boundaries() {
+    let body = format!(
+        "# Topic\n{}\n说明：\n\n~~~sh\necho 123\n~~~\n\n结果 123\n\n{}",
+        "paragraph length\n\n".repeat(150),
+        "最后一段\n\n".repeat(350)
+    );
+    let rows = with_level("test.md", &body, 0).unwrap();
+    assert!(rows.len() > 1);
+    assert!(rows.iter().any(|s| {
+        s.body
+            .contains("说明：\n\n~~~sh\necho 123\n~~~\n\n结果 123")
+    }));
+    assert_eq!(with_level("test.md", &body, 1).unwrap().len(), 1);
 }
 
 fn plain_text(text: &str, cards: &mut Vec<Section>) -> Result<()> {

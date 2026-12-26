@@ -1,6 +1,6 @@
 import {Match,SearchTools} from "./Matches";
-import { tr } from "../i18n";
-import { Text, View, List } from "nsh";
+import { tr,local as t } from "../i18n";
+import { signal,Text, View, List } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "../../Art";
 import { Button, inlineRow as row, small, box, palette } from "../../Ui";
@@ -21,7 +21,7 @@ export function Results(p:{r:ReturnType<typeof createReader>}){
 }
 
 export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
-  const { r, compact } = p;
+  const { r, compact } = p,advanced=signal(["range","folder","marks","code"].includes(p.r.scope()));
   function source(id:number,name:string){
     const term=r.query().trim().toLowerCase();
     if(!term||name.toLowerCase().includes(term))return name;
@@ -51,7 +51,12 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         {[["",tr("全部")],["notes",tr("本地笔记")],["rss",tr("订阅文章")],["favorite",tr("我的收藏")],
           ...(r.current()?[["file:"+r.current()!.name,tr("当前来源")]]:[])].map(([key,label])=>
           <Button id={"scope-search-"+key.split(":")[0]} label={label} selected={r.scope()===key} press={()=>r.filterSource(key)}/>)}
+        <Button id="search-more" label={t("更多范围","More")} selected={advanced()} press={()=>advanced.set(!advanced())}/>
       </View>
+      {advanced()?<View style={{...row,gap:6,flexWrap:"wrap"}}>
+        {[[ "range",t("当前阅读范围","Reading scope")],["code",t("代码块","Code blocks")],["marks",t("批注与标签","Notes and tags")],...(r.directory()?[["folder",t("当前文件夹","Folder")]]:[])].map(([key,label])=>
+        <Button id={"scope-search-"+key} label={label} selected={r.scope()===key} press={()=>r.filterSource(key)}/>)}
+      </View>:null}
       <SearchTools r={r}/>
       <View style={{ ...row, gap: 12, height: 32 }}>
         <Text style={{ ...small(), flex: 1 }}>

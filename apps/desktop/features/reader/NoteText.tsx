@@ -4,7 +4,7 @@ import { TextView, type TextViewInline, type TextViewBlock, type TextViewStyles 
 import { palette, small } from "../../Ui";
 import { tr } from "../i18n";
 import { HorizontalBlock,type HorizontalEdges } from "./HorizontalBlock";
-import { AnnotatedText } from "./AnnotatedText";
+import { Code,AnnotatedText } from "./AnnotatedText";
 import type { Study } from "../study/study";
 
 // TextView reads static HTML into native text nodes. Images are always
@@ -92,10 +92,11 @@ function readingStyles(base:TextViewStyles):TextViewStyles{
 export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selectable?:boolean; styles:TextViewStyles; openWeb:(url:string)=>Promise<boolean>;study?:Study;block?:string}) {
   const failed=signal("");
   async function follow(raw:string) {
-    const url=webTarget(raw);
+    const url=webTarget(raw)??(raw.startsWith("#")||/\.(?:md|txt|markdown|pdf)(?:#|$)/i.test(raw)?raw:"");
     if(!url) return;
     failed.set(await p.openWeb(url)?"":url);
   }
+  const renderCode=(block:import("nsh/base").TextViewCodeBlock)=><Code block={block} styles={styles()} words={[]}/>;
   const extended=()=>/[<^~]|==/.test(p.markdown);
   const styles=computed(()=>readingStyles(p.styles));
   // Keep the original document intact when selection offsets or footnotes span blocks.
@@ -114,13 +115,13 @@ export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selecta
   return <View style={{gap:8}}>
     {p.study?<AnnotatedText horizontal={p.horizontal} study={p.study} block={p.block??"md"} styles={styles()} document={noteDocument(p.markdown)} link={url=>void follow(url)}/>:
     parts()?parts()!.map((part,i)=>{
-      const text=<TextView selectable={p.selectable} document={{blocks:part.blocks}} styles={styles()}
+      const text=<TextView renderCodeBlock={p.selectable?renderCode:undefined} selectable={p.selectable} document={{blocks:part.blocks}} styles={styles()}
         links="report" onLinkPress={event=>void follow(event.url)}/>;
       const block=part.blocks[0];
       const view=part.scroll&&p.horizontal?<HorizontalBlock edges={p.horizontal} table={block.type==="table"} index={i}>{text}</HorizontalBlock>:text;
       return view;
     }):
-    <TextView selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
+    <TextView renderCodeBlock={p.selectable?renderCode:undefined} selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
       markdown={extended()?undefined:p.markdown} options={options} styles={styles()}
       links="report" onLinkPress={event=>void follow(event.url)} />}
     {failed()?<Text style={{...small(),color:palette().warning,userSelect:"text"}}>{tr("无法打开链接")+" · "+failed()}</Text>:null}

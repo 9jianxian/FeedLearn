@@ -15,7 +15,7 @@ export function Modes(p:{r:ReturnType<typeof createReader>}){
   return !r.current()?.rss&&(pdf()||r.chapterList().length>1)?
     <View style={{...row,gap:1,padding:3,borderRadius:10,alignSelf:"center",backgroundColor:c().control}}>
       {item(paper()?"pdf-text":"mode-section",t("本节","Section"),!paper(),r.sectionView)}
-      {(paper()?r.original.pages()>1:r.chapterList().length>1)?item("continuous",paper()?t("连续翻页","Scroll pages"):t("全文","Full text"),false,r.openBook):null}
-      {pdf()?item("pdf-original",r.original.busy()?t("载入中","Loading"):t("原页","Original"),paper(),()=>{if(!paper()&&!r.original.busy())r.paperView();}):null}
+      {r.chapterList().length>1?item("continuous",t("全文","Full text"),false,()=>{if(paper())r.sectionView();r.openBook();}):null}
+      {pdf()?item("pdf-original",r.original.busy()?t("载入中","Loading"):t("原版","Original"),paper(),()=>{if(!paper()&&!r.original.busy())r.paperView();else if(paper()&&r.original.pages()>1)r.openBook();}):null}
     </View>:null;
 }

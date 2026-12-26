@@ -9,7 +9,7 @@ import type { createReader } from "./reader";
 type Notes = ReturnType<typeof createReader>["notes"];
 type Note = ReturnType<Notes["imports"]>[number];
 const title = (n: Note) => n.relative?.split("/").pop() || n.name;
-const path = (n: Note,phone=false) => n.root ? (phone?"":n.root + " / ") + n.relative : tr("单文件导入");
+const path = (n: Note,phone=false) => n.root ? (phone?"":n.root.split(/[\\/]/).pop() + " / ") + n.relative : tr("单文件导入");
 
 function state(n:Notes,item:Note){
   const v=n.report(item);
@@ -32,7 +32,7 @@ function SourceDetail(p:{notes:Notes;item:Note}){
       <Scroll style={{flexShrink:1}}>
         <View style={{gap:10}}>
           <Text style={hint()}>{(item.root?t("文件夹","Folder"):tr("单文件导入"))+"  ·  "+item.name.split(".").pop()?.toUpperCase()+"  ·  "+item.active+tr(" 张卡片")+"  ·  "+t("修订 ","Revision ")+item.revision}</Text>
-          {info()?.location||item.root?<Text style={{fontSize:14,lineHeight:22,userSelect:"text",color:palette().body}}>{info()?.location||path(item,n.phone)}</Text>:null}
+          {info()?.location||item.root?<Text style={{fontSize:14,lineHeight:22,userSelect:"text",color:palette().body}}>{info()?.location||(item.root&&!n.phone?item.root+" / "+item.relative:path(item,n.phone))}</Text>:null}
           <Text testID="source-state" style={{fontSize:15,color:status()==="ok"?palette().accent:palette().ink}}>{state(n,item)}</Text>
           {info()&&(pdf||/\.md$|\.markdown$/i.test(item.name))?<Text style={hint()}>{pdf?(info()?.copy?t("已保存 PDF 副本","PDF copy saved"):t("未保存 PDF 副本","No PDF copy")):(info()?.copy?t("已启用插图副本","Image copies enabled"):t("使用关联插图","Linked images"))}</Text>:null}
           {relink()?<Text style={hint()}>{t("已导入的文字仍可阅读，重新关联前请核对文件。","Imported text remains available. Check the file before relinking.")}</Text>:null}
@@ -169,6 +169,7 @@ function LibraryList(p:Props) {
               )}
             </List>
           ) : <View style={{ flex: 1, justifyContent: "center" }}><Text style={{ ...hint(), textAlign: "center" }}>{tr("没有匹配的笔记")}</Text></View>}
+          {n.lost().length&&!n.scope.outside()?<Button id="repair-checked" label={t("逐份关联已选原件","Relink missing files")+" · "+n.lost().length} press={()=>n.repairList.set(n.lost())} disabled={n.checking()}/>:null}
           {n.scope.outside()?<Button id="note-keep" label={tr("移除筛选外 {0} 项",n.scope.outside())} press={()=>n.checked.set(new Set(n.scope.within()))}/>:null}
           <View style={{ ...row, flexWrap:"wrap", paddingTop: 10, borderTopWidth: 1, borderColor: palette().line }}>
             <Button id="note-all" label={n.allChecked() ? tr("取消全选") : tr("全选结果")} disabled={!n.filtered().length} press={n.toggleAll} />
@@ -222,9 +223,23 @@ function NoteImages(p:{notes:Notes}) {
   </View>;
 }
 
+function RepairQueue(p:{notes:Notes}){
+  const n=p.notes;
+  return <View style={{flex:1,justifyContent:"center",gap:16,padding:16}}>
+    <Text style={hint()}>{t("待关联 ","Remaining ")+n.repairList().length}</Text>
+    <Text style={{fontSize:19,fontWeight:"600",color:palette().ink,numberOfLines:3}}>{n.repairList()[0]?.name??""}</Text>
+    <Text style={{...hint(),lineHeight:22}}>{t("请选择同名原件。只有章节内容一致时才保存本机关联，跳过的笔记保持原样。","Pick the original of the same name. Only matching sections are linked.")}</Text>
+    {n.repairError()?<Text style={{...hint(),color:palette().warning}}>{n.repairError()}</Text>:null}
+    <View style={{...row,flexWrap:"wrap",gap:8}}>
+      <Button id="repair-stop" label={tr("关闭")} disabled={n.repairBusy()} press={n.finishRepair}/>
+      <Button id="repair-skip" label={t("跳过","Skip")} disabled={n.repairBusy()} press={()=>void n.repairNext(true)}/>
+      <Button id="repair-next" label={n.repairBusy()?t("核对中…","Checking…"):t("选择原件","Choose file")} disabled={n.repairBusy()} primary press={()=>void n.repairNext()}/>
+    </View>
+  </View>;
+}
 export function NotesPanel(p:Props) {
   return <View style={{ flex: 1 }}>
     {p.notes.detail()?<SourceDetail notes={p.notes} item={p.notes.detail()!}/>:null}
-    {p.notes.managed()?<NoteImages notes={p.notes}/>:p.notes.deleting().length ? <ConfirmRemoval notes={p.notes} /> : <LibraryList notes={p.notes} cards={p.cards}/>}
+    {p.notes.repairList().length?<RepairQueue notes={p.notes}/>:p.notes.managed()?<NoteImages notes={p.notes}/>:p.notes.deleting().length ? <ConfirmRemoval notes={p.notes} /> : <LibraryList notes={p.notes} cards={p.cards}/>}
   </View>;
 }

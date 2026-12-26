@@ -53,6 +53,41 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
     };
     timer=setTimeout(flush,900);
   }
+  // Local positions use opaque card IDs only. Never store paths, titles or passages in preferences.
+  type Point=[number,number,number,number,number];
+  const cache=new Map<number,Point>();
+  const slot=(id:number)=>"feedlearn.book.v1:"+scope+":"+id;
+  let saveTimer:number|undefined,queued:(()=>void)|undefined;
+  function flushBook(){
+    clearTimeout(saveTimer);const fn=queued;queued=undefined;fn?.();
+  }
+  function rememberBook(first:number,c:Card,hash:number,pct:number,physical:number){
+    const point:Point=[c.id,hash,pct,physical,Date.now()];
+    if(queued&&!cache.has(first))flushBook();
+    cache.set(first,point);
+    clearTimeout(saveTimer);
+    queued=()=>{
+      pending=pending.then(()=>prefs.setItem(slot(first),JSON.stringify(point))).catch(e=>flash(reason(e)));
+      if(share()){
+        try{read(db.saveProgress(c.id,hash,pct,physical));dirty();}catch(e){flash(reason(e));}
+      }
+    };
+    saveTimer=setTimeout(flushBook,650);
+  }
+  async function lastBook(first:number){
+    let local=cache.get(first);
+    try{
+      if(!local){
+        const v=JSON.parse((await prefs.getItem(slot(first)))||"null");
+        if(Array.isArray(v)&&v.length===5&&v.every(Number.isSafeInteger)&&v[2]>=0&&v[2]<=100&&v[3]>=0)local=v as Point;
+      }
+      if(share()){
+        const remote=read<Point|null>(db.progressFor(first));
+        if(remote&&(!local||remote[4]>local[4]))return remote;
+      }
+    }catch(e){flash(reason(e));}
+    return local;
+  }
   let page=0;
   function takePage(){const current=page;page=0;return current;}
   function resume(c:Card,body:string){
@@ -62,5 +97,5 @@ export function activity(db:Notebook,prefs:PreferencesStore,scope:string,flash:(
     page=spot.page;
     target.set(spot.pct);return true;
   }
-  return {takePage,list,browsing,visits,filter,dwell,clear:()=>save([]),share,enable,anchor,record,flush,resume,target};
+  return {lastBook,rememberBook,flushBook,takePage,list,browsing,visits,filter,dwell,clear:()=>save([]),share,enable,anchor,record,flush,resume,target};
 }
