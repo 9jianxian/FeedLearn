@@ -3,7 +3,7 @@ import type {Study} from "../study/study";
 import {Button,small,row,palette as c} from "../../Ui";
 import {local as t} from "../i18n";
 
-export function Insights(p:{s:Study;weak?:boolean;duplicates?:boolean;close:()=>void}){
+export function Insights(p:{s:Study;visit?:(id:number)=>void;weak?:boolean;duplicates?:boolean;close:()=>void}){
   const s=p.s,kind=signal(p.duplicates?"files":p.weak?"weak":"history"),page=signal(0);
   const data=signal<ReturnType<Study["insights"]>>([]);
   function load(which:string,n=0){kind.set(which);page.set(n);data.set(s.insights(which,n));}
@@ -20,7 +20,7 @@ export function Insights(p:{s:Study;weak?:boolean;duplicates?:boolean;close:()=>
     {s.error()?<Text style={{...small(),color:c().danger}}>{s.error()}</Text>:null}
     {!data().length?<Text style={small()}>{t("暂无匹配记录","No matches")}</Text>:null}
     <Scroll style={{flex:1}}>
-      {data().slice(0,50).map(([id,key,n],i)=><View role="button" testID={"insight-item-"+i} onPress={()=>s.locate(id)}
+      {data().slice(0,50).map(([id,key,n],i)=><View role="button" testID={"insight-item-"+i} onPress={()=>p.visit?p.visit(id):s.locate(id)}
         style={{paddingVertical:12,paddingLeft:16,marginLeft:6,gap:5,borderLeftWidth:2,borderColor:c().line,cursor:"pointer"}} hoverStyle={{backgroundColor:c().hover}}>
         <View style={{position:"absolute",left:-5,top:16,width:9,height:9,borderRadius:5,backgroundColor:kind()==="weak"?c().warning:c().accent}}/>
         <Text style={{...small(),fontVariant:"tabular-nums",numberOfLines:1,color:kind()==="weak"?c().warning:c().accent}}>{info(key,n)}</Text>

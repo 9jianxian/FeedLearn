@@ -3,7 +3,7 @@ import {computed,List,Scroll,signal,Text,View,windowSize} from "nsh";
 import type {Card,createReader} from "../../reader";
 import {Button,small,focusRing,row,palette as c} from "../../Ui";
 import {local as t} from "../i18n";
-import {Insights} from "./Insights";
+
 import {shelfFolders,FolderPanel} from "./Folders";
 import {Icon} from "../../Art";
 import {day} from "../study/learning";
@@ -27,7 +27,7 @@ export function books(cards:Card[],arrivals:Map<string,number>){
 }
 export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
   const r=props.r,s=r.study;
-  const f=shelfFolders(r.prefs,r.transfer.directory,{load:r.layout.load,save:r.paths.mergeFolders}),analysis=signal(false),history=signal(false),source=signal(0);
+  const f=shelfFolders(r.prefs,r.transfer.directory,{load:r.layout.load,save:r.paths.mergeFolders}),source=signal(0);
   const shared=r.activity.share()?r.activity.anchor():null;
   const resume=shared?r.cards().find(c=>c.id===shared[0]&&!c.dismissed):undefined;
   const grid=signal(!r.phone),filter=signal(false),selecting=signal(false),selected=signal(new Set<string>());
@@ -154,18 +154,14 @@ export function Bookshelf(props:{r:ReturnType<typeof createReader>}){
         <View testID={"shelf-chapter-"+i()} role="button" onPress={()=>r.choose("file",card().name,card().id,true)} style={{height:48,justifyContent:"center",cursor:"pointer"}}>
           <Text style={{color:c().ink,numberOfLines:1,fontSize:16}}>{(i()+1)+"   "+card().title}</Text>
         </View>}</List>
-    </View>:analysis()?<Insights s={s} close={()=>analysis.set(false)}/>:<View style={{flex:1,gap:8}}>
+    </View>:<View style={{flex:1,gap:8}}>
     {!selecting()&&!r.phone?<View style={{...row,gap:8,paddingBottom:6,borderBottomWidth:1,borderColor:c().line}}>
       <Button id="shelf-ranges" label={t("阅读范围","Read from")} press={()=>r.openPaths("ranges")}/>
-      <Button id="shelf-history" label={t("阅读历史","History")} selected={history()} press={()=>history.set(!history())}/>
-      {history()?<View style={{...row,flexWrap:"wrap",flex:1}}>
-        <Button id="history-by-book" label={t("按资料查看","By document")} press={()=>r.openPaths("history")}/>
-        <Button id="shelf-opened" label={t("读过全文","Opened")} press={()=>r.choose("history")}/>
-        <Button id="shelf-insights" label={t("按日期查看","By day")} press={()=>analysis.set(true)}/>
-      </View>:<View style={{...row,gap:8}}>
+      <Button id="shelf-history" label={t("阅读历史","History")} press={()=>r.openPaths("history")}/>
+      <View style={{...row,gap:8}}>
         <Button id="shelf-favorite" label={t("我的收藏","Saved")} press={()=>r.choose("favorite")}/>
         <Button id="shelf-later" label={t("稍后再看","Later")} press={()=>r.choose("later")}/>
-      </View>}
+      </View>
     </View>:null}
     <View style={{...row,gap:6,flexWrap:"wrap"}}>
       <Text style={{...small(),flexGrow:1}}>{selecting()?chosen().length+t(" 张卡片"," cards"):visible().length+t(" 份资料"," sources")}</Text>

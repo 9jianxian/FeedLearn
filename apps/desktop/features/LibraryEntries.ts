@@ -22,11 +22,11 @@ export function libraryEntries(r:Reader,study=false):Entry[]{
     id:"study-"+id,title,icon,active:study&&s.tab()===id,go:()=>{if(study){if(s.tab()!==id)s.show(id);}else go(()=>s.open(id));}
   });
   return [
-    source("notes",tr("笔记管理"),"library",r.notes.open),
+    source("notes",r.phone?tr("笔记管理"):t("全部笔记","Notes"),"library",r.phone||r.notes.query()||r.notes.filter()!=="all"?r.notes.open:r.openShelf),
     source("folder",tr("文件夹管理"),"folder",r.folder.open),
     source("feeds",tr("订阅管理"),"rss",r.feeds.open),
     source("archive",tr("归档卡片"),"archive",()=>r.openArchives()),
-    tab("cards",tr("卡片管理"),"stream"),tab("labels",t("卡片标签与分类","Tags & categories"),"bookmark"),
+    tab("cards",tr("卡片管理"),"stream"),tab("labels",t("标签与收藏夹","Tags & folders"),"bookmark"),
     tab("marks",tr("高亮与批注"),"edit"),tab("stats",tr("阅读统计"),"chart"),
   ];
 }

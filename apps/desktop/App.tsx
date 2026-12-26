@@ -46,7 +46,7 @@ import { createReader, type Mode } from "./reader";
 
 const nav = (): { mode: Mode; icon: Glyph; label: string }[] => [
   { mode: "feed", icon: "book", label: tr("阅读") },
-  { mode: "smart", icon: "review", label: tr("智能回顾") },
+  { mode: "smart", icon: "review", label: local("回顾","Review") },
   { mode: "later", icon: "clock", label: tr("稍后再看") },
   { mode: "favorite", icon: "bookmark", label: tr("我的收藏") },
   { mode: "history", icon: "history", label: tr("阅读历史") },
@@ -232,9 +232,9 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
             >
               {n.label}
             </Text>
-            <Text style={{ ...small(), fontVariant:"tabular-nums" }}>
+            {n.mode!=="smart"?<Text style={{ ...small(), fontVariant:"tabular-nums" }}>
               {String(counts()[n.mode]??0)}
-            </Text>
+            </Text>:null}
           </View>
         ))}
         <View style={{...row,justifyContent:"space-between",paddingHorizontal:6}}>
@@ -297,7 +297,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         <View style={{ ...row, gap: 1, borderTopWidth: 1, borderColor: palette().line, paddingVertical: compact() ? 4 : 8 }}>
           <ImportActions shortcut={r.controls.label("importFile")} open={importMenu()} change={value=>importMenu.set(value)} file={importFile} clip={()=>fromSidebar(()=>r.openPaths("collect"))}
             folder={()=>fromSidebar(r.folder.open)} feed={()=>fromSidebar(r.feeds.open)}/>
-          {manage("library",tr("知识库"),"library",r.notes.open)}
+          {manage("library",tr("知识库"),"library",r.openShelf)}
           {manage("settings", tr("设置"), "settings", () => r.openSettings())}
         </View>
       </View> : null}
@@ -339,7 +339,7 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               fontWeight: "700", numberOfLines: 2, userSelect: "text" }}>{r.readingTitle()}</Text><CardTags s={r.study}/></View>}
             {r.study.focus()?.quote?<Text style={{...hint(),color:palette().accent,numberOfLines:2}}>{tr("摘录")+" · "+r.study.focus()!.quote}</Text>:null}
             <DetailPanel r={r} compact={compact} />
-            {r.notice()&&!r.reversal()?<View testID="detail-notice" style={{position:"absolute",bottom:16,alignSelf:"center",maxWidth:"90%",
+            {r.notice()&&!r.reversal()&&!r.coverFeedback()?<View testID="detail-notice" style={{position:"absolute",bottom:16,alignSelf:"center",maxWidth:"90%",
               pointerEvents:"none",zIndex:10,paddingHorizontal:13,paddingVertical:8,borderRadius:7,
               borderWidth:1,borderColor:palette().strongBorder,backgroundColor:palette().successBg}}>
               <Text style={{fontSize:13,color:palette().success,lineHeight:19}}>{r.notice()}</Text>
@@ -352,10 +352,15 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
           paddingHorizontal: compact() ? 12 : 20, gap: compact() ? 4 : 8 }}>
           {sidebarToggle()}
           <View style={{ ...row, flex: 1, gap: compact() ? 10 : 16 }}>
+              {r.mode()==="smart"?<Text style={{color:palette().body,fontSize:15,fontWeight:"600"}}>{local("回顾","Review")}</Text>:<View style={{...row,gap:compact()?8:16}}>
               {tab("feed", r.scoped()?local("所选资料","Selection"):tr("全部"), r.scoped()?local("所选","Selected"):tr("全部"))}
               {tab("notes", tr("本地笔记"), tr("笔记"))}
-              {tab("articles", tr("订阅文章"), tr("订阅"))}
-              {tab("mixed", tr("混合阅读"), tr("混合"))}
+              {r.feeds.available()?<View style={{...row,gap:compact()?8:16}}>
+                {tab("articles", tr("订阅文章"), tr("订阅"))}
+                <View style={{height:16,width:1,backgroundColor:palette().line}}/>
+                {tab("mixed", tr("混合阅读"), tr("混合"))}
+              </View>:null}
+              </View>}
           </View>
           <View testID="search" tooltip={<Tip label={tr("搜索卡片")+" · "+r.controls.label("search")}/>} role="button" onPress={r.search} accessibilityLabel={tr("搜索卡片")} focusVisibleStyle={focusRing()}
             hoverStyle={{ backgroundColor: palette().control }}
@@ -413,8 +418,8 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
         )}
       </View>)}
 
-      {(r.reversal()||r.paths.recent())&&r.notice()&&!r.study.opened()&&(!r.overlay()||fullText())?<Feedback r={r}/>:null}
-      {fullText() && r.study.drawer()?<CardNotes s={r.study}/>:null}
+      {(r.reversal()||r.paths.recent()||r.coverFeedback())&&r.notice()&&!r.study.opened()&&(!r.overlay()||fullText())?<Feedback r={r}/>:null}
+      {fullText() && r.study.drawer()?<CardNotes r={r} s={r.study}/>:null}
       {!r.study.opened()&&!r.overlay()?<TaskToast tasks={tasks}/>:null}
       {fullText()&&!r.study.opened()&&tasks.opened()?<Dialog open onOpenChange={e=>{if(!e.open)tasks.close();}}
         style={{...box,cursor:"default"}} backdropStyle={{backgroundColor:palette().dim}}>
@@ -498,8 +503,9 @@ function Reader(p: { device: DeviceSettings; reader:ReturnType<typeof createRead
               {r.study.opened()?<StudyPanel r={r}/>:null}
               {r.overlay()==="notes"?<View style={{flex:1,gap:8}}>
                 {!r.notes.managed()?<View style={row}>
-                  <Button id="sources-view" label={local("来源管理","Sources")} selected={!r.duplicates()&&!r.bookshelf()} press={()=>{r.duplicates.set(false);r.bookshelf.set(false);}}/>
                   <Button id="bookshelf" label={local("书架","Bookshelf")} selected={!r.duplicates()&&r.bookshelf()} press={()=>{r.duplicates.set(false);r.study.prepareShelf();r.bookshelf.set(true);}}/>
+                  <Button id="sources-view" label={local("来源管理","Sources")} selected={!r.duplicates()&&!r.bookshelf()} press={()=>{r.duplicates.set(false);r.bookshelf.set(false);}}/>
+                  <View style={{flex:1}}/>
                   {r.bookshelf()&&!r.duplicates()&&!split()?<Button id="library-tree" label={local("转到目录","Go to contents")} press={()=>{
                     dismiss();r.controls.focus.set(false);
                     if(p.device.value().collapsed)void p.device.save({collapsed:false});

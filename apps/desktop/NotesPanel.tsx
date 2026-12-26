@@ -15,7 +15,7 @@ function state(n:Notes,item:Note){
   if(item.name.startsWith("Clips/"))return t("保存在知识库中，无需关联原件","Saved locally. No file required.");
   const v=n.report(item);
   if(!v)return n.checking()?t("正在检查…","Checking…"):t("未检查","Unchecked");
-  return {ok:t("原件可用","Available"),denied:t("无法读取，请检查权限或连接","Check access or connection"),
+  return {ok:t("原件可用","Available"),denied:n.phone?t("无法读取，请检查文件授权或存储服务","Check the file grant or storage provider"):t("无法读取，请检查访问权限或连接","Check access or connection"),
     changed:t("内容有差异，请预览更新","Content differs"),unlinked:t("本机未关联","Not linked on this device"),
     missing:t("原件已移走或删除","Original missing")}[v.state];
 }
@@ -44,8 +44,8 @@ function SourceDetail(p:{notes:Notes;item:Note}){
           <Button id="source-scan" label={t("检查更新","Preview changes")} press={()=>n.folder(item.root!,false)}/>
           <Button id="source-move" label={t("迁移文件夹","Relocate folder")} press={()=>n.folder(item.root!,true)}/>
         </View>:<View style={{...row,flexWrap:"wrap"}}>
-          {!pdf&&!n.phone||n.phone&&!!info()&&!relink()?<Button id="source-launch" label={relink()?t("重新关联","Relink"):t("打开原件","Open original")} press={()=>n.launch(item.name,relink())}/>:null}
-          <Button id={"note-reimport-"+index} label={status()==="denied"?t("重新授权","Allow access"):relink()&&(pdf||n.phone)?status()==="missing"?t("查找原件","Find file"):t("关联本机原件","Link file"):t("预览更新","Preview update")} press={()=>{close();n.update(item.name);}}/>
+          {!pdf&&!n.phone||n.phone&&!!info()&&!relink()&&status()!=="denied"?<Button id="source-launch" label={relink()?t("重新关联","Relink"):t("打开原件","Open original")} press={()=>n.launch(item.name,relink())}/>:null}
+          <Button id={"note-reimport-"+index} label={status()==="denied"?n.phone?t("重新授权","Allow access"):t("重新选择文件","Choose file"):relink()&&(pdf||n.phone)?status()==="missing"?t("查找原件","Find file"):t("关联本机原件","Link file"):t("预览更新","Preview update")} press={()=>{close();n.update(item.name);}}/>
         </View>}
         {/\.(pdf|md|markdown)$/i.test(item.name)?<Button id={"note-images-"+index} label={tr("插图管理")} press={()=>{close();n.manage(item);}}/>:null}
         {item.archived?<Button id={"note-archive-"+index} label={tr("归档 ")+item.archived} press={()=>{close();n.archive(item.name);}}/>:null}

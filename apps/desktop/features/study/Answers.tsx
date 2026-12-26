@@ -61,7 +61,8 @@ export function Answers(p:{r:ReturnType<typeof createReader>;shown:()=>boolean;r
             document={{blocks:[{type:"paragraph",content:row.map(span)}]}}
             styles={{root:type(),link:{color:c().accent,backgroundColor:c().tint,fontWeight:"600"}}}/>}
       </View>)}
-      {!p.shown()?<Text style={small()}>{t("点遮挡处查看答案","Tap a blank to reveal its answer")}</Text>:null}
+      {r.prompts().missing.size?<Text style={small()}>{t("部分遮挡已失效，可在本卡批注中查看","Some answers no longer match. Check the card notes.")}</Text>:null}
+      <Text style={small()}>{p.shown()?t("按整张卡片回顾","Rate the whole card"):t("点遮挡处查看答案","Tap a blank to reveal its answer")}</Text>
     </View>
   </Scroll>;
 }

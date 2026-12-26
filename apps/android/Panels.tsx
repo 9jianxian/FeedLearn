@@ -18,7 +18,7 @@ import { ImageSettings } from "../desktop/features/settings/ImageSettings";
 import { Icon } from "../shared/Art";
 import { QuotaPanel } from "../desktop/features/reader/QuotaPanel";
 import { AboutPanel,BackupPlan,CareStatus,StoragePanel,LogPanel,date } from "../desktop/features/backup/DataTools";
-import { DavPanel } from "../desktop/features/backup/TransferPanel";
+import { DavPanel,syncSummary } from "../desktop/features/backup/TransferPanel";
 import { palette as c,small,focusRing } from "../desktop/Ui";
 import { Action,Group,Segment,Segments,compact,inset,Line,row,Section } from "./MobileUi";
 import { t,type Props } from "./reader";
@@ -104,7 +104,7 @@ function Data(props:Props){
             <Text style={{fontSize:18,fontWeight:"600",color:c().ink}}>{t("本机恢复点","Local recovery")}</Text>
             <Text style={sub()}>{latest()?t("最近 ","Last ")+date(latest()).slice(5,16):t("暂无恢复点","No backups yet")}</Text>
           </View>
-          <Action id="backup-now" primary label={t("创建恢复点","Back up")} disabled={busy()} press={()=>d.maintain("backup")}/>
+          <Action id="backup-now" primary label={t("立即备份","Back up")} disabled={busy()} press={()=>d.maintain("backup")}/>
         </View>
         <View role="switch" testID="auto-backup" accessibilityState={{checked:d.enabled()}} accessibilityLabel={t("自动备份","Auto backup")}
           style={{...row,minHeight:64,paddingHorizontal:12,gap:12,borderRadius:8}} pressedStyle={{backgroundColor:c().hover}}
@@ -112,7 +112,7 @@ function Data(props:Props){
           <Icon name="backup" color={c().muted} size={20}/>
           <View style={{flex:1,gap:4}}>
             <Text style={{color:c().ink,fontSize:16}}>{t("自动备份","Auto backup")}</Text>
-            <Text style={sub()}>{t("仅在使用应用时运行","While the app is open")}</Text>
+            <Text style={sub()}>{t("仅在使用时运行，恢复点保存在本机","While open · saved locally")}</Text>
           </View>
           <View style={{width:40,height:24,padding:4,borderRadius:12,backgroundColor:d.enabled()?c().fill:c().border,alignItems:d.enabled()?"flex-end":"flex-start"}}>
             <View style={{width:16,height:16,borderRadius:8,backgroundColor:d.enabled()?"#ffffff":c().muted}}/>
@@ -124,10 +124,10 @@ function Data(props:Props){
         <CareStatus transfer={r.transfer}/>
         <View style={divider()}/>
         <Section title={t("同步与迁移","Sync and transfer")}/>
-        <Line id="dav" icon="backup" label={t("WebDAV 同步","WebDAV sync")} disabled={busy()} press={()=>d.visible.set(true)}/>
+        <Line id="dav" icon="backup" label={t("WebDAV 同步","WebDAV sync")} hint={syncSummary(d)} disabled={busy()} press={()=>d.visible.set(true)}/>
         <Line id="export" icon="external" label={t("导出完整备份","Export backup")} hint="ZIP" disabled={busy()} press={()=>d.local(false)}/>
         <Line id="restore" icon="import" label={t("从文件恢复","Restore from file")} hint="ZIP" disabled={busy()} press={()=>d.local(true)}/>
-        <Text style={{...sub(),paddingHorizontal:12,paddingBottom:8}}>{t("ZIP 含笔记、学习记录、订阅地址和图片，未加密，请妥善保管。","The ZIP includes notes, study history, feed URLs and images. Keep this unencrypted file private.")}</Text>
+        <Text style={{...sub(),paddingHorizontal:12,paddingBottom:8}}>{t("ZIP 包含笔记、学习记录、订阅、图片和已存的 PDF 副本，不含外部原件。文件未加密，请妥善保管。","The ZIP includes notes, progress, feeds, images and PDF copies, excluding external files. Keep this unencrypted file private.")}</Text>
         <View style={divider()}/>
         <Section title={tr("切换知识库")}/>
         {["",...libs.current()!.copies].map((name,i)=><Line id={"switch-"+i} label={name||t("初始知识库","Original library")}

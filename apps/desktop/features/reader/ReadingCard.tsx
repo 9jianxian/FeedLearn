@@ -51,7 +51,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
     onPanResponderTerminate:()=>offset.set(0),
   }).panHandlers;
   const review=()=>r.mode()==="smart";
-  const file=()=>contextLabel(r.current(),compact());
+  const file=()=>r.masked(contextLabel(r.current(),compact()));
   const source=()=>{
     const c=r.current();
     if(!c)return "";
@@ -96,7 +96,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               <Text style={{ ...small(), color: r.sequential()?palette().accent:palette().body }}>{r.sequential() ? tr("退出顺读") : tr("顺序阅读")}</Text>
             </View>
           ) : null}
-          <View
+          {r.mode()!=="history"?<View
             style={{ ...row, cursor: "pointer", gap: 4, paddingVertical: 4 }}
             onPress={r.shuffle}
             testID="shuffle" role="button" focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().control}}
@@ -105,7 +105,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             <Text style={{ ...small(), color: r.shuffled() ? palette().accent : palette().muted }}>
               {r.sequential() ? tr("从头阅读") : r.mode() === "smart" ? tr("换一轮") : r.shuffled() ? tr("恢复顺序") : tr("随机浏览")}
             </Text>
-          </View>
+          </View>:null}
         </View>
         <View
           testID="reading-card" {...swipe}
@@ -127,16 +127,16 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           >
             <View style={{ flex: 1, gap: compact() ? 8 : 12 }}>
               <View style={{ ...row, gap: 8 }}>
-                <View testID="card-source" tooltip={<Tip label={source()}/>} accessibilityLabel={source()}
+                <View testID="card-source" tooltip={<Tip label={r.masked(source())}/>} accessibilityLabel={r.masked(source())}
                   style={{...row,flexShrink:1,gap:8}}>
                   <Icon name={r.current()?.rss?"rss":"book"} color={palette().muted} size={16}/>
                   <Text style={{fontSize:13,fontWeight:"500",flexShrink:1,numberOfLines:1,color:palette().muted}}>{file()}</Text>
                 </View>
                 <View style={{flex:1}}/>
-                <CardTags s={r.study}/>
+                {!r.recalling()?<CardTags s={r.study}/>:null}
                 {r.current()?.rss ? <Tag label="RSS" color={palette().muted} background={palette().control} /> : null}
                 {r.mode() === "smart" ? (
-                  <Tag label={r.recommendation()} color={palette().success} background={palette().successBg} />
+                  <Text style={{...small(),flexShrink:1,numberOfLines:1}}>{r.recommendation()}</Text>
                 ) : null}
               </View>
               <Text
@@ -161,6 +161,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               overflow: "hidden",
             }}
           >
+            {review()&&r.prompts().missing.size&&!r.prompts().count?<Text style={small()}>{t("遮挡已失效，请在全文中重新选字","Answer no longer matches. Select again in full text.")}</Text>:null}
             {review()&&r.prompts().count?<Answers r={r} shown={r.revealed} reveal={()=>r.revealed.set(true)}/>:r.recalling()?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:16}}>
               <Text style={{color:palette().muted,fontSize:16}}>{t("先用自己的话回想，再对照原文。","Recall the answer in your own words.")}</Text>
               <Button primary id="recall-reveal" label={t("查看答案","Reveal answer")} press={()=>r.revealed.set(true)}/>
@@ -249,7 +250,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               <Text style={{fontSize:13,color:palette().body}}>{tr("批注")+(r.study.count()?" "+r.study.count():"")}</Text>
             </View>
             <View style={{flex:1}}/>
-            <Text style={{...small(),fontVariant:"tabular-nums",marginRight:compact()?4:12}}>{(r.index()+1)+" / "+r.visible().length}</Text>
+            {!review()?<Text style={{...small(),fontVariant:"tabular-nums",marginRight:compact()?4:12}}>{(r.index()+1)+" / "+r.visible().length}</Text>:null}
           <View
             onPress={() => r.move(-1)}
             testID="prev" role="button" focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.72}}

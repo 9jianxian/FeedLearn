@@ -1676,7 +1676,7 @@ impl Notebook {
         )
     }
 
-    /// Apply or reverse the last manual flag change, including dependent records.
+    /// Apply or undo a flag change. The reply counts affected favorite folders.
     pub fn edit_flag(&mut self, id: i32, key: String, value: bool, undo: bool) -> String {
         reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
             let action: Action = serde_json::from_value(json!(key)).map_err(|e| e.to_string())?;

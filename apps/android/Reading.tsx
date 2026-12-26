@@ -27,7 +27,7 @@ const filters=[
   ["notes","本地笔记","book"],["articles","订阅文章","rss"],["mixed","混合阅读","shuffle"],
   ["history","阅读历史","history"],["mastered","已掌握","check"],["dismissed","已隐藏","hide"],
 ] as const;
-const scopeIcons:Record<ReviewScope,Glyph>={all:"review",due:"clock",weak:"history",fresh:"book",favorites:"bookmark"};
+const scopeIcons:Record<ReviewScope,Glyph>={all:"review",due:"clock",weak:"history",fresh:"book",favorites:"bookmark",covers:"memo"};
 
 export function RangePicker(props:Props){
   const p=props.p;
@@ -37,7 +37,7 @@ export function RangePicker(props:Props){
     r.scoped()?t("所选资料","Selection"):r.mode()==="feed"?t("全部卡片","All cards"):tr(filters.find(([key])=>r.mode()===key)?.[1]??"全部");
   return <View style={{...row,flex:1}}>
     <View testID={review()?"review-range":"more-filters"} role="button" accessibilityLabel={label()}
-      onPress={()=>p.sheet.set(review()?"scopes":"filters")} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.6}}
+      onPress={()=>{if(review())r.checkCovers();p.sheet.set(review()?"scopes":"filters");}} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.6}}
       style={{...row,minHeight:48,gap:4,flexShrink:1}}>
       <Text style={{color:c().ink,fontSize:17,fontWeight:"600",numberOfLines:1,flexShrink:1}}>{label()}</Text>
       <Icon name="down" color={c().muted} size={16}/>
@@ -52,11 +52,11 @@ export function RangePicker(props:Props){
       {r.delays().size?<Line id="restore-delay" icon="restore" label={t("恢复推迟的卡片","Restore snoozed cards")} press={()=>{p.closeSheet();r.snooze(0);}}/>:null}
       {r.shuffled()?<Line id="quality" icon="shuffle" label={r.normal()?t("减少目录和相似内容","Reduce repetitive cards"):t("恢复普通随机","Normal shuffle")} press={()=>{p.closeSheet();r.toggleQuality();}}/>:null}
       {r.skipped().size||r.muted().size?<Line id="restore-sources" icon="restore" label={t("恢复全部来源","Restore all sources")} press={()=>{p.closeSheet();r.tune("reset");}}/>:null}
-      {filters.map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
+      {filters.filter(([id])=>r.feeds.available()||id!=="articles"&&id!=="mixed").map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
         active={id===r.mode()} choice press={()=>p.choose(id)}/>)}
     </Tray>
     <Tray p={p} kind="scopes" title={t("回顾范围","Review scope")}>
-      {(Object.keys(scopes) as ReviewScope[]).map(id=><Line id={"scope-"+id} icon={scopeIcons[id]}
+      {(Object.keys(scopes) as ReviewScope[]).filter(id=>id!=="covers"||r.hasCovers()).map(id=><Line id={"scope-"+id} icon={scopeIcons[id]}
         label={tr(scopes[id])} active={id===learning.scope()} choice press={()=>p.review(id)}/>)}
     </Tray>
   </View>;
@@ -90,7 +90,7 @@ function MenuItems(props:Props){
   const r=p.r,s=r.study;
   const pick=(fn:()=>void)=>()=>{p.closeSheet();fn();};
   return <View>
-    {p.tab()==="read"?<View testID="shuffle" role="switch" accessibilityLabel={t("随机阅读","Shuffle")}
+    {p.tab()==="read"&&r.mode()!=="history"?<View testID="shuffle" role="switch" accessibilityLabel={t("随机阅读","Shuffle")}
       accessibilityState={{checked:!!r.shuffled()}} onPress={r.shuffle} pressedStyle={{backgroundColor:c().hover}}
       focusVisibleStyle={focusRing()} style={{...row,gap:12,paddingHorizontal:12,minHeight:48}}>
       <Icon name="shuffle" size={20} color={r.shuffled()?c().accent:c().muted}/>
@@ -194,8 +194,8 @@ function CardBody(props:Props){
   const r=p.r;
   const gesture=readingGesture(p),offset=gesture.offset,drag=draggable(p.dock);
   const review=()=>p.tab()==="review";
-  const recalling=()=>review()&&!p.revealed();
-  const displayName=()=>contextLabel(r.current(),true);
+  const recalling=r.recalling;
+  const displayName=()=>r.masked(contextLabel(r.current(),true));
   const padding=()=>inset()+r.appearance.margin();
   const width=()=>windowSize().width-2*padding();
   const cjk=()=>/^[\u3000-\u9fff，。、？！]+$/.test(r.readingTitle());
@@ -219,13 +219,13 @@ function CardBody(props:Props){
   };
   return <View onLayout={e=>drag.area.set(e.bounds.size)} style={{flex:1,paddingTop:short()?0:12,backgroundColor:r.appearance.background()}}>
     <View style={{...row,gap:8,paddingHorizontal:padding()}}>
-      <View testID="source" role="button" accessibilityLabel={r.current()?.name} pressedStyle={{opacity:0.6}}
+      <View testID="source" role="button" accessibilityLabel={r.masked(r.current()?.name??"")} pressedStyle={{opacity:0.6}}
         style={{...row,flex:1,gap:8,minHeight:44}} onPress={()=>p.page.set("source")}>
         <Marker/>
         <Text style={{fontSize:14,color:c().muted,numberOfLines:1,flexShrink:1}}>{displayName()}</Text>
         <Icon name="right" size={14} color={c().muted}/>
       </View>
-      <CardTags s={r.study}/>
+      {!recalling()?<CardTags s={r.study}/>:null}
       {!review()&&r.shuffled()?<Icon name="shuffle" color={c().accent} size={16}/>:null}
       {!review()?<Text style={{...small(),fontVariant:"tabular-nums"}}>{r.index()+1+" / "+r.visible().length}</Text>:null}
       {review()&&!recalling()?<View testID="card-more" role="button" accessibilityLabel={t("更多操作","More actions")}
@@ -239,6 +239,7 @@ function CardBody(props:Props){
         <Text testID="card-title" style={{fontSize:font(),lineHeight:short()?28:36,fontWeight:"600",maxWidth:titleWidth(),
           marginTop:short()?0:8,marginBottom:short()?4:20,numberOfLines:short()?1:3,color:c().ink}}>{heading()}</Text>
       </View>
+      {review()&&r.prompts().missing.size&&!r.prompts().count?<Text style={small()}>{t("遮挡已失效，请在全文中重新选字","Select the changed text again")}</Text>:null}
       {review()&&r.prompts().count?<Answers r={r} shown={p.revealed} reveal={()=>p.revealed.set(true)}/>:recalling()?<Text style={{color:c().muted,fontSize:16,lineHeight:28}}>{t("先试着用自己的话讲一遍。","Try explaining it in your own words.")}</Text>:
         <Summary p={p}/>}
     </View>
@@ -257,8 +258,8 @@ export function Reading(props:Props){
   return <View style={{flex:1,backgroundColor:r.appearance.background()}}>
     {review()?<View style={{gap:12,paddingHorizontal:inset(),paddingTop:8}}>
       <View style={{...row,gap:8}}>
-        <Icon name="review" color={c().accent} size={18}/>
-        <Text style={{fontSize:15,fontWeight:"600",color:c().accent,fontVariant:"tabular-nums"}}>{t("本轮已完成 ","Reviewed ")+done()+" / "+total()}</Text>
+        <Text style={{flex:1,fontSize:14,fontWeight:"500",color:c().muted,fontVariant:"tabular-nums"}}>{t("本轮已完成 ","Reviewed ")+done()+" / "+total()}</Text>
+        {total()>1&&!complete()?<Action id="skip-review" label={t("跳过","Skip")} press={()=>r.move(1)}/>:null}
       </View>
       <ReadingProgress position={done()} total={total()}/>
     </View>:null}
@@ -271,14 +272,14 @@ export function Reading(props:Props){
     </View>:<View style={{flex:1}}>
       <CardBody p={p}/>
       {review()?<View style={{gap:10,paddingHorizontal:16,paddingTop:short()?4:8,paddingBottom:short()?4:12,width:"100%",maxWidth:640,alignSelf:"center"}}>
-        {p.revealed()?<View testID="detail" role="button" accessibilityLabel={tr("阅读全文")} onPress={r.openDetail}
+        {!r.recalling()?<View testID="detail" role="button" accessibilityLabel={tr("阅读全文")} onPress={r.openDetail}
           focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.7}}
           style={{...row,...center,gap:8,minHeight:48,paddingHorizontal:12,borderRadius:10,backgroundColor:c().control}}>
           <Icon name="book" color={c().ink} size={19}/>
           <Text style={{fontSize:16,fontWeight:"600",color:c().ink}}>{tr("阅读全文")}</Text>
         </View>:null}
         <View style={{...row,gap:8}}>
-        {p.revealed()?(["忘记了","有印象","已掌握"] as const).map((label,n)=>
+        {!r.recalling()?(["忘记了","有印象","已掌握"] as const).map((label,n)=>
           <Action id={"rate-"+n} label={tr(label)} rating={n} expand press={()=>p.rate(n)}/>):
           <Action id="reveal" primary expand label={r.prompts().count?t("显示全部答案","Show all answers"):t("显示内容","Show answer")} press={()=>p.revealed.set(true)}/>}
         </View>
@@ -315,6 +316,6 @@ export function Full(props:Props){
       {!s.selection()?<Action id="focus" icon="focus" active={r.controls.focus()} label={r.controls.focus()?tr("退出专注"):tr("专注")} press={()=>r.controls.focus.set(!r.controls.focus())}/>:null}
     </View>:null}
     <FontChoices p={p}/>
-    {s.drawer()?<View style={{position:"absolute",top:0,bottom:0,left:0,right:0}}><CardNotes s={s} phone/></View>:null}
+    {s.drawer()?<View style={{position:"absolute",top:0,bottom:0,left:0,right:0}}><CardNotes r={r} s={s} phone/></View>:null}
   </View>;
 }

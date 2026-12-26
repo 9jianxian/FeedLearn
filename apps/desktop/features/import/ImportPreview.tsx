@@ -3,7 +3,7 @@ import { tr,local as t, nativeMessage } from "../i18n";
 import { PdfCards, PdfSummary } from "./PdfPreview";
 import { HeadingLevel } from "../../Ui";
 import { ImageReview } from "./ImageProgress";
-import { computed, Text, View, List, Scroll } from "nsh";
+import { signal, computed, Text, View, List, Scroll } from "nsh";
 import { Input } from "nsh/base";
 import { Button, SelectBox, Tag, StateTags, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader, ReviewItem } from "../../reader";
@@ -43,6 +43,9 @@ export function Comparison(p:{r:ReturnType<typeof createReader>}){
 }
 export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: () => boolean; dismiss: () => void }) {
   const { r, compact, dismiss } = p;
+  const advanced=signal(false);
+  const canSplit=()=>!r.phone&&r.folderItem()===null&&!r.reviewDetail()&&!r.pendingOpen()
+    &&/\.(md|markdown)$/i.test(r.draft()?.name??"");
   const list = computed(() => r.conflictsOnly() ? r.unresolved() : r.previewItems());
   const changeLabel = (item: ReviewItem) => {
     const base = changeLabels()[item.change];
@@ -85,19 +88,21 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
     <View style={{ flex: 1, gap: compact() ? 8 : 14 }}>
       {r.imports.busy() || r.imports.incomplete()? <ImageReview images={r.imports} cancel={dismiss} save={r.save}/> :
       <View style={{flex:1,gap:compact()?8:14}}>
-      <View style={{ ...row, gap: 10,backgroundColor:palette().tint,borderRadius:9,padding:compact()?8:12 }}>
+      <View style={{ ...row, gap: 12,backgroundColor:palette().control,borderRadius:8,padding:compact()?8:12 }}>
         <Text style={{ flex: 1, fontWeight:"600",fontSize: compact() ? 14 : 17, color: palette().ink, numberOfLines: 1 }}>
           {r.draft()?.name + "  ·  " + ((r.draft()?.titles.length??0)-r.omitted().size) + tr(" 张卡片")}
         </Text>
+        {canSplit()?<Button id="split-options" label={advanced()?t("收起选项","Hide options"):t("切分与图片","Sections & images")} selected={advanced()} press={()=>advanced.set(!advanced())}/>:null}
         {r.draft()?.pdf && !r.reviewDetail() ? (
           <Button id="pdf-options" label={tr("章节与切分")} press={r.editPdf} />
         ) : null}
       </View>
       {!r.reviewDetail()&&!r.pendingOpen()&&(r.draft()?.revision||r.equivalent().length)?<Comparison r={r}/>:null}
       {r.draft()?.pdf && !r.reviewDetail() ? <PdfSummary info={r.draft()!.pdf!} /> : null}
-      {r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() && /\.(md|markdown)$/i.test(r.draft()?.name ?? "") ?
+      {(r.phone||advanced())&&r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() && /\.(md|markdown)$/i.test(r.draft()?.name ?? "") ?
         <HeadingLevel markdownLevel={r.folder.markdownLevel} selectLevel={r.folder.selectLevel}/> : null}
-      {(r.imports.info().count || r.imports.info().pdf) && r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() ? (
+      {canSplit()&&!advanced()&&r.imports.info().count?<Text style={small()}>{r.imports.copy()?t("将保存插图副本","Saving image copies"):t("插图按需读取，移走原件可能影响显示","Images depend on access to the original")}</Text>:null}
+      {(!canSplit()||advanced()||!!r.imports.error())&&(r.imports.info().count || r.imports.info().pdf) && r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() ? (
         <View style={{gap:6}}>
           <View style={{...row, gap:8, flexWrap:"wrap"}}>
             {r.imports.info().count?<Text style={small()}>{tr("插图 {0}",r.imports.info().count)}</Text>:null}

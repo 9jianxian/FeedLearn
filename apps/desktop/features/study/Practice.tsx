@@ -47,6 +47,7 @@ export type Part={text:string;answer?:number};
 // away a second answer. Never guess which occurrence to hide after an edit.
 export function questions(marks:Mark[],blockText:(block:string)=>string){
   const blocks=new Map<string,Mark[]>(), rows:Part[][]=[];
+  const missing=new Set<number>();
   let serial=0;
   for(const m of marks){
     if(isCover(m)){
@@ -65,7 +66,7 @@ export function questions(marks:Mark[],blockText:(block:string)=>string){
   }
   for(const [key,list] of blocks){
     const text=blockText(key);
-    const spans=list.flatMap(m=>{const span=quoteRange(text,m);return span?[span]:[];}).sort((a,b)=>a.start-b.start);
+    const spans=list.flatMap(m=>{const span=quoteRange(text,m);if(!span)missing.add(m.id);return span?[span]:[];}).sort((a,b)=>a.start-b.start);
     for(let i=0;i<spans.length;){
       const left=Math.max(0,spans[i].start-100);
       const prefix=text.slice(left,spans[i].start);
@@ -87,5 +88,5 @@ export function questions(marks:Mark[],blockText:(block:string)=>string){
       rows.push(row);
     }
   }
-  return {rows,count:serial};
+  return {rows,count:serial,missing};
 }

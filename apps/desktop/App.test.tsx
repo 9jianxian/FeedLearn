@@ -333,6 +333,11 @@ test("study labels, bulk flags and source scoped search",async()=>{
   await app.chooseMenuItem("收藏");
   await app.press("id:study-close");
   await app.waitFor("已收藏");
+  await app.press("id:search");await app.waitFor("id:scope-search-notes");
+  expect(app.shows("id:scope-search-rss")).toBe(false);
+  await app.press("id:close");await app.press("id:library");await app.press("id:library-feeds");
+  await app.type("id:feed-url","https://example.org/news.xml");await app.press("id:feed-add");
+  await app.waitFor("已添加，点击刷新获取内容");await app.press("id:close");
   await app.press("id:search");
   await app.waitFor("id:scope-search-rss");
   await app.press("id:scope-search-rss");
@@ -702,6 +707,10 @@ test("PDF chapters, original page, saved range and sequential navigation", async
 
 test("mixed article quota saves only on confirmation", async () => {
   const app = await open("./App.tsx", { width: 1120, height: 800 });
+  expect(app.shows("id:feed-mixed")).toBe(false);
+  await app.press("id:library");await app.press("id:library-feeds");
+  await app.type("id:feed-url","https://example.org/news.xml");await app.press("id:feed-add");
+  await app.waitFor("已添加，点击刷新获取内容");await app.press("id:close");
   await app.press("混合阅读");
   await app.press("id:edit-quota");
   await app.wait(350);
@@ -751,6 +760,7 @@ test("Markdown title preview preserves the introduction and supports H1 to H3", 
   await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("handbook.md  ·  2 张卡片");
+  await app.waitFor("id:split-options");await app.press("id:split-options");
   await app.press("id:heading-1");
   await app.waitFor("handbook.md  ·  3 张卡片");
   await app.press("id:heading-3");
@@ -777,6 +787,7 @@ test("import a local note", async () => {
   await app.press("id:import-menu");
   await app.press("id:import");
   await app.wait(350);
+  await app.waitFor("id:split-options");await app.press("id:split-options");
   await app.press("id:heading-1");
   await app.press("确认导入");
   await app.waitFor("新的知识");
@@ -1022,7 +1033,7 @@ test("import previews Markdown before confirming the first import",async()=>{
 });
 test("manage imports, cancel a deletion and remove a filtered batch", async () => {
   const app = await open("./App.tsx", {width: 890, height: 660});
-  await app.press("id:library");
+  await app.press("id:library");await app.waitFor("id:shelf-view");await app.press("id:sources-view");
   await app.waitFor("还没有导入笔记");
   for (const name of ["留下.md", "周记一.md", "周记二.md"]) {
     app.onPick(() => [{name, data: new TextEncoder().encode("# 标题\n正文" + name)}]);
@@ -1033,7 +1044,7 @@ test("manage imports, cancel a deletion and remove a filtered batch", async () =
     await app.wait(400);
   }
   await app.press("id:favorite");
-  await app.press("id:library");
+  await app.press("id:library");await app.waitFor("id:shelf-view");await app.press("id:sources-view");
   await app.waitFor("3 份笔记");
   await app.press("id:note-all");
   await app.press("id:note-filter-folder");
@@ -1146,6 +1157,7 @@ test("HTML notes render native typography and keep web images opt-in", async()=>
   await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
+  await app.waitFor("id:split-options");await app.press("id:split-options");
   await app.press("id:image-copy");
   expect(app.shows("id:image-remote")).toBe(true);
   await app.press("id:image-link");
@@ -1178,6 +1190,7 @@ test("Markdown images are opt-in, local image selection and code are independent
   await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
+  await app.waitFor("id:split-options");await app.press("id:split-options");
   await app.press("id:image-copy");
   expect(app.shows("id:image-remote")).toBe(true);
   await app.press("id:image-link");
@@ -1314,6 +1327,7 @@ test("copy failures list their sources without URL parameters and allow retry",a
   app.onPick(()=>[{name:"images.md",data}]);
   await app.press("id:import-menu");
   await app.press("id:import");
+  await app.waitFor("id:split-options");await app.press("id:split-options");
   await app.waitFor("id:image-copy");
   await app.press("id:image-copy");
   await app.press("id:save");
@@ -1512,7 +1526,7 @@ test("a full PDF copy covers repeated pictures in a new library", async () => {
   await app.press("id:image-copy");
   await app.press("id:save");
   await app.waitFor("id:picture-0");
-  await app.press("id:library");
+  await app.press("id:library");await app.waitFor("id:shelf-view");await app.press("id:sources-view");
   await app.waitFor("id:note-source-0");
   await app.press("id:note-source-0");
   await app.waitFor("id:note-images-0");
@@ -1538,7 +1552,7 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.waitFor("id:pdf-image");
   await app.press("id:pdf-text");
   await app.press("id:close");
-  await app.press("id:library");
+  await app.press("id:library");await app.waitFor("id:shelf-view");await app.press("id:sources-view");
   await app.waitFor("id:note-source-0");
   await app.press("id:note-source-0");
   await app.waitFor("id:note-images-0");
@@ -1554,7 +1568,7 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.waitFor("id:pdf-locate");
   expect(app.shows("id:pdf-locate")).toBe(true);
   await app.press("id:close");
-  await app.press("id:library");
+  await app.press("id:library");await app.waitFor("id:shelf-view");await app.press("id:sources-view");
   await app.waitFor("id:note-source-0");
   await app.press("id:note-source-0");
   await app.waitFor("id:note-images-0");

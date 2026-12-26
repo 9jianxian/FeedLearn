@@ -6,6 +6,15 @@ import type { createReader } from "../../reader";
 import { Button, hint, row, palette } from "../../Ui";
 type Transfer = ReturnType<typeof createReader>["transfer"];
 
+export function syncSummary(d:Transfer["dav"]){
+  if(d.outcome()==="conflict")return t("两端有冲突，请先比较版本","Conflict · compare versions");
+  if(d.review())return t("远端有更新，等待确认","Review remote changes");
+  if(d.retry()==="delta")return t("同步未完成，可重试","Sync interrupted · retry");
+  if(d.pending())return t("有待同步的更改","Changes pending");
+  if(d.plan().last)return t("上次同步 ","Last sync ")+new Date(d.plan().last).toLocaleString();
+  return d.saved()?t("已保存连接，尚无同步记录","Connection saved · no sync yet"):t("使用 WebDAV 同步知识库","Sync with WebDAV");
+}
+
 export function DavPanel(p: { transfer: Transfer }) {
   const d = p.transfer.dav,advanced=signal(false);
   const input = { flex: 1, height: d.phone?44:40, borderRadius: 8, borderWidth: 1, borderColor: palette().line,
@@ -69,7 +78,8 @@ export function DavPanel(p: { transfer: Transfer }) {
           <Text style={hint()}>{tr("可以关闭面板继续阅读。上传会继续执行，关闭面板会放弃本次下载预览。")}</Text>
         ) : (
           <View style={{ gap: 12 }}>
-            <Text style={{...hint(),padding:12,borderRadius:9,color:palette().blue,backgroundColor:palette().blueBg}}>{tr("填写已有的 WebDAV 文件夹地址，推荐 HTTPS 和专用应用密码。同步先比较两端，再由你选择方向。")}</Text>
+            <Text testID="sync-state" style={{...hint(),color:d.review()||d.retry()==="delta"?palette().warning:palette().ink,fontSize:15,fontWeight:"600"}}>{syncSummary(d)}</Text>
+            <Text style={hint()}>{t("请使用专用 HTTPS 目录和应用密码。下载更改前会请你确认。","Use a dedicated HTTPS folder and app password. Review incoming changes before applying.")}</Text>
             {d.http()?<View testID="dav-http-warning" style={{backgroundColor:palette().warningBg,borderRadius:8,padding:10}}>
               <Text style={{...hint(),color:palette().warning}}>{tr("HTTP 不加密传输，账号、密码和备份可能被截获或篡改。仅在可信网络中继续。")}</Text>
             </View>:null}
@@ -90,6 +100,8 @@ export function DavPanel(p: { transfer: Transfer }) {
             <View style={{ ...row, flexWrap: "wrap" }}>
               <Button id="dav-delta" label={t("增量同步","Incremental sync")} primary disabled={blocked()} press={()=>d.request("delta")}/>
               <Button id="dav-test" label={tr("测试连接")} disabled={blocked()} press={()=>d.request("test")} />
+            </View>
+            <View style={{...row,flexWrap:"wrap",gap:8}}>
               <Button id="dav-load" label={tr("载入连接")} press={() => d.account("load")} />
               <Button id="dav-save" label={tr("保存连接")} disabled={d.saved()} press={() => d.request("save")} />
               <Button id="dav-forget" label={tr("忘记连接")} press={() => d.request("forget")} />
@@ -101,7 +113,7 @@ export function DavPanel(p: { transfer: Transfer }) {
                   disabled={!d.plan().sync&&(!d.saved()||!/^https:\/\//i.test(d.address()))} press={()=>d.configure({sync:!d.plan().sync})}/>
                 {d.retry()==="delta"?<Button id="delta-retry" label={t("重试","Retry")} press={()=>{if(!d.saved()&&!d.address())d.account("load");d.request("delta");}}/>:null}
               </View>
-              <Text style={hint()}>{(d.review()?t("待确认","Review"):d.pending()?t("待同步","Pending"):t("上次同步","Last sync"))+"  ·  "+(d.plan().last?new Date(d.plan().last).toLocaleString():t("暂无记录","Never"))}</Text>
+
             </View>
             <View style={{...row,flexWrap:"wrap"}}>
               <Button id="dav-advanced" selected={advanced()} label={advanced()?t("收起高级选项","Hide advanced"):t("高级选项","Advanced")} press={()=>advanced.set(!advanced())}/>
@@ -144,7 +156,7 @@ export function DavPanel(p: { transfer: Transfer }) {
 }
 
 export function BackupActions(p:{transfer:Transfer;disabled:boolean}){
-  const compact=()=>windowSize().height<610;
+  const compact=()=>windowSize().height<700||windowSize().width<960;
   const store=p.transfer,result=store.localResult,copied=signal(""),advanced=signal(false);
   async function copy(){
     const path=result()?.path;
@@ -163,7 +175,7 @@ export function BackupActions(p:{transfer:Transfer;disabled:boolean}){
     <View style={row}>
       <View style={{flex:1,gap:4}}>
         <Text style={title()}>{t("手动备份","Manual backups")}</Text>
-        <Text style={hint()}>{compact()?t("含附件，存入当前库。","Includes attachments."):t("包含数据库和附件，保存在当前知识库目录。","Includes the database and attachments. Saved in the library folder.")}</Text>
+        <Text style={hint()}>{compact()?t("含记录与附件，不含外部原件。","No external files."):t("含笔记、学习记录、附件和已保存的 PDF 副本，不含外部原件或缓存。请把副本另存到库外。","Includes notes, progress, assets and saved PDFs. Excludes external originals and cache. Copy it outside this library.")}</Text>
       </View>
       <Button id="backup-images" label={t("完整备份","Full backup")} disabled={p.disabled} press={()=>save("complete")}/>
       <Button id="backup-advanced" selected={advanced()} label={advanced()?t("收起高级选项","Hide advanced"):t("高级选项","Advanced")} press={()=>advanced.set(!advanced())}/>
@@ -186,7 +198,7 @@ export function BackupActions(p:{transfer:Transfer;disabled:boolean}){
     <View style={{...row,borderTopWidth:1,borderColor:palette().line,paddingTop:12}}>
       <View style={{flex:1,gap:4}}>
         <Text style={title()}>{t("跨设备同步","Device sync")}</Text>
-        {!compact()?<Text style={hint()}>{t("连接 WebDAV，比较版本或同步知识库。","Connect to WebDAV to compare versions or sync your library.")}</Text>:null}
+        {!compact()||store.dav.plan().last||store.dav.review()||store.dav.pending()?<Text style={hint()}>{syncSummary(store.dav)}</Text>:null}
       </View>
       <Button id="webdav" label={store.dav.busy()?tr("WebDAV 处理中…"):tr("WebDAV 同步")} disabled={p.disabled} press={()=>store.dav.visible.set(true)}/>
     </View>

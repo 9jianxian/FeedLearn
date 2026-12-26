@@ -3,8 +3,8 @@ import { expect, open, test } from "nsh/test";
 const controls = [
   "import-menu",
   "library",
-  "feed-mixed",
-  "feed-articles",
+  "feed-feed",
+  "feed-notes",
   "archives",
   "source-list",
   "nav-feed",
@@ -54,6 +54,11 @@ test("card controls stay inside default and minimum windows at 100-150 percent U
     for (const uiScale of [1, 1.25, 1.5]) {
       const app = await open("../App.tsx", { platform: "windows", width, height, uiScale });
       assertInside(app, controls, width, height);
+      expect(app.shows("id:feed-mixed")||app.shows("id:feed-articles")).toBe(false);
+      await app.press("id:library");await app.press("id:library-feeds");
+      await app.type("id:feed-url","https://example.org/test.xml");await app.press("id:feed-add");
+      await app.waitFor("已添加，点击刷新获取内容");await app.press("id:close");
+      assertInside(app,[...controls,"feed-mixed","feed-articles"],width,height);
       const favorite = app.layout("id:favorite");
       const next = app.layout("id:next");
       const memo=app.layout("id:card-memo");
@@ -79,7 +84,7 @@ test("long content and dialogs remain usable at minimum window and 150 percent U
     await app.wait(350);
     assertInside(app, controls, 890, 660);
     expect(app.layout("id:source-list").height >= 34).toBe(true);
-    await app.press("id:library");
+    await app.press("id:library");await app.waitFor("id:shelf-view");await app.press("id:sources-view");
     await app.waitFor("id:note-source-0");
     assertInside(app, ["note-file", "library-folder", "library-archive", "note-select-0", "note-source-0", "note-remove"], 890, 660);
     await app.press("id:note-source-0");

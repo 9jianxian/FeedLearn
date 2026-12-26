@@ -157,7 +157,7 @@ test("context reading jumps without changing the original card and checks its so
   await app.press("id:book-back");await app.waitFor("id:detail-scroll");
   await app.keyboard.press("escape");await app.waitFor("id:reading-card");
   expect(app.texts()).toContain("First");
-  await app.press("id:library");await app.waitFor("id:note-audit");await app.press("id:note-audit");
+  await app.press("id:library");await app.waitFor("id:shelf-view");await app.press("id:sources-view");await app.waitFor("id:note-audit");await app.press("id:note-audit");
   await app.waitFor("id:source-issues");await app.press("id:note-source-0");await app.waitFor("id:source-state");
   expect(app.texts()).toContain("本机未关联");
   await app.press("id:source-close");await app.waitFor("id:note-list");

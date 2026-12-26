@@ -2,7 +2,8 @@
 //! The temporary tables never reach a backup or another device.
 use super::{Action, Error, Library, Result, params};
 impl Library {
-    pub fn edit_flag(&mut self, id: i64, action: Action, value: bool, undo: bool) -> Result<()> {
+    /// Return the number of folders removed by this action, captured before the trigger.
+    pub fn edit_flag(&mut self, id: i64, action: Action, value: bool, undo: bool) -> Result<usize> {
         let key = match action {
             Action::Favorite => "favorite",
             Action::Later => "later",
@@ -11,6 +12,7 @@ impl Library {
             _ => return Err(Error::InvalidDecision),
         };
         let tx = self.0.transaction()?;
+        let mut removed = 0;
         if !undo {
             tx.execute_batch("CREATE TEMP TABLE IF NOT EXISTS last_flag(id INTEGER,field TEXT,old INTEGER,stamp INTEGER,rating INTEGER,due INTEGER,streak INTEGER);
                 CREATE TEMP TABLE IF NOT EXISTS last_folders(id INTEGER,name TEXT);
@@ -24,7 +26,7 @@ impl Library {
             LEFT JOIN flag_dates d ON s.card_id=d.card_id LEFT JOIN recall r ON s.card_id=r.card_id LEFT JOIN review_plan p ON s.card_id=p.card_id
             WHERE s.card_id=?1"),params![id,key])?;
             if matches!(action, Action::Favorite) && !value {
-                tx.execute("INSERT INTO last_folders SELECT l.id,l.name FROM study_member m JOIN study_label l ON m.label_id=l.id WHERE m.card_id=?1 AND l.kind='folder'",[id])?;
+                removed = tx.execute("INSERT INTO last_folders SELECT l.id,l.name FROM study_member m JOIN study_label l ON m.label_id=l.id WHERE m.card_id=?1 AND l.kind='folder'",[id])?;
             }
         } else if !tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM last_flag WHERE id=?1 AND field=?2 AND old=?3)",
@@ -53,7 +55,7 @@ impl Library {
             tx.execute_batch("DELETE FROM last_flag; DELETE FROM last_folders;")?;
         }
         tx.commit()?;
-        Ok(())
+        Ok(removed)
     }
 }
 #[cfg(test)]
@@ -67,7 +69,7 @@ fn undo_keeps_schedule_folder_and_timestamp() {
     db.0.execute("INSERT INTO study_member VALUES(?,1)", [id])
         .unwrap();
     let date = db.flag_dates().unwrap();
-    db.edit_flag(id, Action::Favorite, false, false).unwrap();
+    assert_eq!(db.edit_flag(id, Action::Favorite, false, false).unwrap(), 1);
     db.edit_flag(id, Action::Favorite, true, true).unwrap();
     assert_eq!(date, db.flag_dates().unwrap());
     assert_eq!(

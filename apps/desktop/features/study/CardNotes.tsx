@@ -1,12 +1,14 @@
-import { Scroll,Text,View,windowSize } from "nsh";
+import { Answers } from "./Answers";
+import type {createReader} from "../../reader";
+import { signal,Scroll,Text,View,windowSize } from "nsh";
 import { IconButton,Button,hint,row,palette } from "../../Ui";
 import {displayMemo} from "./Practice";
 import { tr,local as t } from "../i18n";
 import { Drafts,Editor } from "./StudyPanel";
 import type { Study } from "./study";
 
-export function CardNotes(p:{s:Study;phone?:boolean}){
-  const s=p.s;
+export function CardNotes(p:{s:Study;r:ReturnType<typeof createReader>;phone?:boolean}){
+  const s=p.s,shown=signal(false);
   return <View testID="card-notes" style={{flex:p.phone?1:undefined,width:p.phone?"100%":Math.min(344,Math.max(226,windowSize().width*.3)),
     backgroundColor:palette().raised,borderLeftWidth:1,borderColor:palette().line}}>
     <View style={{...row,height:56,paddingHorizontal:15,borderBottomWidth:1,borderColor:palette().line}}>
@@ -15,12 +17,17 @@ export function CardNotes(p:{s:Study;phone?:boolean}){
     </View>
     <View style={{flex:1,padding:14,gap:12}}>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
-      {s.editing()?<Editor s={s} phone={p.phone}/>:<View style={{flex:1,gap:10}}>
+      {s.previewAnswer()?<View style={{flex:1,gap:12}}>
+        <Answers r={p.r} shown={shown} reveal={()=>shown.set(true)}/>
+        <Button id="try-reveal" primary label={shown()?t("再试一次","Try again"):t("显示答案","Show answers")} press={()=>shown.set(!shown())}/>
+        <Button id="try-back" label={t("返回批注","Back to notes")} press={()=>{shown.set(false);s.previewAnswer.set(false);}}/>
+      </View>:s.editing()?<Editor s={s} phone={p.phone}/>:<View style={{flex:1,gap:10}}>
         <Scroll style={{flex:1}}>
           <Drafts s={s} card={s.marks()[0]?.card??s.readingId()}/>
           {s.covers().length?<Text style={{...hint(),marginVertical:8}}>{t("回顾时遮挡","Hidden in review")+"  "+s.covers().length}</Text>:null}
+          {s.covers().length&&p.r.prompts().count?<Button id="preview-answer" label={t("试一试","Preview answers")} press={()=>s.previewAnswer.set(true)}/>:null}
           {s.covers().map(m=><View style={{...row,gap:10,paddingVertical:8,borderBottomWidth:1,borderColor:palette().line}}>
-            <Text style={{flex:1,color:palette().ink,fontSize:15,lineHeight:23,numberOfLines:3}}>{m.quote}</Text>
+            <Text style={{flex:1,color:palette().ink,fontSize:15,lineHeight:23,numberOfLines:3}}>{(p.r.prompts().missing.has(m.id)?t("原文已变，请重新选字 · ","No match. Select again · "):"")+m.quote}</Text>
             <Button id={"uncover-"+m.id} label={t("取消遮挡","Remove")} press={()=>s.removeCover(m)}/>
           </View>)}
           {s.covers().length&&s.marks().length?<Text style={{...hint(),marginTop:20,marginBottom:6}}>{tr("本卡批注")+"  "+s.marks().length}</Text>:null}

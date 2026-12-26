@@ -27,7 +27,20 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
   function toggleWords(){allWords.set(!allWords());setQuery(query());}
   const scope=signal("");
   const page = signal<SearchPage | null>(null);
-  const results = computed(() => page()?.rows ?? []);
+  const grouped=signal(false);
+  const groups=computed(()=>{
+    const map=new Map<string,SearchPage["rows"]>();
+    for(const hit of page()?.rows??[]){
+      let list=map.get(hit.name);
+      if(!list){list=[];map.set(hit.name,list);}
+      list.push(hit);
+    }
+    return map;
+  });
+  const canGroup=()=>groups().size>1&&groups().size<(page()?.rows.length??0);
+  const results=computed(()=>grouped()&&canGroup()?[...groups().values()].flat():page()?.rows??[]);
+  const groupSize=(name:string)=>groups().get(name)?.length??0;
+  function toggleGroup(){searchScroll.reset();grouped.set(!grouped());}
   const task = createTask<SearchPage>({
     guard, interval: 16,
     cancel: () => db.cancelSearch(),
@@ -54,6 +67,6 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
     searchScroll.reset();
     task.run(() => read(db.searchPage(data.page + delta)));
   }
-  return { clear, view: { searchScroll,allWords,toggleWords,historySearch,recentQueries,query, page, searching: task.busy, results, setQuery, turnPage,scope,
+  return { clear, view: { grouped,canGroup,toggleGroup,groupSize,searchScroll,allWords,toggleWords,historySearch,recentQueries,query, page, searching: task.busy, results, setQuery, turnPage,scope,
     filterSource:(value:string)=>{scope.set(value);setQuery(query());} } };
 }

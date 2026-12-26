@@ -12,11 +12,14 @@ export function Search(props:Props){
   const p=props.p,r=p.r;
   function source(id:number,name:string){
     const term=r.query().trim().toLowerCase();
+    const count=r.grouped()&&r.canGroup()?r.groupSize(name):0;
+    if(name.length>44&&!name.toLowerCase().includes(term))name="…"+name.slice(-43);
+    if(count>1)name=count+t(" 条 · "," hits · ")+name;
     if(!term||name.toLowerCase().includes(term))return name;
     const trail=r.study.byId().get(id)?.trail;
     return trail?.toLowerCase().includes(term)?name+" / "+trail:name;
   }
-  const scopes=()=>[["",tr("全部")],["notes",tr("本地笔记")],["rss",tr("订阅文章")],["favorite",tr("我的收藏")],
+  const scopes=()=>[["",tr("全部")],["notes",tr("本地笔记")],...(r.feeds.available()?[["rss",tr("订阅文章")]]:[]),["favorite",tr("我的收藏")],
     ["range",t("当前阅读范围","Reading scope")],["code",t("代码块","Code blocks")],["marks",t("批注与标签","Notes and tags")],
     ...(r.directory()?[["folder",t("当前文件夹","Folder")]]:[]),
     ...(r.current()?[["file:"+r.current()!.name,tr("当前来源")]]:[])];

@@ -25,7 +25,7 @@ export function QuotaPanel(p: { r: ReturnType<typeof createReader> }) {
         <Button id="quota-default" label={tr("恢复默认")} press={() => r.quota.set(3)} />
         <View style={{ flex: 1 }} />
         <Button id="quota-cancel" label={tr("取消")} press={r.close} />
-        <Button id="quota-save" label={r.mode() === "mixed" ? tr("保存并从头阅读") : tr("保存比例")} press={r.saveQuota} primary />
+        <Button id="quota-save" label={tr("保存比例")} press={r.saveQuota} primary />
       </View>
       <View style={{gap:12,borderTopWidth:1,borderColor:palette().line,paddingTop:18}}>
         <Text style={heading()}>{t("订阅刷新","Feed refresh")}</Text>

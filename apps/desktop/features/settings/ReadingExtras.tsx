@@ -9,7 +9,7 @@ export function ReadingExtras(props:{r:ReturnType<typeof createReader>;action?:(
   const r=props.r,a=r.appearance;
   const Option=props.action??((p:Choice)=><Button id={p.id} label={p.label} selected={p.active} disabled={p.disabled} press={p.press}/>);
   const name=linkedSignal(()=>a.fontName()),custom=signal(false);
-  const fields=["font","letters","paragraph","margin","indent","justify","hide",...(r.phone?["haptic","fade","shortcut","hold"] as const:["recall"] as const)] as const;
+  const fields=["font","letters","paragraph","margin","indent","justify","hide",...(r.phone?["haptic","fade","shortcut","hold","recall"] as const:["recall"] as const)] as const;
   const choices=()=>{
     const binary=[t("关","Off"),t("开","On")];
     return {

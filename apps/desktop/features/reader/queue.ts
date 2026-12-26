@@ -22,7 +22,7 @@ export function countsFor(cards:Card[]){
     if(c.dismissed)counts.dismissed!++;
     if(c.later)counts.later!++;
   }
-  counts.smart=counts.feed;
+
   return counts;
 }
 

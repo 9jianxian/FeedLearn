@@ -102,6 +102,17 @@ const UNAVAILABLE: &str = "无法读取原件，请检查文件位置和系统�
 pub(super) fn is_document(path: &std::path::Path) -> bool {
     path.to_str().is_some_and(|s| s.starts_with("saf:"))
 }
+pub(super) fn document_status(key: &str) -> Result<(), &'static str> {
+    match call(json!({"op":"documentStatus","token":key}), &[]) {
+        Ok(bytes) => match bytes.first() {
+            Some(1) => Ok(()),
+            Some(0) => Err("unlinked"),
+            Some(3) => Err("missing"),
+            _ => Err("denied"),
+        },
+        Err(_) => Err("denied"),
+    }
+}
 pub(super) fn known(key: &str) -> Result<bool, String> {
     Ok(call(json!({"op":"documentKnown","token":key}), &[])?.first() == Some(&1))
 }

@@ -837,6 +837,7 @@ const english = {
   "当前笔记已有同名章节，不能直接恢复": "A chapter with this name already exists.",
   "该归档卡片已恢复或不存在": "This archived card was already restored or no longer exists.",
   "收藏回顾": "From favorites",
+  "遮挡回顾": "Hidden answers",
   "还没读过": "Unread",
   "一周未读": "Unread for a week",
   "再次回顾": "Review again",

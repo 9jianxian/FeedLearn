@@ -31,9 +31,34 @@ export function keywords(title:string,body:string){
   return {terms:[...primary,...secondary].slice(0,8),primary:primary.length};
 }
 
+const shortTitles=new WeakMap<Map<number,Card>,Map<string,number[]>>();
+const common=new Set("介绍 使用 注意 说明 示例 目录 参考 内容 资料 总结 小结 其他 安装 配置 方法 原理 问题 代码 基础 命令 笔记 练习 结果 测试 更新 概述 详解".split(" "));
+function shortTerms(title:string){
+  return [...new Set(title.match(/[一-鿿]+/g)??[])].filter(word=>word.length===2&&!common.has(word)).slice(0,5);
+}
+
 export function related(from:Card,body:string,all:Map<number,Card>,marks:Mark[],
   resolve:(href:string)=>Card|undefined,lookup:(terms:string[])=>Candidates){
   const scores=new Map<number,number>();
+  // Two-character CJK terms are too short for the trigram index. Use only
+  // complete title tokens, with a single cached pass over the in-memory titles.
+  const short=shortTerms(from.title);
+  if(short.length){
+    let index=shortTitles.get(all);
+    if(!index){
+      index=new Map<string,number[]>();
+      for(const card of all.values())for(const word of shortTerms(card.title)){
+        let list=index.get(word);
+        if(!list){list=[];index.set(word,list);}
+        if(list.length<25)list.push(card.id);
+      }
+      shortTitles.set(all,index);
+    }
+    for(const word of short){
+      const candidates=index.get(word);
+      if(candidates&&candidates.length<=24)for(const id of candidates)add(id,15);
+    }
+  }
   function add(id:number,points:number){
     const card=all.get(id);
     if(!card||card.id===from.id||card.dismissed||card.sample!==from.sample)return;
@@ -69,6 +94,12 @@ export function related(from:Card,body:string,all:Map<number,Card>,marks:Mark[],
     const card=all.get(id)!;
     return {card,score:score-(card.name===from.name?4:0)};
   });
-  return scored.filter(v=>v.score>=10).sort((a,b)=>b.score-a.score||a.card.id-b.card.id)
-    .slice(0,3).map(v=>v.card);
+  const seen=new Set<string>(),chosen:Card[]=[];
+  for(const {card,score} of scored.sort((a,b)=>b.score-a.score||a.card.id-b.card.id)){
+    if(score<10||chosen.length===3)break;
+    const key=card.name+"\n"+card.title;
+    if(seen.has(key)||card.name===from.name&&card.title===from.title)continue;
+    seen.add(key);chosen.push(card);
+  }
+  return chosen;
 }

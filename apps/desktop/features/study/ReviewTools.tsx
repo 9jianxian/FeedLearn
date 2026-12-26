@@ -10,7 +10,8 @@ type Reader=ReturnType<typeof createReader>;
 export function ReviewScopePicker(p:{r:Reader}){
   const l=p.r.study.learning;
   function menu(){
-    void Menu.popup((Object.keys(scopes) as ReviewScope[]).map(key=>({
+    p.r.checkCovers();
+    void Menu.popup((Object.keys(scopes) as ReviewScope[]).filter(key=>key!=="covers"||p.r.hasCovers()).map(key=>({
       label:tr(scopes[key]),onSelect:()=>p.r.startReview(key),
     })));
   }

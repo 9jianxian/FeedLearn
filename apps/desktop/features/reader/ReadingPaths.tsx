@@ -1,4 +1,5 @@
 import {Clipboard,computed,keyboardFrame,safeArea,Scroll,signal,Text,View,windowSize} from "nsh";
+import {Insights} from "../notes/Insights";
 import {displayMemo} from "../study/Practice";
 import {NoteText} from "./NoteText";
 import {displayExcerpt} from "./rounds";
@@ -65,7 +66,7 @@ function PathPanel(p:Props){
     <Text style={{color:c().ink,fontSize:16,fontWeight:"500",numberOfLines:2}}>{label}</Text>
     {hint?<Text style={muted()}>{hint}</Text>:null}
   </View>;
-  const page=signal(0),expanded=signal(""),at=signal(0),shuffle=signal(false);
+  const historyDays=signal(false),limit=signal(8),page=signal(0),expanded=signal(""),at=signal(0),shuffle=signal(false);
   const groups=computed(()=>{
     const map=new Map<string,Card[]>();
     for(const v of r.cards().filter(c=>c.lastRead!==null&&!c.dismissed).sort((a,b)=>(b.lastRead??0)-(a.lastRead??0))){
@@ -96,6 +97,12 @@ function PathPanel(p:Props){
         <Text style={{flex:1,fontSize:19,fontWeight:"600",color:c().ink}}>{name}</Text>
         <Button id="paths-close" label={t("关闭","Close")} press={close}/>
       </View>
+      {mode==="history"?<View style={{...row,flexWrap:"wrap",gap:4}}>
+        <Button id="shelf-visits" label={t("最近翻过","Recent")} press={()=>{close();r.choose("history");r.selectActivity(true);}}/>
+        <Button id="shelf-opened" label={t("读过全文","Opened")} press={()=>{close();r.choose("history");}}/>
+        <Button id="history-by-book" label={t("按资料","By document")} selected={!historyDays()} press={()=>historyDays.set(false)}/>
+        <Button id="shelf-insights" label={t("按日期","By day")} selected={historyDays()} press={()=>historyDays.set(true)}/>
+      </View>:null}
       {mode==="collect"?<View style={{gap:12}}>
         <Input testID="clip-text" multiline value={x.text()} onChange={e=>x.text.set(e.value)}
           placeholder={t("输入或粘贴文字，保留换行和缩进","Type or paste text")} style={{...field(),height:Math.min(246,windowSize().height*0.25,Math.max(48,space()-174))}}/>
@@ -125,13 +132,16 @@ function PathPanel(p:Props){
             <Button id="excerpt-source" label={t("看原文","Source")} press={()=>jump(byId().get(mark().card)!)}/>
           </View>
         </View>:<Text style={small()}>{t("在正文中高亮或写批注后，可以在这里翻阅。","Highlight passages or add notes to read them here.")}</Text>}
-      </View>:mode==="history"?<Scroll style={{maxHeight:windowSize().height*0.64}}>
+      </View>:mode==="history"&&historyDays()?<View style={{height:space()*0.56}}>
+        <Insights s={r.study} visit={id=>{const card=byId().get(id);if(card)jump(card);}} close={close}/>
+      </View>:mode==="history"?<Scroll style={{maxHeight:space()*0.56}}>
         {!groups().length?<Text style={small()}>{t("还没有打开过正文","No reading history yet")}</Text>:null}
         {historyPage().map(([key,list],i)=><View>
-          {line("history-group-"+i,key,list.length+t(" 张 · "," cards · ")+list[0].title,()=>expanded.set(expanded()===key?"":key))}
+          {line("history-group-"+i,key,list.length+t(" 张 · "," cards · ")+list[0].title,()=>{limit.set(8);expanded.set(expanded()===key?"":key);})}
           {expanded()===key?<View style={{paddingLeft:14}}>
-            {list.slice(0,8).map((card,j)=>line("history-entry-"+j,card.title,card.trail,()=>jump(card)))}
-            {list.length>8?<Button id="all-read" label={t("查看全部","Read all")} press={()=>play(list)}/>:null}
+            {list.slice(0,limit()).map((card,j)=>line("history-entry-"+j,card.title,card.trail,()=>jump(card)))}
+            {list.length>limit()?<Button id="more-history" label={t("展开更多","Show more")} press={()=>limit.set(limit()+20)}/>:null}
+            {list.length>1?<Button id="all-read" label={t("按最近阅读顺序翻看","Read in recent order")} press={()=>play(list)}/>:null}
           </View>:null}
         </View>)}
         <View style={row}>
@@ -150,7 +160,7 @@ function PathPanel(p:Props){
           <Button id="clip-export" label={t("导出 MD","Export MD")} disabled={r.transfer.busy()} press={exportClips}/>
         </View>:null}
         {line("read-excerpts",t("我的摘录","My excerpts"),t("高亮与批注","Highlights & notes"),()=>r.openPaths("marks"))}
-        {line("history-groups",t("阅读历史","Reading history"),t("按资料查看","By document"),()=>r.openPaths("history"))}
+        {!r.phone?line("history-groups",t("阅读历史","Reading history"),t("按资料查看","By document"),()=>r.openPaths("history")):null}
         <View style={{...row,gap:12,paddingVertical:12}}>
           <Text style={{...small(),flex:1}}>{t("随知识库同步阅读位置","Include positions in library sync")}</Text>
           <Button id="paths-share" selected={r.activity.share()} label={r.activity.share()?t("已开启","On"):t("开启","Enable")} press={r.activity.enable}/>

@@ -1,6 +1,6 @@
 import { computed,windowSize } from "nsh";
 import type {createReader} from "../reader";
-import {tr} from "./i18n";
+import {tr,local as t} from "./i18n";
 
 export function dialogLayout(r:ReturnType<typeof createReader>,compact:()=>boolean){
   const workspace=computed(()=>r.study.opened()||["settings","notes","folder","feeds","archive","archiveDetail","preview","pdfOptions"].includes(r.overlay()));
@@ -19,7 +19,7 @@ export function dialogLayout(r:ReturnType<typeof createReader>,compact:()=>boole
     switch(r.overlay()){
       case "pdfOptions":return tr("章节与切分");
       case "pdf":return tr("解析 PDF");
-      case "notes":return r.notes.deleting().length?tr("删除笔记"):tr("笔记管理");
+      case "notes":return r.duplicates()?t("查重","Duplicates"):r.bookshelf()?t("我的资料","My library"):r.notes.deleting().length?tr("删除笔记"):tr("笔记管理");
       case "feeds":
         if(r.feeds.removing())return tr("确认退订");
         if(r.feeds.scheduleOpen())return tr("自动刷新");

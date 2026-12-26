@@ -45,9 +45,8 @@ function ImportSheet(props:Props){
     <Line id="import-text" icon="memo" label={t("随手收集","Save text")} press={select(()=>r.openPaths("collect"))}/>
     <Line id="import-folder" icon="folder" label={t("本地文件夹","Local folder")} press={select(r.folder.open)}/>
     <Line id="import-feed" icon="rss" label={t("添加订阅","Add feed")} hint="RSS / Atom" press={select(r.feeds.open)}/>
-    <View style={{height:1,backgroundColor:c().line,marginVertical:8}}/>
-    <Line id="import-backup" icon="backup" label={t("从备份恢复","Restore backup")} hint="ZIP" disabled={busy()}
-      press={select(()=>{r.openSettings("data");if(r.overlay()==="settings")r.transfer.dav.local(true);})}/>
+    {!r.cards().some(card=>!card.sample)?<Line id="import-backup" icon="backup" label={t("从备份恢复","Restore backup")} hint="ZIP" disabled={busy()}
+      press={select(()=>{r.openSettings("data");if(r.overlay()==="settings")r.transfer.dav.local(true);})}/>:null}
   </Tray>;
 }
 
@@ -94,7 +93,7 @@ function Shell(props:Props){
   effect(()=>{
     const k=r.controls.keys();
     const action=(fn:()=>void)=>()=>{if(main()&&!p.sheet()&&!p.tasks.opened()&&!r.study.tagging()&&p.tab()==="read")fn();};
-    const rate=(n:number)=>()=>{if(main()&&!p.sheet()&&p.tab()==="review"&&p.revealed())p.rate(n);};
+    const rate=(n:number)=>()=>{if(main()&&!p.sheet()&&p.tab()==="review"&&!p.r.recalling())p.rate(n);};
     return keymap.bind({
       [k.f]:action(r.actions.f),[k.l]:action(r.actions.l),[k.m]:action(r.actions.m),[k.h]:action(r.actions.h),
       [k.down]:action(r.actions.down),[k.space]:action(r.actions.down),[k.up]:action(r.actions.up),

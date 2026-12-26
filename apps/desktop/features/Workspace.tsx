@@ -37,8 +37,8 @@ export function Workspace(p:{device:DeviceSettings;settings?:boolean;group:strin
             <Text style={{color:c().muted,fontWeight:"500",fontSize:12,marginLeft:10,marginTop:i?16:4,marginBottom:8}}>{i===6?t("我的记录","My activity"):i===3?t("整理","Organize"):t("我的资料","My library")}</Text>:null}
           <View testID={item.id} role="button" accessibilityLabel={item.title} tooltip={<Tip label={item.title}/>}
             onPress={()=>{query.set("");item.go();}} accessibilityState={{selected:item.active}} focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}}
-            style={{...row,...feedback,gap:9,paddingHorizontal:small()?8:12,justifyContent:rail()?"center":"flex-start",
-              height:small()?34:40,marginBottom:3,borderRadius:8,cursor:"pointer",backgroundColor:item.active?c().tint:c().side}}>
+            style={{...row,...feedback,gap:12,paddingHorizontal:small()?8:12,justifyContent:rail()?"center":"flex-start",
+              height:small()?36:40,marginBottom:4,borderRadius:8,cursor:"pointer",backgroundColor:item.active?c().tint:c().side}}>
             <Icon name={item.icon} size={small()?16:18} color={item.active?c().accent:c().muted}/>
             {!rail()?<Text style={{flex:1,numberOfLines:1,fontSize:small()?13:14,fontWeight:item.active?"600":"400",color:item.active?c().accent:c().body}}>{item.title}</Text>:null}
           </View>
@@ -52,9 +52,9 @@ export function Workspace(p:{device:DeviceSettings;settings?:boolean;group:strin
     </View>
     <View style={{flex:1}}>
     <View style={{flex:1,width:"100%",alignSelf:"center",maxWidth:1120,paddingHorizontal:inset(),paddingBottom:small()?12:24,gap:small()?10:20,height:"100%"}}>
-      <View style={{...row,height:small()?54:80,borderBottomWidth:1,borderColor:c().line}}>
+      <View style={{...row,height:small()?52:72,borderBottomWidth:1,borderColor:c().line}}>
         <IconButton id={p.study?"study-close":"close"} icon="back" label={tr("返回卡片")+" · Esc"} press={p.back}/>
-        <Text style={{fontSize:small()?20:25,fontWeight:"600",numberOfLines:1,color:c().ink,flex:1}}>{p.title}</Text>
+        <Text style={{fontSize:small()?20:24,fontWeight:"600",numberOfLines:1,color:c().ink,flex:1}}>{p.title}</Text>
         {rail()&&active()?<Icon name={active()!.icon} size={18} color={c().accent}/>:null}
         <TaskButton tasks={p.tasks} workspace/>
       </View>

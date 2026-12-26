@@ -199,7 +199,7 @@ test("visual stress screenshots", async () => {
   await app.press("id:folder-apply");
   await app.wait(500);
   await app.press("id:library");
-  await app.waitFor("id:library-folder");
+  await app.waitFor("id:library-folder");await app.waitFor("id:shelf-view");await app.press("id:sources-view");
   await app.waitFor("id:note-source-0");
   await app.wait(300);
   await app.screenshot(shots + "windows-notes.png");
@@ -296,6 +296,7 @@ test("visual stress screenshots", async () => {
   await app.press("id:parse-cancel");
   await app.press("id:close");
   await app.wait(350);
+  await app.press("id:nav-feed");
   await app.waitFor("id:feed-mixed");
   await app.press("id:feed-mixed");
   await app.waitFor("混合阅读");

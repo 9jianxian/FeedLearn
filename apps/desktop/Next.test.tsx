@@ -241,6 +241,7 @@ test("answer covers group close ranges and never guess after a conflicting edit"
   expect(prompt.rows[0].filter(p=>p.answer===undefined).map(p=>p.text).join("")).toBe("TCP 建立连接需要，释放连接需要。");
   expect(prompt.rows[0].map(p=>p.text).join("")).toBe(original);
   expect(questions(both,()=>"三次握手 三次握手").count).toBe(0);
+  expect(questions(both,()=>"已更改").missing.has(1)).toBe(true);
   expect(questions([...both,item("连接需要四次")],()=>original).count).toBe(2);
   expect(displayMemo("{{A}} [[4|B]]")).toBe("A B");
 });
@@ -253,12 +254,17 @@ test("answer covers from a selection appear in review without changing notes or 
   await app.press("id:save");await app.waitFor("Selection");await app.press("id:favorite");
   await app.press("id:detail");await app.waitFor("id:text-md-0");await app.drag("id:text-md-0",{x:-130});
   await app.waitFor("id:cover-answer");await app.press("id:cover-answer");
+  await app.press("id:try-answer");await app.waitFor("id:answer-line-0");
+  await app.press("id:try-reveal");await app.waitFor("id:answer-text-0");
+  expect(app.shows("id:rate-0")).toBe(false);
+  await app.press("id:drawer-close");
   await app.press("id:add-memo");await app.waitFor("id:uncover-1");await app.waitFor("回顾时遮挡  1");
   expect(app.shows("本卡批注  0")).toBe(false);
   expect(app.shows("id:edit-1")).toBe(false);
   await app.press("id:drawer-close");await app.press("id:close");await app.press("id:nav-smart");
   await app.press("id:review-scope");await app.chooseMenuItem("收藏回顾");
   await app.waitFor("id:answer-line-0");
+  await app.press("id:review-scope");await app.chooseMenuItem("遮挡回顾");await app.waitFor("id:answer-line-0");
   await app.keyboard.press("1");await app.waitFor("已评 0");
   await app.press("id:recall-reveal");await app.waitFor("id:answer-text-0");await app.waitFor("id:rate-1");
   await app.press("id:detail");await app.press("id:add-memo");await app.press("id:uncover-1");
@@ -282,6 +288,11 @@ test("related reading prioritizes explicit and legacy references over ordinary t
   const marks=[{card:1,id:1,quote:"",memo:reference(old),start:0,anchor:""}];
   const hits=related(start,"[network](2.md)",all,marks,()=>link,()=>({tags:[5],incoming:[],hits:[[1,3,5]]}));
   expect(hits.map(c=>c.id)).toEqual([4,2,3]);
+  const chinese=[make(7,"缓存 · 读写"),make(8,"缓存 · 淘汰"),make(9,"示例"),make(10,"示例")];
+  const titles=new Map(chinese.map(c=>[c.id,c]));
+  const none=()=>({tags:[],incoming:[],hits:[]});
+  expect(related(chinese[0],"",titles,[],()=>undefined,none).map(c=>c.id)).toEqual([8]);
+  expect(related(chinese[2],"",titles,[],()=>undefined,none)).toEqual([]);
   expect(keywords("A","TCP TCP TCP").terms).toEqual(["tcp"]);
   expect(related(start,"",all,[],()=>undefined,()=>({tags:[],incoming:[],hits:[]}))).toEqual([]);
 });
@@ -300,4 +311,51 @@ test("related reading finds a different note and returns to the exact chapter",a
   expect(app.texts().some(t=>t.includes("Transport.md   /"))).toBe(true);
   await app.press("id:close");await app.waitFor("id:detail-scroll");
   expect(app.texts().some(t=>t.includes("Control.md   /"))).toBe(true);
+});
+
+test("removing a saved card reports folder membership and undo restores it",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1100,height:780});
+  await app.press("id:library");await app.waitFor("id:shelf-view");
+  await app.press("id:study-labels");await app.press("id:label-folder");
+  await app.type("id:label-name","Books");await app.press("id:label-save");await app.waitFor("Books");
+  await app.press("id:study-cards");await app.press("id:study-all");
+  await app.press("id:batch-add");await app.chooseMenuItem("▸ Books");await app.press("id:study-close");
+  await app.waitFor("已收藏");
+  for(let n=0;n<2;n++){
+    await app.press("id:favorite");await app.waitFor("已取消收藏，同时移出 1 个收藏夹");
+    await app.press("id:undo-flag");await app.waitFor("已收藏");
+  }
+});
+
+test("library reading flows group search hits on the page and keep the search after reading",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  for(const [name,text] of [["Protocol.md","# Open\npackettrace one\n# Close\npackettrace two"],["Signals.md","# Signal\npackettrace three"]]){
+    app.onPick(()=>[{name,data:new TextEncoder().encode(text)}]);
+    await app.press("id:import-menu");await app.press("id:import");await app.waitFor("id:save");
+    await app.press("id:save");await app.waitFor("id:reading-card");
+  }
+  await app.press("id:search");await app.type("id:query","packettrace");
+  await app.waitFor("3 张匹配的卡片");await app.press("id:group-results");
+  await app.waitFor("2 条 · Protocol.md");await app.press("Close");
+  await app.waitFor("id:detail-scroll");await app.press("id:return-search");
+  await app.waitFor("id:group-results");expect(app.value("id:query")).toBe("packettrace");
+  expect(app.texts()).toContain("2 条 · Protocol.md");
+});
+
+test("library reading flows expand older chapters without starting a temporary selection",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  const text=Array.from({length:9},(_,i)=>"# Topic "+i+"\nBody "+i).join("\n");
+  app.onPick(()=>[{name:"Manual.md",data:new TextEncoder().encode(text)}]);
+  await app.press("id:import-menu");await app.press("id:import");await app.waitFor("id:save");
+  await app.press("id:save");await app.waitFor("1 / 9");
+  for(let i=0;i<9;i++){
+    await app.press("id:detail");await app.waitFor("id:detail-scroll");await app.press("id:close");
+    if(i<8)await app.press("id:next");
+  }
+  await app.press("id:library");await app.press("id:shelf-history");
+  await app.press("id:history-group-0");await app.waitFor("id:more-history");
+  expect(app.shows("id:history-entry-8")).toBe(false);
+  await app.press("id:more-history");await app.waitFor("id:history-entry-8");
+  await app.press("id:paths-close");await app.press("id:close");await app.waitFor("9 / 9");
+  expect(app.shows("id:exit-selection")).toBe(false);
 });

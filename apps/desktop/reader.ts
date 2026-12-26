@@ -347,7 +347,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if(!saved){choose("feed");return;}
     const p=saved.place;
     randomEnabled=saved.random;
-    shuffleWrite=shuffleWrite.then(()=>prefs.setItem(shuffleKey,saved.random?"1":"0")).catch(e=>flash(reason(e)));
+
     if(p.id===null||!cards().some(c=>c.id===p.id)){choose("feed");return;}
     places.set(scopeKey(p.mode,p.name,p.ordered),p);
     skipped.set(saved.skip);muted.set(saved.quiet);
@@ -380,11 +380,12 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   function readSet(list:Card[],random:boolean,start:number|null=null){
     const ids=new Set(list.filter(c=>!c.dismissed&&!delays().has(c.id)).map(c=>c.id));
     if(!ids.size){flash(t("没有可阅读的卡片","No matching cards"));return;}
-    if(!scoped()&&mode()!=="smart")beforeSelection={place:capture(),random:randomEnabled,quiet:muted(),skip:skipped()};
+    if(!beforeSelection)parkRound();
+    if(!beforeSelection)beforeSelection={place:mode()==="smart"&&beforeReview?beforeReview:capture(),random:randomEnabled,quiet:muted(),skip:skipped()};
     if(random&&!study.data().arrivals.length)study.prepareShelf();
     places.clear();skipped.set(new Set());muted.set(new Set());
     readingIds.set(ids);randomEnabled=random;shuffleTouched=true;
-    shuffleWrite=shuffleWrite.then(()=>prefs.setItem(shuffleKey,random?"1":"0")).catch(e=>flash(reason(e)));
+
     choose("feed","@selection",start);
   }
   function openShelf(){
@@ -412,8 +413,25 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     places.set(key,place);
     beforeReview=place;
   }
+  // Only store an extra card id when temporarily leaving the feed. Normal
+  // flips use the database resume id and never serialize a large round again.
+  const returnKey=roundKey+":return";
+  let parked=false;
+  function parkRound(){
+    const id=current()?.id;
+    if(!id||beforeSelection||mode()==="smart"||!shuffled())return;
+    parked=true;
+    shuffleWrite=shuffleWrite.then(()=>prefs.setItem(returnKey,String(id))).catch(e=>flash(reason(e)));
+  }
+  function releaseRound(){
+    if(!parked)return;
+    parked=false;
+    shuffleWrite=shuffleWrite.then(()=>prefs.removeItem(returnKey)).catch(e=>flash(reason(e)));
+  }
   function saveRound(){
-    if(!randomEnabled||!shuffled()||mode()==="smart")return;
+    // A temporary selection must not replace the saved order of the normal feed.
+    if(beforeSelection||scoped()||!randomEnabled||!shuffled()||mode()==="smart")return;
+    releaseRound();
     const place=capture();
     // No source paths or note contents in the device's round snapshot.
     const representatives=(names:Set<string>)=>{
@@ -435,7 +453,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   function startRound(saved:Place|undefined,id:number|null){
     prior=saved?.prior??[];
     forward=saved?.forward??[];
-    if(!randomEnabled||mode()==="smart"||(!phone&&sequential())){
+    if(!randomEnabled||mode()==="smart"||mode()==="history"||(!phone&&sequential())){
       shuffled.set(null);
       return;
     }
@@ -445,7 +463,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   let loadingRound=false;
   async function loadRound(){
     try{
-      const [flag,value,delayed,raw]=await Promise.all([prefs.getItem(shuffleKey),prefs.getItem(roundKey),prefs.getItem(delayKey),prefs.getItem(normalKey)]);
+      const [flag,value,delayed,raw,back]=await Promise.all([prefs.getItem(shuffleKey),prefs.getItem(roundKey),prefs.getItem(delayKey),prefs.getItem(normalKey),prefs.getItem(returnKey)]);
       if(!activeReader)return;
       if(!delayTouched)setDelays(activeDelays(delayed),false);
       normal.set(raw==="1");
@@ -454,7 +472,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
       if(!study.data().arrivals.length)study.prepareShelf();
       randomEnabled=true;
       const saved=parseRound(value);
-      const anchor=initial.current??null;
+      parked=!!back;
+      const anchor=parked&&saved?.ids.includes(Number(back))?Number(back):initial.current??null;
       const id=saved&&anchor!==null&&saved.ids.includes(anchor)?anchor:saved?.id??anchor;
       const c=cards().find(v=>v.id===id);
       if(saved&&c&&saved.ids.includes(c.id)&&(!c.dismissed||saved.mode==="dismissed")){
@@ -526,6 +545,10 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     const order=shuffled();
     const list=subset(activity.list(cards(),mode(),queue(cards(),mode(),source(),sequential(),null,session())));
     if(order&&mode()!=="smart")return orderedCards(list,order);
+    if(scoped()){
+      const found=new Map(list.map(c=>[c.id,c]));
+      return [...readingIds()].flatMap(id=>{const card=found.get(id);return card?[card]:[];});
+    }
     return list;
   });
   const positions = computed(() =>
@@ -540,10 +563,11 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   });
   const hidden=signal(false),revealed=signal(false),bookshelf=signal(false),duplicates=signal(false);
   const barsHidden=()=>hidden()&&!study.drawer()&&!study.selection()&&!study.tagging()&&!original.url();
-  const recalling=()=>!phone&&mode()==="smart"&&!revealed()&&(!!appearance.value().recall||prompts().count>0);
+  const recalling=()=>mode()==="smart"&&!revealed()&&(!!appearance.value().recall||prompts().count>0);
   function feedback(){if(appearance.value().haptic)phone?.feedback?.();}
   const readingTitle = computed(() => {
     const card = current();
+    if(card?.name.startsWith("Clips/"))return t("随手收集","Clips");
     if (!card?.summary || card.rss || !/\.pdf$/i.test(card.name)) return card?.title ?? "";
     return pdfReadingTitle(cards(), card, id => read<string>(db.detail(id)));
   });
@@ -569,19 +593,24 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   },flash,()=>transfer.dav.changed(),prefs,libraryScope);
   const prompts=computed(()=>{
     const card=current();
-    if(mode()==="smart"&&card){
+    if(card){
       try{return buildPrompts(db,cards(),card,readingTitle(),study.cardMarks());}
       catch(e){log.error("operation",e);}
     }
-    return {count:0,rows:[]};
+    return {count:0,rows:[],missing:new Set<number>()};
   });
-  const questionTitle=(shown:boolean)=>{
-    let title=readingTitle();
+  const coverFeedback=()=>overlay()==="detail"&&study.justCovered()===current()?.id&&!study.drawer();
+  const hasCovers=signal(false);
+  function checkCovers(){
+    guard(()=>hasCovers.set(buildSession(db,"smart","covers").size>0));
+  }
+  const masked=(title:string,shown=!recalling())=>{
     if(!shown)for(const row of prompts().rows)for(const part of row){
       if(part.answer!==undefined&&part.text.trim())title=title.split(part.text).join("…");
     }
     return title;
   };
+  const questionTitle=(shown:boolean)=>masked(readingTitle(),shown);
   function suggestions(card:Card,text:string){
     if(card.dismissed||cards().length<2)return [];
     try{
@@ -871,7 +900,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     });
   }
   function flash(text: string,updated=false) {
-    paths.recent.set(updated);
+    paths.recent.set(updated);study.justCovered.set(0);
     reversal.set(null);
     notice.set(text);
     clearTimeout(noticeTimer);
@@ -977,10 +1006,16 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     try {ranked=buildSession(db,which,scope);}
     catch(e){notify(reason(e));return;}
     if(!loadingRound&&!visiting)keepPlace();
+    if(beforeSelection&&!visiting&&which!=="smart"&&name!=="@selection"){
+      const {place,random,quiet,skip}=beforeSelection;
+      places.set(scopeKey(place.mode,place.name,place.ordered),place);
+      randomEnabled=random;muted.set(quiet);skipped.set(skip);
+      beforeSelection=undefined;readingIds.set(new Set());
+    }
     if(!loadingRound&&which==="feed"&&!name&&!visiting&&(skipped().size||muted().size)){
       skipped.set(new Set());muted.set(new Set());places.clear();
     }
-    if(which==="smart"&&mode()!=="smart")saveRound();
+    if(which==="smart"&&mode()!=="smart"){saveRound();parkRound();}
     const saved=places.get(scopeKey(which,name,ordered));
     if(id===null&&randomEnabled&&saved&&which!=="smart"&&mode()!==which)id=saved.id;
     batch(() => {
@@ -1077,7 +1112,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     position.interrupt();
     guard(() => {
       const pos = index();
-      read(db.editFlag(c.id,key,!c[key],false));
+      const folders=read<number>(db.editFlag(c.id,key,!c[key],false));
       if(reversal()){reversal.set(null);notice.set("");}
       transfer.dav.changed();
       if(key==="favorite"||key==="mastered")feedback();
@@ -1092,7 +1127,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         if (id !== null) read(db.mark(id, "resume", true));
       }
       if(key==="dismissed"||key==="mastered"||c[key]){
-        flash(key==="favorite"?t("已取消收藏","Removed from favorites"):key==="later"?t("已移出稍后再看","Removed from Later"):
+        flash(folders?t("已取消收藏，同时移出 ","Also removed from ")+folders+t(" 个收藏夹"," folders"):key==="favorite"?t("已取消收藏","Removed from favorites"):key==="later"?t("已移出稍后再看","Removed from Later"):
           key==="mastered"?(c.mastered?t("已取消掌握","Unmarked as mastered"):tr("已掌握")):(c.dismissed?t("已恢复显示","Restored"):t("已隐藏","Hidden")));
         reversal.set({id:c.id,key,value:c[key],mode:mode(),after:selected()});
       }
@@ -1469,7 +1504,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     return saved||notes?t("变更涉及 "+saved+" 张收藏、"+notes+" 张带批注或高亮的卡片","Affected cards · "+saved+" saved, "+notes+" annotated"):"";
   });
   function prepareComparison(name:string,plan:Review,folder=false){
-    changesOnly.set(plan.items.length>6&&!!plan.counts.unchanged&&plan.items.some(v=>v.change!=="unchanged"||v.moved));
+    changesOnly.set(!!plan.counts.unchanged&&plan.items.some(v=>v.change!=="unchanged"||v.moved));
     equivalent.set([]);annotated.set(new Set());
     try{
       if(!folder)equivalent.set(read<string[]>(db.equivalentSources()));
@@ -1982,6 +2017,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   function startSchedule() {
     const stopBackup=transfer.dav.schedule(()=>!!failure||refreshing()||scanning()||imports.busy()||imageCache.busy()||!!overlay()&&overlay()!=="detail");
     activeReader=true;
+    if(!failure)guard(loadFeeds);
     const restored=loadRound();
     const readingClock=setInterval(study.tick,15000);
     let last=0,since=0;
@@ -2096,7 +2132,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   }
   const feeds = {
     scroll:listPosition(),startSchedule, interval, scheduleOpen, changeInterval, removing, keepArticles,keepCount,removeFeed,
-    open: openFeeds, subscriptions, address, status: refreshStatus, refreshing, add: addFeed,
+    available:computed(()=>subscriptions().length>0||cards().some(c=>c.rss)),open: openFeeds, subscriptions, address, status: refreshStatus, refreshing, add: addFeed,
     enable: enableFeed, refresh, stop: stopRefresh, article, openArticle,
     cacheFeed, editing, editRules, saveRules, manual, titleField, summaryField, contentField, excerptLength, settingsError,
     source: (name: string) => choose("file", name),
@@ -2181,6 +2217,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   const transfer = createTransfer(db,prefs,log, {refreshing, flash, recovered:()=>{resetCards(readIndex().cards);if(current())ensureSummary(current()!);study.prepareShelf();}},phone?.restored);
   const imageCache = transfer.imageCache;
   function shuffle() {
+    if(mode()==="history")return;
     if(mode()==="smart")return startReview(study.learning.scope());
     if(!phone&&sequential())return choose("file",source(),null,true);
     const id=current()?.id;
@@ -2190,7 +2227,8 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if(randomEnabled&&!study.data().arrivals.length)study.prepareShelf();
     places.clear();
     const enabled=randomEnabled;
-    shuffleWrite=shuffleWrite.then(()=>prefs.setItem(shuffleKey,enabled?"1":"0")).catch(e=>flash(reason(e)));
+    if(!beforeSelection)releaseRound();
+    if(!beforeSelection&&!scoped())shuffleWrite=shuffleWrite.then(()=>prefs.setItem(shuffleKey,enabled?"1":"0")).catch(e=>flash(reason(e)));
     batch(()=>{selected.set(id);startRound(undefined,id);});
     saveRound();
   }
@@ -2200,7 +2238,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     fromSearch,returnedSearch,openHit:(c:{name:string;id:number})=>visit(c,"search"),
     jumpChapter:(c:{name:string;id:number})=>visit(c,"chapter"),dismiss:close,
     phoneTasks:(payload:string)=>!!phone&&db.phoneTasks(payload),
-    hidden,barsHidden,bookshelf,recalling,revealed,prompts,questionTitle,phone:!!phone,failure,archiveScroll,
+    masked,coverFeedback,checkCovers,hasCovers,hidden,barsHidden,bookshelf,recalling,revealed,prompts,questionTitle,phone:!!phone,failure,archiveScroll,
     appearance, settingsPage, openSettings, backSettings, imageCache, openWeb, prefs, position,study,controls,documents,chapter,chapterList,chapterIndex,
     storage,
     notes,

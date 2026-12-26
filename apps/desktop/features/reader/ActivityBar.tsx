@@ -14,8 +14,9 @@ export function ActivityBar(p:Props){
   const inCollection=()=>r.mode()==="favorite"||r.mode()==="later";
   return <View>{r.mode()==="history"?<View style={{...row,paddingHorizontal:12,gap:5,minHeight:44}}>
     <Button id="history-read" label={t("读过全文","Opened")} selected={!a.browsing()} press={()=>r.selectActivity(false)}/>
-    <Button id="history-visits" label={t("最近浏览","Recently viewed")} selected={a.browsing()} press={()=>r.selectActivity(true)}/>
+    <Button id="history-visits" label={t("最近翻过","Recently viewed")} selected={a.browsing()} press={()=>r.selectActivity(true)}/>
     <View style={{flex:1}}/>
+    <Button id="history-more" label={r.phone?t("更多","More"):t("资料与日期","Documents & dates")} press={()=>r.openPaths("history")}/>
     {a.browsing()&&a.visits().length?<Button id="clear-visits" label={t("清空","Clear")} press={a.clear}/>:null}
   </View>:inCollection()?<View style={{...row,paddingHorizontal:12,gap:6,height:44}}>
     <Scroll horizontal style={{flex:1}}>
@@ -30,9 +31,12 @@ export function ActivityBar(p:Props){
 }
 export function Feedback(p:Props){
   const r=p.r;
-  return <View testID="flag-feedback" style={{pointerEvents:r.reversal()||r.paths.recent()?"auto":"none",...row,alignSelf:"center",gap:12,position:"absolute",bottom:r.phone?146:72,zIndex:40,
+  return <View testID="flag-feedback" style={{pointerEvents:r.reversal()||r.paths.recent()||r.coverFeedback()?"auto":"none",...row,alignSelf:"center",gap:12,position:"absolute",bottom:r.phone?146:72,zIndex:40,
     paddingLeft:16,paddingRight:r.reversal()?6:16,minHeight:46,maxWidth:"90%",backgroundColor:c().ink,borderRadius:10}}>
     <Text style={{...small(),color:c().surface,flexShrink:1,numberOfLines:2}}>{r.notice()}</Text>
+    {r.coverFeedback()?<Button id="try-answer" label={t("立即试试","Try it")} press={()=>{
+      r.notice.set("");r.study.showDrawer();r.study.previewAnswer.set(!!r.prompts().count);
+    }}/>:null}
     {r.paths.recent()?<Button id="read-changes" label={t("阅读更新","Read changes")} press={()=>{r.notice.set("");r.readSet(r.paths.current().list,false);}}/>:null}
     {r.reversal()?<View role="button" testID="undo-flag" onPress={r.undoFlag}
       style={{...row,cursor:"pointer",minHeight:44,paddingHorizontal:10}}>

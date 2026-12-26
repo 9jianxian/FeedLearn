@@ -483,6 +483,19 @@ public final class Mobile extends Activity {
         switch (op) {
             case "documentCommit": return commitDocument(context,command);
             case "documentCancel": return cancelDocument(context,command.getString("token"));
+            // Only the explicit, off-main-thread original-file audit queries
+            // the provider. An empty cursor and a lost grant are distinct.
+            case "documentStatus": {
+                String token=command.getString("token");
+                Uri uri=documentUri(context, token);
+                if(uri==null)return new byte[]{(byte)(documents(context).contains(token)?2:0)};
+                try(android.database.Cursor rows=context.getContentResolver().query(uri,
+                        new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+                    if(rows!=null && !rows.moveToFirst())return new byte[]{3};
+                } catch(SecurityException denied){return new byte[]{2};}
+                catch(RuntimeException unavailable){/* Try the normal read for providers without metadata. */}
+                return new byte[]{1};
+            }
             case "documentKnown": return new byte[]{(byte)(documentUri(context,command.getString("token"))!=null?1:0)};
             case "documentView": {
                 Uri uri=documentUri(context,command.getString("token"));

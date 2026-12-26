@@ -3,7 +3,7 @@ import type { Notebook } from "feedlearn-native";
 import { read } from "../native";
 import { tr } from "../i18n";
 
-export const scopes={all:"综合回顾",due:"到期复习",weak:"薄弱卡片",fresh:"未读新卡",favorites:"收藏回顾"} as const;
+export const scopes={all:"综合回顾",due:"到期复习",weak:"薄弱卡片",fresh:"未读新卡",favorites:"收藏回顾",covers:"遮挡回顾"} as const;
 export type ReviewScope=keyof typeof scopes;
 type Activity={day:string;fresh?:number;cards:number;opens:number;seconds:number;ratings:[number,number,number]};
 type Dashboard={days:Activity[];due:number;weak:number;next:number|null;totals:[number,number]};

@@ -24,6 +24,9 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
   const { r, compact } = p,advanced=signal(["range","folder","marks","code"].includes(p.r.scope()));
   function source(id:number,name:string){
     const term=r.query().trim().toLowerCase();
+    const count=r.grouped()&&r.canGroup()?r.groupSize(name):0;
+    if(name.length>44&&!name.toLowerCase().includes(term))name="…"+name.slice(-43);
+    if(count>1)name=count+t(" 条 · "," hits · ")+name;
     if(!term||name.toLowerCase().includes(term))return name;
     const trail=r.study.byId().get(id)?.trail;
     return trail?.toLowerCase().includes(term)?name+" / "+trail:name;
@@ -48,7 +51,7 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         }}
       />
       <View style={{...row,gap:5,flexWrap:"wrap"}}>
-        {[["",tr("全部")],["notes",tr("本地笔记")],["rss",tr("订阅文章")],["favorite",tr("我的收藏")],
+        {[["",tr("全部")],["notes",tr("本地笔记")],...(r.feeds.available()?[["rss",tr("订阅文章")]]:[]),["favorite",tr("我的收藏")],
           ...(r.current()?[["file:"+r.current()!.name,tr("当前来源")]]:[])].map(([key,label])=>
           <Button id={"scope-search-"+key.split(":")[0]} label={label} selected={r.scope()===key} press={()=>r.filterSource(key)}/>)}
         <Button id="search-more" label={t("更多范围","More")} selected={advanced()} press={()=>advanced.set(!advanced())}/>

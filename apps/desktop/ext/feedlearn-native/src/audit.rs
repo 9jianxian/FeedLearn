@@ -82,10 +82,10 @@ impl Device {
         #[cfg(target_os = "android")]
         {
             let key = super::android::slot(&self.dir, n.id, &n.name);
-            if super::android::known(&key).map_err(|_| "denied")? {
-                return Ok(key.into());
-            }
+            super::android::document_status(&key)?;
+            Ok(key.into())
         }
+        #[cfg(not(target_os = "android"))]
         Err("unlinked")
     }
 }

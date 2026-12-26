@@ -177,6 +177,7 @@ export function displayExcerpt(text:string,title:string){
 
 export function contextLabel(c:Card|undefined,short:boolean){
   if(!c)return "";
+  if(c.name.startsWith("Clips/"))return c.name.split(" · ")[0].slice(6);
   if(c.rss)return c.name.replace(/^RSS\/\d+\s*·\s*/,"");
   const file=c.name.split(/[\\/]/).pop()??"";
   if(!c.trail||/\.pdf$/i.test(file))return file;

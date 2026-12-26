@@ -191,6 +191,10 @@ impl Library {
             "weak" => "f.rating<2",
             "fresh" => "s.last_read IS NULL AND f.card_id IS NULL",
             "favorites" => "s.favorite=1",
+            "covers" => {
+                "c.id IN (SELECT card_id FROM annotation WHERE
+                 (memo='' AND anchor GLOB 'cover:1:*' AND quote<>'') OR memo GLOB '*{{?*}}*')"
+            }
             _ => return Err(Error::InvalidDecision),
         };
         let mut stmt = self.0.prepare(&format!(
@@ -426,4 +430,30 @@ fn scoped_search_keeps_code_and_annotation_context() {
             .ids,
         id
     );
+}
+
+#[test]
+fn cover_scope_counts_cards_and_ignores_plain_highlights_and_hidden_answers() {
+    let mut db = Library::open(":memory:").unwrap();
+    let cards = db.index().unwrap().cards;
+    let id = cards[0].0;
+    let legacy = cards[1].0;
+    for (card, anchor, memo) in [
+        (id, "cover:1:plain", ""),
+        (id, "cover:1:md-1", ""),
+        (legacy, "", "one {{answer}}"),
+        (cards[2].0, "plain", ""),
+        (cards[3].0, "", "regular memo"),
+    ] {
+        db.0.execute(
+            "INSERT INTO annotation(card_id,quote,memo,anchor,start) VALUES(?1,'answer',?2,?3,0)",
+            rusqlite::params![card, memo, anchor],
+        )
+        .unwrap();
+    }
+    assert_eq!(db.review_order(100, 1, "covers").unwrap().len(), 2);
+    db.mark(id, super::Action::Dismissed, true).unwrap();
+    let left = db.review_order(100, 1, "covers").unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].0, legacy);
 }

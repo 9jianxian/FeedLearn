@@ -25,7 +25,7 @@ function Management(props:Props){
 
 export function Library(props:Props){
   const p=props.p;
-  const r=p.r,folder=p.folder,history=signal(false),timeline=signal(false);
+  const r=p.r,folder=p.folder,clips=()=>r.paths.collected();
   const tree=computed(()=>sourceTree(Array.from(p.docs(),([name,list])=>({name,count:list.length}))));
   const current=computed(()=>{
     let f:Folder=tree();
@@ -41,7 +41,7 @@ export function Library(props:Props){
       {["browse","records","manage"].map((key,i)=>{
         const active=()=>i===2?p.managing():i===1?p.records():!p.managing()&&!p.records();
         return <View role="button" testID={"library-"+key} accessibilityState={{selected:active()}}
-          onPress={()=>{history.set(false);timeline.set(false);r.duplicates.set(false);p.managing.set(i===2);p.records.set(i===1);r.bookshelf.set(false);}}
+          onPress={()=>{r.duplicates.set(false);p.managing.set(i===2);p.records.set(i===1);r.bookshelf.set(false);}}
           style={{minHeight:48,justifyContent:"center",borderBottomWidth:3,borderColor:active()?c().accent:"transparent"}}>
           <Text style={{fontSize:16,fontWeight:active()?"600":"400",color:active()?c().accent:c().muted}}>
             {[t("资料","Files"),t("记录","Activity"),t("管理","Manage")][i]}
@@ -56,14 +56,9 @@ export function Library(props:Props){
       {!p.records()&&!p.managing()?<Action id="locate" label={t("定位当前卡片","Locate card")} icon="locate" disabled={!r.current()}
         press={()=>p.chapters(r.current()!.name)}/>:null}
     </View>
-    {p.records()&&!r.bookshelf()?timeline()?<Insights s={r.study} close={()=>timeline.set(false)}/>:<Scroll style={{flex:1}}>
+    {p.records()&&!r.bookshelf()?<Scroll style={{flex:1}}>
       <Section title={t("阅读记录","Reading")}/>
-      <Line id="record-history" icon="history" label={t("阅读历史","History")} press={()=>history.set(!history())}/>
-      {history()?<View style={{paddingLeft:18,backgroundColor:c().control,borderRadius:10}}>
-        <Line id="history-by-book" icon="folder" label={t("按资料查看","By document")} press={()=>r.openPaths("history")}/>
-        <Line id="record-recent" icon="book" label={t("读过全文","Opened")} press={()=>p.choose("history")}/>
-        <Line id="record-days" icon="clock" label={t("按日期查看","By day")} press={()=>{r.study.prepareShelf();timeline.set(true);}}/>
-      </View>:null}
+      <Line id="record-history" icon="history" label={t("阅读历史","History")} hint={t("最近翻过、全文、资料与日期","Visits, documents and dates")} press={()=>r.openPaths("history")}/>
       <Line id="record-saved" icon="bookmark" label={tr("我的收藏")} press={()=>p.choose("favorite")}/>
       <Line id="record-later" icon="clock" label={tr("稍后再看")} press={()=>p.choose("later")}/>
       <Section title={t("我的标记","My notes")}/>
@@ -77,6 +72,7 @@ export function Library(props:Props){
           <Text style={{fontSize:20,lineHeight:28,fontWeight:"600",color:c().ink,numberOfLines:2}}>{r.readingTitle()}</Text>
           <View style={{...row,gap:10}}><Text style={{...small(),flex:1,numberOfLines:1}}>{r.current()?.name}</Text><Icon name="arrow" color={c().accent} size={18}/></View>
         </View>:null}
+      {!folder()&&clips().length?<Line id="my-clips" icon="memo" label={t("随手收集","Clips")} hint={String(clips().length)} press={()=>r.readSet(clips(),false)}/>:null}
       <Section title={t("资料目录","Documents")+"   "+entries().length}/>
       {!entries().length?<Action id="empty-library" primary label={tr("导入文件")} press={()=>p.sheet.set("import")}/>:null}
     <List testID="documents" style={{flex:1}} each={entries()} estimatedItemSize={56}>

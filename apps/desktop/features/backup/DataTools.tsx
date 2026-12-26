@@ -116,6 +116,7 @@ export function Versions(p:{transfer:Transfer}){
   return <View>
     <Disclosure id="care-release" phone={d.phone} icon="history" label={t("版本记录","Version history")} open={open()} press={()=>open.set(!open())}/>
     {open()?<View style={{gap:8,paddingVertical:8}}>
+      <Text style={hint()}>{"0.34.0   "+t("书架、阅读历史、遮挡回顾与备份说明","Shelf, history, answer review and backup details")}</Text>
       <Text style={hint()}>{"0.33.0   "+t("选字遮挡与相关内容","Hide answers and explore related notes")}</Text>
       <Text style={hint()}>{"0.31.0   "+t("顺着读、分篇续读和单篇恢复","Reading paths, document positions and note recovery")}</Text>
       <Text style={hint()}>{"0.30.0   "+t("切换阅读模式、文件夹混读和更新预览","Reading modes, mixed folders and change previews")}</Text>
@@ -155,13 +156,13 @@ export function DataTools(p:{transfer:Transfer;disabled:boolean;recovery?:boolea
   return <View style={{gap:12}}>
     {p.recovery&&log.opened()?<View style={{height:360}}><LogPanel transfer={p.transfer}/></View>:d.preview()?<View style={{minHeight:320}}><DavPanel transfer={p.transfer}/></View>:<View style={{gap:12}}>
       {!p.recovery?<View style={{gap:4}}>
-        <View style={{...row,gap:12,paddingHorizontal:12,paddingVertical:16,borderRadius:8,backgroundColor:palette().side}}>
+        <View style={{...row,gap:12,paddingHorizontal:12,paddingVertical:12,borderRadius:8,backgroundColor:palette().side}}>
           <View style={{flex:1,gap:4}}>
             <Text style={{...title(),fontSize:17}}>{t("本机恢复点","Local recovery")}</Text>
             {d.bytes().length?<Text style={{...hint(),fontVariant:"tabular-nums"}}>{t("已用空间 ","Used ")+size(d.bytes().reduce((n,v)=>n+v,0))}</Text>:null}
-            <Text style={hint()}>{latest()?t("最近备份 ","Last backup ")+date(latest()):t("备份后可从这里恢复到新库。","Back up here to restore into a new library.")}</Text>
+            <Text style={hint()}>{latest()?t("最近恢复点 ","Last restore point ")+date(latest()):t("备份后可从这里恢复到新库。","Back up here to restore into a new library.")}</Text>
           </View>
-          <Button id="backup-now" primary label={t("创建恢复点","Create restore point")} disabled={p.disabled} press={()=>d.maintain("backup")}/>
+          <Button id="backup-now" primary label={t("立即备份","Back up now")} disabled={p.disabled} press={()=>d.maintain("backup")}/>
         </View>
         <BackupPlan transfer={p.transfer}/>
         {latest()?<Disclosure id="recovery-list" label={t("恢复备份","Restore backup")} phone={false} icon="history" detail={d.points().length+t(" 份"," copies")}

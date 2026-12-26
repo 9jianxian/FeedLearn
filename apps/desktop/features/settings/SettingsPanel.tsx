@@ -25,9 +25,9 @@ function LibraryOptions(p: { r: Reader }) {
   const blocked = () => storage.busy() || r.transfer.busy() || r.imageCache.busy();
   return (
     <Scroll testID="data-scroll" style={{ flex: 1 }}>
-      <View style={{gap:16,paddingBottom:24}}>
+      <View style={{gap:12,paddingBottom:24}}>
         <DataTools transfer={r.transfer} disabled={blocked()}/>
-        <View style={{gap:8,paddingTop:16,borderTopWidth:1,borderColor:palette().line}}>
+        <View style={{gap:8,paddingTop:12,borderTopWidth:1,borderColor:palette().line}}>
         <View style={row}>
           <Text style={{ ...label(), flex: 1 }}>{tr("当前知识库目录")}</Text>
           <Button id="portable-storage" label={tr("程序目录")} disabled={blocked()} press={() => storage.preset(true)} />

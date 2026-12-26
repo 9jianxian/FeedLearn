@@ -219,7 +219,7 @@ test("Android import preview, reading, marks, source and chapters",async()=>{
 });
 
 test("Android review full text is reachable from both sides without rating",async()=>{
-  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  const app=await open("./App.tsx",{storage:{"feedlearn.appearance.v1":JSON.stringify({recall:1})},platform:"android",width:360,height:800});
   await app.press("id:tab-review");
   await app.waitFor("id:reveal");
   expect(app.shows("id:detail")).toBe(false);
@@ -236,7 +236,7 @@ test("Android review full text is reachable from both sides without rating",asyn
 });
 
 test("Android narrow screen, library, review and settings",async()=>{
-  const app=await open("./App.tsx",{platform:"android",width:320,height:640,colorScheme:"dark"});
+  const app=await open("./App.tsx",{storage:{"feedlearn.appearance.v1":JSON.stringify({recall:1})},platform:"android",width:320,height:640,colorScheme:"dark"});
   await app.waitFor("id:tab-library");
   expect(app.shows("id:favorite")).toBe(false);
   const floating=app.layout("id:floating-tools")!;
@@ -707,7 +707,7 @@ test("Android management panels and confirmation buttons fit a narrow phone",asy
 });
 
 test("Android card gestures, reading actions and type controls",async()=>{
-  const app=await open("./App.tsx",{platform:"android",width:320,height:580});
+  const app=await open("./App.tsx",{storage:{"feedlearn.appearance.v1":JSON.stringify({recall:1})},platform:"android",width:320,height:580});
   await app.waitFor("id:card-swipe");
   await app.scroll("id:excerpt",1000);
   const body=app.layout("id:excerpt-content")!;
@@ -742,7 +742,7 @@ test("Android card gestures, reading actions and type controls",async()=>{
 });
 
 test("Android reading preference survives scopes and review",async()=>{
-  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  const app=await open("./App.tsx",{storage:{"feedlearn.appearance.v1":JSON.stringify({recall:1})},platform:"android",width:360,height:780});
   await app.waitFor("id:card-more");
   await app.press("id:card-more");
   await app.press("id:shuffle");
@@ -773,7 +773,7 @@ test("Android reading preference returns on launch",async()=>{
 test("Android restores the stored order and original range across review",async()=>{
   const saved={mode:"notes",ordered:false,id:1,ids:[1,3,5,2,6,4],prior:[]};
   const app=await open("./App.tsx",{platform:"android",width:360,height:780,
-    storage:{"feedlearn.android.shuffle.v1":"1","feedlearn.round.v2:mobile":JSON.stringify(saved)}});
+    storage:{"feedlearn.appearance.v1":JSON.stringify({recall:1}),"feedlearn.android.shuffle.v1":"1","feedlearn.round.v2:mobile":JSON.stringify(saved)}});
   await app.waitFor("本地笔记");
   await app.waitFor("1 / 6");
   await app.drag("id:swipe-heading",{x:-112,y:0});
@@ -980,7 +980,7 @@ test("Android chapter sheet finds the parent context and returns to reading",asy
 });
 
 test("finished review resumes the exact reading card on android",async()=>{
-  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  const app=await open("./App.tsx",{storage:{"feedlearn.appearance.v1":JSON.stringify({recall:1})},platform:"android",width:360,height:800});
   await app.waitFor("1 / 6");
   await app.drag("id:swipe-heading",{x:-132,y:0});
   await app.waitFor("2 / 6");
@@ -1062,6 +1062,8 @@ test("Android answer covers keep the normal review controls and save no grades b
   await app.press("id:add-memo");await app.type("id:memo-input","季节是{{春天}}，下一季是{{夏天}}");
   await app.press("id:memo-save");await app.waitFor("季节是春天，下一季是夏天");
   await app.back();await app.back();await app.press("id:tab-review");
+  await app.press("id:review-range");await app.press("id:scope-covers");
+  await app.waitFor("id:answer-line-0");await app.waitFor("遮挡回顾");
   await app.press("id:review-range");await app.press("id:scope-favorites");
   await app.waitFor("id:answer-line-0");
   expect(app.texts().some(t=>t.includes("春天")||t.includes("夏天"))).toBe(false);
@@ -1075,7 +1077,7 @@ test("Android answer covers keep the normal review controls and save no grades b
 });
 
 test("Android related reading opens imported links and returns to the first document",async()=>{
-  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780,storage:{"feedlearn.appearance.v1":JSON.stringify({recall:1})}});
   async function add(name:string,text:string){
     app.onPick(()=>[{name,data:new TextEncoder().encode(text)}]);
     await app.press("id:import");await app.press("id:import-file");await app.waitFor("id:confirm");
@@ -1093,4 +1095,46 @@ test("Android related reading opens imported links and returns to the first docu
   await app.press("id:reveal");await app.press("id:detail");await app.press("id:related-0");
   await app.back();await app.waitFor("id:full");await app.back();await app.waitFor("id:rate-1");
   await app.waitFor("本轮已完成 0 / 1");
+});
+
+test("temporary reading never changes shuffle preference or the main round",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  await app.waitFor("id:card-more");await app.press("id:card-more");
+  await app.press("id:shuffle");await app.waitUntil(()=>!!app.storage()["feedlearn.round.v2:mobile"]);
+  const round=app.storage()["feedlearn.round.v2:mobile"];
+  await app.press("id:follow");await app.press("id:follow-document");
+  await app.press("id:more-filters");await app.waitFor("id:exit-selection");
+  expect(app.storage()["feedlearn.android.shuffle.v1"]).toBe("1");
+  expect(app.storage()["feedlearn.round.v2:mobile"]).toBe(round);
+  await app.waitUntil(()=>!!app.storage()["feedlearn.round.v2:mobile:return"]);
+  await app.press("id:exit-selection");await app.waitUntil(()=>!app.storage()["feedlearn.round.v2:mobile:return"]);await app.press("id:card-more");await app.waitFor("id:shuffle-on");
+});
+test("reopening after temporary reading restores the parked card in the original shuffled order",async()=>{
+  const round="feedlearn.round.v2:mobile";
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800,storage:{
+    "feedlearn.android.shuffle.v1":"1",
+    [round]:JSON.stringify({mode:"notes",ordered:false,id:1,ids:[1,3,5,2,6,4],prior:[]}),
+  }});
+  await app.waitFor("本地笔记");await app.waitFor("1 / 6");
+  await app.drag("id:swipe-heading",{x:-112,y:0});await app.waitFor("2 / 6");
+  await app.press("id:card-more");await app.press("id:follow");await app.press("id:follow-document");
+  await app.waitUntil(()=>app.storage()[round+":return"]==="3");
+  const reopened=await open("./App.tsx",{platform:"android",width:360,height:800,storage:{
+    "feedlearn.android.shuffle.v1":app.storage()["feedlearn.android.shuffle.v1"]!,
+    [round]:app.storage()[round]!,[round+":return"]:app.storage()[round+":return"]!,
+  }});
+  await reopened.waitFor("本地笔记");await reopened.waitFor("2 / 6");
+  expect(reopened.texts().map(v=>v.replace(/\n/g,""))).toContain("用代码验证一个猜想");
+  await reopened.drag("id:swipe-heading",{x:112,y:0});await reopened.waitFor("1 / 6");
+  expect(reopened.texts().map(v=>v.replace(/\n/g,""))).toContain("费曼学习法，用自己的话讲清楚");
+});
+
+test("ordinary review opens immediately without requiring a rating",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  await app.waitFor("id:tab-review");await app.press("id:tab-review");
+  await app.waitFor("id:rate-0");expect(app.shows("id:reveal")).toBe(false);
+  await app.press("id:skip-review");await app.waitFor("本轮已完成 0 / 6");
+  await app.press("id:detail");await app.waitFor("id:full");await app.back();
+  await app.press("id:review-range");expect(app.shows("id:scope-covers")).toBe(false);
+  await app.back();await app.press("id:tab-read");await app.waitFor("id:card-more");
 });
