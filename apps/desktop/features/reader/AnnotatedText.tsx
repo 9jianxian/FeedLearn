@@ -6,12 +6,8 @@ import { row,palette,Button,hint } from "../../Ui";
 import { tr,local as t } from "../i18n";
 import type { Mark,Study } from "../study/study";
 
-export function quoteRange(text:string,m:Mark){
-  if(!m.quote)return null;
-  const start=text.startsWith(m.quote,m.start)?m.start:text.indexOf(m.quote);
-  if(start<0 || (start!==m.start && text.indexOf(m.quote,start+1)>=0))return null;
-  return {start,end:start+m.quote.length};
-}
+import {quoteRange} from "../study/Practice";
+export {quoteRange} from "../study/Practice";
 
 const searchColors={searchMatch:{backgroundColor:"#f5cf5570"},currentSearchMatch:{backgroundColor:"#eb9425bc"}};
 export function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:TextViewStyles;words:string[];at?:number}){
@@ -127,7 +123,8 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
       ...(internal?[{id:"openLink",label:tr("取消高亮")}]:[{id:"openLink"},{id:"copyLink"}]),
       ...(!internal&&hits().length?[{id:"unmark",label:tr("取消高亮")}]:[]),
       ...(!internal||s.selection()?[{id:"highlight",label:tr("高亮")}]:[]),
-      {id:"memo",label:tr("添加批注")}
+      {id:"memo",label:tr("添加批注")},
+      {id:"cover",label:s.coverLabel()}
     ];
   });
   effect(()=>{
@@ -158,6 +155,7 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
         const match=m??s.match();
         if(match)s.unhighlight(match);else s.showDrawer();
       }
+      if(e.id==="cover")s.toggleCover(m);
       if(e.id==="memo"){if(m)s.edit(m);else s.annotate();}
       if(e.id==="highlight"&&!m)s.annotate(true);
     }}/>;

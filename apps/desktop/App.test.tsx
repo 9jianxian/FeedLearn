@@ -1804,6 +1804,8 @@ test("drafts survive navigation in both editors and are discarded only explicitl
   await app.press("id:memo-edit-1");
   expect(app.value("id:memo-input")).toBe("Second draft");
   await app.press("id:memo-discard");
+  await app.waitFor("确认放弃");
+  await app.press("id:memo-discard");
   await app.waitFor("First draft");
   expect(app.shows("继续草稿")).toBe(false);
 });

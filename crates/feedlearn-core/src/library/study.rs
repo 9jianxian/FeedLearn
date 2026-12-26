@@ -75,6 +75,74 @@ pub struct Mark {
     pub start: u32,
 }
 
+/// Compact candidates for the end of a section. The reader ranks them together
+/// with explicit Markdown links, without loading unrelated bodies or memos.
+#[derive(Serialize)]
+pub struct Related {
+    pub tags: Vec<i64>,
+    pub incoming: Vec<i64>,
+    pub hits: Vec<Vec<i64>>,
+}
+
+impl Library {
+    pub fn related_cards(&self, card: i64, terms: &[String]) -> Result<Related> {
+        if terms.len() > 8
+            || terms.iter().any(|s| {
+                !(3..=48).contains(&s.chars().count()) || !s.chars().all(char::is_alphanumeric)
+            })
+        {
+            return Err(Error::InvalidDecision);
+        }
+        let db = &self.0;
+        let (name,title):(String,String) = db.query_row(
+            "SELECT d.name,c.title FROM card c JOIN document d ON d.id=c.document_id WHERE c.id=?1 AND c.archived=0",
+            [card],|r| Ok((r.get(0)?,r.get(1)?)))?;
+        // Old references include the display name. Never trust a reused numeric ID.
+        let reference = format!(
+            "[[{card}|{}]]",
+            format!("{name} · {title}").replace(']', "］")
+        );
+        let incoming = db
+            .prepare_cached(
+                "SELECT DISTINCT a.card_id FROM annotation a
+            JOIN card c ON c.id=a.card_id JOIN card_state s ON s.card_id=c.id
+            WHERE a.card_id<>?1 AND c.archived=0 AND s.dismissed=0 AND instr(a.memo,?2)>0 LIMIT 24",
+            )?
+            .query_map(params![card, reference], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let tags = db
+            .prepare_cached(
+                "SELECT b.card_id FROM study_member a
+            JOIN study_label l ON l.id=a.label_id AND l.kind='tag'
+            JOIN study_member b ON a.label_id=b.label_id
+            JOIN card c ON c.id=b.card_id JOIN card_state s ON s.card_id=b.card_id
+            WHERE a.card_id=?1 AND b.card_id<>?1 AND c.archived=0 AND s.dismissed=0
+            GROUP BY b.card_id ORDER BY count(*) DESC, b.card_id DESC LIMIT 32",
+            )?
+            .query_map([card], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut search = db.prepare_cached(
+            "SELECT card_search.rowid FROM card_search
+            JOIN card c ON c.id=card_search.rowid JOIN card_state s ON s.card_id=c.id
+            WHERE card_search MATCH ?1 AND c.id<>?2 AND c.archived=0 AND s.dismissed=0 LIMIT 32",
+        )?;
+        let mut hits = Vec::new();
+        for term in terms {
+            let query = format!("{{title body}} : \"{term}\"");
+            hits.push(
+                search
+                    .query_map(params![query, card], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?,
+            );
+        }
+        Ok(Related {
+            tags,
+            incoming,
+            hits,
+        })
+    }
+}
+
 fn valid_name(kind: &str, name: &str) -> bool {
     name.len() <= 512
         && !name.chars().any(char::is_control)

@@ -1,3 +1,4 @@
+import {Related} from "./Related";
 import {Modes} from "./Modes";
 import {Continuous} from "./Continuous";
 import {passages} from "./passages";
@@ -138,6 +139,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         ) : (
           <MarkdownBody r={r} compact={compact} />
         )}
+        {!r.continuous()&&!r.controls.focus()&&!r.fromSearch()?<Related r={r} card={r.current} body={r.body}/>:null}
         </View>
       </Scroll>
       )}

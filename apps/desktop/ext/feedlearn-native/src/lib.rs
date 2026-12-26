@@ -1258,6 +1258,15 @@ impl Notebook {
         self.read(|db| db.tags())
     }
 
+    /// Return related card IDs for tags, old backlinks and bounded local searches.
+    pub fn related_cards(&self, card: i32, terms: String) -> String {
+        self.read(|db| {
+            let terms: Vec<String> =
+                serde_json::from_str(&terms).map_err(|_| feedlearn_core::Error::InvalidDecision)?;
+            db.related_cards(i64::from(card), &terms)
+        })
+    }
+
     /// Read card annotations and tags, or the complete study index if card is zero.
     pub fn study_index(&self, day: String, card: i32) -> String {
         self.read(|db| db.study_index(&day, i64::from(card)))

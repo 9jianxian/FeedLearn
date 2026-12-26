@@ -18,6 +18,13 @@ export function richMarkdown(doc: string, text: string) {
       || />[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(text));
 }
 
+// Resolve the same text block boundaries for both the reader and review.
+export function textBlocks(db:Notebook,id:number,doc:string,text:string,rss:boolean,preview=false){
+  if(!rss&&!richMarkdown(doc,text)&&!text.includes("![")&&!db.hasFigures(id))return null;
+  const items=read<Block[]>(db.pictureBlocks(id,rss&&preview));
+  return rss||items.some(b=>b.src||b.mermaid||b.alert||b.until||b.text?.startsWith("$$"))?items:null;
+}
+
 export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>, openWeb:(url:string)=>Promise<boolean>, phone=false) {
   const blocks = signal<Block[]>([]);
   const closed = signal(new Set<number>());
@@ -92,12 +99,8 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   }
   function prepare(id: number, doc: string, text: string, summary = false, rss = false) {
     clear();
-    if (!rss && !richMarkdown(doc, text) && !text.includes("![") && !db.hasFigures(id)) {
-      if (!summary) blocks.set([{text}]);
-      return;
-    }
-    const items = read<Block[]>(db.pictureBlocks(id, rss && summary));
-    if (!rss && !items.some(b => b.src || b.mermaid || b.alert || b.until || b.text?.startsWith("$$"))) { if (!summary) blocks.set([{text}]); return; }
+    const items=textBlocks(db,id,doc,text,rss,summary);
+    if(!items){if(!summary)blocks.set([{text}]);return;}
     automatic=read<boolean>(db.autoImages(summary?-2:-1));
     card = id;
     name = doc;

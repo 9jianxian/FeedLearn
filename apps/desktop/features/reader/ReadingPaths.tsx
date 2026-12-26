@@ -1,4 +1,5 @@
 import {Clipboard,computed,keyboardFrame,safeArea,Scroll,signal,Text,View,windowSize} from "nsh";
+import {displayMemo} from "../study/Practice";
 import {NoteText} from "./NoteText";
 import {displayExcerpt} from "./rounds";
 import {Dialog,Input,Sheet} from "nsh/base";
@@ -115,7 +116,7 @@ function PathPanel(p:Props){
           </View>
           {[mark().id].map(()=> <Scroll style={{maxHeight:windowSize().height*0.43}}>
             {mark().quote?<Text style={{userSelect:"text",...r.appearance.type(false),color:c().ink,padding:12,backgroundColor:c().control}}>{mark().quote}</Text>:null}
-            {mark().memo?<Text style={{userSelect:"text",...r.appearance.type(false),color:c().body,marginTop:14}}>{mark().memo}</Text>:null}
+            {mark().memo?<Text style={{userSelect:"text",...r.appearance.type(false),color:c().body,marginTop:14}}>{displayMemo(mark().memo)}</Text>:null}
           </Scroll>)}
           <View style={{...row,gap:6,flexWrap:"wrap"}}>
             <Button id="excerpt-prev" label={t("上一条","Previous")} disabled={!at()} press={()=>at.set(at()-1)}/>

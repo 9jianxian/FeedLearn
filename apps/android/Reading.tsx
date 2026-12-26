@@ -1,3 +1,4 @@
+import {Answers} from "../desktop/features/study/Answers";
 import { contextLabel,displayExcerpt } from "../desktop/features/reader/rounds";
 import { cleanup,signal,linkedSignal,effect,reduceMotion,Scroll,Text,View,windowSize } from "nsh";
 import { Popover } from "nsh/base";
@@ -206,7 +207,7 @@ function CardBody(props:Props){
   };
   // Break at a natural pause when both phrases fit on their own line.
   const heading=()=>{
-    const title=r.readingTitle(),limit=Math.floor(width()/font());
+    const title=r.questionTitle(!recalling()),limit=Math.floor(width()/font());
     const at=title.search(/[，。、？！]/)+1;
     return cjk()&&!short()&&title.length>limit&&at>=4&&at<=limit&&title.length-at<=limit
       ?title.slice(0,at)+"\n"+title.slice(at):title;
@@ -238,7 +239,7 @@ function CardBody(props:Props){
         <Text testID="card-title" style={{fontSize:font(),lineHeight:short()?28:36,fontWeight:"600",maxWidth:titleWidth(),
           marginTop:short()?0:8,marginBottom:short()?4:20,numberOfLines:short()?1:3,color:c().ink}}>{heading()}</Text>
       </View>
-      {recalling()?<Text style={{color:c().muted,fontSize:16,lineHeight:28}}>{t("先试着用自己的话讲一遍。","Try explaining it in your own words.")}</Text>:
+      {review()&&r.prompts().count?<Answers r={r} shown={p.revealed} reveal={()=>p.revealed.set(true)}/>:recalling()?<Text style={{color:c().muted,fontSize:16,lineHeight:28}}>{t("先试着用自己的话讲一遍。","Try explaining it in your own words.")}</Text>:
         <Summary p={p}/>}
     </View>
     {review()?<Tray p={p} kind="actions" title={r.readingTitle()}><MenuItems p={p}/></Tray>:<FloatingTools p={p} drag={drag}/>}
@@ -279,7 +280,7 @@ export function Reading(props:Props){
         <View style={{...row,gap:8}}>
         {p.revealed()?(["忘记了","有印象","已掌握"] as const).map((label,n)=>
           <Action id={"rate-"+n} label={tr(label)} rating={n} expand press={()=>p.rate(n)}/>):
-          <Action id="reveal" primary expand label={t("显示内容","Show answer")} press={()=>p.revealed.set(true)}/>}
+          <Action id="reveal" primary expand label={r.prompts().count?t("显示全部答案","Show all answers"):t("显示内容","Show answer")} press={()=>p.revealed.set(true)}/>}
         </View>
       </View>:<ReadingProgress position={r.index()+1} total={total()}/>}
     </View>}
@@ -301,16 +302,17 @@ export function Full(props:Props){
     </View>
     {!r.barsHidden()&&!s.selection()&&!r.controls.focus()&&!s.drawer()?<Modes r={r}/>:null}
     {!r.barsHidden()?<View style={{...row,justifyContent:"space-between",borderTopWidth:1,borderColor:c().line,paddingHorizontal:12,paddingVertical:4}}>
-      <Action id="add-memo" icon="memo" label={tr("批注")+" "+s.marks().length} active={!!s.marks().length} press={s.showDrawer}/>
+      <Action id="add-memo" icon="memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} active={!!(s.marks().length||s.covers().length)} press={()=>s.selection()?s.annotate():s.showDrawer()}/>
       {s.selection()?<View style={row}>
         <Action id="highlight" primary label={s.match()?tr("取消高亮"):tr("高亮")} press={()=>s.match()?s.unhighlight(s.match()!):s.annotate(true)}/>
+        <Action id="cover-answer" label={s.coverLabel()} press={()=>s.toggleCover()}/>
         <Action id="clear-selection" icon="close" label={tr("取消选区")} press={()=>s.selection.set(null)}/>
       </View>:chapters()?<View style={{...row,gap:windowSize().width<380?0:8}}>
         <Action id="prev-chapter" icon="back" label={tr("上一章")} disabled={r.chapterIndex()===0} press={()=>r.chapter(-1)}/>
         <Chapters r={r}/>
         <Action id="next-chapter" icon="arrow" label={tr("下一章")} disabled={r.chapterIndex()===r.chapterList().length-1} press={()=>r.chapter(1)}/>
       </View>:null}
-      <Action id="focus" icon="focus" active={r.controls.focus()} label={r.controls.focus()?tr("退出专注"):tr("专注")} press={()=>r.controls.focus.set(!r.controls.focus())}/>
+      {!s.selection()?<Action id="focus" icon="focus" active={r.controls.focus()} label={r.controls.focus()?tr("退出专注"):tr("专注")} press={()=>r.controls.focus.set(!r.controls.focus())}/>:null}
     </View>:null}
     <FontChoices p={p}/>
     {s.drawer()?<View style={{position:"absolute",top:0,bottom:0,left:0,right:0}}><CardNotes s={s} phone/></View>:null}

@@ -1,3 +1,4 @@
+import {Related} from "./Related";
 import { cleanup,computed,keymap,Keyboard,Image,List,Scroll,signal,Text,View,safeArea,keyboardFrame,windowSize,type ListRef } from "nsh";
 import { Dialog,Input } from "nsh/base";
 import type {createReader} from "../../reader";
@@ -151,6 +152,7 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
               <Text style={{fontSize:22,lineHeight:31,fontWeight:"600",color:c().ink,userSelect:"text"}}>{card().title}</Text>
               {markdown?<BookText card={card()} text={body()} r={r} media={media}/>:
                 <Text style={{...r.appearance.type(false),color:c().body,userSelect:"text"}}>{body()}</Text>}
+              {index()===chapters.length-1?<Related r={r} card={card} body={body}/>:null}
             </View>;
           }}
         </List>

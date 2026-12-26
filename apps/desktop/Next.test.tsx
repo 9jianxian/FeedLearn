@@ -1,6 +1,7 @@
 import {expect,open,test} from "nsh/test";
 import {cleanPath,renameTree} from "./features/notes/Folders";
-import {mask,markdown,neighbors,reference} from "./features/study/Practice";
+import {related,keywords} from "./features/reader/suggestions";
+import {mask,markdown,neighbors,reference,questions,coverPrefix,displayMemo} from "./features/study/Practice";
 import {pieces} from "./features/search/Matches";
 
 test("Windows search jumps through literal matches and returns to the result and original card",async()=>{
@@ -128,20 +129,23 @@ test("reader can browse chapters and view dated activity",async()=>{
   await app.press("id:insight-texts");
   await app.waitFor("id:insight-close");
 });
-test("recall practice hides the answer and returns after grading",async()=>{
+test("answer covers preserve legacy cloze and use normal review for grading",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1100,height:780});
   await app.press("id:detail");
   await app.press("id:add-memo");
   await app.type("id:memo-input","我的答案是{{春天}}");
-  await app.press("id:memo-save");
-  await app.press("id:all-memos");
-  await app.press("id:marks-practice");
-  await app.waitFor("id:practice-show");
-  expect(app.texts().some(x=>x.includes("春天"))).toBe(false);
-  await app.press("id:practice-show");
+  await app.keyboard.press("ctrl+enter");
   await app.waitFor("我的答案是春天");
-  await app.press("id:practice-rate-1");
-  await app.waitFor("本轮练习完成");
+  await app.press("id:drawer-close");await app.press("id:close");
+  await app.press("id:favorite");await app.press("id:nav-smart");
+  await app.press("id:review-scope");await app.chooseMenuItem("收藏回顾");
+  await app.waitFor("id:answer-line-0");
+  expect(app.texts().some(x=>x.includes("春天"))).toBe(false);
+  expect(app.shows("id:rate-1")).toBe(false);
+  await app.press("id:recall-reveal");
+  await app.waitFor("我的答案是春天");
+  await app.press("id:rate-1");
+  await app.waitFor("已评 1");await app.waitFor("id:review-resume");
 });
 
 test("dual controls remember only opened multiword searches and clear history",async()=>{
@@ -225,4 +229,75 @@ test("dual controls save backup policy and guard remote cleanup behind confirmat
   await app.press("id:dav-cancel");
   await app.waitFor("id:dav-address");
   expect(app.shows("id:dav-confirm")).toBe(false);
+});
+
+test("answer covers group close ranges and never guess after a conflicting edit",()=>{
+  const original="TCP 建立连接需要三次握手，释放连接需要四次挥手。";
+  const item=(quote:string)=>({id:1,card:1,quote,anchor:coverPrefix+"plain",start:original.indexOf(quote),memo:""});
+  const both=[item("四次挥手"),item("三次握手")];
+  const prompt=questions(both,()=>original);
+  expect(prompt.count).toBe(2);
+  expect(prompt.rows.length).toBe(1);
+  expect(prompt.rows[0].filter(p=>p.answer===undefined).map(p=>p.text).join("")).toBe("TCP 建立连接需要，释放连接需要。");
+  expect(prompt.rows[0].map(p=>p.text).join("")).toBe(original);
+  expect(questions(both,()=>"三次握手 三次握手").count).toBe(0);
+  expect(questions([...both,item("连接需要四次")],()=>original).count).toBe(2);
+  expect(displayMemo("{{A}} [[4|B]]")).toBe("A B");
+});
+
+test("answer covers from a selection appear in review without changing notes or text",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  const data=new TextEncoder().encode("# Selection\n"+"读书摘记".repeat(9));
+  app.onPick(()=>[{name:"Selection.md",data}]);
+  await app.press("id:import-menu");await app.press("id:import");await app.waitFor("确认导入");
+  await app.press("id:save");await app.waitFor("Selection");await app.press("id:favorite");
+  await app.press("id:detail");await app.waitFor("id:text-md-0");await app.drag("id:text-md-0",{x:-130});
+  await app.waitFor("id:cover-answer");await app.press("id:cover-answer");
+  await app.press("id:add-memo");await app.waitFor("id:uncover-1");await app.waitFor("回顾时遮挡  1");
+  expect(app.shows("本卡批注  0")).toBe(false);
+  expect(app.shows("id:edit-1")).toBe(false);
+  await app.press("id:drawer-close");await app.press("id:close");await app.press("id:nav-smart");
+  await app.press("id:review-scope");await app.chooseMenuItem("收藏回顾");
+  await app.waitFor("id:answer-line-0");
+  await app.keyboard.press("1");await app.waitFor("已评 0");
+  await app.press("id:recall-reveal");await app.waitFor("id:answer-text-0");await app.waitFor("id:rate-1");
+  await app.press("id:detail");await app.press("id:add-memo");await app.press("id:uncover-1");
+  expect(app.shows("id:uncover-1")).toBe(false);
+});
+
+test("answer covers reveal a single selection by tapping the blank",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1000,height:720});
+  await app.press("id:favorite");await app.press("id:detail");await app.press("id:add-memo");
+  await app.type("id:memo-input","{{Spring}} follows winter");
+  await app.press("id:memo-save");await app.press("id:drawer-close");await app.press("id:close");
+  await app.press("id:nav-smart");await app.press("id:review-scope");await app.chooseMenuItem("收藏回顾");
+  await app.waitFor("id:answer-line-0");await app.press("  ▰ ▰ ▰  ",{position:{x:24,y:13}});
+  await app.waitFor("Spring follows winter");await app.waitFor("id:rate-1");await app.waitFor("已评 0");
+});
+
+test("related reading prioritizes explicit and legacy references over ordinary text",()=>{
+  const make=(id:number,title:string)=>({name:id+".md",id,title,sample:false,rss:false,summary:"",trail:"",mastered:false,later:false,dismissed:false,lastRead:null,favorite:false});
+  const start=make(1,"TCP 握手过程"),link=make(2,"Network"),target=make(3,"TCP 连接"),old=make(4,"协议"),hidden={...make(5,"TCP 隐藏"),dismissed:true};
+  const all=new Map([start,link,target,old,hidden].map(c=>[c.id,c]));
+  const marks=[{card:1,id:1,quote:"",memo:reference(old),start:0,anchor:""}];
+  const hits=related(start,"[network](2.md)",all,marks,()=>link,()=>({tags:[5],incoming:[],hits:[[1,3,5]]}));
+  expect(hits.map(c=>c.id)).toEqual([4,2,3]);
+  expect(keywords("A","TCP TCP TCP").terms).toEqual(["tcp"]);
+  expect(related(start,"",all,[],()=>undefined,()=>({tags:[],incoming:[],hits:[]}))).toEqual([]);
+});
+
+test("related reading finds a different note and returns to the exact chapter",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1100,height:780});
+  async function add(name:string,text:string){
+    app.onPick(()=>[{name,data:new TextEncoder().encode(text)}]);
+    await app.press("id:import-menu");await app.press("id:import");await app.waitFor("id:save");
+    await app.press("id:save");await app.waitFor("id:reading-card");
+  }
+  await add("Transport.md","# TCP 握手\n创建网络连接。");
+  await add("Control.md","# TCP 关闭\n释放网络连接。");
+  await app.waitFor("TCP 关闭");await app.press("id:detail");await app.waitFor("id:related-0");
+  await app.press("id:related-0");await app.waitFor("id:detail-scroll");
+  expect(app.texts().some(t=>t.includes("Transport.md   /"))).toBe(true);
+  await app.press("id:close");await app.waitFor("id:detail-scroll");
+  expect(app.texts().some(t=>t.includes("Control.md   /"))).toBe(true);
 });

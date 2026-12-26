@@ -6,7 +6,8 @@ import type { Notebook } from "feedlearn-native";
 import type { Card } from "../../reader";
 import { read,reason } from "../native";
 import { day,createLearning } from "./learning";
-import { tr } from "../i18n";
+import {coverPrefix,isCover} from "./Practice";
+import { tr,local as t } from "../i18n";
 
 export type Mark={id:number;card:number;quote:string;memo:string;anchor:string;start:number};
 type Label=[number,"tag"|"folder",string,number];
@@ -20,7 +21,9 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   const opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
   const scroll={cards:listPosition(),marks:listPosition(),labels:listPosition(),stats:listPosition()};
   const searches={cards:"",marks:"",labels:"",stats:""};
-  const data=signal<Index>(empty), marks=signal<Mark[]>([]),picked=signal(new Set<number>()),filters=signal(new Set<number>());
+  const data=signal<Index>(empty), entries=signal<Mark[]>([]),picked=signal(new Set<number>()),filters=signal(new Set<number>());
+  const marks=computed(()=>entries().filter(m=>!isCover(m)));
+  const covers=computed(()=>entries().filter(isCover));
   const tagging=signal(0),options=signal<[number,string,number][]>([]);
   const drawer=signal(false),revision=signal(0);
   const focus=signal<Mark|null>(null),editing=signal<Mark|null>(null),selection=signal<Mark|null>(null);
@@ -87,8 +90,9 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     try {action();} catch(e){error.set(reason(e));}
   }
   function reload(){
-    data.set(read<Index>(db.studyIndex(day(),0)));
-    if(active)marks.set(data().marks.filter(m=>m.card===active));
+    const all=read<Index>(db.studyIndex(day(),0));
+    if(active)entries.set(all.marks.filter(m=>m.card===active));
+    data.set({...all,marks:all.marks.filter(m=>!isCover(m))});
   }
   let active=0,since=0,foreground=true;
   function tick(){
@@ -104,12 +108,12 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   function resume(){if(foreground && active && !opened()&&!tagging())since=Date.now();}
   function windowFocus(value:boolean){foreground=value;if(!value)pause();else resume();}
   function leave(){
-    hideDrawer();pause();active=0;selection.set(null);focus.set(null);marks.set([]);
+    hideDrawer();pause();active=0;selection.set(null);focus.set(null);entries.set([]);
   }
   function enter(card:number,resuming:boolean){
     leave();active=card;
     try{
-      marks.set(read<Index>(db.studyIndex(day(),card)).marks);
+      entries.set(read<Index>(db.studyIndex(day(),card)).marks);
       if(!resuming)change({op:"read",card,day:day(),seconds:0,opened:true});
     }catch(e){flash(reason(e));}
     resume();
@@ -211,7 +215,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     if(!card)return empty;
     try{return read<Index>(db.studyIndex(day(),card));}catch{return empty;}
   });
-  const count=()=>currentInfo().marks.length;
+  const count=()=>currentInfo().marks.filter(m=>!isCover(m)).length;
   const tags=()=>currentInfo().labels;
   function openTags(){
     const card=current()?.id;
@@ -244,6 +248,27 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     const m=selection();
     if(m)return marks().find(a=>a.anchor===m.anchor && a.start===m.start && a.quote===m.quote);
   });
+  function covering(m:Mark|null){
+    if(m)return covers().find(a=>a.anchor===coverPrefix+m.anchor&&a.start===m.start&&a.quote===m.quote);
+  }
+  const coverLabel=()=>covering(selection())?t("取消遮挡","Remove cover"):t("遮住答案","Hide answer");
+  function toggleCover(highlight?:Mark){
+    const m=selection()??highlight;
+    if(!active||!m||active!==m.card||!m.anchor||!m.quote.trim()){flash(tr("请先选择文字"));return;}
+    if(m.quote.length>4096){flash(tr("请选择不超过 4096 字的内容"));return;}
+    const old=covering(m);
+    if(old){removeCover(old);return;}
+    run(()=>{
+      change({op:"annotate",card:active,id:0,quote:m.quote,memo:"",anchor:coverPrefix+m.anchor,start:m.start});
+      changed();flash(t("回顾时将遮住所选文字","Answer hidden during review"));
+    });
+    if(error())flash(error());
+  }
+  function removeCover(m:Mark){
+    if(!active||active!==m.card||!isCover(m))return;
+    run(()=>{change({op:"remove",card:m.card,id:m.id});changed();flash(t("已取消遮挡","Cover removed"));});
+    if(error())flash(error());
+  }
   function hideDrawer(){
     drawer.set(false);editing.set(null);remove.set("");error.set("");
   }
@@ -257,7 +282,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   function showDrawer(){
     if(!active)return;
     drawer.set(true);
-    if(!marks().length){
+    if(!entries().length){
       const draft=newDrafts().find(d=>d.mark.card===active);
       if(draft)editing.set(draft.mark);else newMemo();
     }
@@ -270,7 +295,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     revision.set(revision()+1);
     selection.set(null);editing.set(null);remove.set("");focus.set(null);
     if(opened())reload();
-    else if(active)marks.set(readMarks(active));
+    else if(active)entries.set(readMarks(active));
   }
   function unhighlight(m:Mark){
     if(!active||active!==m.card||!m.anchor)return;
@@ -300,13 +325,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     try{return read<[number,string,number][]>(db.insights(kind,page));}
     catch(e){error.set(reason(e));return [];}
   }
-  function practice(card:number,rating:number){
-    try{
-      const due=learning.submit(card,rating);
-      dirty();refresh();flash(due);error.set("");return true;
-    }catch(e){error.set(reason(e));return false;}
-  }
-  return {loadMarks:()=>run(reload),foreground:()=>foreground,find:createFind(),practice,insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+  return {readMarks,cardMarks:()=>currentInfo().marks,covers,coverLabel,toggleCover,removeCover,loadMarks:()=>run(reload),foreground:()=>foreground,find:createFind(),insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
     query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
     erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
 }

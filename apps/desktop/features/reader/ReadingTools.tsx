@@ -62,12 +62,13 @@ export function ReadingTools(p:{r:Reader;tight:()=>boolean}){
   return <View style={{...row,gap:narrow()?2:6,flexWrap:"wrap",justifyContent:"center"}}>
     {s.selection()?<View style={{...row,gap:3}}>
       <Button id="highlight" primary label={s.match()?tr("取消高亮"):tr("高亮")} press={()=>s.match()?s.unhighlight(s.match()!):s.annotate(true)}/>
+      <Button id="cover-answer" label={s.coverLabel()} press={()=>s.toggleCover()}/>
       <View role="button" onPress={()=>s.selection.set(null)} style={{padding:3,cursor:"pointer"}} tooltip={<Tip label={tr("取消选区")}/>}>
         <Text style={hint()}>×</Text>
       </View>
     </View>:null}
-    {narrow()?<IconButton id="add-memo" icon="memo" label={tr("批注")} press={()=>s.drawer()?s.hideDrawer():s.showDrawer()}/>:
-    <Button id="add-memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} primary={s.drawer()} press={()=>s.drawer()?s.hideDrawer():s.showDrawer()}/>}
+    {narrow()?<IconButton id="add-memo" icon="memo" label={tr("批注")} press={()=>s.drawer()?s.hideDrawer():s.selection()?s.annotate():s.showDrawer()}/>:
+    <Button id="add-memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} primary={s.drawer()} press={()=>s.drawer()?s.hideDrawer():s.selection()?s.annotate():s.showDrawer()}/>}
     {!(p.tight()&&s.selection()) && r.chapterIndex()>=0 && r.chapterList().length>1?<View style={{...row,gap:4}}>
       <Button id="prev-chapter" label={narrow()?"‹":tr("上一章")} disabled={r.chapterIndex()===0} press={()=>r.chapter(-1)}/>
       <Chapters r={r}/>

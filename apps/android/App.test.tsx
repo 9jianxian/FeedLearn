@@ -492,12 +492,11 @@ test("Android note editor keeps save above the keyboard in both entry points",as
     expect(app.layout("id:memo-input")!.height>64).toBe(true);
     expect(app.shows("id:insert-blank")).toBe(false);
     expect(app.shows("id:insert-link")).toBe(false);
-    expect(app.shows("id:memo-discard")).toBe(false);
+    expect(app.shows("id:memo-tools")).toBe(false);
+    expect(app.texts().some(t=>t.includes("/ 4096"))).toBe(false);
   }
   check();
-  await app.press("id:memo-tools");
-  await app.waitFor("id:insert-link");
-  await app.press("id:memo-tools");
+  await app.waitFor("id:memo-discard");
   expect(app.value("id:memo-input")).toBe("One idea");
   await app.back();
   await app.press("id:draft-0");
@@ -507,13 +506,10 @@ test("Android note editor keeps save above the keyboard in both entry points",as
   await app.press("id:memo-edit-1");
   await app.waitFor("id:memo-input");
   check();
-  await app.press("id:memo-tools");
-  await app.press("id:insert-blank");
-  await app.waitFor("id:memo-input");
-  expect(app.value("id:memo-input")).toBe("One idea\n{{答案}}");
-  await app.press("id:memo-tools");
+  await app.clear("id:memo-input");await app.type("id:memo-input","Unsaved edit");
+  expect(app.value("id:memo-input")).toBe("Unsaved edit");
   await app.press("id:memo-discard");
-  await app.waitFor("确认放弃草稿");
+  await app.waitFor("确认放弃");
   await app.press("id:memo-discard");
   await app.waitFor("One idea");
 });
@@ -1058,4 +1054,43 @@ test("Android path tools use context and clips without changing the original car
   await app.press("id:import");await app.press("id:import-text");await app.type("id:clip-text","Small note");
   await app.press("id:save-clip");await app.waitFor("2 / 7");expect(app.texts().map(v=>v.replace(/\n/g,""))).toContain("费曼学习法，用自己的话讲清楚");
   await app.press("id:more-filters");await app.press("id:reading-ranges");await app.press("id:clip-list");await app.waitFor("Small note");
+});
+
+test("Android answer covers keep the normal review controls and save no grades before reveal",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  await app.press("id:card-more");await app.press("id:favorite");await app.press("id:detail");
+  await app.press("id:add-memo");await app.type("id:memo-input","季节是{{春天}}，下一季是{{夏天}}");
+  await app.press("id:memo-save");await app.waitFor("季节是春天，下一季是夏天");
+  await app.back();await app.back();await app.press("id:tab-review");
+  await app.press("id:review-range");await app.press("id:scope-favorites");
+  await app.waitFor("id:answer-line-0");
+  expect(app.texts().some(t=>t.includes("春天")||t.includes("夏天"))).toBe(false);
+  expect(app.shows("id:rate-1")).toBe(false);
+  await app.press("  ▰ ▰ ▰   >> nth=0",{position:{x:22,y:12}});
+  await app.waitUntil(()=>app.texts().some(t=>t.includes("春天")));
+  expect(app.texts().some(t=>t.includes("夏天"))).toBe(false);
+  expect(app.shows("id:rate-1")).toBe(false);
+  await app.press("id:reveal");await app.waitFor("季节是春天，下一季是夏天");
+  await app.waitFor("本轮已完成 0 / 1");await app.press("id:rate-1");await app.waitFor("本轮已完成 1 / 1");
+});
+
+test("Android related reading opens imported links and returns to the first document",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  async function add(name:string,text:string){
+    app.onPick(()=>[{name,data:new TextEncoder().encode(text)}]);
+    await app.press("id:import");await app.press("id:import-file");await app.waitFor("id:confirm");
+    await app.press("id:confirm");await app.waitFor("id:detail");
+  }
+  await add("Network.md","# 握手\n建立连接。");
+  await add("Topic.md","# 另一个主题\n[正文](Network.md)");
+  await app.waitFor("另一个主题");await app.press("id:detail");await app.waitFor("id:related-0");
+  await app.press("id:related-0");await app.waitFor("id:full");
+  expect(app.texts().some(t=>t.includes("Network.md   /"))).toBe(true);
+  await app.back();await app.waitFor("id:full");
+  expect(app.texts().some(t=>t.includes("Topic.md   /"))).toBe(true);
+  await app.back();await app.press("id:card-more");await app.press("id:favorite");
+  await app.press("id:tab-review");await app.press("id:review-range");await app.press("id:scope-favorites");
+  await app.press("id:reveal");await app.press("id:detail");await app.press("id:related-0");
+  await app.back();await app.waitFor("id:full");await app.back();await app.waitFor("id:rate-1");
+  await app.waitFor("本轮已完成 0 / 1");
 });

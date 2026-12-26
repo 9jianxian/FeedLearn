@@ -259,3 +259,91 @@ fn create_and_apply_color_tag_is_atomic_and_scoped() {
     assert!(db.study_index(DAY, id).unwrap().labels.is_empty());
     assert_eq!(db.tags().unwrap().len(), 1);
 }
+
+#[test]
+fn related_cards_use_tags_text_and_valid_backlinks_only() {
+    let mut db = Library::open(":memory:").unwrap();
+    db.import("one.md", "# Network\nTCP handshake", 0).unwrap();
+    db.import("two.md", "# Other\n传输控制协议 TCP", 0).unwrap();
+    let cards = db.shelf().unwrap().cards;
+    let id = cards.iter().find(|c| c.title == "Network").unwrap().id;
+    let other = cards.iter().find(|c| c.title == "Other").unwrap().id;
+    let tag = label(&mut db, "tag", "Examples");
+    db.study_change(Change::Assign {
+        ids: vec![id, other],
+        label: tag,
+        add: true,
+    })
+    .unwrap();
+    let link = |name: &str| Change::Annotate {
+        id: 0,
+        card: other,
+        quote: String::new(),
+        memo: format!("[[{id}|one.md · {name}]]"),
+        anchor: String::new(),
+        start: 0,
+    };
+    db.study_change(link("Wrong")).unwrap();
+    assert!(db.related_cards(id, &[]).unwrap().incoming.is_empty());
+    db.study_change(link("Network")).unwrap();
+    let r = db
+        .related_cards(id, &["TCP".into(), "控制协议".into()])
+        .unwrap();
+    assert_eq!(r.tags, vec![other]);
+    assert_eq!(r.incoming, vec![other]);
+    assert_eq!(r.hits, vec![vec![other], vec![other]]);
+    assert!(db.related_cards(id, &["abc OR".into()]).is_err());
+    db.study_change(Change::Flag {
+        ids: vec![other],
+        field: "dismissed".into(),
+        value: true,
+    })
+    .unwrap();
+    let hidden = db.related_cards(id, &["TCP".into()]).unwrap();
+    assert!(hidden.tags.is_empty() && hidden.incoming.is_empty() && hidden.hits[0].is_empty());
+}
+
+#[test]
+fn answer_cover_is_independent_of_highlights_and_survives_reopen() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("study.db");
+    let mut db = Library::open(&file).unwrap();
+    db.import("one.md", "# Cards\nTCP handshake", 0).unwrap();
+    let id = db
+        .shelf()
+        .unwrap()
+        .cards
+        .iter()
+        .find(|c| c.title == "Cards")
+        .unwrap()
+        .id;
+    let mark = |anchor: &str, memo: &str| Change::Annotate {
+        id: 0,
+        card: id,
+        quote: "TCP".into(),
+        memo: memo.into(),
+        start: 0,
+        anchor: anchor.into(),
+    };
+    let note = db.study_change(mark("md-0", "Keep")).unwrap();
+    let cover = db.study_change(mark("cover:1:md-0", "")).unwrap();
+    assert_ne!(note, cover);
+    assert_eq!(db.study_change(mark("cover:1:md-0", "")).unwrap(), cover);
+    db.study_change(Change::Unhighlight { card: id, id: note })
+        .unwrap();
+    drop(db);
+    let mut db = Library::open(&file).unwrap();
+    let rows = db.study_index(DAY, id).unwrap().marks;
+    assert!(
+        rows.iter()
+            .any(|m| m.id == cover && m.anchor == "cover:1:md-0")
+    );
+    db.study_change(Change::Remove {
+        card: id,
+        id: cover,
+    })
+    .unwrap();
+    let saved = db.study_index(DAY, id).unwrap().marks;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].memo, "Keep");
+}

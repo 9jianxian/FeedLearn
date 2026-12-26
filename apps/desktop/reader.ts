@@ -28,6 +28,8 @@ import { createTransfer } from "./features/backup/transfer";
 import { createStorage } from "./features/backup/storage";
 import {createWatch,safeUpdates} from "./features/notes/watch";
 import { readShelf, type Shelf } from "./features/reader/shelf";
+import {related,type Candidates} from "./features/reader/suggestions";
+import {prompts as buildPrompts} from "./features/study/Answers";
 import {paths as createPaths} from "./features/reader/paths";
 import { read, reason } from "./features/native";
 import { Clipboard,batch, computed, signal, Picker, openUrl } from "nsh";
@@ -538,7 +540,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
   });
   const hidden=signal(false),revealed=signal(false),bookshelf=signal(false),duplicates=signal(false);
   const barsHidden=()=>hidden()&&!study.drawer()&&!study.selection()&&!study.tagging()&&!original.url();
-  const recalling=()=>!phone&&mode()==="smart"&&!!appearance.value().recall&&!revealed();
+  const recalling=()=>!phone&&mode()==="smart"&&!revealed()&&(!!appearance.value().recall||prompts().count>0);
   function feedback(){if(appearance.value().haptic)phone?.feedback?.();}
   const readingTitle = computed(() => {
     const card = current();
@@ -565,6 +567,29 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if(old!==current()?.id && overlay()==="detail")close();
     if(!overlay() && current())ensureSummary(current()!);
   },flash,()=>transfer.dav.changed(),prefs,libraryScope);
+  const prompts=computed(()=>{
+    const card=current();
+    if(mode()==="smart"&&card){
+      try{return buildPrompts(db,cards(),card,readingTitle(),study.cardMarks());}
+      catch(e){log.error("operation",e);}
+    }
+    return {count:0,rows:[]};
+  });
+  const questionTitle=(shown:boolean)=>{
+    let title=readingTitle();
+    if(!shown)for(const row of prompts().rows)for(const part of row){
+      if(part.answer!==undefined&&part.text.trim())title=title.split(part.text).join("…");
+    }
+    return title;
+  };
+  function suggestions(card:Card,text:string){
+    if(card.dismissed||cards().length<2)return [];
+    try{
+      const marks=card.id===current()?.id?study.cardMarks():study.readMarks(card.id);
+      return related(card,text,study.byId(),marks,
+        href=>internalTarget(card,href,cards()),terms=>read<Candidates>(db.relatedCards(card.id,JSON.stringify(terms))));
+    }catch(e){log.error("operation",e);return [];}
+  }
   const documents=computed(()=>{
     const groups=new Map<string,Card[]>();
     for(const card of cards()){
@@ -668,7 +693,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     });
   }
   const fromSearch=signal(false),returnedSearch=signal(false);
-  type Origin={place:Place;rank:Map<number,string>;kind:"study"|"chapter"|"search";detail:boolean;filter:string;visits:boolean;excerptY:number;previous?:Origin;book?:boolean;y?:number;focused?:boolean};
+  type Origin={place:Place;rank:Map<number,string>;kind:"study"|"chapter"|"search";detail:boolean;filter:string;visits:boolean;excerptY:number;revealed:boolean;previous?:Origin;book?:boolean;y?:number;focused?:boolean};
   let future:Card[]=[];
   function navigateLink(button:string){
     if(study.opened()||study.drawer()||paths.screen()||pictures.viewer.photo())return;
@@ -683,7 +708,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     const focused=controls.focus();
     const sameDocument=kind==="chapter"&&mode()==="file"&&source()===c.name&&!shuffled();
     if(!replay)future=[];
-    if(linked||(!origin&&!sameDocument))origin={previous:origin,book:continuous(),focused,y:position.y(),place:capture(),rank:session(),kind,detail:overlay()==="detail",filter:activity.filter(),visits:activity.browsing(),excerptY:excerpt.id===current()?.id?excerpt.y:0};
+    if(linked||(!origin&&!sameDocument))origin={previous:origin,revealed:revealed(),book:continuous(),focused,y:position.y(),place:capture(),rank:session(),kind,detail:overlay()==="detail",filter:activity.filter(),visits:activity.browsing(),excerptY:excerpt.id===current()?.id?excerpt.y:0};
     const query=lookup.view.query().trim();
     if(kind==="search"&&query)lookup.view.historySearch(query);
     fromSearch.set(origin?.kind==="search");
@@ -703,7 +728,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     batch(()=>{
       close();
       fromSearch.set(origin?.kind==="search");
-      source.set(p.name);mode.set(p.mode);phone?.selected(p.mode);
+      source.set(p.name);mode.set(p.mode);phone?.selected(p.mode);revealed.set(saved.revealed);
       sequential.set(p.ordered);session.set(saved.rank);selected.set(p.id);
       activity.filter.set(saved.filter);activity.browsing.set(saved.visits);
       prior=p.prior;forward=p.forward;
@@ -2170,12 +2195,12 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     saveRound();
   }
   return {
-    openFromTools:(card:Card)=>visit(card,"chapter",true),paths,openPaths,collectText,context,contextual,navigateLink,directory:folderPrefix,followOptions,skipFolder,exitSelection,delays,snooze,normal,toggleQuality,duplicates,openShelf,readSet,scoped,tune,muted,skipped,canTune,returnToReading,excerpt,activity,layout,selectActivity,resumeShared,resumeDocument,
+    suggestions,openFromTools:(card:Card)=>visit(card,"chapter",true),paths,openPaths,collectText,context,contextual,navigateLink,directory:folderPrefix,followOptions,skipFolder,exitSelection,delays,snooze,normal,toggleQuality,duplicates,openShelf,readSet,scoped,tune,muted,skipped,canTune,returnToReading,excerpt,activity,layout,selectActivity,resumeShared,resumeDocument,
     changesOnly,equivalent,impact,previewItems,omitted,omit,checkOriginal,missingNote,changedNote,refreshNote,copyCard,openNote,canOpenNote,launching,undoFlag,reversal,
     fromSearch,returnedSearch,openHit:(c:{name:string;id:number})=>visit(c,"search"),
     jumpChapter:(c:{name:string;id:number})=>visit(c,"chapter"),dismiss:close,
     phoneTasks:(payload:string)=>!!phone&&db.phoneTasks(payload),
-    hidden,barsHidden,bookshelf,recalling,revealed,phone:!!phone,failure,archiveScroll,
+    hidden,barsHidden,bookshelf,recalling,revealed,prompts,questionTitle,phone:!!phone,failure,archiveScroll,
     appearance, settingsPage, openSettings, backSettings, imageCache, openWeb, prefs, position,study,controls,documents,chapter,chapterList,chapterIndex,
     storage,
     notes,

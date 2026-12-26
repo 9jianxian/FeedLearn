@@ -1,4 +1,5 @@
 import { contextLabel,displayExcerpt } from "./rounds";
+import {Answers} from "../study/Answers";
 import { CardTags } from "../study/Tags";
 import { ReviewButtons,ReviewScopePicker } from "../study/ReviewTools";
 import { MarkdownBody } from "./MarkdownBody";
@@ -147,7 +148,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                   numberOfLines: 2,
                 }}
               >
-                {r.readingTitle()}
+                {r.questionTitle(!r.recalling())}
               </Text>
             </View>
           </View>
@@ -160,7 +161,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               overflow: "hidden",
             }}
           >
-            {r.recalling()?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:16}}>
+            {review()&&r.prompts().count?<Answers r={r} shown={r.revealed} reveal={()=>r.revealed.set(true)}/>:r.recalling()?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:16}}>
               <Text style={{color:palette().muted,fontSize:16}}>{t("先用自己的话回想，再对照原文。","Recall the answer in your own words.")}</Text>
               <Button primary id="recall-reveal" label={t("查看答案","Reveal answer")} press={()=>r.revealed.set(true)}/>
             </View>:r.contextual()?<Scroll style={{flex:1}}><Context r={r}/></Scroll>:<View testID="summary" style={{ flexShrink: 1, overflow: "hidden",width:"100%",maxWidth:Math.min(840,r.appearance.type(compact()).fontSize*43) }}>
@@ -192,7 +193,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               )}
             </View>}
             {/* Keep the fade at the clipping edge so short excerpts end in full ink. */}
-            {!shortText()?<View style={{pointerEvents:"none",position:"absolute",bottom:compact()?36:48,left:0,right:0,height:20,
+            {!shortText()&&!r.prompts().count?<View style={{pointerEvents:"none",position:"absolute",bottom:compact()?36:48,left:0,right:0,height:20,
               backgroundImage:"linear-gradient(to bottom, "+r.appearance.background()+"00, "+r.appearance.background()+")"}}/>:null}
             <View
               style={{
@@ -291,7 +292,10 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             {r.study.learning.answered().size>=r.visible().length?
               <View style={{...row,flex:1,justifyContent:"center"}}>
                 <Button id="review-resume" primary label={t("继续阅读","Resume reading")} press={r.returnToReading}/>
-              </View>:!r.recalling()?<ReviewButtons r={r}/>:null}
+              </View>:!r.recalling()?<ReviewButtons r={r}/>:r.prompts().count?
+                <View style={{flex:1,...row,justifyContent:"center",height:compact()?36:48}}>
+                  <Button id="recall-reveal" primary label={r.prompts().count===1?t("显示答案","Show answer"):t("显示全部答案","Show all answers")} press={()=>r.revealed.set(true)}/>
+                </View>:null}
           </View>:null}
         </View>
       </View>
