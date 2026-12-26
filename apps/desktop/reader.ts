@@ -472,6 +472,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     } else if (pictures.blocks().length) pictures.clear();
   }
   let pickedPdf: File | null = null;
+  let droppedPdf = "";
   const recommendation = computed(() => nativeMessage(session().get(current()?.id ?? -1) ?? ""));
   const archiveSources = computed(() => {
     const counts = new Map<string, number>();
@@ -561,6 +562,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
     if (overlay() === "pdf" || overlay() === "pdfOptions" || draft()?.pdf) {
       pdf.clear();
       pickedPdf = null;
+      droppedPdf = "";
     }
     if (overlay() === "feeds" && refreshing()) background=true;
     if (overlay() === "notes") notes.clear();
@@ -1082,6 +1084,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         if (overlay()) return;
         overlay.set("pdf");
         pickedPdf = picked.file;
+        droppedPdf = incoming && !phone ? incoming.path : "";
         pdf.start(picked.name, bytes);
         return;
       }
@@ -1221,16 +1224,16 @@ export function createReader(directory = process.dataDir ?? "", phone?: { readin
         db.saveSelected(data.name, data.text, data.revision, choiceJson(decisions()), JSON.stringify([...retained()])),
       );
       let unlinked=false;
+      if(!phone&&(selectedLocal||droppedPdf)){
+        try{unlinked=!localFile<boolean>("bind",data.name,data.pdf?droppedPdf:"");}
+        catch{unlinked=true;}
+      }
       if(!data.pdf){
-        if(selectedLocal&&!phone){
-          try{unlinked=!localFile<boolean>("bind",data.name);}
-          catch{unlinked=true;}
-        }
         if(/\.md$|\.markdown$/i.test(data.name))void prefs.setItem(levelKey+":"+libraryScope+":"+data.name,String(markdownLevel())).catch(e=>flash(reason(e)));
         if(changedNote()===data.name)changedNote.set("");
       }
       log.add(data.pdf?"pdf":"import","ok",counts.added+counts.modified);
-      if (data.pdf && pickedPdf) original.imported(data.name, pickedPdf);
+      if (data.pdf && pickedPdf) original.imported(data.name, pickedPdf, (selectedLocal||!!droppedPdf)&&!unlinked);
       // Capture before resetting the queue. A matched section keeps its id.
       const previous=returnCard??current()?.id;
       const shelf = readIndex();

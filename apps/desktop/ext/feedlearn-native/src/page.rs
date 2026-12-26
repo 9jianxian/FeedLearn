@@ -5,6 +5,16 @@ pub(super) type Render = JoinHandle<Result<(Vec<u8>, Option<String>), String>>;
 const ERROR: &str = "无法读取关联的 PDF，请重新关联原件";
 
 pub(super) fn check_local(path: &std::path::Path) -> Result<(), String> {
+    if local_present(path)? {
+        Ok(())
+    } else {
+        Err(ERROR.into())
+    }
+}
+
+// Only a missing regular file should prompt for another location. Do not
+// retry an untrusted path or discard a grant after a permissions error.
+pub(super) fn local_present(path: &std::path::Path) -> Result<bool, String> {
     use std::{fs, path::Component};
     if !path.is_absolute()
         || !path
@@ -20,8 +30,14 @@ pub(super) fn check_local(path: &std::path::Path) -> Result<(), String> {
         return Err(ERROR.into());
     }
     for dir in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
-        let meta = fs::symlink_metadata(dir).map_err(|_| ERROR)?;
-        if meta.is_symlink() {
+        let meta = match fs::symlink_metadata(dir) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(_) => {
+                return Err("无法访问原件，请检查文件读取权限或磁盘连接。已保留原路径。".into());
+            }
+        };
+        if meta.is_symlink() || (dir == path && !meta.is_file()) {
             return Err(ERROR.into());
         }
         #[cfg(windows)]
@@ -29,10 +45,7 @@ pub(super) fn check_local(path: &std::path::Path) -> Result<(), String> {
             return Err(ERROR.into());
         }
     }
-    if !path.is_file() {
-        return Err(ERROR.into());
-    }
-    Ok(())
+    Ok(true)
 }
 
 pub(super) fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
@@ -44,7 +57,7 @@ pub(super) fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
             f.take(feedlearn_pdf::MAX_BYTES as u64 + 1)
                 .read_to_end(&mut bytes)
         })
-        .map_err(|_| ERROR)?;
+        .map_err(|_| "无法访问原件，请检查文件读取权限或磁盘连接。已保留原路径。")?;
     Ok(bytes)
 }
 

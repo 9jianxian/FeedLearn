@@ -1015,6 +1015,10 @@ impl Notebook {
             if image.is_empty() {
                 return Ok(json!(false));
             }
+            #[cfg(windows)]
+            {
+                self.sources.verified_pdf = link.as_ref().map(PathBuf::from);
+            }
             self.image = image;
             Ok(json!({"path":link}))
         })())
@@ -1025,6 +1029,10 @@ impl Notebook {
     }
     /// Drop any pending or rendered page.
     pub fn cancel_page(&mut self) {
+        #[cfg(windows)]
+        {
+            self.sources.verified_pdf = None;
+        }
         self.page = None;
         self.image.clear()
     }

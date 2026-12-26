@@ -17,6 +17,7 @@ type Selection = JoinHandle<Result<Option<(PathBuf, Vec<u8>)>, String>>;
 pub(super) struct Sources {
     job: Option<Selection>,
     selected: Option<PathBuf>,
+    pub verified_pdf: Option<PathBuf>,
     pub bytes: Vec<u8>,
     opened: Option<(String, PathBuf, Stamp)>,
 }
@@ -190,6 +191,40 @@ pub(super) fn forget(app: &mut Notebook, notes: &[feedlearn_core::NoteInfo]) {
     }
     app.sources.opened = None;
 }
+// PDF grants are only for the in-app renderer. Never pass a PDF to the text editor.
+fn pdf_key(app: &Notebook, name: &str) -> Result<String, String> {
+    if name.contains([':', '/', '\\', '\0']) || !name.to_ascii_lowercase().ends_with(".pdf") {
+        return Err("无效的 PDF 文件名".into());
+    }
+    let entry = app
+        .db
+        .as_ref()
+        .map_err(Clone::clone)?
+        .note_origin(name)
+        .map_err(|e| e.to_string())?
+        .filter(|n| n.root.is_none())
+        .ok_or("未找到本地笔记")?;
+    Ok(format!("{}:{}", entry.id, name))
+}
+
+fn pdf_path(app: &Notebook, name: &str, legacy: String) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    if !app.directory.is_absolute() {
+        return Ok(json!(false));
+    }
+    let key = pdf_key(app, name)?;
+    let path = source_index::lookup(&app.directory, &key)
+        .or_else(|| app.policy.originals.get(&key).cloned())
+        .or_else(|| (!legacy.is_empty()).then(|| PathBuf::from(legacy)));
+    let Some(path) = path else {
+        return Ok(json!(null));
+    };
+    if !super::page::local_present(&path)? {
+        return Ok(json!(null));
+    }
+    Ok(json!(path))
+}
+
 pub(super) fn source(
     app: &mut Notebook,
     action: &str,
@@ -199,6 +234,30 @@ pub(super) fn source(
     use serde_json::json;
     match action {
         "folder" => Ok(json!(start(app, input, false, true)?)),
+        "pdfPath" => pdf_path(app, &input, text),
+        "pdfRemember" => {
+            let key = pdf_key(app, &input)?;
+            let Some(path) = app.sources.verified_pdf.take() else {
+                return Ok(json!(false));
+            };
+            if path != Path::new(&text) {
+                return Ok(json!(false));
+            }
+            super::page::check_local(&path)?;
+            remember(app, key, path)?;
+            Ok(json!(true))
+        }
+        "pdfUnlink" => {
+            let key = pdf_key(app, &input)?;
+            source_index::forget(&app.directory, std::slice::from_ref(&key))?;
+            if app.policy.originals.contains_key(&key) {
+                app.policy.change(|p| {
+                    p.originals.remove(&key);
+                })?;
+            }
+            app.sources.verified_pdf = None;
+            Ok(json!(true))
+        }
         "known" => Ok(json!(resolve(app, &input)?.path.is_some())),
         "changed" => {
             let Some((key, path, old)) = &app.sources.opened else {
@@ -294,6 +353,32 @@ pub(super) fn source(
                 app.sources.selected = Some(path);
             }
             Ok(json!(app.sources.selected.is_some()))
+        }
+        "bind" if input.to_ascii_lowercase().ends_with(".pdf") => {
+            let selected = app.sources.selected.take();
+            let path = if text.is_empty() {
+                let Some(path) = selected else {
+                    return Ok(json!(false));
+                };
+                path
+            } else {
+                // The UI supplies a path only for a drop. Verify the exact imported bytes.
+                let path = PathBuf::from(text);
+                let bytes = super::page::read_local(&path)?;
+                if app.pdf.fingerprint != feedlearn_core::media::digest(&bytes) {
+                    return Ok(json!(false));
+                }
+                path
+            };
+            if path.file_name().and_then(|v| v.to_str()) != Some(&input)
+                || app.pdf.fingerprint.is_empty()
+            {
+                return Ok(json!(false));
+            }
+            super::page::check_local(&path)?;
+            let key = pdf_key(app, &input)?;
+            remember(app, key, path)?;
+            Ok(json!(true))
         }
         "bind" => {
             let Some(path) = app.sources.selected.take() else {
@@ -597,4 +682,193 @@ fn only_local_matching_regular_notes() {
     }
     assert!(!check(Path::new(r"\\host\share\x.md"), "x.md"));
     assert!(!check(&dir.path().join("../missing.txt"), "missing.txt"));
+}
+
+// The portable library is reopened with no JS File, picker or PDF bytes in memory.
+#[cfg(test)]
+fn sample_pdf() -> Vec<u8> {
+    let body = "BT /F 12 Tf 50 730 Td (Portable document) Tj ET";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents 4 0 R >>".into(),
+        format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len()),
+    ];
+    let mut pdf = String::from("%PDF-1.4\n");
+    let mut xref = String::from("xref\n0 5\n0000000000 65535 f \n");
+    for (index, object) in objects.iter().enumerate() {
+        xref.push_str(&format!("{:010} 00000 n \n", pdf.len()));
+        pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+    }
+    format!(
+        "{pdf}{xref}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+        pdf.len()
+    )
+    .into_bytes()
+}
+
+#[test]
+fn portable_pdf_import_reopens_original_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = "便携 阅读.PDF";
+    let file = dir.path().join(name);
+    let root = dir.path().join("library").to_string_lossy().into_owned();
+    std::fs::write(&file, sample_pdf()).unwrap();
+    let mut app = Notebook::new(root.clone());
+    let (path, bytes) = read_document(file.clone()).unwrap().unwrap();
+    app.sources.selected = Some(path);
+    let unpack = |raw: String| {
+        let message: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert!(message.get("error").is_none(), "{message}");
+        message["value"].clone()
+    };
+    unpack(app.start_pdf(name.into(), bytes));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        let report = unpack(app.poll_pdf());
+        if report.get("pdf").is_some() {
+            assert!(report["preview"].is_object(), "{report}");
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let id = unpack(app.save(name.into(), String::new(), 0, "[]".into()))
+        .as_i64()
+        .unwrap() as i32;
+    assert_eq!(
+        source(&mut app, "bind", name.into(), String::new()).unwrap(),
+        true
+    );
+    // A different file with the same name must not replace an existing grant.
+    let second = dir.path().join("other");
+    std::fs::create_dir(&second).unwrap();
+    let other = second.join(name);
+    std::fs::write(&other, b"not the same file").unwrap();
+    assert_eq!(
+        source(
+            &mut app,
+            "bind",
+            name.into(),
+            other.to_string_lossy().into_owned()
+        )
+        .unwrap(),
+        false
+    );
+    drop(app);
+    let mut app = Notebook::new(root.clone());
+    let path = source(&mut app, "pdfPath", name.into(), String::new()).unwrap();
+    assert_eq!(path, file.to_str().unwrap());
+    unpack(app.linked_page(id, path.as_str().unwrap().into(), 0));
+    let (png, _) = app.page.take().unwrap().join().unwrap().unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    std::fs::remove_file(&file).unwrap();
+    assert!(
+        source(&mut app, "pdfPath", name.into(), String::new())
+            .unwrap()
+            .is_null()
+    );
+    let other = other.to_string_lossy().into_owned();
+    // A picker result must be checked against the actual card before linking.
+    assert_eq!(
+        source(&mut app, "pdfRemember", name.into(), other.clone()).unwrap(),
+        false
+    );
+    std::fs::write(&other, sample_pdf()).unwrap();
+    unpack(app.linked_page(id, other.clone(), 0));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while unpack(app.poll_page()).is_null() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        source(&mut app, "pdfRemember", name.into(), other.clone()).unwrap(),
+        true
+    );
+    drop(app);
+    let mut app = Notebook::new(root.clone());
+    assert_eq!(pdf_path(&app, name, String::new()).unwrap(), other);
+    source(&mut app, "pdfUnlink", name.into(), String::new()).unwrap();
+    drop(app);
+    let mut app = Notebook::new(root);
+    assert!(pdf_path(&app, name, String::new()).unwrap().is_null());
+    // A byte-identical dropped PDF can establish the association again.
+    unpack(app.start_pdf(name.into(), sample_pdf()));
+    assert_eq!(
+        source(&mut app, "bind", name.into(), other.clone()).unwrap(),
+        true
+    );
+    assert_eq!(pdf_path(&app, name, String::new()).unwrap(), other);
+    let notes = app.db.as_ref().unwrap().notes().unwrap();
+    forget(&mut app, &notes);
+    assert!(pdf_path(&app, name, String::new()).unwrap().is_null());
+}
+
+#[test]
+fn standalone_and_nested_names_resolve_independently_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("library").to_string_lossy().into_owned();
+    let folder = dir.path().join("目录");
+    let group = folder.join("分组");
+    std::fs::create_dir_all(&group).unwrap();
+    let mut app = Notebook::new(library.clone());
+    let names = ["笔记.md", "笔记.markdown", "笔记.txt"];
+    for name in names {
+        let path = dir.path().join(name);
+        let content = "Single file";
+        std::fs::write(&path, content).unwrap();
+        std::fs::write(group.join(name), "Separate folder file").unwrap();
+        app.db.as_mut().unwrap().import(name, content, 0).unwrap();
+        assert_eq!(
+            source(
+                &mut app,
+                "drop",
+                path.to_string_lossy().into_owned(),
+                content.into()
+            )
+            .unwrap(),
+            true
+        );
+        assert_eq!(
+            source(&mut app, "bind", name.into(), String::new()).unwrap(),
+            true
+        );
+    }
+    let db = app.db.as_mut().unwrap();
+    let scan = db
+        .scan_folder(&folder, &std::sync::atomic::AtomicBool::new(false))
+        .unwrap();
+    let choices: Vec<_> = (0..scan.items.len())
+        .map(|index| feedlearn_core::FolderChoice {
+            index,
+            link: false,
+            retained: vec![],
+            decisions: vec![],
+        })
+        .collect();
+    db.apply_folder(&scan, &choices).unwrap();
+    drop(app);
+    let mut app = Notebook::new(library);
+    let notes = app.db.as_ref().unwrap().notes().unwrap();
+    assert_eq!(notes.len(), names.len() * 2);
+    for note in &notes {
+        let expected = match &note.relative {
+            Some(relative) => folder.join(relative),
+            None => dir.path().join(&note.name),
+        };
+        assert_eq!(resolve(&app, &note.name).unwrap().path, Some(expected));
+    }
+    forget(
+        &mut app,
+        &notes
+            .into_iter()
+            .filter(|n| n.root.is_some())
+            .collect::<Vec<_>>(),
+    );
+    for name in names {
+        assert_eq!(
+            resolve(&app, name).unwrap().path,
+            Some(dir.path().join(name))
+        );
+    }
 }
