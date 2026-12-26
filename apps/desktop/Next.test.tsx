@@ -42,11 +42,18 @@ test("favorite filters apply to reading and searching the same cards",async()=>{
   await app.type("id:memo-input","Recall later");await app.press("id:memo-save");await app.waitFor("Recall later");
   await app.keyboard.press("escape");await app.keyboard.press("escape");await app.waitFor("id:reading-card");
   await app.press("id:next");await app.press("id:favorite");await app.press("id:nav-favorite");
+  await app.press("id:collection-filter");await app.waitFor("id:collection-query");
+  await app.type("id:collection-query","no-such-source");await app.waitFor("没有匹配的资料");
+  await app.press("id:collection-close");
   await app.press("id:collection-sort");await app.waitFor("按收藏时间");
   await app.press("id:collection-notes");await app.waitFor("1 / 1");
   await app.waitFor("费曼学习法，用自己的话讲清楚");
   await app.press("id:collection-search");await app.waitFor("1 张匹配的卡片");
   await app.type("id:query","Recall");await app.waitFor("1 张匹配的卡片");
+  await app.waitFor("批注");await app.press("费曼学习法，用自己的话讲清楚");
+  await app.waitFor("id:matched-note");await app.press("id:matched-note");await app.waitFor("Recall later");
+  expect(app.shows("标题或来源命中")).toBe(false);
+  await app.press("id:drawer-close");await app.press("id:return-search");await app.waitFor("id:query");
   await app.press("id:close");await app.waitFor("1 / 1");
   await app.press("id:collection-notes");await app.waitFor("1 / 2");
 });

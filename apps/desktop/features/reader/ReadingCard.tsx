@@ -5,7 +5,7 @@ import { ReviewButtons,ReviewScopePicker } from "../study/ReviewTools";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
 import { pdfTrail, tr,local as t } from "../i18n";
-import {Context,Lead} from "./ReadingPaths";
+import {Context,Lead,Continuation} from "./ReadingPaths";
 import { Scroll,PanResponder,signal,reduceMotion,fontScale,Text, View, windowSize } from "nsh";
 import { NoteText } from "./NoteText";
 import { Icon, type Glyph } from "../../Art";
@@ -193,6 +193,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                   }}
                 />
               )}
+              <Continuation r={r}/>
             </View>}
             {/* Keep the fade at the clipping edge so short excerpts end in full ink. */}
             {!shortText()&&!r.prompts().count?<View style={{pointerEvents:"none",position:"absolute",bottom:compact()?36:48,left:0,right:0,height:20,

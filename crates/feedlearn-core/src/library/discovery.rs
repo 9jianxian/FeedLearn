@@ -29,6 +29,7 @@ pub struct SearchRow {
     pub name: String,
     pub summary: String,
     pub field: &'static str,
+    pub annotation: Option<i64>,
     pub matches: usize,
 }
 
@@ -239,10 +240,12 @@ impl Library {
         // Only expand the visible page. Bound the context preceding a match even on long notes.
         let mut stmt=self.0.prepare("SELECT c.title,d.name,
             CASE WHEN ?3>0 THEN substr(c.body,?3,?4) ELSE substr(c.body,max(1,instr(lower(c.body),lower(?2))-2048),2816) END,
-            CASE WHEN ?2<>'' THEN (SELECT substr(memo,max(1,instr(lower(memo),lower(?2))-24),160) FROM annotation WHERE card_id=c.id AND instr(lower(memo),lower(?2)) LIMIT 1) END,
-            CASE WHEN ?2<>'' THEN (SELECT substr(quote,max(1,instr(lower(quote),lower(?2))-24),160) FROM annotation WHERE card_id=c.id AND instr(lower(quote),lower(?2)) LIMIT 1) END,
-            CASE WHEN ?2<>'' THEN (SELECT name FROM study_member JOIN study_label ON label_id=id WHERE card_id=c.id AND instr(lower(name),lower(?2)) LIMIT 1) END,
-            c.trail
+            CASE WHEN ?2<>'' THEN (SELECT substr(memo,max(1,instr(lower(memo),lower(?2))-24),160) FROM annotation WHERE card_id=c.id AND instr(lower(memo),lower(?2)) ORDER BY id LIMIT 1) END,
+            CASE WHEN ?2<>'' THEN (SELECT substr(quote,max(1,instr(lower(quote),lower(?2))-24),160) FROM annotation WHERE card_id=c.id AND instr(lower(quote),lower(?2)) ORDER BY id LIMIT 1) END,
+            CASE WHEN ?2<>'' THEN (SELECT name FROM study_member JOIN study_label ON label_id=id WHERE card_id=c.id AND instr(lower(name),lower(?2)) ORDER BY id LIMIT 1) END,
+            c.trail,
+            (SELECT id FROM annotation WHERE card_id=c.id AND instr(lower(memo),lower(?2)) ORDER BY id LIMIT 1),
+            (SELECT id FROM annotation WHERE card_id=c.id AND instr(lower(quote),lower(?2)) ORDER BY id LIMIT 1)
             FROM card c JOIN document d ON d.id=c.document_id WHERE c.id=?1 AND c.archived=0")?;
         let rows = hits
             .ids
@@ -287,6 +290,11 @@ impl Library {
                         name,
                         summary,
                         field,
+                        annotation: match field {
+                            "memo" => r.get(7)?,
+                            "quote" => r.get(8)?,
+                            _ => None,
+                        },
                         matches: hits.counts[&hits.documents[&id]],
                     })
                 })
@@ -611,6 +619,8 @@ fn search_preview_preserves_fields_and_column_labels() {
     };
     assert_eq!(hit("").summary, "Region · West");
     assert_eq!(hit("marks").field, "memo");
+    assert_eq!(hit("marks").annotation, Some(1));
+    assert_eq!(hit("").annotation, None);
     assert_eq!(hit("marks").summary, "West mirror");
     assert!(db.detail(id).unwrap().contains("| Events | West |"));
     let code = format!(

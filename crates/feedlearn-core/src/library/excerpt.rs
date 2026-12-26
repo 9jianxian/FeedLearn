@@ -290,14 +290,30 @@ fn hint(title: &str, body: &str) -> (u32, u32, bool) {
                 .trim_matches(['第', '页'])
                 .chars()
                 .all(|c| c.is_ascii_digit()));
+    // Keep a short repeated command or numbered template as a spacing hint.
+    // A match here never merges cards or alters search or their stored bodies.
+    let command = body
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with(['`', '~', '#']));
+    let short = command.is_some_and(|line| {
+        [
+            "git ", "npm ", "pip ", "python ", "docker ", "cargo ", "curl ", "adb ", "sudo ",
+            "kubectl ", "$ ",
+        ]
+        .iter()
+        .any(|v| line.starts_with(v))
+    });
     let band = |start| {
         let mut hash = 2166136261u32;
         let mut count = 0;
-        for c in plain.chars().skip(start).take(16) {
+        let width = if short && start == 0 { 8 } else { 16 };
+        for c in plain.chars().skip(start).take(width) {
+            let c = if c.is_ascii_digit() { '0' } else { c };
             hash = (hash ^ c as u32).wrapping_mul(16777619);
             count += 1;
         }
-        if count == 16 { hash.max(1) } else { 0 }
+        if count == width { hash.max(1) } else { 0 }
     };
     (band(0), band(24), weak && !structured)
 }
@@ -330,6 +346,8 @@ impl super::Library {
 
 #[test]
 fn hints_preserve_media_and_match_normalized_text() {
+    assert_ne!(hint("", "git status").0, 0);
+    assert_eq!(hint("", "git show 23").0, hint("", "git show 54").0);
     assert!(hint("目录", "# 目录\n- [概述](#intro)\n- [示例](#example)").2);
     assert!(hint("配置", "TODO").2);
     assert!(hint("Page", "Page 24 of 50").2);

@@ -397,3 +397,16 @@ test("multi-select reviews, archive exceptions and restore only the filtered sel
   await app.waitFor("已恢复 2 张卡片");
   expect(app.shows("id:archive-empty")).toBe(true);
 }, 120000);
+
+test("rating undo restores the same card, queue and prediction",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1100,height:800});
+  await app.press("id:nav-smart");await app.waitFor("id:rate-2");
+  const before=app.texts().filter(s=>s.length>8);
+  await app.press("id:rate-2");await app.waitFor("id:undo-rating");
+  await app.press("id:undo-rating");await app.waitFor("id:rate-0");
+  expect(app.shows("id:undo-rating")).toBe(false);
+  expect(before.every(s=>app.texts().includes(s))).toBe(true);
+  await app.waitFor("3 天后");await app.press("id:rate-1");
+  await app.waitFor("id:undo-rating");await app.press("id:undo-rating");
+  await app.waitFor("明天");
+});

@@ -9,7 +9,7 @@ export const center={alignItems:"center",justifyContent:"center"} as const;
 export const compact=()=>true;
 export const inset=()=>windowSize().width<360?16:windowSize().width<540?20:32;
 
-export function Action(a:{id:string;label:string;press:()=>void;icon?:Glyph;primary?:boolean;expand?:boolean;active?:boolean;disabled?:boolean;rating?:number}){
+export function Action(a:{id:string;label:string;press:()=>void;icon?:Glyph;primary?:boolean;expand?:boolean;active?:boolean;disabled?:boolean;rating?:number;when?:string}){
   return <View role="button" accessibilityLabel={a.label} testID={a.id} onPress={a.press}
     disabled={a.disabled} accessibilityState={{selected:a.active,disabled:a.disabled}}
     focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.6}}
@@ -18,8 +18,8 @@ export function Action(a:{id:string;label:string;press:()=>void;icon?:Glyph;prim
       paddingHorizontal:a.icon?10:a.expand?4:12,minHeight:a.expand?48:40,
       backgroundColor:a.primary?c().fill:a.rating===0?c().warningBg:a.rating===1?c().blueBg:a.rating===2||a.active?c().tint:a.expand?c().control:"transparent"}}>
       {a.icon?<Icon name={a.icon} color={a.primary?"#fff":a.active?c().accent:c().ink} size={20}/>:
-        <Text style={{fontSize:15,lineHeight:20,fontWeight:a.primary||a.active||a.expand?"600":"500",textAlign:"center",
-          color:a.primary?"#fff":a.rating===0?c().warning:a.rating===1?c().blue:a.rating===2||a.active?c().accent:c().body}}>{a.label}</Text>}
+        <View style={{alignItems:"center",gap:1}}><Text style={{fontSize:15,lineHeight:20,fontWeight:a.primary||a.active||a.expand?"600":"500",textAlign:"center",
+          color:a.primary?"#fff":a.rating===0?c().warning:a.rating===1?c().blue:a.rating===2||a.active?c().accent:c().body}}>{a.label}</Text>{a.when?<Text style={{fontSize:12,lineHeight:16,color:c().body}}>{a.when}</Text>:null}</View>}
     </View>
   </View>;
 }

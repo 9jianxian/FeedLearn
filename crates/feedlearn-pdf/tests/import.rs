@@ -560,6 +560,8 @@ fn outline_titles_follow_the_section_at_each_card_start() {
     assert!(first.body.ends_with("continued from the first page."));
     assert!(!first.body.contains("5.2"));
     assert_eq!(first.trail, "PDF · 第 1–2 页 · 章节");
+    assert_eq!(src.locate_text(1, 2, "continued from the first"), Some(2));
+    assert_eq!(src.locate_text(1, 2, "missing phrase"), None);
     assert_eq!(grouped.sections[1].title, "5.2 Structure");
     assert!(grouped.sections[1].body.ends_with(&"a".repeat(310)));
     assert_eq!(grouped.sections[2].title, "5.3 Example");

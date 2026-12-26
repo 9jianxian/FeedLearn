@@ -15,7 +15,15 @@ export function Lead(p:Props){
   const r=p.r;
   return r.lead()?<View testID="previous-lead" role="button" onPress={r.context}
     style={{borderLeftWidth:2,borderColor:c().accent,paddingLeft:10,paddingVertical:5,marginBottom:12,cursor:"pointer"}}>
-    <Text style={{fontSize:14,lineHeight:21,color:c().body,numberOfLines:2}}>{t("上节 · ","Previous · ")+r.lead()}</Text>
+    <Text style={{fontSize:14,lineHeight:21,color:c().body,numberOfLines:2}}>{r.lead().startsWith(t("所属章节 · ","Chapter · "))?r.lead():t("上节 · ","Previous · ")+r.lead()}</Text>
+  </View>:null;
+}
+
+export function Continuation(p:Props){
+  const r=p.r;
+  return r.continuation()?<View testID="next-hint" role="button" onPress={r.context}
+    style={{cursor:"pointer",paddingVertical:10,marginTop:8,borderTopWidth:1,borderColor:c().line}}>
+    <Text style={{fontSize:14,lineHeight:21,color:c().body,numberOfLines:2}}>{t("下节 · ","Next · ")+r.continuation()}</Text>
   </View>:null;
 }
 
@@ -223,7 +231,7 @@ function PathPanel(p:Props){
           <View style={{flex:1}}>{line("clip-list",t("随手收集","Clips"),x.collected().length+t(" 张卡片"," cards"),()=>play(x.collected()))}</View>
           <Button id="clip-export" label={t("导出 MD","Export MD")} disabled={r.transfer.busy()} press={exportClips}/>
         </View>:null}
-        {r.referenceOnly().size?line("reference-only",t("仅在原文中显示","Excluded from shuffle"),r.referenceOnly().size+t(" 张 · 点此查看或恢复"," cards · review or restore"),r.showReferences):null}
+        {r.referenceOnly().size?line("reference-only",t("不参与随机阅读","Excluded from shuffle"),r.referenceOnly().size+t(" 张 · 点此查看或恢复"," cards · review or restore"),r.showReferences):null}
         {line("read-excerpts",t("我的摘录","My excerpts"),t("高亮与批注","Highlights & notes"),()=>r.openPaths("marks"))}
         {!r.phone?line("history-groups",t("阅读历史","Reading history"),t("按资料查看","By document"),()=>r.openPaths("history")):null}
         <View style={{...row,gap:12,paddingVertical:12}}>

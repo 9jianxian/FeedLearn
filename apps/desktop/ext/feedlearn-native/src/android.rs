@@ -121,7 +121,13 @@ fn scratch() -> Result<tempfile::NamedTempFile, String> {
 }
 pub(super) fn document_bytes(key: &str, pdf: bool) -> Result<Vec<u8>, String> {
     let file = scratch()?;
-    call(json!({"op":"documentRead","token":key,"file":file.path(),"limit":if pdf{feedlearn_pdf::MAX_BYTES}else{5*1024*1024}}),&[]).map_err(|_|UNAVAILABLE)?;
+    call(json!({"op":"documentRead","token":key,"file":file.path(),"limit":if pdf{feedlearn_pdf::MAX_BYTES}else{5*1024*1024}}),&[])
+        .map_err(|_| match document_status(key) {
+            Err("missing") => "未找到原件，文件可能已移动。请检查位置或重新关联。",
+            Err("denied") => "原件读取授权不可用，请检查系统授权或重新关联。",
+            Err("unlinked") => "此设备还未关联原件。",
+            _ => "原件暂时无法读取，请检查存储连接或稍后重试。已保留关联。",
+        })?;
     std::fs::read(file.path()).map_err(|_| UNAVAILABLE.into())
 }
 fn key(app: &super::Notebook, name: &str) -> Result<String, String> {

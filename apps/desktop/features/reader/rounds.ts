@@ -59,6 +59,15 @@ function spread(items:Pick[],last:string|undefined){
 export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000),arrivals=new Map<string,number>(),quiet=new Set<string>(),draw=()=>Math.random(),hints=new Map<number,Hint>(),marked=new Set<number>(),passed=new Set<number>()){
   const sizes=new Map<string,number>();
   for(const c of list)sizes.set(c.name,(sizes.get(c.name)??0)+1);
+  // One older saved passage per document can resurface. Recently visited
+  // cards still belong to the cooldown tail, even if they are annotated.
+  const savedOld=new Map<string,Card>();
+  for(const c of list){
+    if(c.mastered||quiet.has(c.name)||!(c.favorite||marked.has(c.id)))continue;
+    const last=c.lastRead??arrivals.get(c.name)??now;
+    const old=savedOld.get(c.name);
+    if(now-last>=30*86400&&(!old||last<(old.lastRead??arrivals.get(old.name)??now)))savedOld.set(c.name,c);
+  }
   const folders=new Map<string,Set<string>>();
   for(const name of sizes.keys()){
     const root=name.split("/")[0];
@@ -76,7 +85,7 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
     const age=c.lastRead===null?30:Math.max(0,(now-c.lastRead)/86400);
     const isNew=arrivals.has(c.name)&&arrivals.get(c.name)!>now-7*86400;
     const saved=c.favorite||marked.has(c.id);
-    const revisit=age>=14&&saved?1.35:1;
+    const revisit=savedOld.get(c.name)?.id===c.id?2.4:age>=14&&saved?1.35:1;
     const oldEnough=age>=60||(c.lastRead===null&&(arrivals.get(c.name)??now)<now-60*86400);
     const rediscover=oldEnough?1.35+Math.min(0.65,age/365):1;
     const transient=passed.has(c.id)&&!saved?0.45:1;
@@ -104,7 +113,7 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
     const ids=Array.from(order.keys()),names=new Map(list.map(c=>[c.id,c.name]));
     const positions=new Map(list.map((c,i)=>[c.id,i]));
     const adjacent=(a:number,b:number)=>names.get(a)===names.get(b)&&Math.abs(positions.get(a)!-positions.get(b)!)===1;
-    const span=Math.min(8,Math.max(2,Math.floor(ids.length/6)));
+    const span=Math.min(10,Math.max(2,Math.floor(ids.length/6)));
     const overlaps=(a:number,b:number)=>{
       const x=hints.get(a),y=hints.get(b);
       return !!(x&&y&&(x[0]&&x[0]===y[0]||x[1]&&x[1]===y[1]));
@@ -117,7 +126,7 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
         return false;
       };
       if(!similar(ids[k]))continue;
-      for(let j=k+1;j<Math.min(ids.length,k+12);j++){
+      for(let j=k+1;j<Math.min(ids.length,k+24);j++){
         if(similar(ids[j])||(names.get(ids[j])===names.get(ids[k-1])&&names.get(ids[k])!==names.get(ids[k-1])))continue;
         [ids[k],ids[j]]=[ids[j],ids[k]];
         break;
@@ -195,7 +204,7 @@ export function contextLabel(c:Card|undefined,short:boolean){
 // Only add an attributed prompt on a dependent card. Never alter its stored summary.
 export function needsLead(title:string,body:string){
   const text=body.trim();
-  return /^(?:第[一二三四五六七八九十0-9]+步|步骤\s*\d+|step\s+\d+)/i.test(title.trim())||
+  return /^(?:参数说明|启动服务|运行命令|执行命令|继续配置|验证结果|第[一二三四五六七八九十0-9]+步|步骤\s*\d+|step\s+\d+)/i.test(title.trim())||
     /^(?:上述|如上|在此基础上|接下来|修改上述|然后|继续上|由此|同理|按照上述|as above\b|after that\b)/i.test(text)||
     /^(?:第?[一二三四五六七八九十0-9]+种?方法|方法[一二三四五六七八九十0-9]+|注意事项|其他|补充|示例|notes?|examples?)$/i.test(title.trim())||
     (/^(?:```|~~~|\|.+\||[a-z]:\\|\/[a-z0-9]+\/|\$ |\.\/|(?:git|pip3?|npm|cargo|docker|curl|sudo|python3?|adb|kubectl)\s)/i.test(text)&&text.length<1800);
@@ -213,9 +222,22 @@ export function leadFrom(previous:Card,summary:string){
     if(plain.length>=4)lines.push(plain);
   }
   if(!lines.length||/^(目录|版权声明|参考链接|参考文献|索引|contents|references|copyright)$/i.test(previous.title.trim()))return "";
-  const line=lines[lines.length-1];
+  const condition=lines.find(v=>/前提|适用|仅当|注意|需要先|使用前|如果|只有|环境要求|prerequisite|only if|requires? /i.test(v));
+  const line=condition??lines[lines.length-1];
   const chars=Array.from(line);
-  return previous.title+" · "+(chars.length>82?"…":"")+chars.slice(-82).join("");
+  const value=condition?chars.slice(0,82).join("")+(chars.length>82?"…":""):(chars.length>82?"…":"")+chars.slice(-82).join("");
+  return previous.title+" · "+value;
+}
+
+// Keep the command and the adjacent explanation together without attaching
+// another card's flags, reading position or annotations to the current one.
+export function adjacentNote(title:string,body:string,next:Card,text:string){
+  if(body.trim().length>240||!needsLead(title,body)||text.length>420)return "";
+  if(!/^(?:验证|检查|预期|输出|结果|说明|参数|返回值|注意|示例|下一步|第.{1,4}步|步骤|check|verify|output|result|example|step\s+\d)/i.test(next.title.trim()))return "";
+  const plain=displayExcerpt(text,next.title).trim();
+  if(!plain||/^(?:!\[|https?:|~~~|```|\||<)/i.test(plain)||plain.split("\n").length>4)return "";
+  const chars=Array.from(plain.replace(/\s+/g," "));
+  return next.title+" · "+chars.slice(0,86).join("")+(chars.length>86?"…":"");
 }
 
 // Leave technical blocks intact. Only join a paragraph split by PDF line wrapping.

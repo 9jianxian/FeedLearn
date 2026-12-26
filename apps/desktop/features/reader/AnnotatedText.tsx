@@ -9,7 +9,7 @@ import type { Mark,Study } from "../study/study";
 import {quoteRange} from "../study/Practice";
 export {quoteRange} from "../study/Practice";
 
-const searchColors={searchMatch:{backgroundColor:"#f5cf5570"},currentSearchMatch:{backgroundColor:"#eb9425bc"}};
+const searchColors=()=>({searchMatch:{backgroundColor:palette().match},currentSearchMatch:{backgroundColor:palette().activeMatch}});
 export function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:TextViewStyles;words:string[];at?:number}){
   const matches=computed(()=>findRanges(p.block.code,p.words));
   const selected=()=>{
@@ -18,6 +18,13 @@ export function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styl
     const i=matches().findIndex(m=>m.start===offset);
     return i<0?null:i;
   };
+  let matched:TextViewRef|undefined;
+  effect(()=>{
+    const i=selected(),range=i===null?null:matches()[i];
+    if(!range)return;
+    const timer=setTimeout(()=>matched?.revealRange(range),120);
+    return ()=>clearTimeout(timer);
+  });
   const wrap=signal(false),expanded=signal(false),copy=signal("");
   const lines=computed(()=>p.block.code.split("\n"));
   const shown=()=>lines().length>14&&!expanded()?lines().slice(0,8).join("\n"):p.block.code;
@@ -36,8 +43,8 @@ export function Code(p:{horizontal?:HorizontalEdges;block:TextViewCodeBlock;styl
       <Button id="code-copy" label={copy()||tr("复制代码")} press={()=>void copyAll()}/>
     </View>
     {matches().length?<View testID="code-hits" style={{padding:12,backgroundColor:palette().control,borderRadius:6}}>
-      <TextView selectable document={{blocks:[{type:"paragraph",content:[{type:"text",text:p.block.code}]}]}}
-        styles={{...searchColors,root:{...p.styles.root,fontFamily:"Consolas",color:palette().ink},paragraph:{marginBottom:0}}}
+      <TextView ref={v=>{matched=v;}} selectable document={{blocks:[{type:"paragraph",content:[{type:"text",text:p.block.code}]}]}}
+        styles={{...searchColors(),root:{...p.styles.root,fontFamily:"Consolas",color:palette().ink},paragraph:{marginBottom:0}}}
         searchMatches={matches()} currentSearchMatch={selected()}/>
     </View>:wrap()?<View style={{padding:12,backgroundColor:palette().control,borderRadius:7}}>
       <TextView selectable document={{blocks:[{type:"paragraph",content:[{type:"text",text:shown()}]}]}} styles={{root:{...p.styles.root,fontFamily:"Consolas",lineHeight:24,color:palette().ink},paragraph:{marginBottom:0}}}/>
@@ -105,7 +112,30 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
   const hits=computed(()=>s.marks().filter(m=>m.anchor===p.block).flatMap(m=>{
     const r=quoteRange(plain(),m);return r?[{...r,mark:m}]:[];
   }).sort((a,b)=>a.start-b.start));
-  const found=computed(()=>s.find.words().length?findRanges(plain(),s.find.words()):[]);
+  const found=computed(()=>{
+    if(!s.find.words().length)return [];
+    if(!s.find.codeOnly())return findRanges(plain(),s.find.words());
+    const results:{start:number;end:number}[]=[];
+    let offset=0;
+    function collect(blocks:TextViewBlock[]){
+      for(const b of blocks){
+        if(b.type==="codeBlock"){
+          const start=plain().indexOf(b.code,offset);
+          if(start<0)continue;
+          for(const range of findRanges(b.code,s.find.words()))results.push({start:start+range.start,end:start+range.end});
+          offset=start+b.code.length;
+        }else if(b.type==="list"){for(const item of b.items)collect(item.children);}
+        else if("children" in b&&b.children)collect(b.children);
+        else{
+          const chunk=TextView.plainText({blocks:[b]});
+          const start=plain().indexOf(chunk,offset);
+          if(start>=0)offset=start+chunk.length;
+        }
+      }
+    }
+    collect(p.document.blocks);
+    return results;
+  });
   effect(()=>s.find.register(p.block,found()));
   const ranges=computed(()=>[...found(),...hits().map(({start,end})=>({start,end}))]);
   const active=()=>s.find.current()?.name===p.block?s.find.current():undefined;
@@ -139,7 +169,7 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
     return ()=>clearTimeout(timer);
   });
   const text=(doc:()=>TextViewDocument,base=0,end=Infinity)=><TextView ref={node=>{views.set(base,node);}}
-    testID={"text-"+p.block+(base?"-"+base:"")} selectable document={doc()} styles={{...p.styles,...searchColors}} links="report"
+    testID={"text-"+p.block+(base?"-"+base:"")} selectable document={doc()} styles={{...p.styles,...searchColors()}} links="report"
     onLinkPress={e=>{
       if(!e.url.startsWith("feedlearn-mark:")){p.link?.(e.url);return;}
       const m=target(e.url);
@@ -186,7 +216,24 @@ export function AnnotatedText(p:{horizontal?:HorizontalEdges;study:Study;block:s
   return <View style={{gap:12}}>{parts()?parts()!.map(({part,base,end},i)=>{
     const node=text(()=>part,base,end);
     const b=part.blocks[0];
-    return b.type==="table"&&p.horizontal?<HorizontalBlock edges={p.horizontal} table index={i}>{node}</HorizontalBlock>:node;
+    const column=()=>{
+      const match=active();
+      if(b.type!=="table"||!match||match.start<base||match.start>=end)return null;
+      const rows=[b.head,...(b.rows??[])];
+      let offset=base;
+      for(const cells of rows){
+        for(let j=0;j<cells.length;j++){
+          const value=TextView.plainText({blocks:[{type:"paragraph",content:cells[j].content}]});
+          if(!value.length)continue;
+          const start=plain().indexOf(value,offset);
+          if(start<0)continue;
+          if(match.start>=start&&match.start<start+value.length)return (j+0.5)/cells.length;
+          offset=start+value.length;
+        }
+      }
+      return null;
+    };
+    return b.type==="table"&&p.horizontal?<HorizontalBlock edges={p.horizontal} table index={i} column={column}>{node}</HorizontalBlock>:node;
   }):text(()=>rendered().doc)}</View>;
 }
 

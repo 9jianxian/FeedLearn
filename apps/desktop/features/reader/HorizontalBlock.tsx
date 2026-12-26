@@ -1,4 +1,4 @@
-import {View,signal} from "nsh";
+import {View,signal,effect} from "nsh";
 import {palette} from "../../Ui";
 
 export type HorizontalEdges={positions?:Map<string,number>;key?:()=>string;touch?:{left:boolean;right:boolean;pan:(dx:number)=>void}};
@@ -6,11 +6,16 @@ export type HorizontalEdges={positions?:Map<string,number>;key?:()=>string;touch
 // A nested horizontal Scroll cancels its parent's responder even at the end.
 // Measure the full block in an unclamped row and clip it to the reading area.
 // Keep the starting edges fixed until release, even if this drag reaches one.
-export function HorizontalBlock(p:{edges:HorizontalEdges;index:number;identity?:string;table?:boolean;children:ReturnType<typeof View>}){
+export function HorizontalBlock(p:{edges:HorizontalEdges;index:number;identity?:string;table?:boolean;column?:()=>number|null;children:ReturnType<typeof View>}){
   const key=(p.edges.key?.()??"")+":"+(p.table?"table":"code")+":"+(p.identity??p.index);
   const positions=p.edges.positions;
   const x=signal(positions?.get(key)??0),width=signal(0),content=signal(0);
   const limit=()=>Math.max(0,content()-width());
+  effect(()=>{
+    const fraction=p.column?.();
+    if(fraction==null||!width()||!content())return;
+    x.set(Math.max(0,Math.min(limit(),content()*fraction-width()/2)));
+  });
   const thumb=()=>Math.min(width(),Math.max(24,width()*width()/content()));
   let explored=false;
   function resize(){if(content()&&width())x.set(Math.min(x(),limit()));}

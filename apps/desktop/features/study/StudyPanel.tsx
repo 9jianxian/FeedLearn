@@ -143,7 +143,7 @@ export function Drafts(p:{s:Study;card?:number}){
   </View>;
 }
 function Marks(p:{s:Study;r:ReturnType<typeof createReader>}){
-  const s=p.s;
+  const s=p.s,actions=signal(0);
   return <View style={{flex:1,gap:10}}>
     <View style={row}>
       <Input testID="memo-find" placeholder={tr("搜索摘录、批注或来源")} value={s.query()} onChange={e=>{s.scroll.marks.reset();s.query.set(e.value);}} style={field()}/>
@@ -164,9 +164,17 @@ function Marks(p:{s:Study;r:ReturnType<typeof createReader>}){
           {m().quote?<Text style={{color:palette().warning,fontSize:14,numberOfLines:1}}>{m().quote}</Text>:null}
           <Text style={{color:palette().ink,fontSize:15,fontWeight:"500",numberOfLines:2}}>{displayMemo(m().memo)||tr("高亮")}</Text>
         </View>
+        {s.hasDraft(m())&&actions()!==m().id?<Button id={"memo-edit-"+m().id} label={tr("继续草稿")} press={()=>s.editing.set(m())}/>:null}
+        {actions()===m().id?<View style={{...row,gap:4}}>
         <Button id={"memo-edit-"+m().id} label={s.hasDraft(m())?tr("继续草稿"):tr("编辑")} press={()=>s.editing.set(m())}/>
         <Button id={"memo-delete-"+m().id} label={s.remove()==="m"+m().id?tr("确认删除"):tr("删除")} danger={s.remove()==="m"+m().id}
           press={()=>s.erase("m"+m().id,{op:"remove",id:m().id,card:m().card})}/>
+        </View>:null}
+        <View role="button" testID={"memo-actions-"+m().id} accessibilityLabel={t("批注操作","Note actions")}
+          onPress={()=>{s.remove.set("");actions.set(actions()===m().id?0:m().id);}}
+          style={{width:44,height:48,cursor:"pointer",justifyContent:"center",alignItems:"center"}}>
+          <Text style={{fontSize:16,color:palette().body}}>{actions()===m().id?"×":"•••"}</Text>
+        </View>
       </View>}
     </List>
     </View>

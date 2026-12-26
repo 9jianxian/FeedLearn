@@ -1,3 +1,4 @@
+import {changedLines,unmatchedQuotes} from "./changes";
 import { NoteText } from "../reader/NoteText";
 import { tr,local as t, nativeMessage } from "../i18n";
 import { PdfCards, PdfSummary } from "./PdfPreview";
@@ -63,6 +64,14 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
     const index = r.expandedReview();
     return index === null ? undefined : r.review()?.items[index];
   };
+  const changes=computed(()=>{
+    const item=r.reviewDetail();
+    if(!item?.old||reviewItem()?.group!==null||item.old.body===item.new.body)return null;
+    const diff=changedLines(item.old.body,item.new.body);
+    let missing:number|null=null;
+    try{missing=unmatchedQuotes(item.new.body,r.study.readMarks(item.old.id));}catch{/* Preserve access to both texts. */}
+    return {...diff,missing};
+  });
   const compare=()=>!r.phone&&!compact()&&windowSize().width>=1080&&!!r.reviewDetail()?.old&&reviewItem()?.group===null;
   const risk=(item:ReviewItem)=>item.change==="unchanged"&&!item.moved?"":r.updateRisk(item.inheritId??item.oldId);
   const reviewGroup = () => {
@@ -201,6 +210,18 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                     <Tag label={tr("顺序已调整")} color={palette().success} background={palette().successBg} />
                   ) : null}
                 </View>
+                {changes()?<View testID="change-lines" style={{gap:4,paddingVertical:8}}>
+                  <Text style={{...small(),fontWeight:"600"}}>{(changes()!.coarse?t("变更范围","Changed range"):t("正文变化","Changed lines"))+"   −"+changes()!.removed+"   +"+changes()!.added}</Text>
+                  {changes()!.missing!==0?<Text testID="check-quotes" style={{color:palette().warning,fontSize:14}}>
+                    {changes()!.missing===null?t("未能核对摘录，请对照下方原章节","Unable to check highlights. Compare below."):
+                      t("有 "+changes()!.missing+" 处摘录或遮挡未在新正文找到，请核对","Check "+changes()!.missing+" unmatched quotes or masks")}
+                  </Text>:null}
+                  {changes()!.preview.map(v=><View style={{...row,backgroundColor:v.added?palette().successBg:palette().dangerBg,padding:6,gap:8}}>
+                    <Text style={{...small(),color:v.added?palette().success:palette().danger,fontVariant:"tabular-nums"}}>{(v.added?"+ ":"− ")+v.line}</Text>
+                    <Text style={{flex:1,fontSize:14,color:palette().ink,numberOfLines:2}}>{v.text||t("空行","Blank line")}</Text>
+                  </View>)}
+                  {changes()!.added+changes()!.removed>changes()!.preview.length?<Text style={small()}>{t("仅列出部分变化，下方可对照全文","Partial preview. Compare the full text below.")}</Text>:null}
+                </View>:null}
                 <View style={{flexDirection:compare()?"row":"column",alignItems:"stretch",gap:compare()?22:12}}>
                 <View testID="review-new" style={{flex:compare()?1:undefined,gap:6}}>
                 <Text style={{ fontSize: compact() ? 12 : 13, color: palette().muted }}>

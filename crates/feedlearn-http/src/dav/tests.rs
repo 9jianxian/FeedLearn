@@ -153,6 +153,10 @@ fn portable_layout_position_and_flags_cross_http_after_offline_retry() {
     let id = db.index().unwrap().cards[0].0;
     db.mark(id, feedlearn_core::Action::Later, true).unwrap();
     db.save_anchor(id, -33, 62).unwrap();
+    db.record_review(id, 1, "2026-04-12", 100).unwrap();
+    let plan = db.review_delays(id, 101).unwrap();
+    db.record_review(id, 2, "2026-04-12", 101).unwrap();
+    db.undo_review(id).unwrap();
     let layout = r#"{"paths":["Course"],"items":[["sample.txt","Course"]]}"#;
     db.save_layout(layout).unwrap();
     let zip = root.path().join("state.zip");
@@ -182,6 +186,8 @@ fn portable_layout_position_and_flags_cross_http_after_offline_retry() {
     archive::unpack(&dest, stage.path()).unwrap();
     let copy = Library::open_selected(stage.path()).unwrap();
     assert_eq!(copy.anchor().unwrap(), Some((id, -33, 62)));
+    assert_eq!(copy.review_delays(id, 101).unwrap(), plan);
+    assert_eq!(copy.dashboard("2026-04-12", 101).unwrap().weak, 1);
     assert_eq!(copy.shelf_layout().unwrap().as_deref(), Some(layout));
     assert_eq!(copy.flag_dates().unwrap(), db.flag_dates().unwrap());
 }

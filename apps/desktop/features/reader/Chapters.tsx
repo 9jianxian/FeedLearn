@@ -1,5 +1,6 @@
-import {computed,List,safeArea,signal,Text,View,windowSize} from "nsh";
-import {Dialog,Input} from "nsh/base";
+import {computed,keyboardFrame,List,safeArea,signal,Text,View,windowSize} from "nsh";
+import {ReaderPopup} from "./ReaderPopup";
+import {Input} from "nsh/base";
 import {Icon} from "../../Art";
 import type {createReader} from "../../reader";
 import {Button,palette as c,row,small} from "../../Ui";
@@ -11,6 +12,7 @@ export function Chapters(p:{r:ReturnType<typeof createReader>;selected?:()=>numb
   const rows=computed(()=>open()?r.chapterList().map((card,i)=>({card,i})).filter(x=>
     (x.card.title+" "+x.card.trail).toLowerCase().includes(q().trim().toLowerCase())):[]);
   const show=()=>{q.set("");open.set(true);};
+  const inset=()=>r.phone?keyboardFrame().height:0;
   const title=()=>t("目录","Contents");
   const offset=computed(()=>({y:q().trim()?0:Math.max(0,index()-2)*60}));
   const current=()=>index()+1+" / "+r.chapterList().length;
@@ -22,8 +24,8 @@ export function Chapters(p:{r:ReturnType<typeof createReader>;selected?:()=>numb
         <Icon name="contents" size={20} color={c().ink}/>
       </View>:<Button id="chapters" label={title()} press={show}/>}
 
-    <Dialog open={open()} onOpenChange={e=>open.set(e.open)} style={{alignItems:"center",justifyContent:r.phone?"flex-end":"center",padding:r.phone?0:20}} backdropStyle={{backgroundColor:c().dim}}>
-      <View style={{width:"100%",maxWidth:600,height:Math.min(640,windowSize().height*0.76),backgroundColor:c().surface,borderRadius:16,padding:16,paddingBottom:r.phone?safeArea().bottom+12:16,gap:12}}>
+    {open()?<ReaderPopup phone={r.phone} label={title()} close={()=>open.set(false)}>
+      <View style={{width:"100%",maxWidth:600,height:Math.min(640,windowSize().height*0.76,Math.max(154,windowSize().height-inset()-safeArea().top-16)),backgroundColor:c().surface,borderRadius:16,padding:16,paddingBottom:r.phone?safeArea().bottom+12:16,gap:12}}>
         <View style={row}>
           <Text style={{fontSize:17,fontWeight:"600",flex:1,color:c().ink,numberOfLines:1}}>{r.current()?.name.split(/[\\/]/).pop()}</Text>
           <Text style={{...small(),fontVariant:"tabular-nums"}}>{current()}</Text>
@@ -50,6 +52,6 @@ export function Chapters(p:{r:ReturnType<typeof createReader>;selected?:()=>numb
           <Button id="toc-resume" label={t("继续阅读","Resume")} press={()=>open.set(false)}/>
         </View>:null}
       </View>
-    </Dialog>
+    </ReaderPopup>:null}
   </View>;
 }

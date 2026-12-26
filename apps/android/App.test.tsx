@@ -210,6 +210,10 @@ test("Android import preview, reading, marks, source and chapters",async()=>{
   await app.press("id:more-filters");
   await app.press("id:filter-favorite");
   await app.waitFor("第二节");
+  expect(app.shows("id:collection-search")).toBe(false);
+  await app.press("id:collection-filter");await app.waitFor("id:collection-query");
+  await app.type("id:collection-query","missing-test-file");await app.waitFor("没有匹配的资料");
+  await app.press("id:collection-close");await app.waitFor("第二节");
   await app.press("id:card-more");
   await app.press("id:favorite");
   await app.waitFor("这里还没有卡片");
@@ -503,6 +507,7 @@ test("Android note editor keeps save above the keyboard in both entry points",as
   await app.press("id:memo-save");
   await app.waitFor("One idea");
   await app.press("id:all-memos");
+  await app.press("id:memo-actions-1");
   await app.press("id:memo-edit-1");
   await app.waitFor("id:memo-input");
   check();
@@ -1145,7 +1150,7 @@ test("Android remembers shuffle exclusions across launches and keeps the source 
   const key="feedlearn.reference-only.v1:mobile";
   const app=await open("./App.tsx",{platform:"android",width:360,height:780});
   await app.waitFor("1 / 6");await app.press("id:card-more");await app.press("id:order-tools");
-  await app.waitFor("仅在原文中显示");
+  await app.waitFor("不参与随机阅读");
   for(const action of ["reference-only","hidden"]){
     const box=app.layout("id:"+action)!;
     expect(box.height>=48&&!box.clipped&&box.y+box.height<=780).toBe(true);
@@ -1194,4 +1199,19 @@ test("fresh sample reading keeps the whole table scrollable after copying the co
   await app.drag("id:horizontal-block-1",{x:-84,y:0});
   expect(app.layout("id:horizontal-content-1")!.x<app.layout("id:horizontal-block-1")!.x).toBe(true);
   await app.back();await app.waitFor("4 / 6");
+});
+
+test("rating undo restores the same card, queue and prediction",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  await app.press("id:tab-review");await app.waitFor("id:rate-2");
+  await app.waitFor("本轮已完成 0 / 6");
+  const before=app.texts().filter(s=>s.length>8);
+  await app.press("id:rate-2");await app.waitFor("id:undo-rating");
+  await app.press("id:undo-rating");await app.waitFor("id:rate-0");
+  expect(app.shows("id:undo-rating")).toBe(false);
+  await app.waitFor("本轮已完成 0 / 6");
+  expect(before.every(s=>app.texts().includes(s))).toBe(true);
+  await app.waitFor("3 天后");await app.press("id:rate-1");
+  await app.waitFor("id:undo-rating");await app.press("id:undo-rating");
+  await app.waitFor("明天");
 });

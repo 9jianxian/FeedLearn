@@ -143,6 +143,21 @@ impl Source {
             })
     }
 
+    /// Search only the verified physical span while opening the original. Never
+    /// infer a page by dividing paragraph lengths or by the saved reading offset.
+    pub fn locate_text(&self, first: usize, last: usize, phrase: &str) -> Option<usize> {
+        let q = phrase.trim().to_lowercase();
+        if q.is_empty() || first == 0 || last > self.pages() || last <= first || last - first > 128
+        {
+            return None;
+        }
+        let cancel = AtomicBool::new(false);
+        (first..=last).find(|&page| {
+            text::page(&self.doc, self.ids[page - 1], &cancel, Layout::Reading)
+                .is_ok_and(|(value, _)| value.to_lowercase().contains(&q))
+        })
+    }
+
     /// Verify every page in a chapter before displaying any of its pages.
     pub fn contains_span(&self, first: usize, last: usize, body: &str) -> bool {
         if first == last {

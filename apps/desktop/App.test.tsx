@@ -183,11 +183,13 @@ test("mouse selection stores a highlight, accepts a memo and deletes the selecte
   expect(app.shows("id:nav-marks")).toBe(false);
   await app.press("id:library");
   await app.press("id:study-marks");
-  await app.waitFor("id:memo-edit-1");
+  await app.waitFor("id:memo-actions-1");
+  await app.press("id:memo-actions-1");
   await app.press("id:memo-edit-1");
   await app.type("id:memo-input","First idea");
   await app.press("id:memo-save");
   await app.waitFor("First idea");
+  await app.press("id:memo-actions-1");
   await app.press("id:memo-delete-1");
   await app.press("确认删除");
   await app.waitUntil(()=>!app.shows("id:memo-edit-1"));
@@ -1815,6 +1817,7 @@ test("drafts survive navigation in both editors and are discarded only explicitl
   expect(app.value("id:memo-input")).toBe("First draft");
   await app.press("id:memo-save");
   await app.press("id:all-memos");
+  await app.press("id:memo-actions-1");
   await app.press("id:memo-edit-1");
   await app.clear("id:memo-input");
   await app.type("id:memo-input","Second draft");

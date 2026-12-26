@@ -1,3 +1,4 @@
+import {noteTree,outlineRows} from "../notes/outline";
 import {Related} from "./Related";
 import { cleanup,computed,keymap,Keyboard,Image,List,Scroll,signal,Text,View,safeArea,keyboardFrame,windowSize,type ListRef } from "nsh";
 import { Dialog,Input } from "nsh/base";
@@ -20,6 +21,22 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
   const media=r.bookMedia(),pin=signal(false),hidden=signal(false);
   const sidebar=()=>pin()&&windowSize().width>900;
   let toc:ListRef|undefined;
+  const closed=signal(new Set<string>()),key=r.viewKey()+":contents";
+  const tree=computed(()=>noteTree(chapters,chapters[0]?.name??""));
+  const indices=computed(()=>new Map(chapters.map((c,i)=>[c.id,i])));
+  const rows=computed(()=>outlineRows(tree(),indices(),closed()));
+  const activeRow=()=>Math.max(0,rows().findIndex(v=>chapter()>=v.start&&chapter()<=v.end));
+  let touched=false,write=Promise.resolve();
+  function rememberToc(){
+    touched=true;
+    const value=JSON.stringify({pin:pin(),width:rail(),closed:[...closed()]});
+    write=write.then(async()=>{await r.prefs.setItem(key,value);}).catch(()=>{});
+  }
+  function fold(id:string){
+    const next=new Set(closed());
+    if(next.has(id))next.delete(id);else next.add(id);
+    closed.set(next);rememberToc();
+  }
   const at=signal(initial),number=signal(""),zoom=signal(1),fit=signal(false);
   const cache=physical?original.pageCache():null;
   const name=r.current()?.name??"",markdown=/\.(md|markdown)$/i.test(name);
@@ -35,6 +52,13 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
   const scale=(value:number)=>zoom.set(Math.min(4,Math.max(1,value)));
   const heights=new Map<number,number>();
   let stopped=false,moved=false,seq=0;
+  if(!r.phone)void r.prefs.getItem(key).then(raw=>{
+    if(!raw||stopped||touched)return;
+    const state=JSON.parse(raw);
+    if(Number.isFinite(state.width))rail.set(Math.max(160,Math.min(400,state.width)));
+    if(Array.isArray(state.closed))closed.set(new Set<string>(state.closed.filter((v:unknown)=>typeof v==="string")));
+    pin.set(state.pin===true);
+  }).catch(()=>{});
   let restore:{index:number;pct:number}|undefined;
   function cardIndex(i:number){
     if(!physical)return i;
@@ -62,7 +86,7 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
     const pct=restore.pct;restore=undefined;
     list?.scrollToIndex({index:Math.floor(index/columns()),animated:false,viewOffset:-h*pct/100});
   }
-  if(chapters.length)void r.activity.lastBook(chapters[0].id).then(point=>{
+  if(chapters.length&&!r.fromSearch())void r.activity.lastBook(chapters[0].id).then(point=>{
     if(stopped||moved||!point||physical!==!!point[3])return;
     const index=physical?point[3]-1:chapters.findIndex(c=>c.id===point[0]);
     const card=chapters[cardIndex(index)];
@@ -102,7 +126,7 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
     <View testID="book" onAuxClick={e=>{if(e.button==="back")close();else if(e.button==="forward")r.navigateLink(e.button);}} style={{width:Math.min(windowSize().width-safeArea().left-safeArea().right,1100),height:height(),backgroundColor:r.appearance.background(),
       paddingTop:6,paddingBottom:6}}>
       {!hidden()?<View style={{...row,paddingHorizontal:14,height:44,gap:8}}>
-        {!r.phone&&windowSize().width>900?<Button id="pin-toc" selected={pin()} label={pin()?t("收起目录","Hide contents"):t("固定目录","Pin contents")} press={()=>pin.set(!pin())}/>:null}
+        {!r.phone&&windowSize().width>900?<Button id="pin-toc" selected={pin()} label={pin()?t("收起目录","Hide contents"):t("固定目录","Pin contents")} press={()=>{pin.set(!pin());rememberToc();}}/>:null}
         <Text style={{flex:1,color:c().ink,fontSize:15,fontWeight:"600",numberOfLines:1}}>{name.split(/[\\/]/).pop()}</Text>
         {!r.phone&&windowSize().width>900?(physical?<Button id="book-dual" label={dual()?t("单页","Single"):t("双页","Two pages")} selected={dual()} press={()=>{const i=at();dual.set(!dual());scale(1);jump(i);}}/>:
           <Button id="book-width" label={measure()===800?t("窄栏","Narrow"):measure()===650?t("宽栏","Wide"):t("标准","Standard")} press={()=>measure.set(measure()===800?650:measure()===650?980:800)}/>):null}
@@ -110,14 +134,21 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
         {!r.phone?<Text style={{...small(),fontVariant:"tabular-nums"}}>{at()+1+" / "+total}</Text>:null}
       </View>:null}
       <View style={{flex:1,flexDirection:"row"}}>
-      {sidebar()?<List testID="book-sidebar" ref={v=>{toc=v;}} each={chapters} keyExtractor={v=>String(v.id)}
-        initialScrollIndex={chapter()} estimatedItemSize={54} style={{width:rail(),borderRightWidth:1,borderColor:c().line}}>
-        {(card,i)=><View role="button" onPress={()=>jump(physical?pageOf(i()):i())}
-          style={{height:54,paddingHorizontal:12,justifyContent:"center",cursor:"pointer",backgroundColor:i()===chapter()?c().tint:c().surface}}>
-          <Text style={{fontSize:14,color:i()===chapter()?c().accent:c().body,numberOfLines:2}}>{card().title}</Text>
+      {sidebar()?<List testID="book-sidebar" ref={v=>{toc=v;}} each={rows()} keyExtractor={v=>v.key}
+        initialScrollIndex={activeRow()} estimatedItemSize={48} style={{width:rail(),borderRightWidth:1,borderColor:c().line}}>
+        {item=><View style={{...row,height:48,paddingLeft:6+Math.min(5,item().depth)*10,paddingRight:8,
+          backgroundColor:chapter()>=item().start&&chapter()<=item().end?c().tint:c().surface}}>
+          {item().branch?<View role="button" testID={"fold-"+item().key} accessibilityLabel={item().folded?t("展开","Expand"):t("折叠","Collapse")}
+            style={{width:28,height:44,cursor:"pointer",justifyContent:"center",alignItems:"center"}} onPress={()=>fold(item().key)}>
+            <Text style={{color:c().body,fontSize:16}}>{item().folded?"›":"⌄"}</Text>
+          </View>:<View style={{width:12}}/>}
+          <View role="button" onPress={()=>jump(physical?pageOf(item().start):item().start)}
+            style={{flex:1,height:48,justifyContent:"center",cursor:"pointer"}}>
+            <Text style={{fontSize:14,fontWeight:item().branch?"600":"400",color:chapter()>=item().start&&chapter()<=item().end?c().accent:c().body,numberOfLines:2}}>{item().title}</Text>
+          </View>
         </View>}
       </List>:null}
-      {sidebar()?<View testID="toc-handle" style={{width:9,cursor:"col-resize",backgroundColor:c().line}} hoverStyle={{backgroundColor:c().accent}} onPanEnd={e=>rail.set(Math.max(160,Math.min(400,rail()+e.translation.x)))}/>:null}
+      {sidebar()?<View testID="toc-handle" style={{width:9,cursor:"col-resize",backgroundColor:c().line}} hoverStyle={{backgroundColor:c().accent}} onPanEnd={e=>{rail.set(Math.max(160,Math.min(400,rail()+e.translation.x)));rememberToc();}}/>:null}
       <View style={{flex:1,overflow:"hidden"}} onLayout={e=>bounds.set(e.bounds.size)}
         onWheel={e=>{if(physical&&e.modifiers.control)scale(zoom()*(e.delta.y>0?0.85:1.18));}}
         onPinch={e=>{if(physical)scale(zoom()*(1+e.delta));}}>
@@ -127,7 +158,7 @@ export function Continuous(p:{r:ReturnType<typeof createReader>}){
             const items=e.viewableItems.map(v=>v.index*columns());
             if(!items.length)return;
             at.set(Math.min(...items));
-            if(sidebar())toc?.scrollToIndex({index:chapter(),animated:false,viewPosition:0.4});
+            if(sidebar())toc?.scrollToIndex({index:activeRow(),animated:false,viewPosition:0.4});
             cache?.show(at()+1,Math.min(total,Math.max(...items)+columns()));
           }}>
           {index=>{

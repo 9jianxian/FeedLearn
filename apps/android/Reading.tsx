@@ -82,13 +82,14 @@ function Summary(props:Props){
           <NoteText horizontal={r.horizontal} openWeb={r.openWeb} markdown={displayExcerpt(r.current()?.summary??"",r.readingTitle())}
             styles={{root:{...r.appearance.type(false),color:c().body},paragraph:r.appearance.paragraph(8),
             listItem:{marginBottom:0},blockquote:{padding:12,backgroundColor:c().control,borderLeftWidth:3,borderLeftColor:c().accent}}}/>}
+        <Continuation r={r}/>
       </View>
       <View style={{height:p.tab()==="read"?(p.dock.anchor().fraction>0.92?68:20):8}}/>
     </Scroll>)}
   </View>;
 }
 
-import {Context,Lead} from "../desktop/features/reader/ReadingPaths";
+import {Context,Lead,Continuation} from "../desktop/features/reader/ReadingPaths";
 function MenuItems(props:Props){
   const delay=signal(false),follow=signal(false),order=props.p.moreActions;
   const p=props.p;
@@ -128,6 +129,7 @@ function MenuItems(props:Props){
     {!r.current()?.rss&&r.chapterList().length>1?<Line id="context" choice icon="file" label={r.contextual()?t("收起上下文","Hide context"):t("查看上下文","Show context")} press={pick(r.context)}/>:null}
       <Line id="copy-card" choice icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
       <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>
+      <View style={{height:1,marginHorizontal:16,backgroundColor:c().line}}/>
       <Line id="mastered" choice icon="check" label={r.current()?.mastered?tr("取消掌握"):tr("掌握")} press={pick(r.actions.m)}/>
       {r.canTune()&&r.visible().length>1?<View>
         <Line id="snooze" icon="clock" label={t("推迟这张卡片","Snooze card")} press={()=>delay.set(!delay())}/>
@@ -140,7 +142,8 @@ function MenuItems(props:Props){
       {r.canTune()&&r.visible().some(v=>v.name!==r.current()?.name)?<Line id="skip-source" choice icon="arrow" label={t("本轮跳过这份资料","Skip source")} press={pick(()=>r.tune("skip"))}/>:null}
       {r.canTune()&&r.directory()?<Line id="skip-folder" choice icon="folder" label={t("本轮跳过文件夹","Skip folder")} press={pick(r.skipFolder)}/>:null}
       {r.canTune()&&r.shuffled()?<Line id="less-source" choice icon="down" label={t("少看这份资料","Show less")} press={pick(()=>r.tune("less"))}/>:null}
-      <Line id="reference-only" choice icon="file" label={r.referenceOnly().has(r.current()?.id??0)?t("恢复参与随机阅读","Include in shuffle"):t("仅在原文中显示","Skip in shuffle")} press={pick(()=>r.toggleReference())}/>
+      <View style={{height:1,marginHorizontal:16,backgroundColor:c().line}}/>
+      <Line id="reference-only" choice icon="file" label={r.referenceOnly().has(r.current()?.id??0)?t("恢复参与随机阅读","Include in shuffle"):t("不参与随机阅读","Skip in shuffle")} press={pick(()=>r.toggleReference())}/>
       <Line id="hidden" choice icon={r.current()?.dismissed?"restore":"hide"} label={r.current()?.dismissed?tr("恢复显示"):tr("隐藏")} press={pick(r.actions.h)}/>
     </View>}
   </View>;
@@ -196,7 +199,7 @@ function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
           <Text style={{...small(),fontVariant:"tabular-nums"}}>{r.index()+1+" / "+r.visible().length}</Text>
           <Action id="next" icon="arrow" label={tr("下一张")} press={r.actions.down}/>
         </View>}
-        {[p.moreActions()].map(()=> <Scroll style={{maxHeight:Math.max(86,windowSize().height-248)}}><MenuItems p={p}/></Scroll>)}
+        {[p.moreActions()].map(()=> <Scroll style={{maxHeight:Math.max(86,windowSize().height-238)}}><MenuItems p={p}/></Scroll>)}
       </View>
     </Popover>
   </View>;
@@ -279,7 +282,7 @@ export function Reading(props:Props){
     {!r.current()||complete()?<View style={{flex:1,...center,gap:16,padding:24}}>
       <Icon name={review()?"review":"book"} color={c().accent} size={32}/>
       <Text style={{color:c().ink,fontSize:22,fontWeight:"600"}}>{review()&&r.current()?tr("本轮已完成"):tr("这里还没有卡片")}</Text>
-      {review()?<View style={{gap:8}}><Action id="review-resume" primary label={t("继续阅读","Resume reading")} press={()=>p.navigate("read")}/><Action id="again" label={tr("综合回顾")} press={()=>p.review("all")}/></View>:
+      {review()?<View style={{gap:8}}><Action id="review-resume" primary label={t("继续阅读","Resume reading")} press={()=>p.navigate("read")}/><Action id="again" label={t("再来一轮综合回顾","Review all again")} press={()=>p.review("all")}/></View>:
         r.mode()==="feed"&&!r.scoped()?<Action id="empty-import" primary label={tr("导入文件")} press={()=>p.sheet.set("import")}/>:
         <Action id="return" label={tr("返回全部卡片")} press={()=>p.choose("feed")}/>}
     </View>:<View style={{flex:1}}>
@@ -293,7 +296,7 @@ export function Reading(props:Props){
         </View>:null}
         <View style={{...row,gap:8}}>
         {!r.recalling()?(["忘记了","有印象","已掌握"] as const).map((label,n)=>
-          <Action id={"rate-"+n} label={tr(label)} rating={n} expand press={()=>p.rate(n)}/>):
+          <Action id={"rate-"+n} label={tr(label)} rating={n} when={r.reviewInterval(n)} expand press={()=>p.rate(n)}/>):
           <Action id="reveal" primary expand label={r.prompts().count?t("显示全部答案","Show all answers"):t("显示内容","Show answer")} press={()=>p.revealed.set(true)}/>}
         </View>
       </View>:<ReadingProgress position={r.index()+1} total={total()}/>}

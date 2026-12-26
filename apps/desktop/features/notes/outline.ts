@@ -75,3 +75,28 @@ export function noteTree(cards: Entry[], name: string, reveal?: number): Node[] 
   }
   return roots;
 }
+
+// Synthetic headings point at their first readable child. Folded rows keep
+// the complete range so scrolling still locates the active branch.
+export function outlineRows(nodes:Node[],indices:Map<number,number>,closed:Set<string>){
+  type Row={key:string;title:string;start:number;end:number;depth:number;branch:boolean;folded:boolean};
+  const rows:Row[]=[];
+  function walk(list:Node[],depth:number){
+    for(const node of list){
+      const branch=node.children.length>0,folded=branch&&closed.has(node.key);
+      const index=node.id===undefined?undefined:indices.get(node.id);
+      const row={key:node.key,title:node.title,start:index??-1,end:index??-1,depth,branch,folded};
+      rows.push(row);
+      if(!branch)continue;
+      const first=rows.length;
+      walk(node.children,depth+1);
+      if(index===undefined)row.start=rows[first].start;
+      if(folded){
+        row.end=rows[rows.length-1].end;
+        rows.length=first;
+      }
+    }
+  }
+  walk(nodes,0);
+  return rows;
+}

@@ -432,9 +432,11 @@ pub(super) fn validate(path: &Path, name: &str) -> Result<bool, String> {
     {
         let m = match parent.symlink_metadata() {
             Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(_) => {
-                return Err("无法访问原件，请检查文件读取权限或磁盘连接。已保留原路径。".into());
+            Err(e) => {
+                return match super::page::source_error(&e, parent.parent().is_none()) {
+                    None => Ok(false),
+                    Some(message) => Err(message.into()),
+                };
             }
         };
         if m.file_attributes() & 0x400 != 0 || (parent == path && !m.is_file()) {
@@ -759,7 +761,7 @@ fn portable_pdf_import_reopens_original_after_restart() {
     let mut app = Notebook::new(root.clone());
     let path = source(&mut app, "pdfPath", name.into(), String::new()).unwrap();
     assert_eq!(path, file.to_str().unwrap());
-    unpack(app.linked_page(id, path.as_str().unwrap().into(), 0));
+    unpack(app.linked_page(id, path.as_str().unwrap().into(), 0, String::new()));
     let (png, _, _) = app.page.take().unwrap().join().unwrap().unwrap();
     assert!(png.starts_with(b"\x89PNG"));
     std::fs::remove_file(&file).unwrap();
@@ -775,7 +777,7 @@ fn portable_pdf_import_reopens_original_after_restart() {
         false
     );
     std::fs::write(&other, sample_pdf()).unwrap();
-    unpack(app.linked_page(id, other.clone(), 0));
+    unpack(app.linked_page(id, other.clone(), 0, String::new()));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     while unpack(app.poll_page()).is_null() {
         assert!(std::time::Instant::now() < deadline);

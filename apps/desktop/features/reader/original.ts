@@ -85,7 +85,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
       if(token===generation && current()?.id===card.id)error.set(reason(e));
     }
   }
-  async function open(associate = false, pageOffset = position.lastPage(),silent=false,ready?:()=>void) {
+  async function open(associate = false, pageOffset = position.lastPage(),silent=false,ready?:()=>void,phrase="") {
     const range=span();
     if(!range || pageOffset>range.last-range.first)pageOffset=0;
     const card = current();
@@ -115,12 +115,12 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
         file = picked.file;
       }
       const original = file;
-      if (useCopy) read(db.storedPage(card.id, pageOffset));
-      else if (path !== undefined) read(db.linkedPage(card.id, path, pageOffset));
+      if (useCopy) read(db.storedPage(card.id, pageOffset,phrase));
+      else if (path !== undefined) read(db.linkedPage(card.id, path, pageOffset,phrase));
       else if (file) {
         const buffer = await file.arrayBuffer();
         if (token !== generation) return;
-        read(db.startPage(card.id, new Uint8Array(buffer), pageOffset));
+        read(db.startPage(card.id, new Uint8Array(buffer), pageOffset,phrase));
       }
       function poll() {
         if (token !== generation) return;
@@ -144,8 +144,9 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
           const png = db.takePage();
           const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
           pages.set(result.pages);physical.set(result.page);
-          offset.set(pageOffset);
-          position.page(pageOffset);publish?.(pageOffset);
+          const resolvedOffset=range&&phrase?Math.max(0,result.page-range.first):pageOffset;
+          offset.set(resolvedOffset);
+          position.page(resolvedOffset);publish?.(resolvedOffset);
           size.set({width:view.getUint32(16),height:view.getUint32(20)});
           aspectRatio.set(size().width / size().height);
           url.set(URL.createObjectURL(new Blob([png], { type: "image/png" })));

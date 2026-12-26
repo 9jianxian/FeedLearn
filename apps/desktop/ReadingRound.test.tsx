@@ -1,8 +1,10 @@
+import {changedLines,unmatchedQuotes} from "./features/import/changes";
+import {noteTree,outlineRows} from "./features/notes/outline";
 import {readableSnippet} from "./features/search/search";
 import {matchingCards} from "./features/reader/paths";
 import {samplePdf} from "./pdfFixture";
 import {replacement,quoteRange} from "./features/study/Practice";
-import {previewText,needsLead,leadFrom,activeDelays,type Hint,recentWindow,quickPasses} from "./features/reader/rounds";
+import {previewText,needsLead,adjacentNote,leadFrom,activeDelays,type Hint,recentWindow,quickPasses} from "./features/reader/rounds";
 import {passages} from "./features/reader/passages";
 import {expect,test,open} from "nsh/test";
 import {internalTarget,type Card} from "./reader";
@@ -223,6 +225,7 @@ test("context reading filters chapter changes without hiding saved-card impact",
   await app.waitFor("显示 1 / 9");await app.press("id:changes-only");await app.waitFor("显示 9 / 9");
   expect(app.shows("id:update-impact")).toBe(true);
   await app.press("id:review-item-0");await app.waitFor("id:review-old");
+  await app.waitFor("id:change-lines");
   const newer=app.layout("id:review-new")!,old=app.layout("id:review-old")!;
   expect(old.x>=newer.x+newer.width&&Math.abs(old.y-newer.y)<1).toBe(true);
 });
@@ -313,6 +316,10 @@ test("section hints, page furniture and recovery suggestions never change the or
   const card={...fixture(1),summary:"old"};
   expect(needsLead("第二种方法","修改上述配置")).toBe(true);
   expect(needsLead("安装","独立步骤")).toBe(false);
+  expect(leadFrom(card,"前提是服务可用\n这里开始操作")).toBe("配置 · 前提是服务可用");
+  const next={...fixture(2),title:"验证结果"};
+  expect(adjacentNote("启动服务","docker start local",next,"状态为 running")).toBe("验证结果 · 状态为 running");
+  expect(adjacentNote("启动服务","docker start local",next,"```\nstat\n```")).toBe("");
   expect(leadFrom(card,"配置命令如下")).toBe("配置 · 配置命令如下");
   expect(card.summary).toBe("old");
   expect(previewText("第 7 页\n原文\n— 7 —","",false,true)).toBe("原文");
@@ -368,7 +375,7 @@ test("fresh sample reading allows covering and revealing a phrase without a grad
 test("reference only cards leave the random feed without leaving search or ordered reading",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:810});
   await app.waitFor("1 / 6");await app.press("id:shuffle");
-  await app.rightClick("id:reading-card");await app.chooseMenuItem("仅在原文中显示");
+  await app.rightClick("id:reading-card");await app.chooseMenuItem("不参与随机阅读");
   await app.waitFor("1 / 5");
   await app.press("id:reading-ranges");await app.press("id:reference-only");
   await app.waitFor("1 / 1");await app.waitFor("费曼学习法，用自己的话讲清楚");
@@ -380,4 +387,24 @@ test("readable search leaves literal URLs, command syntax and code intact",()=>{
   expect(readableSnippet("> **用途** [连接](https://example.org)\n| 键 | 值 |\n| --- | --- |","a.md","body","连接")).toBe("用途 连接 键 · 值");
   expect(readableSnippet("a || b && x_y","a.md","code","b")).toBe("a || b && x_y");
   expect(readableSnippet("[连接](https://example.org)","a.md","body","example")).toContain("example.org");
+});
+
+test("folded contents retain the position of nested chapters",()=>{
+  const list=[fixture(1),fixture(4),{...fixture(7),trail:"Other"}];
+  const tree=noteTree(list,"1.md"),indices=new Map(list.map((card,i)=>[card.id,i]));
+  const open=outlineRows(tree,indices,new Set());
+  expect(open[2].depth).toBe(2);
+  const folded=outlineRows(tree,indices,new Set([tree[0].key]));
+  expect(folded.length).toBe(3);
+  expect(folded[0].start).toBe(0);expect(folded[0].end).toBe(1);
+  expect(folded[1].start).toBe(2);
+});
+
+test("import previews keep matching lines out of changes and flag lost excerpts",()=>{
+  const diff=changedLines("a\nold\nb\nc\nd","a\nnew\nb\nmore\nc\nd");
+  expect(diff.removed).toBe(1);expect(diff.added).toBe(2);
+  expect(diff.preview[2].line).toBe(4);
+  expect(unmatchedQuotes("保留 **这里**",[{quote:"保留这里"},{quote:"旧摘录"},{quote:""}])).toBe(1);
+  const large=changedLines("a\n".repeat(600),"b\n".repeat(600));
+  expect(large.coarse).toBe(true);expect(large.preview.length).toBe(6);
 });

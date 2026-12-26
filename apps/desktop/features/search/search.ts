@@ -5,7 +5,7 @@ import type { Card } from "../../reader";
 import { read } from "../native";
 import { createTask } from "../task";
 
-export type SearchRow = Pick<Card, "id" | "title" | "name" | "summary"> & {field:string;matches:number};
+export type SearchRow = Pick<Card, "id" | "title" | "name" | "summary"> & {annotation?:number|null;field:string;matches:number};
 
 export function readableSnippet(raw:string,name:string,field:string,query:string){
   if(field==="code"||!/\.(md|markdown)$/i.test(name)||["memo","quote","tag"].includes(field))return raw.trim();

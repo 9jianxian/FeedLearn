@@ -39,6 +39,35 @@ pub(super) fn check_local(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+// A missing volume is different from an absent file on a present volume.
+// In the former case keep the grant and offer a retry instead of a picker.
+pub(super) fn source_error(error: &std::io::Error, root: bool) -> Option<&'static str> {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::PermissionDenied => {
+            Some("原件读取权限不足，请检查文件权限后重试。已保留原路径。")
+        }
+        ErrorKind::NotFound if !root => None,
+        _ if root || cfg!(windows) && matches!(error.raw_os_error(), Some(15 | 21 | 1167)) => {
+            Some("原件所在磁盘暂不可用，请连接磁盘后重试。已保留原路径。")
+        }
+        _ => Some("原件暂时无法读取，请稍后重试。已保留原路径。"),
+    }
+}
+
+#[test]
+fn missing_file_is_distinct_from_denied_or_unmounted_source() {
+    use std::io::{Error, ErrorKind};
+    let missing = Error::from(ErrorKind::NotFound);
+    assert_eq!(source_error(&missing, false), None);
+    assert!(source_error(&missing, true).unwrap().contains("磁盘"));
+    assert!(
+        source_error(&Error::from(ErrorKind::PermissionDenied), false)
+            .unwrap()
+            .contains("权限")
+    );
+}
+
 // Only a missing regular file should prompt for another location. Do not
 // retry an untrusted path or discard a grant after a permissions error.
 pub(super) fn local_present(path: &std::path::Path) -> Result<bool, String> {
@@ -59,9 +88,11 @@ pub(super) fn local_present(path: &std::path::Path) -> Result<bool, String> {
     for dir in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
         let meta = match fs::symlink_metadata(dir) {
             Ok(meta) => meta,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(_) => {
-                return Err("无法访问原件，请检查文件读取权限或磁盘连接。已保留原路径。".into());
+            Err(e) => {
+                return match source_error(&e, dir.parent().is_none()) {
+                    None => Ok(false),
+                    Some(message) => Err(message.into()),
+                };
             }
         };
         if meta.is_symlink() || (dir == path && !meta.is_file()) {
@@ -88,7 +119,7 @@ pub(super) fn read_local(path: &std::path::Path) -> Result<Vec<u8>, String> {
             f.take(feedlearn_pdf::MAX_BYTES as u64 + 1)
                 .read_to_end(&mut bytes)
         })
-        .map_err(|_| "无法访问原件，请检查文件读取权限或磁盘连接。已保留原路径。")?;
+        .map_err(|e| source_error(&e, false).unwrap_or(ERROR))?;
     Ok(bytes)
 }
 
@@ -97,6 +128,7 @@ pub(super) fn stored(
     hash: String,
     trail: String,
     offset: i32,
+    phrase: String,
 ) -> Result<Render, String> {
     let (first, last) = feedlearn_core::pdf::page_span(&trail).ok_or("缺少原始页码")?;
     let page = first + usize::try_from(offset).map_err(|_| "缺少原始页码")?;
@@ -109,11 +141,15 @@ pub(super) fn stored(
             let bytes = store
                 .read(&hash)
                 .map_err(|_| "PDF 副本缺失或损坏，请重新保存")?;
+            let source = feedlearn_pdf::Source::load(&bytes).ok();
+            let pages = source.as_ref().map_or(page, |s| s.pages());
+            let page = source
+                .as_ref()
+                .and_then(|s| s.locate_text(first, last, &phrase))
+                .unwrap_or(page);
+            drop(source);
             render(&bytes, (page - 1) as u32, None)
                 .map(|png| {
-                    let pages = feedlearn_pdf::Source::load(&bytes)
-                        .map(|s| s.pages())
-                        .unwrap_or(page);
                     (
                         png,
                         None,
@@ -136,6 +172,7 @@ pub(super) fn start(
     body: String,
     offset: i32,
     fingerprint: Option<String>,
+    phrase: String,
 ) -> Result<Render, String> {
     let (first, last) = feedlearn_core::pdf::page_span(&trail).ok_or("缺少原始页码")?;
     let page = first + usize::try_from(offset).map_err(|_| "缺少原始页码")?;
@@ -178,6 +215,7 @@ pub(super) fn start(
             ) {
                 return Err("所选文件的对应页与卡片内容不符，请重新选择原件".into());
             }
+            let page = source.locate_text(first, last, &phrase).unwrap_or(page);
             let pages = source.pages();
             drop(source);
             render(&bytes, (page - 1) as u32, None)

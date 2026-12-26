@@ -109,7 +109,8 @@ function Shell(props:Props){
         <Image src={logo} style={{width:24,height:24,marginRight:8}}/>:null}
       {reading()?<RangePicker p={p}/>:<Text style={{flex:1,fontSize:main()?25:18,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}
       {main()&&p.tab()==="review"?<Action id="stats" icon="chart" label={t("阅读统计","Statistics")} press={()=>r.study.open("stats")}/>:null}
-      {canImport()?<Action id="search" icon="search" label={t("搜索","Search")} press={r.search}/>:null}
+      {canImport()?<Action id="search" icon="search" label={r.mode()==="favorite"?t("搜索收藏","Search favorites"):t("搜索","Search")}
+        press={()=>r.mode()==="favorite"?r.collectionOptions("search"):r.search()}/>:null}
       {canImport()?<Action id="import" icon="import" label={t("导入笔记","Import")} press={()=>p.sheet.set("import")}/>:null}
       {full()?<Action id="font" label={"Aa "+size()} press={()=>p.sheet.set("font")}/>:null}
     </View>:null}

@@ -1057,7 +1057,7 @@ impl Notebook {
     }
 
     /// Read the library snapshot on a worker without sending PDF bytes to the UI.
-    pub fn stored_page(&mut self, id: i32, offset: i32) -> String {
+    pub fn stored_page(&mut self, id: i32, offset: i32, phrase: String) -> String {
         self.cancel_page();
         reply((|| -> Result<(), String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
@@ -1067,13 +1067,13 @@ impl Notebook {
                 .map_err(|e| e.to_string())?
                 .ok_or("未找到 PDF 副本")?;
             let store = db.store().map_err(|e| e.to_string())?;
-            self.page = Some(page::stored(store, hash, trail, offset)?);
+            self.page = Some(page::stored(store, hash, trail, offset, phrase)?);
             Ok(())
         })())
     }
 
     /// Verify a source PDF against the selected card and render its original page.
-    pub fn start_page(&mut self, id: i32, bytes: Vec<u8>, offset: i32) -> String {
+    pub fn start_page(&mut self, id: i32, bytes: Vec<u8>, offset: i32, phrase: String) -> String {
         self.cancel_page();
         reply((|| -> Result<(), String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
@@ -1085,12 +1085,13 @@ impl Notebook {
                 body,
                 offset,
                 db.fingerprint(id.into()).map_err(|e| e.to_string())?,
+                phrase,
             )?);
             Ok(())
         })())
     }
     /// Verify a device-only PDF association. An empty path explicitly opens the native picker.
-    pub fn linked_page(&mut self, id: i32, path: String, offset: i32) -> String {
+    pub fn linked_page(&mut self, id: i32, path: String, offset: i32, phrase: String) -> String {
         self.cancel_page();
         reply((|| -> Result<(), String> {
             let db = self.db.as_ref().map_err(Clone::clone)?;
@@ -1102,6 +1103,7 @@ impl Notebook {
                 body,
                 offset,
                 db.fingerprint(id.into()).map_err(|e| e.to_string())?,
+                phrase,
             )?);
             Ok(())
         })())
@@ -1225,6 +1227,25 @@ impl Notebook {
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default();
         self.read(|db| db.review_order(now.as_secs() as i64, now.as_nanos() as u64, &scope))
+    }
+
+    /// Estimate the next three review intervals in seconds without changing the library.
+    pub fn review_delays(&self, card: i32) -> String {
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        self.read(|db| db.review_delays(card.into(), now))
+    }
+
+    /// Revert the last grade in this open library, including its daily counters.
+    pub fn undo_review(&mut self, card: i32) -> String {
+        reply(
+            self.db
+                .as_mut()
+                .map_err(|e| e.clone())
+                .and_then(|db| db.undo_review(card.into()).map_err(|e| e.to_string())),
+        )
     }
 
     /// Store a recall decision and return the delay until the next review.

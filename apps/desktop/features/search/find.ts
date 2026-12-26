@@ -16,10 +16,12 @@ export function findRanges(text:string,words:string[]){
   return ranges;
 }
 export function createFind(){
+  const codeOnly=signal(false);
   const words=signal<string[]>([]),blocks=signal<Block[]>([]),index=signal(0);
   const hits=computed(()=>blocks().flatMap(b=>b.matches.map(m=>({name:b.name,...m}))));
   const current=computed(()=>hits()[index()]);
-  function start(query:string,all:boolean){
+  function start(query:string,all:boolean,code=false){
+    codeOnly.set(code);
     blocks.set([]);index.set(0);
     const q=query.trim();
     words.set(!q?[]:all?q.split(/\s+/).slice(0,12):[q]);
@@ -41,5 +43,5 @@ export function createFind(){
     const n=hits().length;
     if(n)index.set((index()+delta+n)%n);
   }
-  return {words,index,hits,current,step,start,register};
+  return {codeOnly,words,index,hits,current,step,start,register};
 }

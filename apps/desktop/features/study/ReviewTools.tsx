@@ -30,14 +30,15 @@ export function ReviewButtons(p:{r:Reader}){
     {(["忘记了","有印象","已掌握"] as const).map((label,i)=>
       <View role="button" testID={"rate-"+i} accessibilityLabel={tr(label)} onPress={()=>r.rate(i)}
         focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.76}} accessibilityState={{selected:chosen()===i}}
-        tooltip={<Tip label={key(i)+" · "+(i===0?tr("10 分钟后复习"):i===1?tr("明天复习"):tr("3 至 30 天后复习"))}/>}
+        tooltip={<Tip label={key(i)+" · "+r.reviewInterval(i)}/>}
         style={{...box,...feedback,flex:1,...row,gap:8,borderWidth:1,borderColor:chosen()===i?palette().accent:"transparent",
-          backgroundColor:chosen()===i?palette().fill:i===0?palette().warningBg:i===1?palette().blueBg:palette().tint,height:tight()?36:48,borderRadius:8}}
+          backgroundColor:chosen()===i?palette().fill:i===0?palette().warningBg:i===1?palette().blueBg:palette().tint,height:tight()?42:48,borderRadius:8}}
         hoverStyle={{backgroundColor:chosen()===i?palette().fillHover:palette().control}}>
         {key(i).length<=2?<View style={{...box,width:20,height:20,borderRadius:4,backgroundColor:chosen()===i?palette().fill:palette().surface,borderWidth:1,borderColor:chosen()===i?"#ffffff":palette().border}}>
           <Text style={{fontSize:12,color:chosen()===i?"#ffffff":palette().muted}}>{key(i)}</Text>
         </View>:null}
-        <Text style={{color:chosen()===i?"#fff":i===0?palette().warning:i===1?palette().blue:palette().accent,fontWeight:"600",fontSize:tight()?13:14}}>{tr(label)}</Text>
+        <View style={{alignItems:"center",gap:1}}><Text style={{color:chosen()===i?"#fff":i===0?palette().warning:i===1?palette().blue:palette().accent,fontWeight:"600",fontSize:tight()?13:14}}>{tr(label)}</Text>
+        <Text style={{fontSize:11,color:chosen()===i?"#fff":palette().body,numberOfLines:1}}>{r.reviewInterval(i)}</Text></View>
       </View>)}
   </View>;
 }

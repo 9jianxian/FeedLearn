@@ -16,7 +16,16 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
   const linked=()=>!!r.current()&&/\.pdf$/i.test(r.current()!.name)&&r.original.linked()&&!r.original.stored();
   const expanded=()=>linked()&&expandedSource()===r.current()?.id;
   const find=r.study.find;
-  const findLabel=()=>find.hits().length?(find.index()+1)+" / "+find.hits().length:t("标题或来源命中","Title or source");
+  const meta=()=>["memo","quote","tag"].includes(r.hit()?.field??"");
+  function findLabel(){
+    const field=r.hit()?.field;
+    if(meta()){
+      const name=field==="memo"?t("批注","Note"):field==="quote"?t("摘录","Excerpt"):t("标签","Tag");
+      return name+" · "+(r.hit()?.summary??"");
+    }
+    if(find.hits().length)return (field==="code"?t("代码 · ","Code · "):"")+(find.index()+1)+" / "+find.hits().length;
+    return field==="chapter"?t("章节命中","Chapter match"):field==="title"||field==="source"?t("标题或来源命中","Title or source"):t("原文命中","Source text match");
+  }
   let passage:ReturnType<typeof passages>|undefined,active=0;
   const initial=()=>r.fromSearch()||r.activity.target()!==null?0:r.position.y();
   let height=0,body=0,previous=r.position.y();
@@ -61,12 +70,17 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         <Button id="open-note" label={r.missingNote()===r.current()?.name?t("重新关联原件…","Relink original…"):t("打开原始笔记","Open original note")} disabled={r.launching()} press={()=>r.openNote(r.missingNote()===r.current()?.name)}/>:null}
       {!r.original.url()?<Text testID="read-percent" style={{...small(),fontVariant:"tabular-nums",color:palette().accent}}>{percent()+"%"}</Text>:null}</View>:null}
       {r.fromSearch()?<View style={{...row,gap:6}}>
-        <Text testID="match-count" style={{...small(),flex:1,numberOfLines:1,color:palette().accent}}>{findLabel()}</Text>
+        <Text testID="match-count" style={{...small(),flex:1,numberOfLines:meta()?2:1,color:palette().accent}}>{findLabel()}</Text>
+        {meta()&&r.study.focus()?<Button id="matched-note" label={t("查看批注","Show note")} press={()=>r.study.showDrawer()}/>:null}
         {find.hits().length>1?<View style={{...row,gap:4}}>
           <Button id="match-prev" label={t("上一处","Previous")} press={()=>find.step(-1)}/>
           <Button id="match-next" label={t("下一处","Next")} press={()=>find.step(1)}/>
         </View>:null}
         <Button id="return-search" label={t("返回结果","Results")} press={r.close}/>
+      </View>:null}
+      {!quiet()&&r.accessIssue().name===r.current()?.name&&!r.original.span()?<View style={{...row,gap:8}}>
+        <Text style={{...small(),color:palette().warning,flex:1}}>{r.accessIssue().message}</Text>
+        <Button id="retry-note" label={t("重新检查","Check again")} press={()=>r.checkLinkState(r.current()!.name)}/>
       </View>:null}
       {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
         <View style={{ gap: 6 }}>
@@ -89,7 +103,11 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
               <Text style={{ ...small(), flex: 1, numberOfLines: 1, color: palette().ink }}>{r.readingTitle()}</Text>
             </View>
           ) : null}
-          {r.original.error() ? <Text style={{ ...small(), color: palette().warning }}>{r.original.error()}</Text> : null}
+          {r.original.error() ? <View style={{...row,gap:6}}>
+            <Text style={{ ...small(), flex:1,color: palette().warning }}>{r.original.error()}</Text>
+            <Button id="pdf-retry" label={t("重试","Retry")} disabled={r.original.busy()} press={()=>void r.original.open(false,undefined,true)}/>
+            {r.original.linked()&&!r.original.stored()?<Button id="pdf-repair" label={t("重新关联…","Relink…")} disabled={r.original.busy()} press={()=>void r.original.open(true)}/>:null}
+          </View> : null}
         </View>
       ) : null}
       {r.feeds.article() ? (
