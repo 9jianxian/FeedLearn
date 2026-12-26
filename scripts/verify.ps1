@@ -66,13 +66,12 @@ Invoke-VerificationStep 'diff' {
     if ($LASTEXITCODE -eq 0) { git diff --cached --check }
 }
 Invoke-VerificationStep 'links' {
-    # Only project documentation. User samples may intentionally contain broken links.
-    $docs = @(':(top,glob)*.md',':(top,glob)docs/**/*.md',':!FeedLearn.md')
-    $changed = @(git -c core.quotePath=false diff HEAD --name-only --diff-filter=ACMR -- $docs)
-    if ($LASTEXITCODE) { throw 'Cannot list modified documentation' }
-    $changed += @(git -c core.quotePath=false ls-files --others --exclude-standard -- $docs)
-    if ($LASTEXITCODE) { throw 'Cannot list new documentation' }
-    foreach ($path in $changed) {
+    # Check inbound links too when a page moves. Fixtures and embedded notes are data.
+    $docs = @(':(top,glob)*.md',':(top,glob)docs/**/*.md',':(top,glob)apps/**/README.md')
+    $pages = @(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- $docs)
+    if ($LASTEXITCODE) { throw 'Cannot list project documentation' }
+    foreach ($path in $pages) {
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { continue }
         $doc = Get-Item -LiteralPath $path
         $body = (Get-Content -LiteralPath $path -Raw) -replace '(?ms)^~~~.*?^~~~|^```.*?^```', ''
         foreach ($link in [regex]::Matches($body, '\]\((?![a-zA-Z][\w+.-]*:|[/\\#])([^\s)#?]+)')) {

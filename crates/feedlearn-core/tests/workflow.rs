@@ -191,9 +191,25 @@ fn marks_resume_reopen_and_live_backup() {
     }
 }
 #[test]
-fn real_proposal_is_readable() {
-    let cards = parse("FeedLearn.md", include_str!("../../../FeedLearn.md")).unwrap();
-    assert!(cards.len() > 35);
+fn long_markdown_keeps_code_blocks_between_chapters() {
+    let chapter = include_str!("../../../fixtures/入门笔记.md");
+    let mut text = String::new();
+    for day in 1..=14 {
+        text.push_str(&chapter.replacen("每天一个小技巧", &format!("第 {day} 天"), 1));
+        text.push_str("\n\n");
+        if day == 7 {
+            text.push_str(
+                "## 索引示例\n\n```sql\nCREATE TABLE card_index (id INTEGER, title TEXT);\n\
+                 /*\n# 索引定义\n*/\nCREATE UNIQUE INDEX by_id ON card_index(id);\n```\n\n",
+            );
+        }
+    }
+    let cards = parse("手册.md", &text).unwrap();
+    assert_eq!(cards.len(), 14 * 3 + 1);
+    assert_eq!(cards[21].title, "索引示例");
+    assert_eq!(cards[21].trail, "第 7 天");
+    assert_eq!(cards[22].trail, "第 8 天");
+    assert_eq!(cards.last().unwrap().trail, "第 14 天");
     assert!(
         cards
             .iter()

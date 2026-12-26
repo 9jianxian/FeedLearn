@@ -1,45 +1,38 @@
-# FeedLearn 排版示例
+# 观察一棵树
 
-## 行内样式
+## 第一次去河边
 
-按 <kbd>Ctrl</kbd> + <kbd>S</kbd> 保存。用 <u>下划线</u> 标注术语，用 <mark>高亮</mark> 标出结论。
+3 月 9 日，阴。桥下的柳树先长出了新叶，北侧的枝条上还能看见芽。下次沿同一条小路过来，看看两边的颜色有没有变。
 
-<p align="center"><strong>居中标题</strong><br>第二行文字</p>
+> 观察时站在桥南侧的第二盏路灯旁，这样每次都能看到同一段树冠。
 
-<span style="color:#378b79">绿色文字</span>、<del>已删内容</del> 与 HTML 实体 A &amp; B。
+## 把几次记录放在一起
 
-水的化学式是 H<sub>2</sub>O，正方形面积为 x<sup>2</sup>。也可写成 H~2~O 和 x^2^。
+| 日期 | 朝南的枝条 | 朝北的枝条 |
+| --- | --- | --- |
+| 3 月 9 日 | 有几片新叶 | 芽还没有展开 |
+| 3 月 16 日 | 叶片明显变长 | 能看见浅绿色 |
+| 3 月 23 日 | 枝条垂到水边 | 新叶已经展开 |
 
-## 表格与公式
+**值得再看一眼的地方**是北侧。只看第一天，很容易以为整棵树都还没有发芽。
 
-<table>
-<tr><th>图形</th><th>面积</th></tr>
-<tr><td>正方形</td><td>a<sup>2</sup></td></tr>
-<tr><td>圆</td><td>πr<sup>2</sup></td></tr>
-</table>
+## 两次观察隔了多久
 
-> [!TIP]
-> ==先试着计算==，再展开下方的答案。
+```python
+from datetime import date
 
-半径为 $r$ 的圆，面积是多少？
+# 用完整日期，跨月也可以计算
+first = date(2026, 3, 9)
+last = date(2026, 3, 23)
+print((last - first).days)
+```
 
-<details>
-<summary>查看答案</summary>
+第一次和第三次观察相隔 **14 天**。把这个数字遮住，过几天再看自己还记不记得。
 
-$$
-A = \pi r^2
-$$
+## 再去时要带什么
 
-</details>
+- [x] 记下站立的位置
+- [x] 画出两段树枝的朝向
+- [ ] 带一把小尺子，挑一片叶子量长度
 
-## 带链接的图片
-
-这张图来自同目录下的 images 文件夹。单独导入本文件时，图片目录请选择 docs。点图片可放大，在全文中点「打开图片链接」可以访问项目主页。
-
-<a href="https://github.com/9jianxian/FeedLearn"><img src="images/reader.png" alt="FeedLearn 阅读界面" width="440"></a>
-
-下面的 HTML 示例只显示源码。
-
-~~~html
-<img src="images/reader.png" style="zoom:50%" alt="阅读界面">
-~~~
+下次把新记录加在原来的表格下方。保留前几次的记录，方便回头比较。
