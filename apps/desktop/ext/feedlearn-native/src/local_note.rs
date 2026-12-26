@@ -408,7 +408,7 @@ fn allowed(name: &str) -> bool {
 fn check(path: &Path, name: &str) -> bool {
     validate(path, name).unwrap_or(false)
 }
-fn validate(path: &Path, name: &str) -> Result<bool, String> {
+pub(super) fn validate(path: &Path, name: &str) -> Result<bool, String> {
     if !path.is_absolute()
         || !allowed(name)
         || path.file_name().and_then(|s| s.to_str()) != Some(name)
@@ -760,7 +760,7 @@ fn portable_pdf_import_reopens_original_after_restart() {
     let path = source(&mut app, "pdfPath", name.into(), String::new()).unwrap();
     assert_eq!(path, file.to_str().unwrap());
     unpack(app.linked_page(id, path.as_str().unwrap().into(), 0));
-    let (png, _) = app.page.take().unwrap().join().unwrap().unwrap();
+    let (png, _, _) = app.page.take().unwrap().join().unwrap().unwrap();
     assert!(png.starts_with(b"\x89PNG"));
     std::fs::remove_file(&file).unwrap();
     assert!(

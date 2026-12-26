@@ -1,3 +1,5 @@
+import {samplePdf} from "./pdfFixture";
+import {activeDelays,type Hint} from "./features/reader/rounds";
 import {passages} from "./features/reader/passages";
 import {expect,test,open} from "nsh/test";
 import type {Card} from "./reader";
@@ -116,4 +118,57 @@ test("finished review resumes the exact reading card on desktop",async()=>{
   await app.press("id:review-resume");
   await app.waitFor("2 / 6");
   expect(app.shows("id:review-resume")).toBe(false);
+});
+
+test("context reading filters expired delays and spaces equivalent openings",()=>{
+  expect([...activeDelays('[[1,90],[2,100],[3,110],["x",150],null]',100)]).toEqual([[3,110]]);
+  expect(activeDelays("{").size).toBe(0);
+  const list=[fixture(1),fixture(2),fixture(3)];
+  const hints=new Map<number,Hint>([[1,[123,0,false]],[2,[123,0,false]],[3,[432,0,false]]]);
+  const order=makeRound(list,1,[],1000,new Map(),new Set(),()=>0.5,hints);
+  expect(orderedCards(list,order).map(c=>c.id)).toEqual([1,3,2]);
+  expect([...order.keys()]).toEqual([1,3,2]);
+  hints.set(2,[0,0,true]);
+  expect(orderedCards(list,makeRound(list,1,[],1000,new Map(),new Set(),()=>0.5,hints))[2].id).toBe(2);
+  expect(contextLabel({...fixture(1),title:"原理分析"},true)).toBe("Linux › Nginx");
+});
+
+test("context reading snoozes and restores a card in the desktop menu",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.waitFor("1 / 6");
+  await app.rightClick("id:reading-card");
+  await app.chooseMenuItem("推迟这张卡片 > 今天不再看");
+  await app.waitFor("1 / 5");
+  await app.rightClick("id:reading-card");
+  await app.chooseMenuItem("恢复推迟的卡片");
+  await app.waitFor("2 / 6");
+});
+
+test("context reading jumps without changing the original card and checks its source",async()=>{
+  const app=await open("./App.tsx",{width:950,height:700});
+  app.onPick(()=>[{name:"Chapters.md",data:new TextEncoder().encode("# First\nAlpha\n# Second\nBeta\n# Third\nGamma")}]);
+  await app.press("id:import-menu");await app.press("id:import");await app.waitFor("确认导入");
+  await app.press("id:save");await app.wait(400);
+  await app.press("id:detail");await app.waitFor("id:continuous");await app.press("id:continuous");
+  await app.waitFor("id:book-list");await app.type("id:book-number","3");await app.press("id:book-jump");
+  await app.press("id:book-back");await app.waitFor("id:detail-scroll");
+  await app.keyboard.press("escape");await app.waitFor("id:reading-card");
+  expect(app.texts()).toContain("First");
+  await app.press("id:library");await app.waitFor("id:note-audit");await app.press("id:note-audit");
+  await app.waitFor("id:source-issues");await app.press("id:note-source-0");await app.waitFor("id:source-state");
+  expect(app.texts()).toContain("本机未关联");
+  await app.press("id:source-close");await app.waitFor("id:note-list");
+});
+
+test("context reading renders adjacent physical pages and keeps the original preview",async()=>{
+  const app=await open("./App.tsx",{width:1100,height:820});
+  const data=samplePdf(["BT /F 12 Tf 50 730 Td (First) Tj ET","BT /F 12 Tf 50 730 Td (Second) Tj ET"]);
+  app.onPick(()=>[{name:"Two.pdf",data}]);
+  await app.press("id:import-menu");await app.press("id:import");await app.waitFor("确认导入");
+  await app.press("id:save");await app.wait(400);
+  await app.press("id:detail");await app.waitFor("id:pdf-original");await app.press("id:pdf-original");
+  await app.waitFor("id:pdf-image");await app.press("id:continuous");await app.waitFor("id:book-list");
+  await app.type("id:book-number","2");await app.press("id:book-jump");
+  await app.waitFor("id:book-image-2");await app.press("id:book-fit");await app.press("id:book-back");
+  await app.waitFor("id:pdf-image");
 });

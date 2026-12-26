@@ -1,10 +1,16 @@
-import {batch,PanResponder,reduceMotion,signal,Storage} from "nsh";
+import {batch,PanResponder,reduceMotion,signal,Storage,windowSize} from "nsh";
 import type {Phone} from "./reader";
 
 const clamp=(n:number,limit:number)=>Math.max(0,Math.min(limit,n));
 const key="feedlearn.android.dock.v1";
 
 export function createDock(){
+  const port=savedDock(key),wide=savedDock(key+".wide");
+  const current=()=>windowSize().width>windowSize().height?wide:port;
+  return {anchor:()=>current().anchor(),snap:(right:boolean,fraction:number)=>current().snap(right,fraction)};
+}
+
+function savedDock(key:string){
   const anchor=signal({right:true,fraction:1});
   let touched=false;
   void Storage.getItem(key).then(raw=>{
@@ -61,7 +67,7 @@ export function draggable(dock:ReturnType<typeof createDock>){
 export function readingGesture(p:Phone,full=false){
   const r=p.r,offset=signal(0);
   const allowed=()=>p.tab()!=="review"&&r.mode()!=="smart"&&!p.sheet()&&!p.tasks.opened()&&!r.study.tagging()&&!r.study.drawer()
-    &&!r.pictures.viewer.photo()&&!r.study.opened()&&(full?r.overlay()==="detail"&&!r.study.selection()&&!r.original.url():!r.overlay());
+    &&!r.pictures.viewer.photo()&&!r.study.opened()&&(full?r.overlay()==="detail"&&!r.study.selection()&&!r.original.url()&&!r.continuous():!r.overlay());
   function turn(step:number){
     if(!full)return r.move(step);
     const next=r.index()+step;

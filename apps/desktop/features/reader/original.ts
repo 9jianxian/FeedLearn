@@ -25,6 +25,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
   const url = signal("");
   const error = signal("");
   const busy = signal(false);
+  const pages=signal(0),physical=signal(1);
   const aspectRatio = signal(1);
   const size=signal({width:0,height:0});
   const offset = signal(0);
@@ -37,6 +38,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
   let generation = 0;
   function clear() {
     generation++;
+    pages.set(0);
     offset.set(0);
     clearTimeout(timer);
     db.cancelPage();
@@ -122,7 +124,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
       function poll() {
         if (token !== generation) return;
         try {
-          const result = read<null | false | { path: string | null }>(db.pollPage());
+          const result = read<null | false | { path: string | null;pages:number;page:number }>(db.pollPage());
           if (result === null) { timer = setTimeout(poll, 80); return; }
           if (result === false) { busy.set(false); return; }
           if (result.path) {
@@ -140,6 +142,7 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
           } else if (original) remember(name, original);
           const png = db.takePage();
           const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+          pages.set(result.pages);physical.set(result.page);
           offset.set(pageOffset);
           position.page(pageOffset);publish?.(pageOffset);
           size.set({width:view.getUint32(16),height:view.getUint32(20)});
@@ -155,5 +158,48 @@ export function createOriginal(db: Notebook, current: () => Card | undefined,sto
     const path = await link(name);
     return {path, file: cached?.name === name ? cached.file : null};
   }
-  return { size, supply, link, span, offset, checkLink, linked, stored, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
+  function pageCache(){
+    const first=physical();
+    const images=signal(new Map([[first,{url:url(),ratio:aspectRatio()}]]));
+    const failed=signal(new Set<number>());
+    let wanted:number[]=[],loading=0,timeout:number|undefined,closed=false;
+    function pump(){
+      if(closed||loading)return;
+      const n=wanted.find(v=>!images().has(v)&&!failed().has(v));
+      if(!n)return;
+      loading=n;
+      function fail(){failed.set(new Set(failed()).add(n!));loading=0;pump();}
+      function poll(){
+        if(closed)return;
+        try{
+          if(!read(db.pollPage())){timeout=setTimeout(poll,45);return;}
+          const png=db.takePage();
+          if(wanted.includes(n!)){
+            const v=new DataView(png.buffer,png.byteOffset,png.byteLength);
+            images.set(new Map(images()).set(n!,{url:URL.createObjectURL(new Blob([png],{type:"image/png"})),ratio:v.getUint32(16)/v.getUint32(20)}));
+          }
+          loading=0;pump();
+        }catch{fail();}
+      }
+      try{read(db.bookPage(n));timeout=setTimeout(poll,30);}catch{fail();}
+    }
+    function show(start:number,end:number){
+      const keep=new Set<number>();
+      for(let i=start;i<=Math.min(end,start+6);i++)keep.add(i);
+      if(start>1)keep.add(start-1);
+      if(end<pages())keep.add(end+1);
+      wanted=[...keep];
+      const map=new Map(images());
+      for(const [id,img] of map)if(id!==first&&!keep.has(id)){map.delete(id);URL.revokeObjectURL(img.url);}
+      if(map.size!==images().size)images.set(map);
+      pump();
+    }
+    function dispose(){
+      closed=true;clearTimeout(timeout);
+      if(loading)db.cancelLeaf();
+      for(const [id,img] of images())if(id!==first)URL.revokeObjectURL(img.url);
+    }
+    return {images,failed,show,dispose};
+  }
+  return { pages,physical,pageCache,size, supply, link, span, offset, checkLink, linked, stored, unlink, url, aspectRatio, busy, error, open, imported, remember, forget, clear };
 }

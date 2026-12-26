@@ -124,7 +124,7 @@ fn key(app: &super::Notebook, name: &str) -> Result<String, String> {
         .ok_or("未找到本地笔记")?;
     Ok(slot(&app.directory, origin.id, name))
 }
-fn slot(root: &std::path::Path, id: i64, name: &str) -> String {
+pub(super) fn slot(root: &std::path::Path, id: i64, name: &str) -> String {
     format!(
         "saf:{}",
         feedlearn_core::media::digest(format!("{}:{id}:{name}", root.display()).as_bytes())
@@ -195,6 +195,11 @@ pub(super) fn source(
     text: String,
 ) -> Result<Value, String> {
     match action {
+        "openDocument" => {
+            let token = key(app, &input)?;
+            call(json!({"op":"documentView","token":token,"pdf":input.to_ascii_lowercase().ends_with(".pdf")}),&[]).map_err(|_| "无法打开，请检查原件授权或阅读应用")?;
+            Ok(json!(true))
+        }
         "pick" | "reload" => {
             if app.sources.job.is_some() {
                 return Err("请先完成文件选择".into());

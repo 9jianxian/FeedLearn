@@ -117,3 +117,36 @@ impl Library {
         Ok(())
     }
 }
+
+impl Library {
+    pub fn first_active(&self, document: i64) -> Result<Option<i64>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT id FROM card WHERE document_id=? AND archived=0 ORDER BY position LIMIT 1",
+                [document],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    /// Compare actual sections, independent of the current import preference.
+    pub fn matches_text(&self, document: i64, name: &str, text: &str) -> Result<bool> {
+        let cards = super::old_cards(&self.0, document)?;
+        for level in 0..=6 {
+            let parts = crate::parse::with_level(name, text, level)?;
+            let mut active = cards.iter().filter(|c| !c.archived);
+            if parts.iter().all(|s| {
+                active
+                    .next()
+                    .is_some_and(|c| c.title == s.title && c.body == s.body && c.trail == s.trail)
+            }) && active.next().is_none()
+            {
+                return Ok(true);
+            }
+            if name.to_ascii_lowercase().ends_with(".txt") {
+                break;
+            }
+        }
+        Ok(false)
+    }
+}

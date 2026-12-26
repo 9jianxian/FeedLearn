@@ -1,5 +1,6 @@
 #[cfg(target_os = "android")]
 mod android;
+mod audit;
 mod cache;
 mod dav;
 #[cfg(windows)]
@@ -56,6 +57,8 @@ pub struct Notebook {
     sources: android::Sources,
     pdf: pdf::Session,
     page: Option<page::Render>,
+    book: Option<page::Book>,
+    audit: Option<audit::Job>,
     image: Vec<u8>,
     pictures: pictures::Pictures,
     saving_picture: Option<std::thread::JoinHandle<Result<bool, String>>>,
@@ -179,6 +182,8 @@ impl Notebook {
             sources: Default::default(),
             pdf: Default::default(),
             page: None,
+            book: None,
+            audit: None,
             image: vec![],
             pictures: Default::default(),
             saving_picture: None,
@@ -251,6 +256,19 @@ impl Notebook {
         self.read(Library::notes)
     }
 
+    /// Check one document or the entire local inventory with a read-only database handle.
+    pub fn start_audit(&mut self, id: i32) -> String {
+        self.audit = None;
+        reply(audit::start(self, id).map(|job| self.audit = Some(job)))
+    }
+    /// Return results only when the check has finished.
+    pub fn poll_audit(&mut self) -> String {
+        reply(audit::poll(&mut self.audit))
+    }
+    /// Stop checking after the current file.
+    pub fn cancel_audit(&mut self) {
+        self.audit = None;
+    }
     /// The UI can only request an existing document, never supply a shell path.
     pub fn open_note(&mut self, name: String, locate: bool) -> String {
         #[cfg(windows)]
@@ -1014,7 +1032,7 @@ impl Notebook {
             if !self.page.as_ref().ok_or("原页预览已关闭")?.is_finished() {
                 return Ok(serde_json::Value::Null);
             }
-            let (image, link) = self
+            let (image, link, book) = self
                 .page
                 .take()
                 .unwrap()
@@ -1032,15 +1050,36 @@ impl Notebook {
                 self.sources.verified = android::Grant(link.clone().unwrap_or_default());
             }
             self.image = image;
-            Ok(json!({"path":link}))
+            let result = json!({"path":link,"pages":book.as_ref().map(|b|b.pages),"page":book.as_ref().map(|b|b.page)});
+            self.book = book;
+            Ok(result)
         })())
     }
     /// Consume the rendered PNG for the current preview.
     pub fn take_page(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.image)
     }
+    /// Render a physical page of the verified document.
+    pub fn book_page(&mut self, number: i32) -> String {
+        reply((|| -> Result<(), String> {
+            if self.page.is_some() {
+                return Err("正在读取页面".into());
+            }
+            self.page = Some(page::leaf(
+                self.book.clone().ok_or("原页预览已关闭")?,
+                number,
+            )?);
+            Ok(())
+        })())
+    }
+    /// Release a prefetch without evicting the open book.
+    pub fn cancel_leaf(&mut self) {
+        self.page = None;
+        self.image.clear();
+    }
     /// Drop any pending or rendered page.
     pub fn cancel_page(&mut self) {
+        self.book = None;
         #[cfg(target_os = "android")]
         {
             self.sources.verified = android::Grant::default();
@@ -1338,6 +1377,10 @@ impl Notebook {
         self.read(Library::index)
     }
 
+    /// Get transient local hints for the shuffle queue.
+    pub fn reading_hints(&self) -> String {
+        self.read(Library::reading_hints)
+    }
     /// Fetch the display summary for one active card.
     pub fn summary(&self, id: i32) -> String {
         self.read(|db| db.summary(id.into()))

@@ -204,7 +204,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               testID="detail" role="button" focusVisibleStyle={focusRing()} hoverStyle={{opacity:0.76}}
             >
               <Text style={{ color:shortText()?palette().muted:palette().accent, fontSize:compact()?13:14,fontWeight:shortText()?"400":"600" }}>{r.current()?.rss ? tr("查看详情与出处") : tr("阅读全文")}</Text>
-              <Icon name="arrow" color={palette().accent} size={compact() ? 14 : 16} />
+              {!shortText()?<Icon name="arrow" color={palette().accent} size={compact() ? 14 : 16} />:null}
             </View>
           </View>
           <ReadingProgress position={review()?r.study.learning.answered().size:r.index()+1} total={r.visible().length}/>

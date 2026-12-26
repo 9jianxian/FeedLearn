@@ -1,3 +1,4 @@
+import {Continuous} from "./Continuous";
 import {passages} from "./passages";
 import { displayTrail, tr,local as t } from "../i18n";
 import { signal,Image, Text, View, Scroll } from "nsh";
@@ -39,9 +40,12 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
   const pdfText = () => showJoined()?.text ?? r.body();
   return (
     <View style={{ flex: 1, gap: compact() ? 8 : 12, overflow: "hidden" }}>
+      {r.continuous()?<Continuous r={r}/>:null}
       {!quiet()?<View style={{...row,gap:8}}><Text style={{ ...small(), flex:1,numberOfLines: 1 }}>
         {r.current()?.name + "   /   " + sourceLabel()}
       </Text>
+      {!r.current()?.rss&&(r.original.url()?r.original.pages()>1:r.chapterList().length>1)?<Button id="continuous" label={r.phone?t("连读","Read"):t("在原文中阅读","Read in context")} press={r.openBook}/>:null}
+      {r.phoneOriginal()?<Button id="external-note" label={t("打开原件","Open file")} press={()=>r.viewOriginal(r.current()!.name)}/>:null}
       {r.canOpenNote()?r.changedNote()===r.current()?.name?
         <Button id="preview-changed" label={t("原件已修改 · 预览更新","Review changes")} press={()=>r.refreshNote(r.current()!.name,r.current()!.id)}/>:
         <Button id="open-note" label={r.missingNote()===r.current()?.name?t("重新关联原件…","Relink original…"):t("打开原始笔记","Open original note")} disabled={r.launching()} press={()=>r.openNote(r.missingNote()===r.current()?.name)}/>:null}

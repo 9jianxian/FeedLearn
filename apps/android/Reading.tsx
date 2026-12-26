@@ -1,5 +1,5 @@
 import { contextLabel,displayExcerpt } from "../desktop/features/reader/rounds";
-import { cleanup,linkedSignal,effect,reduceMotion,Scroll,Text,View,windowSize } from "nsh";
+import { cleanup,signal,linkedSignal,effect,reduceMotion,Scroll,Text,View,windowSize } from "nsh";
 import { Popover } from "nsh/base";
 import { MarkdownBody } from "../desktop/features/reader/MarkdownBody";
 import { NoteText } from "../desktop/features/reader/NoteText";
@@ -45,6 +45,8 @@ export function RangePicker(props:Props){
       {r.mode()==="file"?<Line id="sequence" icon="book" label={t("本篇目录","Contents")}
         press={()=>{p.closeSheet();p.chapters(r.source());}}/>:null}
       <Line id="choose-scope" icon="library" label={t("从书架选择资料","Choose from shelf")} press={()=>{p.navigate("library");r.openShelf();}}/>
+      {r.delays().size?<Line id="restore-delay" icon="restore" label={t("恢复推迟的卡片","Restore snoozed cards")} press={()=>{p.closeSheet();r.snooze(0);}}/>:null}
+      {r.shuffled()?<Line id="quality" icon="shuffle" label={r.normal()?t("减少目录和相似内容","Reduce repetitive cards"):t("恢复普通随机","Normal shuffle")} press={()=>{p.closeSheet();r.toggleQuality();}}/>:null}
       {r.skipped().size||r.muted().size?<Line id="restore-sources" icon="restore" label={t("恢复全部来源","Restore all sources")} press={()=>{p.closeSheet();r.tune("reset");}}/>:null}
       {filters.map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
         active={id===r.mode()} choice press={()=>p.choose(id)}/>)}
@@ -78,6 +80,7 @@ function Summary(props:Props){
 }
 
 function MenuItems(props:Props){
+  const delay=signal(false);
   const p=props.p;
   const r=p.r,s=r.study;
   const pick=(fn:()=>void)=>()=>{p.closeSheet();fn();};
@@ -93,6 +96,7 @@ function MenuItems(props:Props){
       </View>
     </View>:null}
     {r.appearance.value().shortcut?<Line id="menu-detail" icon="book" label={tr("阅读全文")} press={pick(r.openDetail)}/>:null}
+    {!r.current()?.rss&&r.chapterList().length>1?<Line id="read-context" icon="book" label={t("在原文中阅读","Read in context")} press={pick(r.openBook)}/>:null}
     <Line id="favorite" icon="bookmark" choice active={r.current()?.favorite}
       label={r.current()?.favorite?tr("取消收藏"):tr("收藏")} press={pick(r.actions.f)}/>
     <Line id="later" icon="clock" choice active={r.current()?.later}
@@ -101,7 +105,15 @@ function MenuItems(props:Props){
       press={pick(()=>{r.openDetail();s.showDrawer();})}/>
     {p.tab()==="read"?<View>
       <Line id="mastered" choice icon="check" label={r.current()?.mastered?tr("取消掌握"):tr("掌握")} press={pick(r.actions.m)}/>
-      {r.canTune()&&r.visible().length>1?<Line id="skip-source" icon="arrow" label={t("本轮跳过这份资料","Skip source")} press={pick(()=>r.tune("skip"))}/>:null}
+      {r.canTune()&&r.visible().length>1?<View>
+        <Line id="snooze" icon="clock" label={t("推迟这张卡片","Snooze card")} press={()=>delay.set(!delay())}/>
+        {delay()?<View style={{paddingLeft:16,backgroundColor:c().control}}>
+          <Line id="delay-day" icon="clock" label={t("今天不再看","Until tomorrow")} press={pick(()=>r.snooze(1))}/>
+          <Line id="delay-week" icon="clock" label={t("一周后","In a week")} press={pick(()=>r.snooze(7))}/>
+          <Line id="delay-month" icon="clock" label={t("一个月后","In a month")} press={pick(()=>r.snooze(30))}/>
+        </View>:null}
+      </View>:null}
+      {r.canTune()&&r.visible().some(v=>v.name!==r.current()?.name)?<Line id="skip-source" icon="arrow" label={t("本轮跳过这份资料","Skip source")} press={pick(()=>r.tune("skip"))}/>:null}
       {r.canTune()&&r.shuffled()?<Line id="less-source" icon="down" label={t("少看这份资料","Show less")} press={pick(()=>r.tune("less"))}/>:null}
       <Line id="hidden" choice icon={r.current()?.dismissed?"restore":"hide"} label={r.current()?.dismissed?tr("恢复显示"):tr("隐藏")} press={pick(r.actions.h)}/>
     </View>:null}

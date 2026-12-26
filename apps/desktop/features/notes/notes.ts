@@ -6,12 +6,16 @@ import { tr } from "../i18n";
 import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 
+type Check={id:number;revision:number;state:"ok"|"denied"|"changed"|"unlinked"|"missing";copy:boolean;location:string|null};
 type NoteInfo = {
   id: number; revision: number; name: string; root: string | null; relative: string | null;
   active: number; archived: number; favorites: number;
 };
 
 export function createNotes(db: Notebook, host: {
+  phone:boolean;
+  folder:(path:string,repair:boolean)=>void;
+  launch:(name:string,relink:boolean)=>void;
   originalFor: (name:string) => Promise<{path?:string; file:File|null}>;
   refreshImages: () => void;
   overlay: () => string; show: () => void; guard: (run: () => void) => void;
@@ -21,6 +25,38 @@ export function createNotes(db: Notebook, host: {
 }) {
   const { overlay, guard, afterRemoval, choose, close, openArchives, pick } = host;
   const imports = signal<NoteInfo[]>([]);
+  const detail=signal<NoteInfo|null>(null),checking=signal(false),issues=signal(false);
+  const results=signal(new Map<number,Check>());
+  const problemCount=computed(()=>imports().filter(n=>problem(n)).length);
+  let auditTimer:number|undefined;
+  function report(n:NoteInfo){
+    const entry=results().get(n.id);
+    return entry?.revision===n.revision?entry:undefined;
+  }
+  function problem(n:NoteInfo){const v=report(n);return !!v&&v.state!=="ok";}
+  function cancel(){
+    clearTimeout(auditTimer);
+    if(checking())db.cancelAudit();
+    checking.set(false);
+  }
+  function audit(id=0){
+    cancel();
+    guard(()=>{
+      read(db.startAudit(id));checking.set(true);
+      function poll(){
+        guard(()=>{
+          checking.set(false);
+          const values=read<Check[]|null>(db.pollAudit());
+          if(!values){checking.set(true);auditTimer=setTimeout(poll,120);return;}
+          const updated=id?new Map(results()):new Map<number,Check>();
+          for(const v of values)updated.set(v.id,v);
+          results.set(updated);
+          if(!problemCount())issues.set(false);
+        });
+      }
+      auditTimer=setTimeout(poll,70);
+    });
+  }
   const noteFilter = signal<"all" | "file" | "folder">("all");
   const noteQuery = signal("");
   const deleting = signal<NoteInfo[]>([]);
@@ -76,7 +112,7 @@ export function createNotes(db: Notebook, host: {
   const filteredNotes = computed(() => {
     const type = noteFilter();
     const text = noteQuery().trim().toLowerCase();
-    return imports().filter(n => (type === "all" || (type === "folder") === !!n.root) &&
+    return imports().filter(n => (!issues()||problem(n)) && (type === "all" || (type === "folder") === !!n.root) &&
       (!text || (n.name + " " + (n.root ?? "") + " " + (n.relative ?? "")).toLowerCase().includes(text)));
   });
   const ids = computed(() => filteredNotes().map(n => n.id));
@@ -85,13 +121,14 @@ export function createNotes(db: Notebook, host: {
   const scroll=listPosition();
   const scope=selectionScope(ids,checkedNotes);
   function clear() {
+    cancel();detail.set(null);results.set(new Map());issues.set(false);
     back();
     deleting.set([]);
     imports.set([]);
     checkedNotes.set(new Set());
   }
   function resetFilters(){
-    scroll.reset();noteQuery.set("");noteFilter.set("all");
+    scroll.reset();issues.set(false);noteQuery.set("");noteFilter.set("all");
   }
   function openNotes() {
     if (overlay()) return;
@@ -115,6 +152,10 @@ export function createNotes(db: Notebook, host: {
     });
   }
   return {
+    phone:host.phone,report,problemCount,checking,issues,audit,cancel,detail,
+    inspect:(note:NoteInfo)=>{detail.set(note);if(!report(note)&&!checking())audit(note.id);},
+    folder:(root:string,repair:boolean)=>{close();host.folder(root,repair);},
+    launch:(name:string,relink:boolean)=>host.launch(name,relink),
     images,managed,linking,picking,manage,back,switchImages,
     clear,scope,scroll,resetFilters,
     open: openNotes, imports, query: noteQuery, filter: noteFilter, filtered: filteredNotes,

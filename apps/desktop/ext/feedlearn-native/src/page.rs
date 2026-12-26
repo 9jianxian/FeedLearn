@@ -1,6 +1,29 @@
 //! Render a verified original from the current import or a local device association.
 use std::thread::JoinHandle;
-pub(super) type Render = JoinHandle<Result<(Vec<u8>, Option<String>), String>>;
+#[derive(Clone)]
+pub(super) struct Book {
+    bytes: std::sync::Arc<Vec<u8>>,
+    pub pages: usize,
+    pub page: usize,
+}
+pub(super) type Render = JoinHandle<Result<(Vec<u8>, Option<String>, Option<Book>), String>>;
+
+// Only a verified preview can create a book. Never accept a path from a page jump.
+pub(super) fn leaf(mut book: Book, page: i32) -> Result<Render, String> {
+    if page < 1 || page as usize > book.pages {
+        return Err("页码超出范围".into());
+    }
+    book.page = page as usize;
+    std::thread::Builder::new()
+        .name("pdf-leaf".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || {
+            render(&book.bytes, (page - 1) as u32, None)
+                .map(|png| (png, None, Some(book)))
+                .map_err(|_| "无法显示这一页".into())
+        })
+        .map_err(|_| "无法启动原页预览".into())
+}
 
 const ERROR: &str = "无法读取关联的 PDF，请重新关联原件";
 
@@ -87,7 +110,20 @@ pub(super) fn stored(
                 .read(&hash)
                 .map_err(|_| "PDF 副本缺失或损坏，请重新保存")?;
             render(&bytes, (page - 1) as u32, None)
-                .map(|png| (png, None))
+                .map(|png| {
+                    let pages = feedlearn_pdf::Source::load(&bytes)
+                        .map(|s| s.pages())
+                        .unwrap_or(page);
+                    (
+                        png,
+                        None,
+                        Some(Book {
+                            bytes: bytes.into(),
+                            pages,
+                            page,
+                        }),
+                    )
+                })
                 .map_err(|_| "无法显示原页".into())
         })
         .map_err(|_| "无法启动原页预览".into())
@@ -118,7 +154,7 @@ pub(super) fn start(
             let (bytes, linked) = if let Some(path) = link {
                 let file = if path.is_empty() {
                     let Some(file) = super::folders::pick_path(false)? else {
-                        return Ok((vec![], None));
+                        return Ok((vec![], None, None));
                     };
                     #[cfg(target_os = "android")]
                     {
@@ -142,12 +178,21 @@ pub(super) fn start(
             ) {
                 return Err("所选文件的对应页与卡片内容不符，请重新选择原件".into());
             }
+            let pages = source.pages();
             drop(source);
             render(&bytes, (page - 1) as u32, None)
                 .map(|png| {
                     #[cfg(target_os = "android")]
                     pending.0.clear();
-                    (png, linked)
+                    (
+                        png,
+                        linked,
+                        Some(Book {
+                            bytes: bytes.into(),
+                            pages,
+                            page,
+                        }),
+                    )
                 })
                 .map_err(|_| "无法显示原页，请检查 PDF 或重新选择文件".into())
         })

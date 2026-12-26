@@ -5,14 +5,15 @@ import type {createReader} from "../../reader";
 import {Button,palette as c,row,small} from "../../Ui";
 import {local as t} from "../i18n";
 
-export function Chapters(p:{r:ReturnType<typeof createReader>}){
+export function Chapters(p:{r:ReturnType<typeof createReader>;selected?:()=>number;jump?:(index:number)=>void}){
   const r=p.r,open=signal(false),q=signal("");
+  const index=p.selected??r.chapterIndex;
   const rows=computed(()=>open()?r.chapterList().map((card,i)=>({card,i})).filter(x=>
     (x.card.title+" "+x.card.trail).toLowerCase().includes(q().trim().toLowerCase())):[]);
   const show=()=>{q.set("");open.set(true);};
   const title=()=>t("目录","Contents");
-  const offset=computed(()=>({y:q().trim()?0:Math.max(0,r.chapterIndex()-2)*60}));
-  const current=()=>r.chapterIndex()+1+" / "+r.chapterList().length;
+  const offset=computed(()=>({y:q().trim()?0:Math.max(0,index()-2)*60}));
+  const current=()=>index()+1+" / "+r.chapterList().length;
   return <View>
     {r.phone||windowSize().width<1020?
       <View testID="chapters" role="button" accessibilityLabel={title()+" "+current()} onPress={show}
@@ -30,14 +31,14 @@ export function Chapters(p:{r:ReturnType<typeof createReader>}){
         </View>
         <Input testID="toc-query" value={q()} placeholder={t("搜索章节","Find chapter")} onChange={e=>q.set(e.value)} style={{height:40,paddingHorizontal:10,color:c().ink,backgroundColor:c().control,borderRadius:6}}/>
         {rows().length?<List testID="toc-list" each={rows()} keyExtractor={x=>String(x.card.id)} contentOffset={offset()} estimatedItemSize={60} style={{flex:1}}>
-          {x=><View role="button" testID={"toc-"+x().i} onPress={()=>{open.set(false);if(x().i!==r.chapterIndex())r.chapter(x().i-r.chapterIndex());}}
-            accessibilityState={{selected:x().i===r.chapterIndex()}} hoverStyle={{backgroundColor:c().hover}}
-            style={{...row,height:60,cursor:"pointer",gap:4,backgroundColor:x().i===r.chapterIndex()?c().tint:c().surface,borderBottomWidth:1,borderColor:c().line}}>
-            <View style={{width:3,height:32,borderRadius:2,backgroundColor:x().i===r.chapterIndex()?c().accent:"transparent"}}/>
+          {x=><View role="button" testID={"toc-"+x().i} onPress={()=>{open.set(false);if(p.jump)p.jump(x().i);else if(x().i!==index())r.chapter(x().i-index());}}
+            accessibilityState={{selected:x().i===index()}} hoverStyle={{backgroundColor:c().hover}}
+            style={{...row,height:60,cursor:"pointer",gap:4,backgroundColor:x().i===index()?c().tint:c().surface,borderBottomWidth:1,borderColor:c().line}}>
+            <View style={{width:3,height:32,borderRadius:2,backgroundColor:x().i===index()?c().accent:"transparent"}}/>
             <Text style={{...small(),fontVariant:"tabular-nums",width:44,textAlign:"center"}}>{x().i+1}</Text>
             <View style={{flex:1,gap:4,paddingRight:8}}>
               {x().card.trail?<Text style={{...small(),numberOfLines:1}}>{x().card.trail}</Text>:null}
-              <Text style={{fontSize:15,lineHeight:22,fontWeight:x().i===r.chapterIndex()?"600":"400",color:x().i===r.chapterIndex()?c().accent:c().ink,numberOfLines:x().card.trail?1:2}}>{x().card.title}</Text>
+              <Text style={{fontSize:15,lineHeight:22,fontWeight:x().i===index()?"600":"400",color:x().i===index()?c().accent:c().ink,numberOfLines:x().card.trail?1:2}}>{x().card.title}</Text>
             </View>
           </View>}
         </List>:<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:12}}>

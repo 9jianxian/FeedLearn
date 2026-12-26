@@ -84,6 +84,8 @@ export function phone(libraries:Libraries){
     const s=r.study;
     if(sheet())closeSheet();
     else if(r.pictures.viewer.photo())r.pictures.viewer.close();
+    else if(r.continuous())r.closeBook();
+    else if(r.notes.detail())r.notes.detail.set(null);
     else if(tasks.opened())tasks.close();
     else if(s.tagging())s.closeTags();
     else if(s.editing())s.editing.set(null);

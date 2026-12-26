@@ -169,3 +169,78 @@ mod tests {
         assert_eq!(summary(&body, "a.txt", false).chars().count(), 701);
     }
 }
+
+// Transient hints only. Never change the imported body or an existing card's identity.
+fn hint(title: &str, body: &str) -> (u32, u32, bool) {
+    let lines: Vec<_> = body
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.trim_start_matches('#').trim() != title)
+        .collect();
+    let links = !lines.is_empty()
+        && lines.iter().all(|s| {
+            let s = s.trim_start_matches(['-', '*', ' ', '>']);
+            s.starts_with("https://")
+                || s.starts_with("http://")
+                || s.starts_with('[') && s.contains("](") && s.ends_with(')')
+        });
+    let plain: String = lines
+        .iter()
+        .flat_map(|s| s.chars())
+        .filter(|c| c.is_alphanumeric())
+        .take(64)
+        .flat_map(char::to_lowercase)
+        .collect();
+    let weak = links
+        || matches!(
+            plain.as_str(),
+            "todo" | "待补充" | "待完善" | "暂无" | "未完待续" | "tbd"
+        )
+        || (plain.is_empty()
+            && !body.contains("![")
+            && !body.contains("~~~")
+            && !body.contains("\x60\x60\x60")
+            && !body.contains('|'))
+        || (plain.starts_with('第')
+            && plain.ends_with('页')
+            && plain
+                .trim_matches(['第', '页'])
+                .chars()
+                .all(|c| c.is_ascii_digit()));
+    let band = |start| {
+        let mut hash = 2166136261u32;
+        let mut count = 0;
+        for c in plain.chars().skip(start).take(16) {
+            hash = (hash ^ c as u32).wrapping_mul(16777619);
+            count += 1;
+        }
+        if count == 16 { hash.max(1) } else { 0 }
+    };
+    (band(0), band(24), weak)
+}
+
+impl super::Library {
+    pub fn reading_hints(&self) -> super::Result<Vec<(i64, u32, u32, bool)>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT id,title,substr(body,1,384) FROM card WHERE archived=0")?;
+        Ok(stmt
+            .query_map([], |row| {
+                let (a, b, weak) = hint(&row.get::<_, String>(1)?, &row.get::<_, String>(2)?);
+                Ok((row.get(0)?, a, b, weak))
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+#[test]
+fn hints_preserve_media_and_match_normalized_text() {
+    assert!(hint("目录", "# 目录\n- [概述](#intro)\n- [示例](#example)").2);
+    assert!(hint("配置", "TODO").2);
+    assert!(!hint("图片", "![](a.png)").2);
+    assert!(!hint("短句", "不").2);
+    assert_eq!(
+        hint("", "Abcdefgh-ijklmnop").0,
+        hint("", "abcdefghijklmnop").0
+    );
+}

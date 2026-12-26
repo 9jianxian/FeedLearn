@@ -105,9 +105,9 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
               {repair()?t("匹配 "+f.available().length+" / "+f.scan()!.items.length+" 份","Matched "+f.available().length+" / "+f.scan()!.items.length):(f.scan()?.items.length ?? 0) + tr(" 项 · ") + f.changeTotal() + tr(" 项变更")}
             </Text>
             {f.scan()?.items.some(item=>item.images) ? <Button id="folder-copy" label={tr("切换全部图片副本")} press={()=>f.folderCopy()} /> : null}
-            {f.available().length ? (
+            {f.defaultFiles().length ? (
               <View role="button" testID="folder-all" onPress={f.selectAll} style={{ paddingVertical: 5, cursor: "pointer" }}>
-                <Text style={{ fontSize: 13, color: palette().accent }}>{f.selected().size === f.available().length ? tr("取消全选") : repair()?t("全选匹配项","Select matches"):tr("全选可导入项")}</Text>
+                <Text style={{ fontSize: 13, color: palette().accent }}>{f.allPicked() ? tr("取消全选") : repair()?t("全选匹配项","Select matches"):tr("全选可导入项")}</Text>
               </View>
             ) : null}
           </View>
@@ -120,7 +120,7 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
                 return (
                   <View style={{ ...row, minHeight:68, flexWrap:p.phone?"wrap":"nowrap",paddingBottom:p.phone?6:0, borderBottomWidth: 1, borderColor: palette().border }}>
                     <View testID={"folder-file-" + i()} role="button"
-                      onPress={() => { if (counts().conflicts && entry().change === "changed") f.review(i()); else if (!locked()) f.toggle(i()); }}
+                      onPress={() => { if (counts().conflicts && entry().change === "changed") f.review(i()); else if (!locked()&&!entry().legacy) f.toggle(i()); }}
                       style={{ ...row, flex: 1,minWidth:p.phone?"95%":0, height: 64, cursor: locked() && !counts().conflicts ? "default" : "pointer" }}>
                       <View style={{ width: 18, height: 18, borderRadius: 5, alignItems: "center", justifyContent: "center",
                         borderWidth: 1, borderColor: f.selected().has(i()) ? palette().accent : palette().border,
@@ -131,7 +131,7 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
                         <Text style={{ fontSize: 14, color: palette().ink, numberOfLines: 1 }}>{entry().relative}</Text>
                         <Text style={{ fontSize: 12, numberOfLines: 1, color: counts().conflicts ? palette().danger : palette().muted }}>
                           {counts().conflicts ? tr("待确认 ") + counts().conflicts : f.links().has(i()) ? tr("关联原笔记，保留学习状态")
-                            : entry().reason==="插图更新" ? tr("插图更新") : entry().change === "changed" ? tr("新增 ") + counts().added + tr(" · 修改 ") + counts().modified + tr(" · 归档 ") + counts().toArchive + tr(" · 恢复 ") + counts().restored
+                            : entry().legacy?t("与已导入的单文件内容相同","Identical to an imported note"): entry().reason==="插图更新" ? tr("插图更新") : entry().change === "changed" ? tr("新增 ") + counts().added + tr(" · 修改 ") + counts().modified + tr(" · 归档 ") + counts().toArchive + tr(" · 恢复 ") + counts().restored
                             : nativeMessage(entry().reason ?? "") || counts().added + tr(" 张卡片")}
                         </Text>
                       </View>
@@ -143,8 +143,10 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
                         <Text style={{ color: palette().accent, fontSize: 13 }}>{tr("查看差异")}</Text>
                       </View>
                     ) : entry().legacy ? (
-                      <View role="button" testID={"folder-link-" + i()} onPress={() => f.toggle(i(), true)} style={button()}>
-                        <Text style={{ color: palette().accent, fontSize: 13 }}>{f.links().has(i()) ? tr("独立导入") : tr("关联旧笔记")}</Text>
+                      <View style={{...row,gap:4,flexWrap:"wrap"}}>
+                        <Button id={"folder-keep-"+i()} label={t("保留单篇","Keep single")} primary={!f.selected().has(i())} press={()=>f.legacyChoice(i(),"keep")}/>
+                        <Button id={"folder-link-"+i()} label={t("纳入文件夹","Move into folder")} primary={f.links().has(i())} press={()=>f.legacyChoice(i(),"join")}/>
+                        <Button id={"folder-new-"+i()} label={t("独立导入","Import separately")} primary={f.selected().has(i())&&!f.links().has(i())} press={()=>f.legacyChoice(i(),"new")}/>
                       </View>
                     ) : null}
                   </View>

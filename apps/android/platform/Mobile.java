@@ -484,6 +484,15 @@ public final class Mobile extends Activity {
             case "documentCommit": return commitDocument(context,command);
             case "documentCancel": return cancelDocument(context,command.getString("token"));
             case "documentKnown": return new byte[]{(byte)(documentUri(context,command.getString("token"))!=null?1:0)};
+            case "documentView": {
+                Uri uri=documentUri(context,command.getString("token"));
+                if(uri==null || !"content".equals(uri.getScheme()))throw new IOException();
+                Intent view = new Intent(Intent.ACTION_VIEW);
+                view.setDataAndType(uri,command.getBoolean("pdf")?"application/pdf":"text/plain");
+                view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(view);
+                return new byte[]{1};
+            }
             case "documentRead": {
                 Uri uri=documentUri(context,command.getString("token"));
                 if(uri==null)throw new IOException();

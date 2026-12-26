@@ -1,5 +1,17 @@
 import type { Card,Mode } from "../../reader";
 
+export type Hint=[number,number,boolean];
+export function activeDelays(raw:string|null,now=Date.now()){
+  const result=new Map<number,number>();
+  try{
+    const pairs=JSON.parse(raw??"[]");
+    if(Array.isArray(pairs))for(const pair of pairs){
+      if(Array.isArray(pair)&&Number.isSafeInteger(pair[0])&&pair[0]>0&&Number.isSafeInteger(pair[1])&&pair[1]>now)result.set(pair[0],pair[1]);
+    }
+  }catch{}
+  return result;
+}
+
 // Use IDs only. A round stays fixed while reading, including after opening full text.
 type Pick = {id:number; name:string; score:number; fresh:boolean};
 
@@ -20,7 +32,7 @@ function spread(items:Pick[],last:string|undefined){
   return out;
 }
 
-export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000),arrivals=new Map<string,number>(),quiet=new Set<string>(),draw=()=>Math.random()){
+export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Math.floor(Date.now()/1000),arrivals=new Map<string,number>(),quiet=new Set<string>(),draw=()=>Math.random(),hints=new Map<number,Hint>(),marked=new Set<number>()){
   const sizes=new Map<string,number>();
   for(const c of list)sizes.set(c.name,(sizes.get(c.name)??0)+1);
   const seen=new Map(recent.map((id,i)=>[id,i]));
@@ -32,7 +44,9 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
     const rank=seen.get(c.id);
     const age=c.lastRead===null?30:Math.max(0,(now-c.lastRead)/86400);
     const isNew=arrivals.has(c.name)&&arrivals.get(c.name)!>now-7*86400;
-    const weight=(0.12+Math.min(1.4,age/14))*(isNew?1.2:1)*(quiet.has(c.name)?0.12:1)*
+    const revisit=age>=14&&(c.favorite||marked.has(c.id))?1.35:1;
+    const quality=hints.get(c.id)?.[2]&&!c.favorite&&!marked.has(c.id)?0.08:1;
+    const weight=revisit*quality*(0.12+Math.min(1.4,age/14))*(isNew?1.2:1)*(quiet.has(c.name)?0.12:1)*
       (c.mastered?0.15:1)/(sizes.get(c.name)!**0.82);
     const score=rank??(-Math.log(Math.max(1e-12,draw()))/weight);
     (rank!==undefined?cooldown:isNew?fresh:ordinary).push({id:c.id,name:c.name,score,fresh:isNew});
@@ -46,6 +60,26 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
     if(i===old.length||j<added.length&&(old[i].name===last||
       !previousNew&&added[j].name!==last&&added[j].score<old[i].score))put(added[j++]);
     else put(old[i++]);
+  }
+  // Bound the look-ahead even when the entire library contains the same passage.
+  if(hints.size){
+    const ids=Array.from(order.keys()),names=new Map(list.map(c=>[c.id,c.name]));
+    const overlaps=(a:number,b:number)=>{
+      const x=hints.get(a),y=hints.get(b);
+      return !!(x&&y&&(x[0]&&x[0]===y[0]||x[1]&&x[1]===y[1]));
+    };
+    for(let k=1;k<ids.length;k++){
+      const similar=(id:number)=>overlaps(ids[k-1],id)||k>1&&overlaps(ids[k-2],id);
+      if(!similar(ids[k]))continue;
+      for(let j=k+1;j<Math.min(ids.length,k+12);j++){
+        if(similar(ids[j])||names.get(ids[j])===names.get(ids[k-1]))continue;
+        [ids[k],ids[j]]=[ids[j],ids[k]];
+        break;
+      }
+    }
+    order.clear();
+    ids.forEach((id,k)=>order.set(id,k));
+    if(ids.length)last=names.get(ids[ids.length-1]);
   }
   const tail=spread(cooldown.sort(byScore),last);
   if(!order.size&&tail.length>1&&tail[0].id===recent[recent.length-1]){
@@ -104,7 +138,7 @@ export function contextLabel(c:Card|undefined,short:boolean){
   const stem=file.replace(/\.[^.]+$/,"");
   const parents=c.trail.split(" / ").filter((v,i,a)=>v&&v!==stem&&v!==c.title&&v!==a[i-1]);
   // A generic heading needs the subject even on a narrow phone.
-  if(short&&parents.length>1&&/^(常见错误|注意事项|示例|小结|步骤|说明|总结|排错|问题|解决方案|examples?|notes?|troubleshooting)$/i.test(c.title.trim())){
+  if(short&&parents.length>1&&/^(使用方法|配置示例|常见问题|原理分析|常见错误|注意事项|示例|小结|步骤|说明|总结|排错|问题|解决方案|examples?|notes?|troubleshooting)$/i.test(c.title.trim())){
     return parents.slice(-2).join(" › ");
   }
   if(!parents.length)return file;

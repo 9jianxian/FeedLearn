@@ -996,3 +996,33 @@ test("finished review resumes the exact reading card on android",async()=>{
   await app.waitFor("2 / 6");
   expect(app.shows("id:review-resume")).toBe(false);
 });
+
+test("Android context reading leaves the shuffle and card intact after a chapter jump",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:720});
+  const data=new TextEncoder().encode("# S1\nFirst line\n# S2\nSecond line\n# S3\nThird line");
+  app.onPick(()=>[{name:"Sections.md",data}]);
+  await app.press("id:import");await app.press("id:import-file");await app.waitFor("id:confirm");
+  await app.press("id:confirm");await app.waitFor("id:detail");await app.press("id:detail");
+  await app.waitFor("id:continuous");await app.press("id:continuous");await app.waitFor("id:book-list");
+  const back=app.layout("id:book-back")!;
+  expect(back.y+back.height<=708).toBe(true);
+  await app.type("id:book-number","2");await app.press("id:book-jump");await app.press("id:book-back");
+  await app.waitFor("id:detail-scroll");await app.back();await app.waitFor("id:card-more");
+  expect(app.texts()).toContain("S1");
+});
+
+test("Android snooze persists across restart and can be restored from the range sheet",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:800});
+  await app.waitFor("1 / 6");
+  await app.press("id:card-more");await app.press("id:snooze");
+  await app.press("id:delay-week");await app.waitFor("1 / 5");
+  const key="feedlearn.snooze.v1:mobile";
+  await app.waitUntil(()=>!!app.storage()[key]);
+  const saved=app.storage()[key]!;
+  expect(JSON.parse(saved)[0][1]>Date.now()+6*86400000).toBe(true);
+  const next=await open("./App.tsx",{platform:"android",width:360,height:800,storage:{[key]:saved}});
+  await next.waitFor("1 / 5");
+  await next.press("id:more-filters");await next.press("id:restore-delay");
+  await next.waitUntil(()=>next.storage()[key]==="[]");
+  await next.press("id:card-more");await next.waitFor("2 / 6");
+});
