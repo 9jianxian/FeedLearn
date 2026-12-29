@@ -3,7 +3,7 @@ import {day} from "../study/learning";
 import type {PreferencesStore} from "../settings/preferences";
 
 const key="feedlearn.events.v1";
-export const events=["startup","library","operation","import","folder","feeds","images","snapshot","complete","restore","export","backup","recover","switch","delta","sync","list","test","upload","download","checkUpdate","installUpdate","exportLog","exportMarks","repair","cleanDelta","backupVault","recoverTrash","discardTrash","cacheLimit","clearImages","save","forget","load","pdf","watch"] as const;
+const events=["startup","library","operation","import","folder","feeds","images","snapshot","complete","restore","export","backup","recover","switch","delta","sync","list","test","upload","download","checkUpdate","installUpdate","exportLog","exportMarks","repair","cleanDelta","backupVault","recoverTrash","discardTrash","cacheLimit","clearImages","save","forget","load","pdf","watch"] as const;
 type EventName=typeof events[number];
 const outcomes=["start","ok","cancel","failed","permission","storage","network","conflict","validation","interrupted","merged"] as const;
 type Outcome=typeof outcomes[number];
@@ -37,7 +37,7 @@ export function createLog(prefs:PreferencesStore,startup:"ok"|"failed",store?:Lo
   let last="",cleared=false;
   // In-memory hosts have no library directory. Keep their events within the session.
   const memory=new Map<string,string>();
-  const files:LogStore=store??((op,today,date,value)=>{
+  const files:LogStore=store??((op,_today,date,value)=>{
     if(op==="clear")memory.clear();
     if(op==="append")memory.set(date,(memory.get(date)??"")+value+"\n");
     if(op==="list")return [...memory.keys()].sort().reverse().join("\n");

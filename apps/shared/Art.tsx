@@ -1,10 +1,18 @@
 import { Image } from "nsh";
 
 const shapes = {
+  plus:"M12 5v14M5 12h14",
+  sort:"M5 5h14M5 12h10M5 19h6",
+  filter:"M3 5h18l-7 8v6l-4 2v-8z",
+  clipboard:"M9 5H6a2 2 0 0 0-2 2v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7a2 2 0 0 0-2-2h-3M9 3h6v4H9z",
+  code:"M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16",
+  unwrap:"M3 6h18M3 18h9M3 12h18m-3-3 3 3-3 3",
+  wrap:"M3 6h18M3 11h14a4 4 0 0 1 0 8h-5M15 16l-3 3 3 3M3 16h4",
   tasks:"M4 5h16v4H4zM4 13h16M4 17h9M17 18l2 2 3-4",
   tag:"M3 3h9l9 9-9 9-9-9zM7 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0",
   memo:"M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H10l-5 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z",
   edit:"M4 16 16 4l4 4L8 20l-5 1zM14 6l4 4",
+  marker:"m9 13 8-10 5 5-10 8-3-3Zm0 0-3 1-3 5h6l3-3M3 22h15",
   eraser:"m3 13 10-10 8 8-9 9H9zM8 8l8 8M11 20h10",
   chart:"M3 3v18h18M8 17v-5M13 17V5M18 17V9",
   keys:"M2 5h20v14H2zM6 9h1M10 9h1M14 9h1M18 9h.2M6 12h1M10 12h1M14 12h1M18 12h.2M8 15h8",
@@ -16,6 +24,7 @@ const shapes = {
   Warning: "M11 3a1.2 1.2 0 0 1 2 0l9 16a1.2 1.2 0 0 1-1 2H3a1.2 1.2 0 0 1-1-2ZM12 9v4m0 4v.2",
   Caution: "M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 4v.25",
   locate: "M12 2v4m0 12v4M2 12h4m12 0h4M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  measure:"M3 4v16M21 4v16M7 7h10M7 12h10M7 17h7",
   sidebar: "M3 4h18v16H3zM9 4v16M5 8h2M5 12h2",
   back: "M20 12H4M11 5l-7 7 7 7",
   settings: "M3 7h4M11 7h10M3 17h10M17 17h4M11 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0",
@@ -37,6 +46,8 @@ const shapes = {
   file: "M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4",
   import: "M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3zM7.5 12h9M12 7.5v9",
   up: "M5 15l7-7 7 7",
+  left: "M15 5l-7 7 7 7",
+  more: "M4 12h.8M11.6 12h.8M19.2 12h.8",
   right: "M9 5l7 7-7 7",
   down: "M5 9l7 7 7-7",
   arrow: "M4 12H20M14 6l6 6-6 6",
@@ -54,20 +65,18 @@ const shapes = {
 };
 export type Glyph = keyof typeof shapes;
 
-function uri(svg: string) {
-  return "data:image/svg+xml," + encodeURIComponent(svg);
+export function iconSource(name:Glyph,color:string){
+  return "data:image/svg+xml,"+encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="' +
+    shapes[name] + '" fill="none" stroke="' + color +
+    '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  );
 }
 export function Icon(props: { name: Glyph; color: string; size?: number }) {
   return (
     <Image
       style={{ width: props.size ?? 19, height: props.size ?? 19 }}
-      src={uri(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="' +
-          shapes[props.name] +
-          '" fill="none" stroke="' +
-          props.color +
-          '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-      )}
+      src={iconSource(props.name,props.color)}
     />
   );
 }

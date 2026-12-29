@@ -1,3 +1,4 @@
+import logo from "./icon.svg";
 import {Input} from "nsh/base";
 import {catalog,matchesSetting,type Page} from "../desktop/features/settings/catalog";
 import { appInfo,Scroll,Text,View,List,signal } from "nsh";
@@ -29,14 +30,14 @@ export function Settings(props:Props){
   const pages=()=>catalog(true).filter(page=>matchesSetting(page,q()));
   const hint=(id:Page)=>id==="general"?({system:t("跟随系统","System"),dark:t("深色","Dark"),light:t("浅色","Light")})[d.value().scheme]:
     id==="reading"?[t("默认","Default"),t("暖纸","Warm"),t("浅绿","Green"),t("炭灰","Charcoal"),"OLED"][r.appearance.value().paper]:
-    id==="mix"?"RSS":id==="data"?"WebDAV":id==="about"?appInfo().version??undefined:undefined;
+    id==="mix"?"RSS":id==="data"?"WebDAV":id==="about"?appInfo().version?.replace(/-rc\.(\d+)$/," RC$1"):undefined;
   const section=(data:boolean)=>{
     const entries=()=>pages().filter(e=>["space","data","about"].includes(e.id)===data);
     return entries().length?<View>
       <Section title={data?t("数据与应用","Data and app"):t("显示与阅读","Display and reading")}/>
       <Group>
         {entries().map((e,i)=><View>
-          {i?<View style={{height:1,backgroundColor:c().line,marginLeft:56,marginRight:12}}/>:null}
+          {i?<View style={{height:1,backgroundColor:c().line,marginLeft:48,marginRight:12}}/>:null}
           <Line id={e.id==="general"?"appearance":e.id} icon={e.icon} label={e.label} hint={hint(e.id)} press={()=>r.openSettings(e.id)}/>
         </View>)}
       </Group>
@@ -44,7 +45,7 @@ export function Settings(props:Props){
   };
   return <Scroll style={{flex:1,backgroundColor:c().side}}>
     <View style={{paddingHorizontal:inset(),paddingTop:10,paddingBottom:24,maxWidth:720,width:"100%",alignSelf:"center"}}>
-      <View style={{...row,gap:8,paddingLeft:14,borderRadius:12,backgroundColor:c().surface}}>
+      <View style={{...row,gap:8,paddingLeft:16,borderRadius:10,backgroundColor:c().surface}}>
         <Icon name="search" size={18} color={c().muted}/>
         <Input testID="find-settings" value={q()} placeholder={t("搜索设置","Find settings")} onChange={e=>q.set(e.value)}
           style={{height:48,flex:1,fontSize:16,color:c().ink}}/>
@@ -69,8 +70,8 @@ function Appearance(props:Props){
             onPress={()=>void d.save({scheme})} style={{flex:1,gap:8,alignItems:"center"}}>
             <View style={{...row,width:"100%",height:88,padding:4,borderWidth:2,borderRadius:12,borderColor:d.value().scheme===scheme?c().accent:c().line}}>
               {(scheme==="system"?[false,true]:[scheme==="dark"]).map(dark=>
-                <View style={{flex:1,height:"100%",padding:8,gap:6,justifyContent:"center",borderRadius:6,backgroundColor:dark?"#20292c":"#eef3f1"}}>
-                  <View style={{height:6,width:"60%",backgroundColor:dark?"#88dfbe":"#216854",borderRadius:2}}/>
+                <View style={{flex:1,height:"100%",padding:8,gap:6,justifyContent:"center",borderRadius:6,backgroundColor:dark?"#191a1c":"#f5f6f5"}}>
+                  <View style={{height:6,width:"60%",backgroundColor:dark?"#62c9a8":"#09634f",borderRadius:2}}/>
                   {(["100%","88%","68%"] as const).map(width=><View style={{height:4,width,borderRadius:2,backgroundColor:dark?"#778288":"#b5c4be"}}/>)}
                 </View>)}
             </View>
@@ -97,7 +98,7 @@ function Data(props:Props){
   const sub=()=>({...small(),lineHeight:20} as const);
   return <View style={{flex:1}}>
     {d.log.opened()?<LogPanel transfer={r.transfer} workspace/>:d.visible()||d.preview()?<DavPanel transfer={r.transfer}/>:
-      r.settingsPage()==="space"?<StoragePanel transfer={r.transfer}/>:r.settingsPage()==="about"?<AboutPanel transfer={r.transfer} disabled={busy()}/>:<Scroll testID="data-scroll" style={{flex:1}}>
+      r.settingsPage()==="space"?<StoragePanel transfer={r.transfer}/>:r.settingsPage()==="about"?<AboutPanel logo={logo} transfer={r.transfer} disabled={busy()}/>:<Scroll testID="data-scroll" style={{flex:1}}>
       <View style={{paddingBottom:24}}>
         <View style={{...row,gap:8,padding:14,borderRadius:12,backgroundColor:c().tint,marginBottom:8}}>
           <View style={{flex:1,gap:4}}>
@@ -125,6 +126,7 @@ function Data(props:Props){
         <View style={divider()}/>
         <Section title={t("同步与迁移","Sync and transfer")}/>
         <Line id="dav" icon="backup" label={t("WebDAV 同步","WebDAV sync")} hint={syncSummary(d)} disabled={busy()} press={()=>d.visible.set(true)}/>
+        <Line id="share-position" icon="book" label={t("同步阅读位置","Sync reading position")} hint={r.activity.share()?t("已开启","On"):t("已关闭","Off")} press={r.activity.enable}/>
         <Line id="export" icon="external" label={t("导出完整备份","Export backup")} hint="ZIP" disabled={busy()} press={()=>d.local(false)}/>
         <Line id="restore" icon="import" label={t("从文件恢复","Restore from file")} hint="ZIP" disabled={busy()} press={()=>d.local(true)}/>
         <Text style={{...sub(),paddingHorizontal:12,paddingBottom:8}}>{t("ZIP 包含笔记、学习记录、订阅、图片和已存的 PDF 副本，不含外部原件。文件未加密，请妥善保管。","The ZIP includes notes, progress, feeds, images and PDF copies, excluding external files. Keep this unencrypted file private.")}</Text>
@@ -178,7 +180,7 @@ export function Panel(props:Props){
     o()==="settings"&&r.settingsPage()==="images";
   return <View style={{flex:1,paddingHorizontal:management()?12:inset(),paddingBottom:12}}>
     {management()?<View testID="mobile-panel" style={{flex:1,gap:12}}>
-        {r.study.opened()?r.study.tab()==="cards"?<ManageCards p={p}/>:<StudyPanel r={r}/>:o()==="notes"?<NotesPanel notes={r.notes} cards={r.cards}/>:
+        {r.study.opened()?r.study.tab()==="cards"?<ManageCards p={p}/>:<StudyPanel r={r}/>:o()==="notes"?<NotesPanel r={r}/>:
          o()==="folder"?<FolderPanel folder={r.folder} phone/>:o()==="feeds"?<FeedPanel feeds={r.feeds}/>:
          o()==="archive"?<ArchiveList r={r} compact={compact} dismiss={p.back}/>:
          o()==="archiveDetail"?<ArchiveDetail r={r} compact={compact}/>:o()==="pdfOptions"?<PdfOptions r={r}/>:

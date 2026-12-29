@@ -62,6 +62,18 @@ fn network_error(e: ureq::Error) -> String {
     .into()
 }
 
+fn status_error(status: u16) -> String {
+    match status {
+        301..=308 => "WebDAV 不跟随重定向，请填写最终地址".into(),
+        401 | 403 => "WebDAV 授权失败，请检查账号、应用密码和文件夹权限".into(),
+        404 | 409 => "未找到 WebDAV 文件夹或备份，请确认路径已存在".into(),
+        412 => "同名备份已存在，已停止写入".into(),
+        429 | 502..=504 => format!("WebDAV 暂时不可用（HTTP {status}），请稍后重试"),
+        507 => "WebDAV 可用空间不足".into(),
+        _ => format!("WebDAV 返回 HTTP {status}，操作未确认"),
+    }
+}
+
 impl Client {
     pub fn new(address: &str, user: &str, password: &str) -> Result<Self> {
         let mut folder = Url::parse(address).map_err(|_| BAD_ADDRESS)?;
@@ -102,7 +114,7 @@ impl Client {
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(8)))
             .timeout_global(Some(Duration::from_secs(1800)))
-            .user_agent("FeedLearn/0.14")
+            .user_agent("FeedLearn")
             .build()
             .into();
         Ok(Self {
@@ -155,14 +167,7 @@ impl Client {
         .map_err(network_error)?;
         let status = response.status().as_u16();
         if status != expected {
-            return Err(match status {
-                301..=308 => "WebDAV 不跟随重定向，请填写最终地址".into(),
-                401 | 403 => "WebDAV 授权失败，请检查账号、应用密码和文件夹权限".into(),
-                404 | 409 => "未找到 WebDAV 文件夹或备份，请确认路径已存在".into(),
-                412 => "同名备份已存在，已停止写入".into(),
-                507 => "WebDAV 可用空间不足".into(),
-                _ => format!("WebDAV 返回 HTTP {status}，操作未确认"),
-            });
+            return Err(status_error(status));
         }
         Ok(response.into_body())
     }
@@ -204,6 +209,14 @@ impl Client {
         }
         .map_err(network_error)?;
         let status = res.status().as_u16();
+        // A missing object and a lost conditional write have protocol-specific
+        // meanings. Never turn other server errors into a checksum mismatch.
+        if !matches!(
+            (write.is_some(), status),
+            (false, 200 | 404) | (true, 200 | 201 | 204 | 412)
+        ) {
+            return Err(status_error(status));
+        }
         let etag = res
             .headers()
             .get("ETag")

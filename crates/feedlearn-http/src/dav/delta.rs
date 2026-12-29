@@ -83,36 +83,42 @@ pub trait Store {
     fn put(&self, id: &str, bytes: &[u8]) -> Result<()>;
     fn publish(&self, manifest: &Manifest, tag: Option<&str>) -> Result<()>;
 }
+impl Client {
+    fn read_block(&self, id: &str) -> Result<Option<Vec<u8>>> {
+        if !valid(id) {
+            return Err(BAD_DATA.into());
+        }
+        let (status, _, bytes) =
+            self.delta_request(&format!("feedlearn-block-{id}"), None, BLOCK as u64)?;
+        if status == 404 {
+            return Ok(None);
+        }
+        if hash(&bytes) != id {
+            return Err(BAD_DATA.into());
+        }
+        Ok(Some(bytes))
+    }
+}
 impl Store for Client {
     fn head(&self) -> Result<Option<(Manifest, Option<String>)>> {
         let (status, tag, data) = self.delta_request(HEAD, None, MAX_HEAD)?;
         if status == 404 {
             return Ok(None);
         }
-        if status != 200 {
-            return Err(format!("读取增量清单失败 · HTTP {status}"));
-        }
         let m: Manifest = serde_json::from_slice(&data).map_err(|_| BAD_DATA)?;
         m.validate()?;
         Ok(Some((m, tag)))
     }
     fn get(&self, id: &str) -> Result<Vec<u8>> {
-        if !valid(id) {
-            return Err(BAD_DATA.into());
-        }
-        let (s, _, bytes) =
-            self.delta_request(&format!("feedlearn-block-{id}"), None, BLOCK as u64)?;
-        if s != 200 || hash(&bytes) != id {
-            return Err(BAD_DATA.into());
-        }
-        Ok(bytes)
+        self.read_block(id)?
+            .ok_or_else(|| "远端缺少增量数据块，请检查同步目录".into())
     }
     fn put(&self, id: &str, bytes: &[u8]) -> Result<()> {
         if hash(bytes) != id || bytes.len() > BLOCK {
             return Err(BAD_DATA.into());
         }
         // An interrupted publisher may have verified the immutable block before losing the connection.
-        if self.get(id).is_ok() {
+        if self.read_block(id)?.is_some() {
             return Ok(());
         }
         let (s, _, _) =

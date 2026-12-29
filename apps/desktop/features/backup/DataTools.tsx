@@ -1,5 +1,5 @@
 import {Input} from "nsh/base";
-import {Clipboard,computed,Scroll,signal,Text,View,windowSize} from "nsh";
+import {appInfo,Image,Clipboard,computed,Scroll,signal,Text,View,windowSize} from "nsh";
 import {Icon,type Glyph} from "../../Art";
 import {Button,focusRing,hint,palette,row} from "../../Ui";
 import {local as t,tr} from "../i18n";
@@ -30,7 +30,8 @@ const title=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
 function Disclosure(p:{id:string;label:string;detail?:string;icon:Glyph;phone:boolean;open:boolean;press:()=>void}){
   return <View testID={p.id} role="button" accessibilityLabel={p.label} accessibilityState={{expanded:p.open}}
     focusVisibleStyle={focusRing()} onPress={p.press} pressedStyle={{opacity:0.7}} hoverStyle={{backgroundColor:palette().hover}}
-    style={{...row,gap:12,paddingHorizontal:p.phone?12:4,minHeight:p.phone?56:44,cursor:"pointer",borderRadius:8}}>
+    style={{...row,gap:12,paddingHorizontal:p.phone?12:8,minHeight:p.phone?56:44,cursor:"pointer",borderRadius:8,
+      backgroundColor:p.open&&!p.phone?palette().tint:"transparent"}}>
     <View style={{width:p.phone?32:20,alignItems:"center"}}><Icon name={p.icon} size={18} color={palette().muted}/></View>
     <Text style={{flex:1,color:palette().ink,fontSize:p.phone?16:15}}>{p.label}</Text>
     {p.detail?<Text style={{...hint(),fontVariant:"tabular-nums"}}>{p.detail}</Text>:null}
@@ -111,11 +112,18 @@ export function StoragePanel(p:{transfer:Transfer}){
   </Scroll>;
 }
 
-export function Versions(p:{transfer:Transfer}){
-  const d=p.transfer.dav,open=signal(false);
+function Versions(p:{transfer:Transfer}){
+  const d=p.transfer.dav,open=signal(false),older=signal(false);
   return <View>
     <Disclosure id="care-release" phone={d.phone} icon="history" label={t("版本记录","Version history")} open={open()} press={()=>open.set(!open())}/>
     {open()?<View style={{gap:8,paddingVertical:8}}>
+      <Text testID="release-notes" style={{...title(),fontSize:15}}>{d.current.replace(/-rc\.(\d+)$/," RC$1")}</Text>
+      <Text style={hint()}>{t("切换应用时及时保存进度，短卡片补充上下文。","Saves reading progress on app switch and adds context for short cards.")}</Text>
+      <Text style={hint()}>{d.phone?t("升级前请先导出完整备份，并保留原始文件。","Export a full backup before upgrading. Keep the original files."):t("窗口记住上次的位置、大小和最大化状态。","The window remembers its position, size and maximized state.")}</Text>
+      <Text style={hint()}>{"0.37.0   "+t("定位批注与 PDF 原页，支持撤销评分","Locate notes and PDF pages, undo a grade")}</Text>
+      <Text style={hint()}>{"0.36.0   "+t("筛选收藏和摘录，调整随机阅读范围","Filter favorites and excerpts, customize shuffle")}</Text>
+      <Disclosure id="older-releases" phone={d.phone} icon="history" label={t("早期版本","Earlier versions")} open={older()} press={()=>older.set(!older())}/>
+      {older()?<View style={{gap:8}}>
       <Text style={hint()}>{"0.35.0   "+t("上节提示、跨页搜索、摘录筛选与批注重新定位","Section context, grouped results, excerpt filters and passage repair")}</Text>
       <Text style={hint()}>{"0.34.0   "+t("书架、阅读历史、遮挡回顾与备份说明","Shelf, history, answer review and backup details")}</Text>
       <Text style={hint()}>{"0.33.0   "+t("选字遮挡与相关内容","Hide answers and explore related notes")}</Text>
@@ -135,6 +143,7 @@ export function Versions(p:{transfer:Transfer}){
       <Text style={hint()}>{"0.22.0   "+t("章节目录、书架分组、批注练习和备份策略","Chapters, shelves, recall and backup settings")}</Text>
       <Text style={hint()}>{"0.18.1   "+t("图片手势、按日日志","Image gestures and daily logs")}</Text>
       <Text style={hint()}>{"0.18.0   "+t("增量同步、恢复点、应用更新","Delta sync, recovery and updates")}</Text>
+      </View>:null}
     </View>:null}
   </View>;
 }
@@ -173,7 +182,7 @@ export function DataTools(p:{transfer:Transfer;disabled:boolean;recovery?:boolea
         <Text style={hint()}>{t("从最近的可用备份重建搜索索引，预览后再打开副本。当前库不会被修改。","Reindex the newest valid backup in a separate library for preview.")}</Text>
         <Button id="startup-repair" label={t("查找并修复副本","Find and repair a copy")} disabled={p.disabled} press={()=>d.maintain("repair")}/>
       </View>:null}
-      {p.recovery||expanded()?d.points().length?d.points().map((id,i)=><View style={row}>
+      {p.recovery||expanded()?d.points().length?d.points().map((id,i)=><View style={{...row,paddingVertical:4,borderBottomWidth:d.phone?0:1,borderColor:palette().line}}>
         <Text style={{...hint(),flex:1}}>{date(id)}</Text>
         <Button id={"point-"+i} label={t("预览恢复","Preview")} disabled={p.disabled} press={()=>d.maintain("recover",id)}/>
       </View>):<Text style={hint()}>{t("暂无本机备份","No local backups yet")}</Text>:null}
@@ -198,19 +207,31 @@ function LogEntry(p:{transfer:Transfer}){
   </View>;
 }
 
-export function AboutPanel(p:{transfer:Transfer;disabled:boolean}){
+export function AboutPanel(p:{transfer:Transfer;disabled:boolean;logo:Parameters<typeof Image>[0]["src"]}){
   const d=p.transfer.dav;
+  const bridge=d.phone&&appInfo().name==="FeedLearnBridge";
+  const portable=d.channel==="portable"||d.channel==="compact";
+  const edition=d.phone?"Android":d.channel==="setup"?t("Windows 安装版","Windows installer"):d.channel==="compact"?t("精简便携版","Compact portable"):t("标准便携版","Portable");
+  const version=d.current.replace(/-rc\.(\d+)$/," RC$1");
   return <Scroll testID="about-scroll" style={{flex:1}}>
     <View style={{gap:14,paddingTop:d.phone?16:4,paddingBottom:24}}>
       <View style={{...row,gap:10}}>
+        <Image src={p.logo} style={{width:d.phone?36:44,height:d.phone?36:44}}/>
         <View style={{flex:1,gap:5}}>
-          <Text style={{...title(),fontSize:22}}>FeedLearn</Text>
-          <Text style={hint()}>{(d.phone?"Android":"Windows")+"  ·  "+d.current}</Text>
+          <Text style={{...title(),fontSize:d.phone?19:22}}>FeedLearn</Text>
+          <Text style={hint()}>{edition+"  ·  "+version}</Text>
         </View>
-        <Button id="check-update" label={t("检查更新","Check for updates")} disabled={p.disabled} press={()=>d.maintain("checkUpdate")}/>
+        {!bridge&&d.channel!=="disabled"?<Button id="check-update" label={t("检查更新","Check for updates")} disabled={p.disabled} press={()=>d.maintain("checkUpdate")}/>:null}
       </View>
+      {bridge?<Text style={{...hint(),color:palette().warning}}>{t("旧签名过渡版。请先把完整备份导出到应用外，核对备份后再更换安装包。","Migration build. Export and verify a full backup outside the app before switching packages.")}</Text>:
+        d.channel==="disabled"?<Text style={hint()}>{t("测试版 · 请手动更新","Test build · Update manually")}</Text>:d.current.includes("-rc.")?<Text style={hint()}>{t("候选版 · 仅检查已公开的正式更新","Release candidate · Checks for public stable updates only")}</Text>:null}
       <CareStatus transfer={p.transfer} about/>
-      {d.update()?<Button primary id="install-update" label={t("下载并安装 ","Download and install ")+d.update()?.version+" · "+Math.ceil((d.update()?.size??0)/1048576)+" MB"} disabled={p.disabled} press={()=>d.maintain("installUpdate")}/>:null}
+      {d.update()?<Button primary id="install-update" label={(portable?t("保存便携版 ZIP ","Save portable ZIP "):t("下载并安装 ","Download and install "))+d.update()?.version+" · "+Math.ceil((d.update()?.size??0)/1048576)+" MB"} disabled={p.disabled} press={()=>d.maintain("installUpdate")}/>:null}
+      {portable&&(d.update()||d.savedZip())?<View style={{gap:8}}>
+        <Text style={hint()}>{t("当前知识库 · ","Current library · ")+d.updateLibrary()}</Text>
+        <Text style={hint()}>{t("完全退出后再解压。保留 library 和 .local 文件，换目录后请打开原库。","Quit before extracting. Keep library and .local files. Reopen your library if you move the app.")}</Text>
+        {d.savedZip()?<Button id="update-folder" label={t("打开保存目录","Open download folder")} press={d.showUpdateFolder}/>:null}
+      </View>:null}
       <Versions transfer={p.transfer}/>
       <LogEntry transfer={p.transfer}/>
     </View>

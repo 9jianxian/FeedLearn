@@ -40,6 +40,7 @@ export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: 
           />
         )}
       </Scroll>
+      {r.restoreError()?<Text testID="archive-restore-error" style={{...small(),color:palette().danger,lineHeight:20}}>{r.restoreError()}</Text>:null}
       <View style={{ ...row, gap: 8, justifyContent: "flex-end" }}>
         <View
           testID="archive-back"

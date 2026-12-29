@@ -321,12 +321,12 @@ fn hint(title: &str, body: &str) -> (u32, u32, bool) {
 pub type ReadingHint = (i64, u32, u32, bool, bool);
 
 impl super::Library {
-    pub fn reading_hints(&self) -> super::Result<Vec<ReadingHint>> {
+    pub fn reading_hints(&self, after: i64, limit: i32) -> super::Result<Vec<ReadingHint>> {
         let mut stmt = self
             .0
-            .prepare("SELECT id,title,substr(body,1,384) FROM card WHERE archived=0")?;
+            .prepare("SELECT id,title,substr(body,1,384) FROM card WHERE archived=0 AND id>?1 ORDER BY id LIMIT ?2")?;
         Ok(stmt
-            .query_map([], |row| {
+            .query_map(rusqlite::params![after, limit.clamp(1, 4096)], |row| {
                 let body: String = row.get(2)?;
                 let (a, b, weak) = hint(&row.get::<_, String>(1)?, &body);
                 let dense = body.len() >= 180
@@ -375,4 +375,22 @@ fn excerpt_prefers_complete_sentences_without_splitting_version_numbers() {
         );
     }
     assert_eq!(summary("hello. world", "a.txt", false), "hello. world");
+}
+
+#[test]
+fn hint_pages_cover_every_active_card_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut library = super::Library::open(dir.path().join("synthetic.db")).unwrap();
+    library
+        .import("example.md", "# One\n\nHello\n\n# Two\n\nWorld", 0)
+        .unwrap();
+    let all = library.reading_hints(0, 4096).unwrap();
+    assert!(all.len() > 2);
+    let mut after = 0;
+    for expected in all.chunks(2) {
+        let rows = library.reading_hints(after, 2).unwrap();
+        assert_eq!(rows, expected);
+        after = rows.last().unwrap().0;
+    }
+    assert!(library.reading_hints(after, 2).unwrap().is_empty());
 }

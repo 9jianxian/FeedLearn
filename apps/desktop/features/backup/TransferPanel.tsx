@@ -10,7 +10,7 @@ export function syncSummary(d:Transfer["dav"]){
   if(d.outcome()==="conflict")return t("两端有冲突，请先比较版本","Conflict · compare versions");
   if(d.review())return t("远端有更新，等待确认","Review remote changes");
   if(d.retry()==="delta")return t("同步未完成，可重试","Sync interrupted · retry");
-  if(d.pending())return t("有待同步的更改","Changes pending");
+  if(d.pending())return d.unsent()?t("已保存到本机，等待同步","Saved locally · sync pending"):t("正在等待检查远端","Remote check pending");
   if(d.plan().last)return t("上次同步 ","Last sync ")+new Date(d.plan().last).toLocaleString();
   return d.saved()?t("已保存连接，尚无同步记录","Connection saved · no sync yet"):t("使用 WebDAV 同步知识库","Sync with WebDAV");
 }
@@ -107,7 +107,7 @@ export function DavPanel(p: { transfer: Transfer }) {
               <Button id="dav-forget" label={tr("忘记连接")} press={() => d.request("forget")} />
             </View>
             <View style={{gap:8,borderTopWidth:1,borderColor:palette().line,paddingVertical:12}}>
-              <Text style={hint()}>{t("自动同步会在启动、返回前台和修改后，将本库内容传到已保存的 HTTPS 目录。远端变化需预览确认。","Automatically send this library to the saved HTTPS endpoint on launch, resume and edits. Remote changes require review.")}</Text>
+              <Text style={hint()}>{t("开启后，修改会自动发送到已保存的 HTTPS 目录。未完成的同步在下次打开时重试，远端变化由你确认。","Send edits to the saved HTTPS folder. Retry unfinished sync on reopen. Review incoming changes first.")}</Text>
               <View style={{...row,flexWrap:"wrap"}}>
                 <Button id="auto-delta" label={d.plan().sync?t("关闭自动同步","Disable auto sync"):t("开启自动同步","Enable auto sync")} selected={d.plan().sync}
                   disabled={!d.plan().sync&&(!d.saved()||!/^https:\/\//i.test(d.address()))} press={()=>d.configure({sync:!d.plan().sync})}/>

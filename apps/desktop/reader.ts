@@ -1,5 +1,5 @@
 import {bookMedia} from "./features/reader/bookMedia";
-import {adjacentNote,leadFrom,needsLead,previewText,quickPasses,recentWindow,activeDelays,type Hint} from "./features/reader/rounds";
+import {adjacentNote,thinExcerpt,leadFrom,needsLead,previewText,quickPasses,recentWindow,activeDelays,type Hint} from "./features/reader/rounds";
 import {activity as createActivity} from "./features/reader/activity";
 import {local as t} from "./features/i18n";
 import {orderedCards,makeRound,restoreRound,parseRound} from "./features/reader/rounds";
@@ -14,7 +14,7 @@ import { createPictures, richMarkdown } from "./features/reader/pictures";
 import type { HorizontalEdges } from "./features/reader/HorizontalBlock";
 import { webTarget } from "./features/reader/NoteText";
 import { pdfReadingTitle, pdfSection } from "./features/reader/pdfFlow";
-import {passages} from "./features/reader/passages";
+import {passages,relocate} from "./features/reader/passages";
 import { createOriginal } from "./features/reader/original";
 import { createPosition, fingerprint } from "./features/reader/position";
 import { createStudy } from "./features/study/study";
@@ -27,6 +27,7 @@ import { createLog } from "./features/backup/log";
 import { createTransfer } from "./features/backup/transfer";
 import { createStorage } from "./features/backup/storage";
 import {createWatch,safeUpdates} from "./features/notes/watch";
+import {shelfState} from "./features/notes/shelfState";
 import { readShelf, type Shelf } from "./features/reader/shelf";
 import {related,type Candidates} from "./features/reader/suggestions";
 import {prompts as buildPrompts,selectionBlocks} from "./features/study/Answers";
@@ -36,7 +37,7 @@ import { Clipboard,batch, computed, signal, Picker, openUrl } from "nsh";
 import { preferences } from "./features/settings/preferences";
 import process from "process";
 import { Notebook } from "feedlearn-native";
-import { Menu, type MenuItem } from "nsh/desktop";
+import { showMenu,type MenuAction } from "./features/ActionMenu";
 
 import type { Card, ReviewCounts } from "../shared/library";
 export type { Card } from "../shared/library";
@@ -192,14 +193,14 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   >("");
   const notes = createNotes(db, {
     phone:!!phone,
-    folder:(root,repair)=>{openFolders();scanFolder(repair?"":root,repair?root:undefined);},
+    folder:(root,repair)=>{openFolders(true);if(!scan()&&!scanning())scanFolder(repair?"":root,repair?root:undefined);},
     launch:(name,relink)=>{if(phone)guard(()=>localFile("openDocument",name));else openNote(relink,name);},
     repair:repairOriginal,
     originalFor: name => original.supply(name),
     refreshImages: () => { const c=current(); if(c) previewPictures(c); },
     overlay, guard, afterRemoval, choose, close, openArchives,
     pick:async name=>{if(name)refreshNote(name);else await pick();},
-    show: () => { notice.set(""); overlay.set("notes"); },
+    show: () => { notice.set(""); watch.refresh();overlay.set("notes"); },
   });
   const removing = signal<Subscription | null>(null);
   const keepArticles=signal(true);
@@ -244,17 +245,20 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     load:()=>read<string|null>(db.shelfLayout()),
     save:(value:string)=>{read(db.saveLayout(value));transfer.dav.changed();}
   };
-  const paths=createPaths(layout,cards,()=>read<[number,boolean][]>(db.importChanges()),flash);
-  function openPaths(view:"ranges"|"marks"|"collect"|"history",value=""){
+  const shelf=shelfState(prefs,libraryScope,flash);
+  const paths=createPaths(layout,cards,()=>read<[number,boolean][]>(db.importChanges()),flash,
+    async()=>layout.load()===null?prefs.getItem("feedlearn.shelves.v1:"+transfer.directory):null);
+  function openPaths(view:"marks"|"collect"|"history",value=""){
     if(view==="collect")paths.text.set(value);
     if(view==="marks")study.loadMarks();
     paths.open(view);
+    if(view==="history"&&mode()==="history"&&activity.browsing())paths.state().recentOnly.set(true);
   }
   function browseMarks(){
-    const text=study.query(),written=study.onlyNotes(),source=study.excerptSource();
+    const text=study.query(),kind=study.excerptKind(),source=study.excerptSource();
     study.close();openPaths("marks");
     const state=paths.state();
-    state.filter.set(text);state.written.set(written);state.source.set(source);
+    state.filter.set(text);state.excerptKind.set(kind);state.source.set(source);
   }
   function collectText(){
     try{
@@ -283,34 +287,60 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   }
   function showReferences(){
     const list=cards().filter(c=>referenceOnly().has(c.id)&&!c.dismissed);
-    if(!list.length){paths.error.set(t("当前没有可显示的卡片","No active cards"));return;}
+    if(!list.length){study.error.set(t("当前没有可显示的卡片","No active cards"));return;}
+    study.close();
     paths.open("");readSet(list,false);
   }
   function toggleReference(id=current()?.id){
     if(!id)return;
+    setExcluded([id],!referenceOnly().has(id),true);
+  }
+  function setExcluded(ids:number[],exclude:boolean,announce=false){
     const next=new Set(referenceOnly());
-    const restore=next.delete(id);
-    if(!restore)next.add(id);
+    for(const key of ids)if(exclude)next.add(key);else next.delete(key);
+    const id=current()?.id,restore=!exclude;
     const candidates=visible().filter(c=>!next.has(c.id));
     const filtered=!!shuffled()&&canTune();
-    const focus=filtered&&id===current()?.id&&!restore?candidates.find(c=>positions().get(c.id)!>index())??candidates[0]:current();
+    const focus=filtered&&id!==undefined&&next.has(id)&&!restore?candidates.find(c=>positions().get(c.id)!>index())??candidates[0]:current();
     if(filtered&&!candidates.length)shuffle();
     referenceTouched=true;
     batch(()=>{
       referenceOnly.set(next);places.clear();
-      selected.set(focus?.id??id);
+      selected.set(focus?.id??id??null);
     });
     const value=JSON.stringify([...next]);
     shuffleWrite=shuffleWrite.then(()=>prefs.setItem(referenceKey,value)).catch(e=>flash(reason(e)));
     const card=current();
     if(card){ensureSummary(card);read(db.mark(card.id,"resume",true));}
     saveRound();
-    flash(restore?t("已恢复随机阅读","Restored to shuffle"):t("已从本机随机阅读中移除，顺序阅读和搜索仍可见","Skipped in shuffle on this device. Still searchable."));
+    if(announce){study.manage.forget();flash(restore?t("已恢复随机阅读","Restored to shuffle"):t("已从本机随机阅读中移除，顺序阅读和搜索仍可见","Skipped in shuffle on this device. Still searchable."));}
   }
   const normalKey="feedlearn.unfiltered.v1:"+libraryScope;
   const normal=signal(false);
   let delayTimer:number|undefined,delayTouched=false;
-  let hints:Map<number,Hint>|undefined;
+  let hints:Map<number,Hint>|undefined,preparing=false,hintEpoch=0;
+  const hintBatch=1024;
+  function hintPage(target:Map<number,Hint>,after:number){
+    const rows=read<[number,number,number,boolean,boolean][]>(db.readingHints(after,hintBatch));
+    for(const row of rows)target.set(row[0],[row[1],row[2],row[3],row[4]]);
+    const tail=rows[rows.length-1]?.[0];
+    if(rows.length===hintBatch&&tail<=after)throw new Error(t("读取卡片时发生错误","Cannot advance through the library"));
+    return rows.length===hintBatch?tail:0;
+  }
+  async function prepareHints(){
+    const epoch=++hintEpoch;
+    const target=new Map<number,Hint>();
+    let cursor=0;
+    try{
+      do{
+        await new Promise<void>(resolve=>setTimeout(resolve,0));
+        if(epoch!==hintEpoch)return false;
+        cursor=hintPage(target,cursor);
+      }while(cursor);
+      hints=target;
+      return true;
+    }catch(e){if(epoch===hintEpoch)flash(reason(e));return false;}
+  }
   function setDelays(next:Map<number,number>,save=true){
     clearTimeout(delayTimer);
     delays.set(next);
@@ -359,8 +389,16 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     const limit=recentWindow(list.length);
     const seen=Array.from(new Set([...recent].reverse().concat(activity.visits().slice(0,limit)))).slice(0,limit).reverse();
     if(!normal()&&!hints){
-      hints=new Map();
-      for(const [id,a,b,weak,dense] of read<[number,number,number,boolean,boolean][]>(db.readingHints()))hints.set(id,[a,b,weak,dense]);
+      if(cards().length>hintBatch*8){
+        // A restored or changed scope may need an order immediately. Keep
+        // that round stable and use the fetched hints from the next one.
+        if(!preparing)void prepareHints();
+      }else{
+        const target=new Map<number,Hint>();
+        let cursor=0;
+        do{cursor=hintPage(target,cursor);}while(cursor);
+        hints=target;
+      }
     }
     return makeRound(list,anchor,seen,Math.floor(Date.now()/1000),new Map(study.data().arrivals),muted(),undefined,
       normal()?new Map():hints,new Set(study.data().marks.map(m=>m.card)),normal()?new Set():passes.active());
@@ -396,19 +434,23 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     saveRound();
   }
   const folderPrefix=()=>{const c=current();return !c||c.rss?"":c.name.slice(0,c.name.lastIndexOf("/")+1);};
-  function nearby(kind:"chapter"|"document"|"folder"){
+  function nearby(kind:"chapter"|"folder"){
     const c=current();if(!c)return [];
     if(kind==="folder")return folderPrefix()?cards().filter(v=>!v.rss&&v.name.startsWith(folderPrefix())&&!v.dismissed):[];
-    if(kind==="document")return chapterList();
     const trail=c.trail;
     if(!trail||c.rss||/\.pdf$/i.test(c.name))return [];
     return chapterList().filter(v=>v.trail===trail||v.trail.startsWith(trail+" / "));
   }
-  function followOptions(){
+  function localRanges(){
     const c=current();
-    if(!c||c.rss||mode()==="smart")return [];
-    return (["chapter","document","folder"] as const).filter(kind=>kind==="folder"?!!folderPrefix():kind==="chapter"?nearby(kind).length>1&&nearby(kind).length<chapterList().length:chapterList().length>1)
-      .map(kind=>({kind,label:kind==="folder"?t("顺着文件夹读","Read folder"):kind==="chapter"?t("顺着本章读","Read chapter"):t("顺着本篇读","Read document"),run:()=>readSet(nearby(kind),false,c.id)}));
+    if(!c||c.rss||c.dismissed||mode()==="smart")return [];
+    const chapter=nearby("chapter");
+    const options=[];
+    if(chapter.length>1&&chapter.length<chapterList().length)
+      options.push({kind:"chapter",label:t("只读本章","This chapter only"),run:()=>readSet(chapter,false,c.id)});
+    if(folderPrefix())
+      options.push({kind:"folder",label:t("只读此文件夹","This folder only"),run:()=>readSet(nearby("folder"),false,c.id)});
+    return options;
   }
   function skipFolder(){
     const names=new Set(nearby("folder").map(v=>v.name));
@@ -428,10 +470,11 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
 
     choose("feed","@selection",start);
   }
-  function openShelf(){
+  function openShelf(returning=false){
     if(overlay())close();
-    if(!phone)notes.open();
-    study.prepareShelf();bookshelf.set(true);
+    if(!returning)shelf.frozen.clear();
+    if(!phone)overlay.set("notes");
+    study.prepareShelf();paths.refresh();bookshelf.set(true);
   }
   const roundKey="feedlearn.round.v2:"+libraryScope;
   const shuffleKey=phone?"feedlearn.android.shuffle.v1":"feedlearn.desktop.shuffle.v1:"+libraryScope;
@@ -621,7 +664,9 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   const visible = computed(()=>{
     const order=shuffled();
     const notes=mode()==="favorite"&&activity.withNotes()?annotatedFavorites():undefined;
-    const list=subset(activity.list(cards(),mode(),queue(cards(),mode(),source(),sequential(),null,session()),notes));
+    const memberIds=mode()==="favorite"&&activity.folder()?study.savedFolders().members.get(activity.folder()):undefined;
+    const ordered=activity.list(cards(),mode(),queue(cards(),mode(),source(),sequential(),null,session()),notes);
+    const list=subset(memberIds?ordered.filter(c=>memberIds.has(c.id)):ordered);
     if(order&&mode()!=="smart")return orderedCards(canTune()?inRandomPool(list):list,order);
     if(scoped()){
       const found=new Map(list.map(c=>[c.id,c]));
@@ -647,7 +692,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     const card = current();
     if(card?.name.startsWith("Clips/"))return t("随手收集","Clips");
     if (!card?.summary || card.rss || !/\.pdf$/i.test(card.name)) return card?.title ?? "";
-    return pdfReadingTitle(cards(), card, id => read<string>(db.detail(id)));
+    return pdfReadingTitle(chapterList(), card, id => read<string>(db.detail(id)),chapterIndex());
   });
   const pdfDetail = signal<ReturnType<typeof pdfSection> | null>(null);
   const showContinuation = signal(true);
@@ -662,13 +707,43 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   const position=createPosition(prefs,phone?.scope??db.storagePath(),()=>flash(tr("未能保存阅读位置")));
   const controls=readingControls(prefs,flash);
   const study=createStudy(db,cards,current,c=>{
-    visit(c,"study");
+    const library=phone?.library?.();
+    visit(c,"study",true);
+    if(origin?.kind==="study"){
+      if(library)origin.restore=()=>phone?.restoreLibrary?.();
+      if(study.tab()==="cards")origin.label=t("返回卡片管理","Back to cards");
+    }
   },()=>{
     const old=current()?.id;
+    reversal.set(null);
     cards.set(readIndex().cards);
     if(old!==current()?.id && overlay()==="detail")close();
     if(!overlay() && current())ensureSummary(current()!);
-  },flash,()=>transfer.dav.changed(),prefs,libraryScope,!!phone);
+  },flash,()=>transfer.dav.changed(),prefs,libraryScope,!!phone,id=>referenceOnly().has(id),setExcluded);
+  function manageBook(name:string){
+    close();study.open("cards",name);study.fromShelf.set(true);
+  }
+  function sourceCards(name:string){
+    close();study.open("cards",name);study.fromSource.set(true);
+  }
+  function readSource(name:string,pdf=false){
+    const card=cards().find(c=>c.name===name);
+    if(!card)return;
+    close();visit(card,"chapter",true);
+    if(origin&&overlay()==="detail"){
+      origin.label=t("返回本地来源","Back to sources");origin.restore=()=>{phone?.restoreLibrary?.();notes.open();};
+      if(pdf)paperView();
+    }
+  }
+  function leaveManagement(){
+    if(study.tab()==="cards"&&study.manage.back())return;
+    if(study.tab()==="labels"&&study.labelPanel()){study.labelPanel.set("");study.error.set("");return;}
+    if(study.tab()==="cards"&&study.fromLabel()){study.fromLabel.set(false);study.show("labels");return;}
+    const shelf=study.fromShelf(),fromSource=study.fromSource();
+    study.close();study.fromSource.set(false);
+    if(fromSource){notes.open();return;}
+    if(shelf){openShelf(true);phone?.restoreLibrary?.();}
+  }
   const noteBlocks=computed(()=>{
     const card=current();
     if(card&&study.drawer())try{return selectionBlocks(db,cards(),card,readingTitle());}catch{return null;}
@@ -752,7 +827,12 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   function neighborText(c:Card,delta:number){
     const i=chapterIndex(),next=chapterList()[i+delta];
     if(i<0||!next||next.dismissed||next.name!==c.name||next.trail!==c.trail||referenceOnly().has(next.id))return;
-    try{return {card:next,text:next.summary||summaries().byId.get(next.id)||read<string>(db.summary(next.id))};}
+    const cache=summaries().byId;
+    try{
+      let text=next.summary||cache.get(next.id);
+      if(text===undefined){text=read<string>(db.summary(next.id));cacheSummary(cache,next.id,text);}
+      return {card:next,text};
+    }
     catch{return;}
   }
   const dependent=computed(()=>{
@@ -769,7 +849,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   });
   const continuation=computed(()=>{
     const c=dependent();
-    if(!c||c.summary.length>240||!shuffled()||normal())return "";
+    if(!c||c.summary.length>240||((!shuffled()||normal())&&!thinExcerpt(c.title,c.summary)))return "";
     const next=neighborText(c,1);
     return next?adjacentNote(c.title,c.summary,next.card,next.text):"";
   });
@@ -852,7 +932,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     });
   }
   const fromSearch=signal(false),returnedSearch=signal(false);
-  type Origin={restore?:()=>void;label?:string;place:Place;rank:Map<number,string>;kind:"study"|"chapter"|"search";detail:boolean;filter:string;visits:boolean;excerptY:number;revealed:boolean;previous?:Origin;book?:boolean;y?:number;focused?:boolean};
+  type Origin={fromShelf?:boolean;restore?:()=>void;label?:string;place:Place;rank:Map<number,string>;kind:"study"|"chapter"|"search";detail:boolean;filter:string;visits:boolean;excerptY:number;revealed:boolean;previous?:Origin;book?:boolean;y?:number;focused?:boolean};
   let future:Card[]=[];
   function navigateLink(button:string){
     if(study.opened()||study.drawer()||paths.screen()||pictures.viewer.photo())return;
@@ -896,11 +976,14 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     const state=paths.state(),shelf=bookshelf(),library=!!phone?.library?.();
     const overlayBefore=overlay();
     const savedMark=screen==="marks"?study.data().marks.filter(m=>m.card===card.id).map(m=>m.id):[];
+    const studyTab=!phone&&study.opened()?study.tab():null;
+    if(studyTab)study.close();
     paths.open("");
     visit(card,"chapter",true);
     if(!origin||overlay()!=="detail")return;
     origin.label=screen==="marks"?t("返回摘录","Back to excerpts"):t("返回历史","Back to history");
     origin.restore=()=>{
+      if(studyTab)study.open(studyTab);
       if(overlayBefore==="notes"){if(shelf)openShelf();else notes.open();}
       if(library)phone?.restoreLibrary?.();
       if(screen==="marks"){
@@ -941,7 +1024,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
       }
       else if(saved.kind==="study"){
         if(saved.detail)showDetail(true);
-        study.open(study.tab());
+        study.open(study.tab(),"",true);
       }
       saved.restore?.();
     });
@@ -960,6 +1043,14 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     continuous.set(false);
     original.clear();
   }
+  function canExpandSection(){
+    return overlay()==="detail"&&!continuous()&&!current()?.rss&&chapterList().length>1&&
+      !original.url()&&!original.busy()&&!study.selection()&&!study.drawer()&&!study.binding()&&
+      !study.opened()&&!study.tagging()&&!pictures.viewer.photo()&&!paths.screen();
+  }
+  function expandSection(){
+    if(canExpandSection())openBook();
+  }
   function openPaper(silent:boolean){
     const id=current()?.id;
     const phrase=fromSearch()&&hit()?.field==="body"?lookup.view.query().trim():"";
@@ -971,33 +1062,58 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     setView("paper");continuous.set(false);
     openPaper(false);
   }
-  function restoreView(c:Card,isPdf:boolean){
+  function restoreView(c:Card,isPdf:boolean,resuming:boolean){
     const token=++viewToken;
-    if(c.rss||fromSearch()||mode()==="smart"||continuous()||origin||study.drawer())return;
+    // Full text belongs to an open reading session, never to every card in the file.
+    if((!resuming&&!isPdf)||c.rss||fromSearch()||mode()==="smart"||continuous()||origin||study.drawer())return;
     void prefs.getItem(viewKey()).then(view=>{
       if(token!==viewToken||overlay()!=="detail"||current()?.id!==c.id||study.drawer()||original.busy()||original.url())return;
       if(view==="paper"&&isPdf)openPaper(true);
-      if(view==="document"&&chapterList().length>1){bookFromCard=false;continuous.set(true);}
+      if(resuming&&view==="document"&&chapterList().length>1){bookFromCard=false;continuous.set(true);}
     }).catch(()=>{});
   }
   let bookFromCard=false;
+  function bookOrigin(){
+    let entry=origin;
+    while(entry?.kind==="chapter"&&entry.detail&&!entry.restore&&entry.previous)entry=entry.previous;
+    return entry;
+  }
+  function bookBackLabel(){
+    const entry=bookOrigin();
+    return entry?.label??(entry?.kind==="search"?t("返回搜索结果","Back to results"):
+      entry?.kind==="study"?t("返回知识库","Library"):t("返回首页","Home"));
+  }
   function closeBook(){
+    if(!continuous())return;
     activity.flushBook();
+    if(!original.url())setView("section");
     continuous.set(false);
-    if(bookFromCard&&overlay()==="detail")close();
+    const exit=bookFromCard;
     bookFromCard=false;
+    if(overlay()!=="detail")return;
+    if(!original.url()&&(!phone||bookOrigin()?.fromShelf)){
+      // Leave continuous reading in one step. Skip only intermediate chapter
+      // hops, keeping a search result, excerpt or history entry as the origin.
+      origin=bookOrigin();
+      if(origin?.kind==="chapter"&&origin.detail&&!origin.restore)origin={...origin,detail:false};
+      back();
+    }else if(exit)close();
   }
   function openBook(){
     bookFromCard=!overlay();
     if(bookFromCard)openDetail();
     if(overlay()==="detail"){
+      study.dismissPassage();study.hideDrawer();study.selection.set(null);
       setView(original.url()?"paper":"document");continuous.set(true);
     }
   }
   function close() {
     viewToken++;continuous.set(false);
     hidden.set(false);
-    bookshelf.set(false);duplicates.set(false);
+    const fromShelfManager=!!phone?.library?.()&&overlay()==="notes"&&bookshelf();
+    if(bookshelf())shelf.cancel();
+    if(!fromShelfManager)bookshelf.set(false);
+    duplicates.set(false);
     if (overlay() === "settings") {
       storage.reset();
       if(settingsPage()==="images") imageCache.close();
@@ -1103,7 +1219,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     );
   }
   function resetCards(list: Card[]) {
-    hints=undefined;
+    hintEpoch++;preparing=false;hints=undefined;
     reversal.set(null);
     batch(() => {
       const order=shuffled();
@@ -1115,6 +1231,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
         saveRound();
       }
       transfer.dav.changed();
+      horizontal?.positions?.clear();
       summaries.set({ byId: new Map() });
     });
   }
@@ -1131,17 +1248,6 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     returnedSearch.set(false);
     overlay.set("search");
     lookup.view.setQuery("");
-  }
-  let previousMode: Mode = "feed";
-  function sequence() {
-    const c = current();
-    if (!c || c.rss) return;
-    if (sequential()) {
-      choose(previousMode, previousMode === "file" ? c.name : "", c.id);
-    } else {
-      previousMode = mode();
-      choose("file", c.name, c.id, true);
-    }
   }
   let fromImages=false;
   function backSettings(){
@@ -1184,12 +1290,12 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     choose("smart","",null,false,scope);
   }
   function choose(which: Mode, name = "", id: number | null = null, ordered = false,scope:ReviewScope="all",visiting=false) {
-    horizontal?.positions?.clear();
+
     if(!visiting){
       reversal.set(null);
       if(fromSearch())lookup.clear();
       fromSearch.set(false);origin=undefined;future=[];paths.context.set(0);
-      activity.filter.set("");activity.browsing.set(false);activity.bySource.set(false);activity.withNotes.set(false);
+      activity.folder.set(0);activity.filter.set("");activity.browsing.set(false);activity.bySource.set(false);activity.withNotes.set(false);
     }
     if(!loadingRound)position.interrupt();
     shuffleTouched=true;
@@ -1248,7 +1354,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   }
   function move(step: number) {
     paths.context.set(0);
-    horizontal?.positions?.clear();
+
     if (overlay() || study.opened()) return;
     position.interrupt();
     const n = visible().length;
@@ -1298,6 +1404,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     });
   }
   function toggle(key: Flag) {
+    study.manage.forget();
     const c = current();
     if (!c || (overlay() && overlay()!=="detail")) return;
     position.interrupt();
@@ -1511,16 +1618,27 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     selected.set(first?.id??null);
     if(first)ensureSummary(first);
   }
+  function shelfReturn(){
+    if(!origin||overlay()!=="detail")return;
+    origin.fromShelf=true;
+    origin.label=t("返回书架","Back to shelf");
+    origin.restore=()=>{openShelf(true);phone?.restoreLibrary?.();};
+  }
+  function visitShelf(card:Card){
+    visit(card,"chapter",true);
+    shelfReturn();
+  }
   async function resumeDocument(last:Card,localOnly=false){
     const first=documents().get(last.name)?.[0];
-    const was=overlay(),active=current()?.id;
+    const was=overlay(),active=current()?.id,onShelf=bookshelf();
     const point=first&&!last.rss?await activity.lastBook(first.id,localOnly):undefined;
-    if(overlay()!==was||current()?.id!==active)return;
+    if(overlay()!==was||current()?.id!==active||onShelf&&(!bookshelf()||phone&&!phone.library?.()))return;
     const target=point?documents().get(last.name)?.find(c=>c.id===point[0]):undefined;
-    if(localOnly&&target&&point){
+    if(localOnly&&target&&point&&!onShelf){
       visit(target,"chapter",true);
       if(origin)origin.label=t("返回阅读","Back to reading");
-    }else choose("file",last.name,target?.id??last.id,!last.rss);
+    }else if(onShelf)visitShelf(target??last);
+    else choose("file",last.name,target?.id??last.id,!last.rss);
     if(target&&point&&current()?.id===target.id){
       if(overlay()!=="detail")showDetail(false,false);
       if(point[3]){setView("paper");openPaper(true);}
@@ -1534,55 +1652,55 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     }
     const shelf=bookshelf(),library=!!phone?.library?.();
     visit(c,"chapter",true);
-    if(origin&&(shelf||library)){
+    if(shelf)shelfReturn();
+    else if(origin&&library){
       origin.label=t("返回书架","Back to shelf");
-      origin.restore=()=>{if(shelf)openShelf();if(library)phone?.restoreLibrary?.();};
+      origin.restore=()=>phone?.restoreLibrary?.();
     }
   }
   function readingMenu(at?:{x:number;y:number}) {
     const c=current(), detail=overlay()==="detail";
     if(!c || (overlay() && !detail) || pictures.viewer.photo())return;
-    const item=(shortcut:keyof typeof actions,label:string,disabled=false):MenuItem=>({
-      shortcut:controls.keys()[shortcut],
-      label,disabled,when:"notEditing",onSelect:actions[shortcut],
+    const item=(shortcut:keyof typeof actions,glyph:MenuAction["glyph"],label:string,disabled=false):MenuAction=>({
+      group:shortcut==="h"?"visibility":"learn",glyph,label,disabled,shortcut:controls.keys()[shortcut],when:"notEditing",onSelect:actions[shortcut],
     });
-    void Menu.popup([
-      detail?item("escape",backLabel()):item("enter",c.rss?tr("查看详情与出处"):chapterList().length>1?t("查看本节","Read section"):tr("阅读全文")),
-      !c.rss&&(chapterList().length>1||!!original.url())&&{label:t("阅读整篇","Read document"),onSelect:openBook},
-      !detail&&!c.rss&&chapterList().length>1&&{label:contextual()?t("收起上下文","Hide context"):t("查看上下文","Show context"),onSelect:context},
-      !!followOptions().length&&{label:t("顺着读","Read in order"),submenu:followOptions().map(v=>({label:v.label,onSelect:v.run}))},
-      scoped()&&{label:t("退出选读","Leave selection"),onSelect:exitSelection},
-      {type:"separator"},
-      !detail&&mode()!=="smart"&&{label:referenceOnly().has(c.id)?t("恢复参与随机阅读","Include in shuffle"):t("不参与随机阅读","Skip in shuffle"),onSelect:()=>toggleReference(c.id)},
-      !detail&&{label:t("选择阅读范围…","Choose reading scope…"),onSelect:openShelf},
-      canTune()&&visible().length>1&&{label:t("推迟这张卡片","Snooze card"),submenu:[
+    const originalAvailable=canOpenNote()&&missingNote()!==c.name;
+    const toolbar=detail&&!at&&!phone;
+    showMenu([
+      toolbar&&{group:"view",glyph:"focus",label:controls.focus()?tr("退出专注"):tr("专注"),onSelect:()=>controls.focus.set(!controls.focus())},
+      toolbar&&{group:"view",glyph:"fullScreen",label:tr("切换全屏"),shortcut:controls.keys().fullscreen,onSelect:controls.fullscreen},
+      !detail&&!c.rss&&chapterList().length>1&&{group:"read",glyph:"file",label:t("阅读整篇","Read document"),onSelect:openBook},
+      !detail&&!c.rss&&chapterList().length>1&&{group:"read",glyph:"contents",label:contextual()?t("收起上下文","Hide context"):t("查看上下文","Show context"),onSelect:context},
+      item("f","bookmark",c.favorite?tr("取消收藏"):tr("收藏")),
+      item("l","clock",c.later&&mode()==="later"?t("读完并移出","Done · remove"):c.later?tr("移出稍后再看"):tr("稍后再看")),
+      item("m","check",c.mastered?tr("取消掌握"):tr("掌握")),
+      !c.dismissed&&mode()!=="smart"&&{group:"learn",glyph:"review",label:tr("学习反馈"),submenu:[tr("忘记了"),tr("有印象"),tr("已掌握")].map((label,i)=>({label,onSelect:()=>rate(i)}))},
+      {group:"learn",glyph:"tag",label:t("整理与标记","Organize"),submenu:[
+        detail&&!phone&&{glyph:"tag",label:tr("本卡标签"),onSelect:()=>study.openTags()},
+        {glyph:"stream",label:tr("整理此卡"),onSelect:study.organize},
+        item("h",c.dismissed?"restore":"hide",c.dismissed?tr("恢复显示"):tr("不感兴趣")),
+      ]},
+      {group:"source",glyph:"clipboard",label:t("复制卡片正文","Copy card text"),onSelect:()=>void copyCard()},
+      canOpenNote()&&{group:"source",glyph:"external",label:t("原始笔记","Original note"),submenu:[
+        originalAvailable&&{glyph:"external",label:t("打开原始笔记","Open original note"),onSelect:()=>openNote()},
+        originalAvailable&&{glyph:"folder",label:t("打开所在文件夹","Show folder"),onSelect:()=>openNote(false,c.name,true)},
+        changedNote()===c.name&&{glyph:"review",label:t("预览原件更新","Review changes"),onSelect:()=>refreshNote(c.name,c.id)},
+        !originalAvailable&&{glyph:"restore",label:t("重新关联原件…","Relink original…"),onSelect:()=>openNote(true)},
+      ]},
+      canTune()&&visible().length>1&&{group:"queue",glyph:"history",label:t("推迟这张卡片","Snooze card"),submenu:[
         {label:t("今天不再看","Until tomorrow"),onSelect:()=>snooze(1)},
         {label:t("一周后","In a week"),onSelect:()=>snooze(7)},
         {label:t("一个月后","In a month"),onSelect:()=>snooze(30)}]},
-      !!delays().size&&{label:t("恢复推迟的卡片","Restore snoozed cards"),onSelect:()=>snooze(0)},
-      (canTune()||!!shuffled()||!!skipped().size||!!muted().size)&&{label:t("调整阅读顺序","Reading order"),submenu:[
-      !!shuffled()&&{label:normal()?t("减少目录和相似内容","Reduce repetitive cards"):t("恢复普通随机","Normal shuffle"),onSelect:toggleQuality},
-      canTune()&&!!folderPrefix()&&{label:t("本轮跳过文件夹","Skip this folder"),onSelect:skipFolder},
-      canTune()&&visible().some(v=>v.name!==c.name)&&{label:t("本轮跳过这份资料","Skip this source"),onSelect:()=>tune("skip")},
-      canTune()&&!!shuffled()&&{label:t("少看这份资料","Show less"),onSelect:()=>tune("less")},
-      !!(skipped().size||muted().size)&&{label:t("恢复全部来源","Restore sources"),onSelect:()=>tune("reset")},
+      !!delays().size&&{group:"queue",glyph:"restore",label:t("恢复推迟的卡片","Restore snoozed cards"),onSelect:()=>snooze(0)},
+      !detail&&mode()!=="smart"&&{group:"queue",glyph:"settings",label:t("阅读顺序","Reading order"),submenu:[
+        ...localRanges().map(v=>({group:"scope",glyph:v.kind==="chapter"?"book" as const:"folder" as const,label:v.label,onSelect:v.run})),
+        {glyph:"shuffle",label:referenceOnly().has(c.id)?t("恢复参与随机阅读","Include in shuffle"):t("不参与随机阅读","Skip in shuffle"),onSelect:()=>toggleReference(c.id)},
+        !!shuffled()&&{glyph:"shuffle",label:normal()?t("减少目录和相似内容","Reduce repetitive cards"):t("恢复普通随机","Normal shuffle"),onSelect:toggleQuality},
+        canTune()&&!!folderPrefix()&&{glyph:"folder",label:t("本轮跳过文件夹","Skip this folder"),onSelect:skipFolder},
+        canTune()&&visible().some(v=>v.name!==c.name)&&{glyph:"file",label:t("本轮跳过这份资料","Skip this source"),onSelect:()=>tune("skip")},
+        canTune()&&!!shuffled()&&{glyph:"down",label:t("少看这份资料","Show less"),onSelect:()=>tune("less")},
+        !!(skipped().size||muted().size)&&{group:"restore",glyph:"restore",label:t("恢复全部来源","Restore sources"),onSelect:()=>tune("reset")},
       ]},
-      {label:t("复制卡片正文","Copy card text"),onSelect:()=>void copyCard()},
-      canOpenNote()&&changedNote()===c.name&&{label:t("预览原件更新","Review changes"),onSelect:()=>refreshNote(c.name,c.id)},
-      canOpenNote()&&missingNote()!==c.name&&{label:t("打开原始笔记","Open original note"),onSelect:()=>openNote()},
-      canOpenNote()&&missingNote()!==c.name&&{label:t("打开所在文件夹","Show folder"),onSelect:()=>openNote(false,c.name,true)},
-      canOpenNote()&&missingNote()===c.name&&{label:t("重新关联原件…","Relink original…"),onSelect:()=>openNote(true)},
-      {type:"separator"},
-      item("f",c.favorite?tr("取消收藏"):tr("收藏")),
-      item("l",c.later&&mode()==="later"?t("读完并移出","Done · remove"):c.later?tr("移出稍后再看"):tr("稍后再看")),
-      item("m",c.mastered?tr("取消掌握"):tr("掌握")),
-      item("h",c.dismissed?tr("恢复显示"):tr("不感兴趣")),
-      {label:tr("整理此卡"),onSelect:()=>study.open("cards",true)},
-      {label:t("我的摘录","My excerpts"),onSelect:()=>study.open("marks")},
-      !c.dismissed&&{label:tr("学习反馈"),submenu:[tr("忘记了"),tr("有印象"),tr("已掌握")].map((label,i)=>({label,onSelect:()=>rate(i)}))},
-      !detail && {type:"separator"},
-      !detail && item("up",tr("上一张"),visible().length<2 || (sequential() && index()===0)),
-      !detail && item("down",tr("下一张"),visible().length<2 || (sequential() && index()===visible().length-1)),
     ],at);
   }
   function openDetail() {
@@ -1599,7 +1717,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
       if(canOpenNote()||phone&&!c.rss&&!c.sample&&!c.name.startsWith("Clips/"))checkLinkState(c.name);
       body.set(text);
       if (isPdf) {
-        const section = pdfSection(cards(), c, text, id => read<string>(db.detail(id)));
+        const section = pdfSection(chapterList(), c, text, id => read<string>(db.detail(id)),32000,chapterIndex());
         pdfDetail.set(section.text === text ? null : section);
       }
       article.set(c.rss ? read<string | null>(db.articleLink(c.id)) : null);
@@ -1619,7 +1737,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
       if (c.rss || /\.(md|markdown|pdf)$/i.test(c.name)) pictures.prepare(c.id, c.name, body(),false,c.rss);
       overlay.set("detail");
       if (isPdf) void original.checkLink();
-      if(rememberMode)restoreView(c,isPdf);
+      if(rememberMode)restoreView(c,isPdf,resuming);
     });
   }
   const pdf = createPdf(db, guard, (name, preview, report) => {
@@ -1934,9 +2052,15 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
       log.add("import","ok",indices.length);
     }finally{db.cancelFolder();}
   }
-  function openFolders() {
+  let folderFromSources=false;
+  function backFromFolder(){
+    if(scan()||scanError())resetFolder();
+    close();if(folderFromSources)notes.open();
+  }
+  function openFolders(fromSources=false) {
     if (overlay()) return;
     guard(() => {
+      folderFromSources=fromSources;
       roots.set(read<string[]>(db.folders()));
       watch.refresh();
       if(!scan()&&!scanning())folderPath.set("");
@@ -1992,7 +2116,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
       folderCopies.set(new Set(result.items.flatMap((v,i)=>v.images && v.saving?[i]:[])));
       scan.set(result);
       selectedFiles.set(new Set(defaultFiles()));
-      if(overlay()!=="folder")flash(tr("扫描完成，请到文件夹管理确认同步"));
+      if(overlay()!=="folder")flash(t("扫描完成，请到本地来源查看变更","Review changes in Local sources"));
     },
   });
   const scanning = scanTask.busy;
@@ -2101,7 +2225,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
         if(previous&&mode()!=="smart"&&visible().some(c=>c.id===previous.id)){
           close();selected.set(previous.id);ensureSummary(previous);read(db.mark(previous.id,"resume",true));saveRound();
         }else choose("feed", "", id);
-        flash(tr("已同步 ") + choices.length + tr(" 个文件，原文件保持不变"),paths.current().list.length>0);
+        flash(t("已更新 "+choices.length+" 个文件，原件保持不变","Updated "+choices.length+" files. Originals unchanged."),paths.current().list.length>0);
       };
       const copies=choices.filter(v=>v.save).map(v=>v.index);
       if(copies.length) imports.prepare(commitFiles,copies);
@@ -2111,7 +2235,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   const folder = {
     watch,scanError,scroll:listPosition(),previewScroll,
     imports,
-    open: openFolders, path: folderPath, roots, scanning, progress, scan, start: scanFolder, markdownLevel, selectLevel,
+    back:backFromFolder,fromSources:()=>openFolders(true),open:()=>openFolders(), path: folderPath, roots, scanning, progress, scan, start: scanFolder, markdownLevel, selectLevel,
     reset: resetFolder, available, changeTotal, selected: selectedFiles, links, reviewed,
     folderCopy, folderCopies, toggle: toggleFile, review: reviewFile, apply: applyFolder,
     legacyChoice,defaultFiles,
@@ -2257,9 +2381,16 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     void restored.then(()=>position.load((entry,file,ordered)=>{
       if(overlay() || initial.current!==entry.id)return;
       const c=initial.cards.find(item=>item.id===entry.id);
-      if(!c || c.dismissed || fingerprint(c,read<string>(db.detail(c.id)))!==entry.fingerprint)return;
+      if(!c||c.dismissed)return;
+      const text=read<string>(db.detail(c.id));
+      const changed=fingerprint(c,text)!==entry.fingerprint;
+      const relocated=changed?relocate(c,text,entry):null;
+      if(changed&&relocated===null)return;
       if(file&&mode()!=="file")choose("file",c.name,c.id,ordered);
-      if(current()?.id===c.id)showDetail(true);
+      if(current()?.id===c.id){
+        if(relocated!==null)activity.target.set(relocated);
+        showDetail(true);
+      }
     }));
     // Do not subscribe the Reader component to the timer's reactive settings.
     // Do not read or mutate the reactive card list while mounting a reader.
@@ -2270,7 +2401,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     }, 0);
     if (initialInterval) schedule(1500, initialInterval);
     return () => {
-      activeReader=false;
+      activeReader=false;hintEpoch++;preparing=false;
       clearTimeout(delayTimer);
       clearTimeout(prefetchTimer);
       stopBackup();
@@ -2415,6 +2546,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     guard(() => {
       const original = read<string>(db.archiveDetail(id));
       batch(() => {
+        restoreError.set("");
         archiveSelected.set(card);
         archiveBody.set(original);
         overlay.set("archiveDetail");
@@ -2422,6 +2554,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     });
   }
   function backToArchives() {
+    restoreError.set("");
     archiveSelected.set(null);
     archiveBody.set("");
     overlay.set("archive");
@@ -2429,8 +2562,16 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   function restoreArchived() {
     const card = archiveSelected();
     if (!card) return;
+    let id:number;
+    try {
+      id=read<number>(db.restore(card.id));
+    } catch (error) {
+      // Keep the archived text and list position available when recovery is rejected.
+      log.error("operation",error);
+      restoreError.set(reason(error));
+      return;
+    }
     guard(() => {
-      const id = read<number>(db.restore(card.id));
       const shelf = readIndex();
       resetCards(shelf.cards);
       archiveCount.set(read<number>(db.archiveCount()));
@@ -2443,12 +2584,29 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
   if(failure)storage.discover();
   const transfer = createTransfer(db,prefs,log, {refreshing, flash, recovered:()=>{resetCards(readIndex().cards);if(current())ensureSummary(current()!);study.prepareShelf();}},phone?.restored);
   const imageCache = transfer.imageCache;
-  function shuffle() {
+  function shuffle():void|Promise<void> {
+    if(preparing){hintEpoch++;preparing=false;flash(t("已取消","Cancelled"));return;}
     if(mode()==="history")return;
     if(mode()==="smart")return startReview(study.learning.scope());
     if(!phone&&sequential())return choose("file",source(),null,true);
     const id=current()?.id;
     if(id===undefined)return;
+    if(!shuffled()&&!normal()&&!hints&&cards().length>hintBatch*8){
+      const scope=visible(),panel=overlay();
+      shuffleTouched=true;
+      preparing=true;
+      flash(t("正在准备随机阅读，再点一次取消","Preparing shuffle · tap again to cancel"));
+      const ready=prepareHints(),epoch=hintEpoch;
+      return ready.then(ok=>{
+        if(epoch===hintEpoch)preparing=false;
+        if(!ok||epoch!==hintEpoch)return;
+        if(scope!==visible()||panel!==overlay()||current()?.id!==id||shuffled()){
+          flash(t("已保留当前阅读位置","Kept your current position"));return;
+        }
+        notice.set("");
+        shuffle();
+      });
+    }
     shuffleTouched=true;
     randomEnabled=!shuffled();
     if(randomEnabled)activity.bySource.set(false);
@@ -2464,12 +2622,13 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     saveRound();
   }
   return {
-    browseMarks,collectionOptions,referenceOnly,toggleReference,suggestions,openFromTools,backLabel,showReferences,paths,openPaths,collectText,context,contextual,navigateLink,directory:folderPrefix,followOptions,skipFolder,exitSelection,delays,snooze,normal,toggleQuality,duplicates,openShelf,readSet,scoped,tune,muted,skipped,canTune,returnToReading,excerpt,activity,layout,selectActivity,resumeShared,resumeDocument,
+    readSource,sourceCards,browseMarks,collectionOptions,referenceOnly,toggleReference,suggestions,openFromTools,backLabel,manageBook,leaveManagement,showReferences,paths,openPaths,collectText,context,contextual,navigateLink,directory:folderPrefix,localRanges,skipFolder,exitSelection,delays,snooze,normal,toggleQuality,duplicates,openShelf,readSet,scoped,tune,muted,skipped,canTune,returnToReading,excerpt,activity,layout,selectActivity,resumeShared,resumeDocument,
     changesOnly,equivalent,updateRisk,impact,previewItems,omitted,omit,checkOriginal,missingNote,changedNote,accessIssue,checkLinkState,refreshNote,copyCard,openNote,canOpenNote,launching,undoFlag,reversal,
     fromSearch,returnedSearch,openHit,hit,
     jumpChapter:(c:{name:string;id:number})=>visit(c,"chapter"),dismiss:close,
     phoneTasks:(payload:string)=>!!phone&&db.phoneTasks(payload),
-    masked,coverFeedback,checkCovers,hasCovers,hidden,barsHidden,bookshelf,recalling,revealed,prompts,questionTitle,phone:!!phone,failure,archiveScroll,
+    masked,coverFeedback,checkCovers,hasCovers,hidden,barsHidden,bookshelf,shelf,visitShelf,recalling,revealed,prompts,questionTitle,phone:!!phone,failure,archiveScroll,
+    checkpoint:()=>Promise.all([position.flush(),activity.checkpoint(),transfer.dav.checkpoint(),shuffleWrite]),
     appearance, settingsPage, openSettings, backSettings, imageCache, openWeb, prefs, viewKey, position,study,controls,documents,chapter,chapterList,chapterIndex,
     storage,
     notes,
@@ -2513,7 +2672,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     move,
     wheel,
     toggle, actions, readingMenu, rate, reviewInterval, startReview,
-    openDetail,continuous,openBook,closeBook,sectionView,paperView,bookMedia:()=>bookMedia(db),sectionSummary:(id:number)=>read<string>(db.summary(id)),sectionText:(id:number)=>read<string>(db.detail(id)),
+    openDetail,canExpandSection,expandSection,continuous,openBook,closeBook,bookBackLabel,sectionView,paperView,bookMedia:()=>bookMedia(db),sectionSummary:(id:number)=>read<string>(db.summary(id)),sectionText:(id:number)=>read<string>(db.detail(id)),
     viewOriginal:(name:string)=>guard(()=>localFile("openDocument",name)),
     missingPhoneNote,repairPhoneNote,
     phoneOriginal:()=>!!phone&&!!current()&&!current()?.rss&&!current()?.sample&&!/[\\/]/.test(current()!.name)&&!missingNote(),
@@ -2522,7 +2681,7 @@ export function createReader(directory = process.dataDir ?? "", phone?: { librar
     previewNote,
     incoming:(item:{path:string}|{subject:string;text:string})=>pick(undefined,item),
     trayAvailable: () => db.trayAvailable(),
-    pdf, editPdf, returnPdf, original, noteBlocks,lead,continuation, previewBody,previewPdf,readingTitle, pdfRange, pdfSummary, pdfDetail, showContinuation, pictures, sequence, sequential, quota, editQuota, saveQuota,
+    pdf, editPdf, returnPdf, original, noteBlocks,lead,continuation, previewBody,previewPdf,readingTitle, pdfRange, pdfSummary, pdfDetail, showContinuation, pictures, sequential, quota, editQuota, saveQuota,
     save,
     transfer,
     shuffle,

@@ -2,6 +2,8 @@
 mod android;
 mod audit;
 mod cache;
+#[cfg(test)]
+mod cross_platform;
 mod dav;
 #[cfg(windows)]
 mod device;
@@ -652,13 +654,15 @@ impl Notebook {
             }
             self.book_pictures.start(
                 db,
-                id.into(),
-                index as usize,
-                false,
-                self.recent.clone(),
-                None,
-                self.policy.bytes(),
-                true,
+                pictures::Request {
+                    id: id.into(),
+                    index: index as usize,
+                    pdf: self.recent.clone(),
+                    limit: self.policy.bytes(),
+                    choose: false,
+                    link: None,
+                    offline: true,
+                },
             )
         }))
     }
@@ -736,10 +740,6 @@ impl Notebook {
             Ok(blocks)
         })
     }
-    /// Authorize one image by card and span, never an arbitrary URL or path.
-    pub fn start_picture(&mut self, id: i32, index: u32, choose: bool) -> String {
-        self.load_picture(id, index, choose, String::new(), false)
-    }
     /// Check actual cache residency after a download or eviction.
     pub fn is_cached(&self, id: i32, index: u32) -> bool {
         let Ok(db) = &self.db else { return false };
@@ -760,13 +760,15 @@ impl Notebook {
         reply(self.db.as_ref().map_err(Clone::clone).and_then(|db| {
             self.pictures.start(
                 db,
-                id.into(),
-                index as usize,
-                choose,
-                self.recent.clone(),
-                (!link.is_empty()).then_some(link),
-                self.policy.bytes(),
-                offline,
+                pictures::Request {
+                    id: id.into(),
+                    index: index as usize,
+                    pdf: self.recent.clone(),
+                    limit: self.policy.bytes(),
+                    choose,
+                    link: (!link.is_empty()).then_some(link),
+                    offline,
+                },
             )
         }))
     }
@@ -885,23 +887,23 @@ impl Notebook {
     /// Existing automatic mode covers both surfaces until independently configured.
     pub fn auto_images(&mut self, change: i32) -> String {
         if matches!(change, -2 | 2 | 3) {
-            if change != -2 {
-                if let Err(e) = self.policy.change(|p| p.preview_images = Some(change == 3)) {
-                    return reply::<bool>(Err(e));
-                }
+            if change != -2
+                && let Err(e) = self.policy.change(|p| p.preview_images = Some(change == 3))
+            {
+                return reply::<bool>(Err(e));
             }
             return reply(Ok(self
                 .policy
                 .preview_images
                 .unwrap_or(self.policy.load_images)));
         }
-        if matches!(change, 0 | 1) {
-            if let Err(e) = self.policy.change(|p| {
+        if matches!(change, 0 | 1)
+            && let Err(e) = self.policy.change(|p| {
                 p.preview_images.get_or_insert(p.load_images);
                 p.load_images = change == 1;
-            }) {
-                return reply::<bool>(Err(e));
-            }
+            })
+        {
+            return reply::<bool>(Err(e));
         }
         reply(Ok(self.policy.load_images))
     }
@@ -1470,12 +1472,14 @@ impl Notebook {
     pub fn progress_for(&self, id: i32) -> String {
         self.read(|db| db.progress_for(id.into()))
     }
+    /// Store the current page and scroll offset in a single transaction.
     pub fn save_progress(&mut self, id: i32, hash: i32, pct: i32, page: i32) -> String {
         reply(self.db.as_mut().map_err(|e| e.clone()).and_then(|db| {
             db.save_progress(id.into(), hash, pct, page)
                 .map_err(|e| e.to_string())
         }))
     }
+    /// Read the last scroll anchor for the current document.
     pub fn anchor(&self) -> String {
         self.read(Library::anchor)
     }
@@ -1487,19 +1491,14 @@ impl Notebook {
         }))
     }
 
-    /// Read all active summaries and the resume position.
-    pub fn shelf(&self) -> String {
-        self.read(Library::shelf)
-    }
-
     /// Read card metadata without the summaries of cards not yet opened.
     pub fn index(&self) -> String {
         self.read(Library::index)
     }
 
     /// Get transient local hints for the shuffle queue.
-    pub fn reading_hints(&self) -> String {
-        self.read(Library::reading_hints)
+    pub fn reading_hints(&self, after: i32, limit: i32) -> String {
+        self.read(|db| db.reading_hints(after.into(), limit))
     }
     /// Fetch the display summary for one active card.
     pub fn summary(&self, id: i32) -> String {
@@ -1610,11 +1609,6 @@ impl Notebook {
         if let Ok(db) = &self.db {
             db.discard_preview();
         }
-    }
-
-    /// Commit the reviewed content with its explicit conflict choices.
-    pub fn save(&mut self, name: String, text: String, revision: i32, choices: String) -> String {
-        self.save_selected(name, text, revision, choices, "[]".into())
     }
 
     /// Commit decisions and keep the specified unmatched cards active.
@@ -1748,6 +1742,22 @@ impl Notebook {
     pub fn restore_points(&self) -> String {
         reply(maintenance::points(&self.directory))
     }
+    /// Distribution channel is independent of the selected data directory.
+    pub fn update_channel(&self) -> String {
+        updates::name().into()
+    }
+
+    /// Show the last verified portable download in its chosen folder.
+    pub fn show_update_folder(&self) -> String {
+        #[cfg(windows)]
+        {
+            reply(updates::reveal())
+        }
+        #[cfg(not(windows))]
+        {
+            reply::<()>(Err("请使用系统安装器".into()))
+        }
+    }
     /// Download percentage, prior to installer verification.
     pub fn download_percent(&self) -> i32 {
         updates::percent()
@@ -1870,6 +1880,7 @@ impl Notebook {
             }
         })())
     }
+    /// List missing managed notes eligible for recovery.
     pub fn missing_notes(&self) -> String {
         reply((|| -> Result<_, String> {
             let dir = self.download.as_ref().ok_or("请先预览备份")?;
@@ -1889,6 +1900,7 @@ impl Notebook {
             Ok(notes)
         })())
     }
+    /// Restore a managed note from its saved contents.
     pub fn recover_note(&mut self, id: i32) -> String {
         reply((|| -> Result<(), String> {
             if self.dav.is_some() || self.refresh.is_some() {

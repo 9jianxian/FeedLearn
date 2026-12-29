@@ -2,7 +2,7 @@ import {signal} from "nsh";
 import type {Notebook} from "feedlearn-native";
 import {read} from "../native";
 
-export type Part={text?:string;alt?:string;src?:string;mermaid?:string;details?:string;alert?:string;host?:string;cached?:boolean;saved?:boolean};
+type Part={text?:string;alt?:string;src?:string;mermaid?:string;details?:string;alert?:string;host?:string;cached?:boolean;saved?:boolean};
 type Asset={width:number;height:number;url:string;blob?:Blob};
 type Job={key:string;id:number;index:number};
 

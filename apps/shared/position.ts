@@ -5,10 +5,10 @@ type PreferencesStore = {
   setItem(key:string, value:string):Promise<void>;
 };
 
-type Entry = { id:number; fingerprint:number; y:number; page:number };
+type Entry = { id:number; fingerprint:number; y:number; page:number; paragraph?:number; percent?:number };
 type Session = { entries:Entry[]; open:boolean; file:boolean; ordered:boolean };
 
-// Do not persist note contents, names or article URLs. A changed card starts at the top.
+// Do not persist note contents, names or article URLs. Only a matching, unique paragraph may relocate a changed note.
 export function fingerprint(c:Card, body:string) {
   let hash=5381;
   for(const text of [c.name,c.title,body])
@@ -19,16 +19,18 @@ export function fingerprint(c:Card, body:string) {
 export function createPosition(prefs:PreferencesStore, root:string, failed:()=>void) {
   const key="feedlearn.reading.v1:"+root;
   let state:Session={entries:[],open:false,file:false,ordered:false};
-  let timer:number|undefined, dirty=false, saving=false, touched=false;
-  function flush(){
+  let timer:number|undefined, dirty=false, touched=false;
+  let saving:Promise<void>|undefined;
+  function flush():Promise<void>{
     clearTimeout(timer);
-    if(!dirty || saving)return;
-    saving=true;
+    if(saving)return saving;
+    if(!dirty)return Promise.resolve();
     dirty=false;
-    void prefs.setItem(key,JSON.stringify(state)).catch(failed).then(()=>{
-      saving=false;
-      if(dirty)flush();
+    saving=prefs.setItem(key,JSON.stringify(state)).catch(failed).then(()=>{
+      saving=undefined;
+      if(dirty)return flush();
     });
+    return saving;
   }
   function change(){
     dirty=true;
@@ -56,6 +58,12 @@ export function createPosition(prefs:PreferencesStore, root:string, failed:()=>v
     change();
     flush();
   }
+  function bookmark(paragraph:number,percent:number){
+    const e=state.entries[0];
+    if(!state.open||!e||!Number.isInteger(paragraph)||!Number.isInteger(percent)||percent<0||percent>100)return;
+    if(e.paragraph===paragraph&&e.percent===percent)return;
+    e.paragraph=paragraph;e.percent=percent;change();
+  }
   function scroll(y:number){
     const entry=state.entries[0];
     if(!state.open || !entry || !Number.isFinite(y))return;
@@ -79,6 +87,6 @@ export function createPosition(prefs:PreferencesStore, root:string, failed:()=>v
     change();
     flush();
   }
-  return {load,enter,leave,scroll,page,reset,flush,interrupt:()=>{touched=true;},
+  return {load,enter,leave,scroll,bookmark,page,reset,flush,interrupt:()=>{touched=true;},
     y:()=>state.entries[0]?.y??0, lastPage:()=>state.entries[0]?.page??0};
 }

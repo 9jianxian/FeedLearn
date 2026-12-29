@@ -6,7 +6,7 @@ import type { createStorage } from "./storage";
 
 export function NearbyLibraries(p:{storage:ReturnType<typeof createStorage>;disabled?:boolean}) {
   const s=p.storage;
-  return s.choice()?.counts ?
+  return <View>{s.choice()?.counts ?
     <Text testID="library-counts" style={hint()}>{tr("{0} 个来源 · {1} 张卡片（不含示例）",...s.choice()!.counts!)}</Text>
     : !s.choice() && s.nearby().length ? <View style={{gap:6}}>
       <Text style={{...hint(),fontWeight:"600",color:palette().ink}}>{tr("发现的知识库 · 选择后核对")}</Text>
@@ -18,5 +18,5 @@ export function NearbyLibraries(p:{storage:ReturnType<typeof createStorage>;disa
         <Text style={{...hint(),flex:1,color:palette().ink}}>{path}</Text>
         <Icon name="right" size={16} color={palette().muted}/>
       </View>)}
-    </View>:null;
+    </View>:null}</View>;
 }

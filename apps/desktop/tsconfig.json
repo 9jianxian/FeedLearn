@@ -1,1 +1,5 @@
-{ "extends": "./.nsh/tsconfig.json", "include": ["*.ts", "*.tsx", "features/**/*.ts", "features/**/*.tsx"] }
+{
+  "extends": "./.nsh/tsconfig.json",
+  "compilerOptions": { "noUnusedLocals": true, "noUnusedParameters": true },
+  "include": ["*.ts", "*.tsx", "features/**/*.ts", "features/**/*.tsx"]
+}

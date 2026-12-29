@@ -18,7 +18,7 @@ function Walk() {
       const before = performance.now();
       reader.search();
       reader.setQuery("笔记2第1234节");
-      function check() {
+      async function check() {
         if (reader.searching() && performance.now() - before < 10000) {
           setTimeout(check, 16);
           return;
@@ -33,7 +33,7 @@ function Walk() {
           reader.close();
           const anchor=reader.current()?.id;
           const begin=performance.now();
-          reader.shuffle();
+          await reader.shuffle();
           const ids=reader.visible().map(c=>c.id);
           const shuffleMs=performance.now()-begin;
           if(anchor!==ids[0] || new Set(ids).size!==documents*5000+6)throw new Error("Invalid shuffled scope");

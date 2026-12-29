@@ -19,3 +19,11 @@ node_modules/
 playwright-report/
 test-results/
 .DS_Store
+
+# Android signing material stays outside the repository.
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.dpapi
+*.pk8

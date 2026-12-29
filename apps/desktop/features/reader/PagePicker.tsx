@@ -1,6 +1,7 @@
 import {signal,View,Text,safeArea,windowSize} from "nsh";
 import {Sheet} from "nsh/base";
-import {Button,palette as c,inlineRow as row,small} from "../../Ui";
+import {Icon} from "../../Art";
+import {Button,focusRing,palette as c,inlineRow as row,small} from "../../Ui";
 import {local as t} from "../i18n";
 
 // Android uses a compact numeric sheet. Nothing takes IME focus over the page.
@@ -16,7 +17,12 @@ export function PagePicker(p:{physical:boolean;total:number;at:()=>number;jump:(
       else if(digits().length<String(p.total).length)digits.set(digits()+digit);
     }}><Text style={{fontSize:20,color:c().ink}}>{digit}</Text></View>;
   return <View>
-    <Button id="book-number" label={label()+" "+(p.at()+1)+" / "+p.total} press={()=>{digits.set("");show.set(true);}}/>
+    <View role="button" testID="book-number" focusVisibleStyle={focusRing()} accessibilityLabel={label()+" "+(p.at()+1)+" / "+p.total}
+      onPress={()=>{digits.set("");show.set(true);}} pressedStyle={{backgroundColor:c().control}}
+      style={{...row,height:46,gap:5,paddingHorizontal:9,borderRadius:8}}>
+      <Text style={{fontSize:14,fontVariant:"tabular-nums",color:c().body}}>{p.at()+1+" / "+p.total}</Text>
+      <Icon name="down" color={c().muted} size={14}/>
+    </View>
     {show()?<Sheet open closeOnSwipe accessibilityLabel={label()} onOpenChange={e=>show.set(e.open)} popupStyle={{alignItems:"center",backgroundColor:c().surface,borderTopLeftRadius:16,borderTopRightRadius:16}} backdropStyle={{backgroundColor:c().dim}}>
       <View style={{width:"100%",maxWidth:460,padding:14,gap:6,backgroundColor:c().surface,borderRadius:16,paddingBottom:Math.max(12,safeArea().bottom)}}>
         <View style={{...row,height:50,gap:10}}>

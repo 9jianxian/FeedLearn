@@ -1,6 +1,9 @@
 import { Chapters } from "./Chapters";
+import { BookAction,BookNavigation,OriginalNoteAction } from "./BookBar";
+import { type BookLayout,barStyle,ColumnButton } from "./BookLayout";
+import { Modes } from "./Modes";
 import { effect,PanResponder,signal,Text,View,windowSize } from "nsh";
-import { Button,IconButton,row,hint,palette,Tip } from "../../Ui";
+import { Button,row,hint,palette,Tip } from "../../Ui";
 import type { createReader } from "../../reader";
 import { tr } from "../i18n";
 import { captureKey,commands,labels,type Command,type Controls } from "./controls";
@@ -57,26 +60,48 @@ export function KeyOptions(p:{controls:Controls;phone?:boolean}){
 }
 
 export function ReadingTools(p:{r:Reader;tight:()=>boolean}){
-  const r=p.r,s=r.study,c=r.controls;
-  const narrow=()=>p.tight()||windowSize().width<1020;
-  return <View style={{...row,gap:narrow()?2:6,flexWrap:"wrap",justifyContent:"center"}}>
-    {s.selection()?<View style={{...row,gap:3}}>
-      <Button id="highlight" primary label={s.match()?tr("取消高亮"):tr("高亮")} press={()=>s.match()?s.unhighlight(s.match()!):s.annotate(true)}/>
-      <Button id="cover-answer" label={s.coverLabel()} press={()=>s.toggleCover()}/>
-      <View role="button" onPress={()=>s.selection.set(null)} style={{padding:3,cursor:"pointer"}} tooltip={<Tip label={tr("取消选区")}/>}>
-        <Text style={hint()}>×</Text>
-      </View>
-    </View>:null}
-    {narrow()?<IconButton id="add-memo" icon="memo" label={tr("批注")} press={()=>s.drawer()?s.hideDrawer():s.selection()?s.annotate():s.showDrawer()}/>:
-    <Button id="add-memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} primary={s.drawer()} press={()=>s.drawer()?s.hideDrawer():s.selection()?s.annotate():s.showDrawer()}/>}
-    {!(p.tight()&&s.selection()) && r.chapterIndex()>=0 && r.chapterList().length>1?<View style={{...row,gap:4}}>
-      <Button id="prev-chapter" label={narrow()?"‹":tr("上一章")} disabled={r.chapterIndex()===0} press={()=>r.chapter(-1)}/>
+  const r=p.r;
+  return <View style={{...row,flex:1,gap:p.tight()?0:4}}>
+    <View style={{flex:1}}/>
+    {r.chapterIndex()>=0 && r.chapterList().length>1?<View style={{...row,gap:0}}>
       <Chapters r={r}/>
-      <Button id="next-chapter" label={narrow()?"›":tr("下一章")} disabled={r.chapterIndex()===r.chapterList().length-1} press={()=>r.chapter(1)}/>
     </View>:null}
-    {narrow()?<IconButton id="focus" icon="focus" label={c.focus()?tr("退出专注"):tr("专注")} press={()=>c.focus.set(!c.focus())}/>:
-      <Button id="focus" label={c.focus()?tr("退出专注"):tr("专注")} primary={c.focus()} press={()=>c.focus.set(!c.focus())}/>}
-    {r.phone?null:narrow()?<IconButton id="fullscreen" icon="fullScreen" label={tr("全屏")+" · "+c.label("fullscreen")} press={c.fullscreen}/>:
-      <View tooltip={<Tip label={c.label("fullscreen")}/>}><Button id="fullscreen" label={tr("全屏")} press={c.fullscreen}/></View>}
+    <View style={{flex:1}}/>
+    <AnnotationTools r={r}/>
+  </View>;
+}
+
+function AnnotationTools(p:{r:Reader}){
+  const s=p.r.study;
+  return <View style={{...row,gap:4}}>
+    <Button quiet id="add-memo" selected={s.drawer()} label={tr("批注")+(s.marks().length?" "+s.marks().length:"")}
+      press={()=>{s.tools.dismiss();s.selection.set(null);if(s.drawer())s.hideDrawer();else s.showDrawer();}}/>
+  </View>;
+}
+
+export function SectionBar(p:{r:Reader;layout:BookLayout;tight:()=>boolean;pinned:()=>boolean;toggle:()=>void;canPin:()=>boolean}){
+  const r=p.r;
+  const file=()=>r.current()?.name.split(/[\\/]/).pop()??"";
+  const source=()=>[r.current()?.name,r.current()?.trail].filter(Boolean).join("   /   ");
+  const jump=(i:number)=>{if(i!==r.chapterIndex())r.chapter(i-r.chapterIndex());};
+  return <View style={barStyle(false)}>
+    <View style={{...row,flex:1,gap:p.tight()?2:12}}>
+      {!r.fromSearch()?<BookAction id="close" icon="back" label={r.backLabel()} compact={p.tight()} press={r.close}/>:null}
+      {!p.tight()&&!r.fromSearch()?<View style={{width:1,height:16,backgroundColor:palette().border}}/>:null}
+      <View testID="reading-source" tooltip={<Tip label={source()}/>} accessibilityLabel={source()} style={{flexShrink:1}}>
+        <Text style={{color:palette().body,fontSize:14,fontWeight:"500",numberOfLines:1}}>{file()}</Text>
+      </View>
+      {!r.controls.focus()?<OriginalNoteAction r={r}/>:null}
+    </View>
+    {r.chapterIndex()>=0&&r.chapterList().length>1?<View style={{...row,gap:4}}>
+      {p.canPin()?<BookNavigation r={r} section physical={false} at={r.chapterIndex} total={r.chapterList().length} chapter={r.chapterIndex}
+        pinned={p.pinned} toggle={p.toggle} jump={jump} select={jump}/>:<Chapters r={r}/>}
+    </View>:null}
+    <View style={{...row,flex:p.tight()?undefined:1,justifyContent:"flex-end",gap:p.tight()?0:6}}>
+      <AnnotationTools r={r}/>
+      <BookAction id="detail-actions" compact icon="more" label={tr("阅读操作")} press={()=>r.readingMenu()}/>
+      {!p.tight()&&windowSize().width>900?<ColumnButton section layout={p.layout}/>:null}
+      <Modes r={r}/>
+    </View>
   </View>;
 }

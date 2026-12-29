@@ -1,96 +1,98 @@
-import {computed,PanResponder,signal,Text,View} from "nsh";
+import {computed,List,signal,Text,View,keyboardFrame,windowSize} from "nsh";
 import {Input} from "nsh/base";
-import {Button,small,row,palette as c} from "../../Ui";
-import type {PreferencesStore} from "../settings/preferences";
+import {Icon} from "../../Art";
+import {Button,IconButton,focusRing,palette as c,row,small} from "../../Ui";
 import {local as t} from "../i18n";
+import type {RangeRule} from "../reader/paths";
+import {Choice,field,ShelfDialog,type Reader} from "./ShelfControls";
 
-type Sort={paths:string[];items:[string,string][]};
-export function cleanPath(path:string){
-  return path.split("/").map(s=>s.trim()).filter(Boolean).join("/");
-}
-export function renameTree(sort:Sort,from:string,to:string){
-  const inside=(v:string)=>v===from||v.startsWith(from+"/");
-  const replace=(v:string)=>inside(v)?to+v.slice(from.length):v;
-  const paths=sort.paths.map(replace);
-  if(!from||!to||inside(to)||new Set(paths).size!==paths.length||paths.some(v=>v.length>128))return null;
-  return {paths,items:sort.items.map(([name,v]):[string,string]=>[name,replace(v)])};
-}
-export function shelfFolders(prefs:PreferencesStore,scope:string,portable?:{load:()=>string|null;save:(s:string)=>void}){
-  const key="feedlearn.shelves.v1:"+scope;
-  const sort=signal<Sort>({paths:[],items:[]}),path=signal(""),draft=signal(""),error=signal(""),open=signal(false);
-  const map=computed(()=>new Map(sort().items));
-  const matches=(name:string)=>!path()||map().get(name)===path()||map().get(name)?.startsWith(path()+"/");
-  let dirty=false,writes=Promise.resolve();
-  const stored=portable?.load();
-  void (stored!=null?Promise.resolve(stored):prefs.getItem(key)).then(raw=>{
-    if(!raw||dirty)return;
-    const data=JSON.parse(raw);
-    if(Array.isArray(data.paths)&&data.paths.every((s:unknown)=>typeof s==="string")&&Array.isArray(data.items)&&data.items.every((e:unknown)=>Array.isArray(e)&&e.length===2&&e.every(s=>typeof s==="string"))){
-      sort.set(data);
-      if(portable&&stored==null)portable.save(raw);
-    }
-  }).catch(()=>error.set(t("无法读取本机书架","Cannot read local folders")));
-  function save(next:Sort){
-    dirty=true;error.set("");
-    if(portable){
-      try{portable.save(JSON.stringify(next));sort.set(next);}
-      catch{error.set(t("未能保存分组","Cannot save folders"));}
-      return;
-    }
-    sort.set(next);
-    writes=writes.then(()=>prefs.setItem(key,JSON.stringify(next))).catch(()=>error.set(t("本机书架保存失败","Cannot save local folders")));
+export function Collections(p:{r:Reader;library:string[];add:string[];directories:string[];reset:()=>void}){
+  const x=p.r.paths,v=p.r.shelf,adding=!!(p.add.length||p.directories.length);
+  const query=signal(""),draft=signal(""),deleting=signal(false);
+  const edit=signal<RangeRule|null>(null),chosen=signal(new Set(p.add)),dirs=signal(new Set(p.directories));
+  const editing=signal(false),over=signal(-1);
+  const tight=()=>p.r.phone&&windowSize().height-keyboardFrame().height<440;
+  const search=()=>query().trim().toLowerCase();
+  const available=computed(()=>p.library.filter(name=>name.toLowerCase().includes(search())));
+  const matches=computed(()=>x.rules().filter(item=>item.name.toLowerCase().includes(search())));
+  const dynamic=(name:string)=>{for(const path of dirs())if(name.startsWith(path))return true;return false;};
+  const count=computed(()=>p.library.reduce((n,name)=>n+Number(chosen().has(name)||dynamic(name)),0));
+  function begin(rule?:RangeRule){
+    edit.set(rule??null);query.set("");draft.set(rule?.name??"");deleting.set(false);x.error.set("");
+    chosen.set(new Set(rule?.files??p.add));dirs.set(new Set(rule?.folders??p.directories));editing.set(true);
   }
-  function move(names:string[],target:string){
-    const items=new Map(sort().items);
-    names.forEach(name=>target?items.set(name,target):items.delete(name));
-    const paths=[...sort().paths];
-    let part="";
-    for(const p of target.split("/")){
-      part=part?part+"/"+p:p;
-      if(part&&!paths.includes(part))paths.push(part);
-    }
-    save({paths,items:[...items]});draft.set("");path.set(target);
+  function show(name:string){
+    v.collection.set(name);v.cancel();p.reset();
   }
-  function rename(){
-    const next=renameTree(sort(),path(),cleanPath(draft()));
-    if(!next){error.set(t("请换一个名称或层级","Choose a different name or path"));return;}
-    save(next);path.set(cleanPath(draft()));draft.set("");
+  function finish(rule:RangeRule,oldName:string,remove=false){
+    if(!x.change(rule,remove,oldName))return;
+    if(v.collection()===oldName&&oldName)show(remove?"":rule.name);
+    else if(adding)v.cancel();
+    else show(remove?v.collection():rule.name);
   }
-  function shift(i:number,step:number){
-    const paths=sort().paths.slice(),to=Math.min(paths.length-1,Math.max(0,i+step));
-    if(to!==i){paths.splice(to,0,paths.splice(i,1)[0]);save({...sort(),paths});}
+  function pick(rule:RangeRule){
+    if(!adding){show(rule.name);return;}
+    finish({...rule,files:[...new Set([...rule.files,...p.add])],folders:[...new Set([...rule.folders,...p.directories])]},rule.name);
   }
-  return {sort,path,draft,open,error,map,matches,move,rename,shift};
-}
-type Folders=ReturnType<typeof shelfFolders>;
-function Handle(p:{f:Folders;i:number}){
-  const y=signal(0);
-  const drag=PanResponder.create({
-    onStartShouldSetPanResponder:()=>true,onPanResponderMove:(_,g)=>y.set(g.dy),
-    onPanResponderRelease:(_,g)=>{y.set(0);p.f.shift(p.i,Math.round(g.dy/46));},
-    onPanResponderTerminate:()=>y.set(0)
-  }).panHandlers;
-  return <View {...drag} testID={"drag-path-"+p.i} style={{width:40,height:42,alignItems:"center",justifyContent:"center",cursor:"move",transform:[{translateY:y()}]}}>
-    <Text style={{color:c().accent,fontSize:20}}>{"≡"}</Text>
-  </View>;
-}
-export function FolderPanel(p:{f:Folders;names:string[];done:()=>void}){
-  const f=p.f,editing=()=>!!p.names.length;
-  function choose(target:string){if(editing()){f.move(p.names,target);p.done();}else f.path.set(target);}
-  return <View style={{gap:6}}>
-    <Text style={small()}>{editing()?t("选择移入的分组","Move into a group"):t("书架分组 · 拖动左侧把手排序","Folders · Drag the handles to sort")}</Text>
-    <View style={{...row,flexWrap:"wrap",gap:4}}>
-      <Input testID="path-name" placeholder={t("例如 技术/开发","e.g. Books/Art")} value={f.draft()} onChange={e=>f.draft.set(e.value.slice(0,128))} style={{minWidth:110,height:40,flex:1,color:c().ink,backgroundColor:c().side,paddingHorizontal:8,borderRadius:6}}/>
-      <Button id="folder-create" label={editing()?t("新建并移入","Create & move"):t("新建","Create")} disabled={!cleanPath(f.draft())} press={()=>{f.move(p.names,cleanPath(f.draft()));if(editing())p.done();}}/>
-      {!editing()&&f.path()?<Button id="folder-rename" label={t("改名","Rename")} disabled={!cleanPath(f.draft())} press={f.rename}/>:null}
+  function save(){
+    const old=edit(),name=draft().trim();
+    if(!name||name.length>Math.max(128,old?.name.length??0)){x.error.set(t("请检查组合名称","Check the name"));return;}
+    finish({...old,name,files:[...chosen()],folders:[...dirs()]},old?.name??"");
+  }
+  function toggle(name:string){
+    if(dynamic(name))return;
+    const next=new Set(chosen());
+    if(!next.delete(name))next.add(name);
+    chosen.set(next);deleting.set(false);
+  }
+  const title=()=>editing()?(edit()?t("编辑组合","Edit collection"):t("新建组合","New collection")):
+    adding?t("加入常用组合","Add to collection"):t("常用组合","Collections");
+  const searching=()=>editing()?p.library.length>8:x.rules().length>7;
+  return <ShelfDialog r={p.r} title={title()} menuWidth={editing()?426:278} heading={editing()||adding}
+    height={editing()?534:Math.min(495,(p.r.phone?216:adding?91:126)+(searching()?50:0)+48*Math.max(1,x.rules().length))}>
+    <View style={{flex:1,gap:8}}>
+      {editing()?<Input testID="range-name" value={draft()} placeholder={t("组合名称，例如「运维知识」","Collection name")} onChange={e=>{draft.set(e.value);deleting.set(false);}} style={field()}/>:null}
+      {searching()?<Input testID="group-query" placeholder={editing()?t("搜索笔记","Find notes"):t("搜索组合","Find collection")} value={query()} onChange={e=>query.set(e.value)} style={field()}/>:null}
+      {editing()?<View style={{flex:1,gap:5}}>
+        {!tight()?<Text style={small()}>{dirs().size?t("文件夹包含今后新增的笔记","Folders include future notes"):t("同一份笔记可加入多个组合","A note can belong to several collections")}</Text>:null}
+        {!tight()?<Text style={{...small(),color:c().accent}}>{t("已选 ","Selected ")+count()+t(" 份资料"," notes")}</Text>:null}
+        <List style={{flex:1}} each={[...[...dirs()].map(name=>({name,folder:true})),...available().map(name=>({name,folder:false}))]} estimatedItemSize={52}>
+          {(item,i)=><View>
+            {item().folder?<Choice id={"group-folder-"+i()} title={item().name} icon="folder" active press={()=>{
+              const next=new Set(dirs());next.delete(item().name);dirs.set(next);
+            }}/>:<View testID={"group-note-"+i()} role="button" accessibilityLabel={item().name}
+              accessibilityState={{selected:chosen().has(item().name)||dynamic(item().name),disabled:dynamic(item().name)}}
+              focusVisibleStyle={focusRing()} onPress={()=>toggle(item().name)} hoverStyle={{backgroundColor:c().hover}} pressedStyle={{backgroundColor:c().control}}
+              style={{...row,minHeight:52,gap:12,paddingHorizontal:8,borderRadius:8,cursor:"pointer"}}>
+              <View style={{flex:1,gap:3}}>
+                <Text style={{fontSize:15,color:c().ink,numberOfLines:1}}>{item().name.split("/").pop()}</Text>
+                {item().name.includes("/")?<Text style={{...small(),numberOfLines:1}}>{item().name.slice(0,item().name.lastIndexOf("/"))}</Text>:null}
+              </View>
+              {dynamic(item().name)?<Text style={small()}>{t("随文件夹","In folder")}</Text>:null}
+              <View style={{height:18,width:18,borderRadius:5,borderWidth:1,borderColor:chosen().has(item().name)||dynamic(item().name)?c().accent:c().strongBorder,alignItems:"center",justifyContent:"center"}}>
+                {chosen().has(item().name)||dynamic(item().name)?<Icon name="tick" size={14} color={c().accent}/>:null}
+              </View>
+            </View>}
+          </View>}
+        </List>
+      </View>:<View style={{flex:1,gap:4}}>
+        {adding?<Text style={small()}>{p.directories.length?t("包含文件夹今后新增的笔记","Includes future notes"):t("已选 ","Selected ")+p.add.length+t(" 份资料"," notes")}</Text>:null}
+        {!adding?<Choice id="group-all" title={t("全部资料","All notes")} icon="library" active={!v.collection()} press={()=>show("")}/>:null}
+        {!matches().length?<Text style={small()}>{query()?t("没有匹配组合","No matches"):t("把经常一起读的笔记放在这里","Keep notes you read together here")}</Text>:null}
+        <List style={{flex:1}} each={matches()} estimatedItemSize={48}>
+          {(rule,i)=><View onMouseEnter={()=>over.set(i())} onMouseLeave={()=>over.set(-1)} style={{...row,height:48}}>
+            <View style={{flex:1}}><Choice id={"group-path-"+i()} title={rule().name} icon="book" active={!adding&&v.collection()===rule().name} press={()=>pick(rule())}/></View>
+            {!adding?<IconButton reveal={p.r.phone||over()===i()} id={"edit-group-"+i()} label={t("编辑组合","Edit collection")} icon="edit" press={()=>begin(rule())}/>:null}
+          </View>}
+        </List>
+      </View>}
+      {x.error()?<Text style={{...small(),color:c().danger}}>{x.error()}</Text>:null}
+      {deleting()?<Text style={small()}>{t("只移除组合，笔记和阅读记录都会保留","Notes and history will stay in your library")}</Text>:null}
+      {editing()?<View style={row}>
+        {edit()?<Button id="delete-collection" quiet label={deleting()?t("确认移除","Confirm"):t("移除组合","Remove collection")} press={()=>deleting()?finish(edit()!,edit()!.name,true):deleting.set(true)}/>:null}
+        <View style={{flex:1}}/>
+        <Button primary id="range-save" disabled={!draft().trim()||!x.ready()||(!edit()&&!chosen().size&&!dirs().size)} label={t("保存","Save")} press={save}/>
+      </View>:<Button id="group-new" primary={p.r.phone} quiet={!p.r.phone} disabled={!x.ready()} label={adding?t("新建组合并加入","Create and add"):t("新建组合","New collection")} press={()=>begin()}/>}
     </View>
-    {f.error()?<Text style={{...small(),color:c().danger}}>{f.error()}</Text>:null}
-    <Button id="folder-all" label={editing()?t("移出分组","Ungroup"):t("所有分组","All folders")} selected={!f.path()} press={()=>choose("")}/>
-    {f.sort().paths.map((v,i)=><View style={{...row,height:46,gap:4}}>
-      {!editing()?<Handle f={f} i={i}/>:null}
-      <View role="button" testID={"path-"+i} onPress={()=>choose(v)} style={{flex:1,justifyContent:"center",height:44,cursor:"pointer",borderBottomWidth:1,borderColor:c().line}}>
-        <Text style={{fontSize:15,color:f.path()===v?c().accent:c().ink,numberOfLines:1}}>{v}</Text>
-      </View>
-    </View>)}
-  </View>;
+  </ShelfDialog>;
 }

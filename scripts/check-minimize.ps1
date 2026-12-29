@@ -1,7 +1,6 @@
 #requires -Version 7.0
 # Optional interactive smoke check. Only address the isolated child created by smoke.ps1.
-function Test-FeedLearnMinimize([Diagnostics.Process]$Child) {
-    if ($Child.HasExited) { throw 'Test process exited before minimizing' }
+function Initialize-FeedLearnWindowProbe {
     if (!('FeedLearnWindowProbe' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;
@@ -75,6 +74,10 @@ public static class FeedLearnWindowProbe {
 }
 '@
     }
+}
+function Test-FeedLearnMinimize([Diagnostics.Process]$Child) {
+    if ($Child.HasExited) { throw 'Test process exited before minimizing' }
+    Initialize-FeedLearnWindowProbe
     $handle = [FeedLearnWindowProbe]::Find($Child.Id)
     if ($handle -eq [IntPtr]::Zero -or ![FeedLearnWindowProbe]::Minimize($handle)) {
         throw 'No interactive FeedLearn window to minimize'

@@ -94,6 +94,13 @@ export function createWatch(db:Notebook, canCheck:()=>boolean, level:()=>number,
       if(enabled().size)check();
     }catch(e){error.set(reason(e));}
   }
+  function mode(root:string){
+    return !enabled().has(root)?"manual":automatic().has(root)?"auto":"notify";
+  }
+  function configure(root:string,value:"manual"|"notify"|"auto"){
+    if(enabled().has(root)!==(value!=="manual"))toggle(root);
+    if(enabled().has(root)&&!error()&&automatic().has(root)!==(value==="auto"))toggleAuto(root);
+  }
   function start(){
     void prefs.getItem(key).then(raw=>{
       if(disposed||version||!raw)return;
@@ -104,5 +111,5 @@ export function createWatch(db:Notebook, canCheck:()=>boolean, level:()=>number,
     return ()=>{disposed=true;clearTimeout(timer);stop();};
   }
   function invalidate(){stop();reports.set([]);refresh();schedule(1400);}
-  return {automatic,toggleAuto,forgetAuto:(root:string)=>setAuto(new Set([...automatic()].filter(v=>v!==root))),enabled,reports,pending,busy,error,toggle,check,start,refresh,invalidate,pause:()=>{stop();schedule();}};
+  return {mode,configure,automatic,toggleAuto,forgetAuto:(root:string)=>setAuto(new Set([...automatic()].filter(v=>v!==root))),enabled,reports,pending,busy,error,toggle,check,start,refresh,invalidate,pause:()=>{stop();schedule();}};
 }

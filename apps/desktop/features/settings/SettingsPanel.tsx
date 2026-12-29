@@ -1,3 +1,4 @@
+import logo from "../../icon.svg";
 import type { Tasks } from "../Tasks";
 import { Workspace } from "../Workspace";
 import { local,tr } from "../i18n";
@@ -27,6 +28,13 @@ function LibraryOptions(p: { r: Reader }) {
     <Scroll testID="data-scroll" style={{ flex: 1 }}>
       <View style={{gap:12,paddingBottom:24}}>
         <DataTools transfer={r.transfer} disabled={blocked()}/>
+        <View style={{...row,paddingVertical:8}}>
+          <View style={{flex:1,gap:4}}>
+            <Text style={label()}>{local("同步阅读位置","Sync reading position")}</Text>
+            <Text style={hint()}>{local("全文和 PDF 的阅读位置随知识库同步，续读时优先使用本机位置。","Sync text and PDF positions. Resume locally first.")}</Text>
+          </View>
+          <Button id="share-position" selected={r.activity.share()} label={r.activity.share()?local("已开启","On"):local("开启","Enable")} press={r.activity.enable}/>
+        </View>
         <View style={{gap:8,paddingTop:12,borderTopWidth:1,borderColor:palette().line}}>
         <View style={row}>
           <Text style={{ ...label(), flex: 1 }}>{tr("当前知识库目录")}</Text>
@@ -39,7 +47,7 @@ function LibraryOptions(p: { r: Reader }) {
         {r.imageCache.busy()?<Text style={hint()}>{tr("请先完成或取消图片缓存任务")}</Text>:null}
         {r.transfer.busy() ? <Text style={hint()}>{tr("请等待刷新和备份完成")}</Text> : null}
         {storage.choice() ? (
-          <View style={{ padding: 14, backgroundColor: palette().raised, borderRadius: 9, gap: 12 }}>
+          <View style={{ padding: 16, backgroundColor: palette().raised, borderRadius: 8, gap: 12 }}>
             <Text style={label()}>{storage.choice()?.existing ? tr("打开已有知识库") : tr("复制当前知识库")}</Text>
             <Text style={{ ...hint(), userSelect: "text", color: palette().accent }}>{storage.choice()?.path}</Text>
             <Text style={hint()}>{storage.choice()?.existing
@@ -71,7 +79,7 @@ export function SettingsPanel(p: { r: Reader; device: DeviceSettings; tasks:Task
         {r.settingsPage() === "keys" ? <Scroll style={{flex:1}}><KeyOptions controls={r.controls}/></Scroll> : null}
         {r.settingsPage() === "mix" ? <Scroll style={{ flex: 1 }}><QuotaPanel r={r} /></Scroll> : null}
         {r.settingsPage() === "images" ? <ImageSettings r={r} /> : null}
-        {r.settingsPage()==="about"?(d.log.opened()?<LogPanel transfer={r.transfer} workspace/>:<AboutPanel transfer={r.transfer} disabled={r.transfer.locked()}/>):null}
+        {r.settingsPage()==="about"?(d.log.opened()?<LogPanel transfer={r.transfer} workspace/>:<AboutPanel logo={logo} transfer={r.transfer} disabled={r.transfer.locked()}/>):null}
         {r.settingsPage()==="space"||r.settingsPage()==="data"?
           d.visible()||d.preview()?<DavPanel transfer={r.transfer}/>:r.settingsPage()==="space"?<StoragePanel transfer={r.transfer}/>:<LibraryOptions r={r}/>:null}
       </View>

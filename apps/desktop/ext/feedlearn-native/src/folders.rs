@@ -56,7 +56,7 @@ impl Worker {
                         Some(PathBuf::from(path))
                     };
                     root.map(|root| {
-                        if repair.as_deref().is_some_and(|s| PathBuf::from(s) == root) {
+                        if repair.as_deref().is_some_and(|s| *s == root) {
                             return Err("请选择搬迁后的新文件夹，原目录可直接重新扫描".into());
                         }
                         let scan = reader

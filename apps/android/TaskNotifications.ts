@@ -23,7 +23,7 @@ export function useTaskNotifications(p:Phone){
       const d=p.r.transfer.dav,result=d.activity()===name?d.outcome():"";
       if(result==="conflict")return name+t("有冲突，请查看预览"," needs review");
       if(result==="ok"&&d.preview())return t("校验通过，请确认是否恢复","Verified. Review before restoring.");
-      const failed=result==="failed"||name===tr("文件夹管理")&&p.r.folder.scanError()||
+      const failed=result==="failed"||name===t("本地来源","Local sources")&&p.r.folder.scanError()||
         name===tr("图片与缓存")&&(p.r.imageCache.error()||p.r.imageCache.progress()?.failed)||
         name===tr("目录监测")&&p.r.folder.watch.error()||/失败 [1-9]|[1-9]\d* failed/i.test(state?.info??"");
       const stopped=result==="cancel"||state&&/停止|取消|stopped|cancel/i.test(state.info);

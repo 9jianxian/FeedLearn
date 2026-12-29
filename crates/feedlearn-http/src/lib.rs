@@ -12,7 +12,7 @@ fn agent() -> ureq::Agent {
         .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(18)))
         .timeout_connect(Some(Duration::from_secs(6)))
-        .user_agent("FeedLearn/0.4")
+        .user_agent("FeedLearn")
         .build()
         .into()
 }

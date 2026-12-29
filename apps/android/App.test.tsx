@@ -17,6 +17,7 @@ test("Android search jumps through literal matches and returns to the result and
   await app.wait(350);
   await app.press("id:search");
   await app.waitFor("id:query");
+  expect(app.shows("id:search-words")||app.shows("id:search-history")).toBe(false);
   await app.type("id:query","--path=a+b");
   await app.waitFor("FoundHere");
   await app.press("FoundHere");
@@ -32,6 +33,10 @@ test("Android search jumps through literal matches and returns to the result and
   await app.waitFor("id:query");
   expect(app.value("id:query")).toBe("--path=a+b");
   await app.waitFor("FoundHere");
+  await app.press("id:search-clear");await app.waitFor("id:recent-0");
+  await app.press("id:recent-0");await app.waitFor("FoundHere");
+  await app.press("id:search-clear");await app.press("id:forget-recent-0");
+  await app.waitUntil(()=>!app.shows("id:search-history"));
   await app.back();
   await app.waitFor("StartHere");
 });
@@ -121,13 +126,14 @@ test("Android reading tools and shelf folders can be configured",async()=>{
   await app.back();
   await app.press("id:tab-library");
   await app.press("id:bookshelf");
-  await app.longPress("id:book-0");
-  await app.press("id:shelf-folders");
-  await app.type("id:path-name","学习/写作");
-  await app.press("id:folder-create");
-  await app.waitFor("id:book-0");
-  await app.press("id:shelf-folders");
-  await app.waitFor("id:path-1");
+  await app.longPress("id:book-0");await app.press("id:book-collect");
+  await app.press("id:group-new");await app.type("id:range-name","学习写作");
+  await app.press("id:range-save");await app.waitFor("id:book-0");
+  await app.press("id:shelf-folders");await app.waitFor("id:group-path-0");
+  await app.press("id:edit-group-0");await app.waitFor("已选 1 份资料");
+  await app.press("id:group-note-0");await app.waitFor("已选 0 份资料");
+  await app.press("id:shelf-dismiss");await app.waitFor("id:book-0");
+  await app.press("id:shelf-folders");await app.press("id:group-path-0");await app.waitFor("id:book-0");
 });
 test("Android bookshelf supports long press, filters, bulk changes and goals",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:760,colorScheme:"dark"});
@@ -136,17 +142,19 @@ test("Android bookshelf supports long press, filters, bulk changes and goals",as
   await app.press("id:bookshelf");
   await app.waitFor("id:book-0");
   expect(app.layout("id:bookshelf")!.x).toBe(left);
-  await app.press("id:shelf-view");
-  await app.press("id:shelf-filter");
-  await app.press("id:shelf-age-3");
-  await app.press("id:shelf-filter");
-  await app.longPress("id:book-0");
-  await app.waitFor("id:books-later");
-  await app.press("id:books-later");
+  await app.press("id:shelf-sort");await app.press("id:sort-name");
+  await app.press("id:shelf-filter");await app.press("id:filter-advanced");
+  await app.press("id:shelf-age-1");await app.press("id:filter-reset");await app.press("id:filter-results");
+  await app.longPress("id:book-0");await app.press("id:book-select");
+  expect(app.shows("id:books-later")).toBe(false);
+  await app.back();await app.waitFor("id:shelf-query");
+  await app.press("id:library-manage");await app.press("id:study-cards");
+  await app.press("id:card-multi");await app.press("id:study-all");await app.press("id:batch-flag");
+  await app.press("id:batch-choice-2");await app.back();
   await app.press("id:library-records");await app.press("id:record-later");
   await app.waitFor("id:source");
   await app.press("id:tab-library");
-  await app.press("id:library-manage");
+  await app.press("id:library-records");
   await app.press("id:study-stats");
   await app.waitFor("id:daily-goals");
   await app.press("id:daily-goals");
@@ -166,8 +174,7 @@ test("Android quick import skips a chapter and selects a reading range",async()=
   await app.press("id:more-filters");
   await app.press("id:choose-scope");
   await app.waitFor("id:books");
-  await app.longPress("id:book-0");
-  await app.press("id:books-random");
+  await app.press("id:book-0");await app.press("id:start-reading");await app.press("id:books-random");
   await app.waitFor("所选资料");
   expect(app.shows("SkipMe")).toBe(false);
 });
@@ -253,7 +260,7 @@ test("Android narrow screen, library, review and settings",async()=>{
   await app.waitFor("id:chapter-current");
   await app.press("id:chapter-1");
   await app.press("id:more-filters");
-  await app.waitFor("id:sequence");
+  await app.waitFor("id:document-contents");
   await app.back();
   await app.press("id:tab-review");
   await app.waitFor("id:reveal");
@@ -359,16 +366,27 @@ test("Android opens all library sections and batch actions without desktop menus
   const app=await open("./App.tsx",{platform:"android",width:390,height:812});
   await app.waitFor("id:tab-library");
   await app.press("id:tab-library");
+  await app.press("id:library-records");
+  for(const [section,target] of [["study-marks","memo-find"],["study-stats","stats-scroll"]]){
+    await app.press("id:"+section);
+    await app.waitFor("id:"+target);
+    await app.back();
+  }
   await app.press("id:library-manage");
-  for(const [section,target] of [["library-notes","note-file"],["library-folder","folder-browse"],
-    ["library-feeds","feed-url"],["study-labels","label-name"],["study-marks","memo-find"],["study-stats","stats-scroll"]]){
+  expect(app.shows("id:study-marks")).toBe(false);
+  expect(app.shows("id:study-stats")).toBe(false);
+  expect(app.shows("id:library-folder")).toBe(false);
+  for(const [section,target] of [["library-notes","source-add"],
+    ["library-feeds","feed-url"],["study-labels","label-new"]]){
     await app.press("id:"+section);
     await app.waitFor("id:"+target);
     await app.back();
   }
   await app.press("id:study-cards");
-  await app.press("id:study-all");
-  await app.press("id:batch-flag");
+  expect(app.shows("id:batch-tools")).toBe(false);
+  await app.longPress("id:study-card-1");await app.waitFor("已选 1 张");
+  await app.press("id:peek-1");await app.waitFor("id:full");await app.back();await app.waitFor("已选 1 张");
+  await app.press("id:study-all");await app.press("id:batch-flag");
   await app.waitFor("id:batch-choice-0");
   await app.back();
   await app.waitFor("id:study-find");
@@ -409,6 +427,10 @@ test("Android settings keep refresh, storage, backups and diagnostics separate",
   await app.back();
   await app.press("id:about");
   await app.press("id:care-release");
+  await app.waitFor("id:release-notes");
+  await app.press("id:older-releases");
+  await app.waitFor("0.35.0   上节提示、跨页搜索、摘录筛选与批注重新定位");
+  await app.press("id:older-releases");
   await app.waitFor("id:event-log");
   expect(app.shows("id:dav")).toBe(false);
 });
@@ -471,8 +493,10 @@ test("Android data controls, image privacy, search and annotations",async()=>{
   await app.waitFor("id:query");
   await app.type("id:query","学习");
   await app.press("id:search-range");
+  await app.press("id:search-words");await app.press("id:group-results");
   await app.press("id:scope-search-notes");
-  await app.waitFor("本地笔记");
+  await app.waitFor("本地笔记 · 包含所有词 · 按资料分组");
+  await app.press("id:reset-options");expect(app.value("id:query")).toBe("学习");
   await app.press("id:search-clear");
   await app.back();
   await app.press("id:detail");
@@ -488,6 +512,12 @@ test("Android note editor keeps save above the keyboard in both entry points",as
   await app.press("id:add-memo");
   await app.waitFor("id:memo-input");
   await app.type("id:memo-input","One idea");
+  const sheet=app.layout("id:card-notes")!,title=app.layout("id:section-title")!;
+  expect(sheet.y>title.y+title.height&&sheet.y+sheet.height<=420).toBe(true);
+  await app.setKeyboardHeight(0);await app.wait(120);
+  const resting=app.layout("id:card-notes")!;
+  expect(Math.abs(resting.height-(700-24-16)/2)<2&&resting.y>title.y+title.height).toBe(true);
+  await app.setKeyboardHeight(280);await app.wait(120);
   function check(){
     const save=app.layout("id:memo-save")!;
     expect(save.height>=48&&save.width>=120).toBe(true);
@@ -617,9 +647,11 @@ test("Android narrow screen tags are shared across summary and detail",async()=>
   await app.waitFor("id:tag-1");
   await app.press("id:tags-close");
   await app.press("id:detail");
-  await app.waitFor("Practice");
   await app.press("id:card-tags");
+  await app.waitFor("Practice");
+  expect(app.accessibility("id:tag-1")?.selected).toBe(true);
   await app.press("id:tag-1");
+  expect(app.accessibility("id:tag-1")?.selected).toBe(false);
   await app.press("id:tags-close");
   await app.back();
   expect(app.shows("Practice")).toBe(false);
@@ -668,16 +700,31 @@ test("Android management panels and confirmation buttons fit a narrow phone",asy
   };
   await app.waitFor("id:tab-library");
   await app.press("id:tab-library");
+  await app.press("id:library-records");
+  await app.press("id:study-stats");
+  await app.waitFor("id:mobile-panel");
+  inside("mobile-panel");
+  for(const id of ["stats-time","stats-count","period-7","period-30"])inside(id);
+  await app.back();
   await app.press("id:library-manage");
   for(const [entry,targets] of [
-    ["library-folder","folder-browse"],["library-feeds","feed-url feed-add feed-auto"],
-    ["study-labels","label-name label-save"],["study-cards","study-find study-all batch-add"],
-    ["library-archive","archive-query"],["study-stats","stats-time stats-count period-7 period-30"],
+    ["library-notes","source-add note-filter-folder"],["library-feeds","feed-url feed-add feed-auto"],
+    ["study-labels","label-new label-query"],["study-cards","study-find card-filter card-multi status-excluded"],
+    ["library-archive","archive-query"],
   ]){
     await app.press("id:"+entry);
     await app.waitFor("id:mobile-panel");
     inside("mobile-panel");
     for(const id of targets.split(" "))inside(id);
+    if(entry==="study-labels"){
+      await app.press("id:label-new");inside("label-name");inside("label-save");await app.press("id:label-cancel");
+    }
+    if(entry==="library-notes"){
+      await app.press("id:source-add");inside("note-file");await app.press("id:source-add-folder");inside("folder-browse");await app.back();
+    }
+    if(entry==="study-cards"){
+      await app.press("id:card-multi");inside("study-all");inside("batch-add");await app.back();
+    }
     if(entry==="library-feeds"){
       await app.press("id:feed-auto");
       await app.back();
@@ -702,9 +749,10 @@ test("Android management panels and confirmation buttons fit a narrow phone",asy
   await app.press("id:tab-library");
   await app.press("id:library-notes");
   await app.waitFor("id:note-source-0");
-  for(const id of ["note-open-0","note-source-0","note-remove"])inside(id);
+  for(const id of ["note-open-0","note-source-0","source-multi"])inside(id);
+  await app.press("id:source-multi");inside("note-remove");await app.press("id:source-multi");
   await app.press("id:note-source-0");
-  await app.waitFor("id:note-delete-0");
+  await app.waitFor("id:note-reimport-0");await app.press("id:source-more");await app.waitFor("id:note-delete-0");
   for(const id of ["note-images-0","note-reimport-0","note-delete-0"])inside(id);
   await app.press("id:note-images-0");
   await app.back();
@@ -825,17 +873,37 @@ test("Android reading edges turn only after scrolling the block",async()=>{
       await app.drag(block,{x:-65,y:92});
       expect(app.shows(name)).toBe(true);
       await app.drag(block,{x:-105,y:-4});
+      if(full){
+        const number=name==="Grid"?2:3;
+        await app.waitFor("id:book-focus-"+number);
+        await app.drag("id:book-title-"+number,{x:96,y:1});
+        await app.waitUntil(()=>!app.shows("id:book-list"));
+        expect(app.shows(name)&&app.shows("id:full")).toBe(true);
+        await app.press("id:chapters");await app.waitFor("id:toc-"+number);await app.press("id:toc-"+number);
+      }
       await app.waitFor(next);
       expect(app.shows("id:full")).toBe(full);
     }
-    await app.drag(full?"id:detail-scroll":"id:swipe-heading",{x:105,y:0});
+    if(full){
+      await app.drag("id:detail-scroll",{x:105,y:0});
+      expect(app.shows("After")&&!app.shows("id:book-list")).toBe(true);
+      await app.press("id:chapters");await app.waitFor("id:toc-2");await app.press("id:toc-2");
+    }else await app.drag("id:swipe-heading",{x:105,y:0});
     await app.waitFor("Script");
     for(let i=0;i<16&&content().x<app.layout(block)!.x-1;i++)await app.drag(block,{x:135,y:0});
     await app.drag(block,{x:105,y:4});
+    if(full){
+      expect(app.shows("Script")&&!app.shows("id:book-list")).toBe(true);
+      await app.press("id:chapters");await app.waitFor("id:toc-1");await app.press("id:toc-1");
+    }
     await app.waitFor("Grid");
     await app.drag(block,{x:105,y:4});
+    if(full){
+      expect(app.shows("Grid")&&!app.shows("id:book-list")).toBe(true);
+      continue;
+    }
     await app.waitFor("Before");
-    await app.drag(full?"id:detail-scroll":"id:swipe-heading",{x:-105,y:0});
+    await app.drag("id:swipe-heading",{x:-105,y:0});
     await app.waitFor("Grid");
   }
 });
@@ -891,8 +959,11 @@ test("Android swipe from body on a card with code, then in full text",async()=>{
   expect(app.shows("Second")).toBe(true);
   await app.press("id:detail");
   await app.drag("id:detail-scroll",{x:110,y:15});
-  expect(app.shows("First")&&app.shows("id:full")).toBe(true);
+  expect(app.shows("Second")&&app.shows("id:full")&&!app.shows("id:book-list")).toBe(true);
   await app.drag("id:detail-scroll",{x:-120,y:-8});
+  await app.waitFor("id:book-focus-2");
+  await app.drag("id:book-body-2",{x:112,y:3});
+  await app.waitUntil(()=>!app.shows("id:book-list"));
   expect(app.shows("Second")&&app.shows("id:full")).toBe(true);
 });
 
@@ -1002,19 +1073,65 @@ test("finished review resumes the exact reading card on android",async()=>{
   expect(app.shows("id:review-resume")).toBe(false);
 });
 
+test("Android library swipes between adjacent tabs without changing tabs on short or vertical drags",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:390,height:844});
+  await app.press("id:tab-library");await app.waitFor("id:documents");
+  await app.drag("id:documents",{x:-12,y:-94});expect(app.shows("id:documents")).toBe(true);
+  await app.drag("id:documents",{x:-25,y:3});expect(app.shows("id:documents")).toBe(true);
+  await app.drag("id:documents",{x:97,y:4});expect(app.shows("id:documents")).toBe(true);
+  await app.drag("id:documents",{x:-106,y:5});await app.waitFor("id:record-history");
+  await app.drag("id:record-history",{x:-112,y:2});await app.waitFor("id:manage-duplicates");
+  await app.drag("id:library-pages",{x:-112,y:2});expect(app.shows("id:manage-duplicates")).toBe(true);
+  await app.drag("id:library-pages",{x:112,y:2});await app.waitFor("id:record-history");
+  await app.drag("id:library-pages",{x:112,y:2});await app.waitFor("id:documents");
+  await app.press("id:library-records");await app.waitFor("id:record-history");
+  await app.press("id:library-manage");await app.waitFor("id:manage-duplicates");
+});
+
 test("Android context reading leaves the shuffle and card intact after a chapter jump",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:720});
   const data=new TextEncoder().encode("# S1\nFirst line\n# S2\nSecond line\n# S3\nThird line");
   app.onPick(()=>[{name:"Sections.md",data}]);
   await app.press("id:import");await app.press("id:import-file");await app.waitFor("id:confirm");
   await app.press("id:confirm");await app.waitFor("id:detail");await app.press("id:detail");
+  await app.waitFor("id:section-title");
+  const single=app.layout("id:section-body")!,heading=app.layout("id:section-title")!;
   await app.waitFor("id:continuous");await app.press("id:continuous");await app.waitFor("id:book-list");
   const back=app.layout("id:book-back")!;
   expect(back.y+back.height<=708).toBe(true);
+  await app.waitFor("id:book-title-1");
+  const title=app.layout("id:book-title-1")!,body=app.layout("id:book-body-1")!;
+  expect(Math.abs(heading.x-title.x)+Math.abs(heading.y-title.y)+Math.abs(heading.width-title.width)<2).toBe(true);
+  expect(Math.abs(single.x-body.x)+Math.abs(single.y-body.y)+Math.abs(single.width-body.width)<2).toBe(true);
+  expect(Math.abs(title.x-body.x)<1).toBe(true);
+  expect(app.shows("id:book-origin")&&app.shows("id:book-focus-1")).toBe(true);
+  expect(app.shows("id:book-focus-2")||app.shows("id:pin-toc")).toBe(false);
+  expect(app.layout("id:book-title-2")!.y>body.y+body.height+32).toBe(true);
   await app.press("id:book-number");await app.press("id:jump-key-2");await app.press("id:book-jump");
-  await app.waitUntil(()=>!app.shows("id:jump-key-2"));await app.press("id:book-back");
-  await app.waitFor("id:detail-scroll");await app.back();await app.waitFor("id:card-more");
+  await app.waitUntil(()=>!app.shows("id:jump-key-2"));await app.waitFor("id:book-focus-2");
+  expect(app.shows("id:book-focus-1")).toBe(false);
+  await app.press("id:book-return");await app.waitFor("id:book-focus-1");
+  await app.press("id:book-back");
+  await app.waitFor("id:detail-scroll");
+  expect(app.shows("id:prev-chapter")||app.shows("id:next-chapter")).toBe(false);
+  await app.drag("id:detail-scroll",{x:-118,y:2});await app.waitFor("id:book-focus-1");
+  await app.drag("id:book-list",{x:-118,y:2});expect(app.shows("id:book-focus-1")).toBe(true);
+  await app.drag("id:book-list",{x:118,y:2});await app.waitUntil(()=>!app.shows("id:book-list"));
+  await app.waitFor("S1");
+  expect(app.shows("id:full")&&!app.shows("id:book-list")).toBe(true);
+  await app.back();await app.waitFor("id:card-more");
   expect(app.texts()).toContain("S1");
+  await app.drag("id:swipe-heading",{x:-118,y:0});await app.waitFor("S2");
+  expect(app.shows("id:card-swipe")&&!app.shows("id:book-list")).toBe(true);
+  await app.press("id:detail");await app.waitFor("id:detail-scroll");await app.wait(250);
+  expect(app.shows("id:book-list")).toBe(false);
+  await app.press("id:continuous");await app.waitFor("id:book-focus-2");await app.back();
+  await app.waitUntil(()=>!app.shows("id:book-list"));
+  await app.drag("id:detail-scroll",{x:118,y:0});await app.waitFor("S2");await app.wait(250);
+  expect(app.shows("id:full")&&!app.shows("id:book-list")).toBe(true);
+  await app.press("id:continuous");await app.waitFor("id:book-focus-2");
+  await app.press("id:book-title-3");await app.waitUntil(()=>!app.shows("id:book-list"));
+  await app.waitFor("S3");expect(app.shows("id:section-title")).toBe(true);
 });
 
 test("Android snooze persists across restart and can be restored from the range sheet",async()=>{
@@ -1033,10 +1150,16 @@ test("Android snooze persists across restart and can be restored from the range 
   await next.press("id:card-more");await next.waitFor("2 / 6");
 });
 
+async function readSelectionFromShelf(app:Awaited<ReturnType<typeof open>>){
+  expect(app.shows("id:follow")||app.shows("id:follow-document")).toBe(false);
+  await app.back();await app.press("id:more-filters");await app.press("id:choose-scope");
+  await app.waitFor("id:book-0");await app.press("id:book-0");await app.press("id:start-reading");await app.press("id:books-read");
+}
+
 test("Android follows a document and returns to the previous feed position",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:800});
   await app.waitFor("1 / 6");await app.press("id:card-more");
-  await app.press("id:follow");await app.press("id:follow-document");
+  await readSelectionFromShelf(app);
   await app.waitFor("id:more-filters");await app.press("id:more-filters");
   await app.press("id:exit-selection");await app.waitFor("1 / 6");
 });
@@ -1058,7 +1181,9 @@ test("Android path tools use context and clips without changing the original car
   await app.back();await app.waitFor("1 / 6");
   await app.press("id:import");await app.press("id:import-text");await app.type("id:clip-text","Small note");
   await app.press("id:save-clip");await app.waitFor("2 / 7");expect(app.texts().map(v=>v.replace(/\n/g,""))).toContain("费曼学习法，用自己的话讲清楚");
-  await app.press("id:more-filters");await app.press("id:reading-ranges");await app.press("id:clip-list");await app.waitFor("Small note");
+  await app.press("id:tab-library");await app.press("id:bookshelf");await app.press("id:shelf-filter");
+  await app.press("id:clip-list");await app.press("id:filter-results");await app.waitFor("id:clip-export");
+  await app.press("id:group-read");await app.waitFor("Small note");
 });
 
 test("Android answer covers keep the normal review controls and save no grades before reveal",async()=>{
@@ -1073,7 +1198,7 @@ test("Android answer covers keep the normal review controls and save no grades b
   await app.waitFor("id:answer-line-0");
   expect(app.texts().some(t=>t.includes("春天")||t.includes("夏天"))).toBe(false);
   expect(app.shows("id:rate-1")).toBe(false);
-  await app.press("  ▰ ▰ ▰   >> nth=0",{position:{x:22,y:12}});
+  await app.press("id:answer-blank-0",{position:{x:22,y:12}});
   await app.waitUntil(()=>app.texts().some(t=>t.includes("春天")));
   expect(app.texts().some(t=>t.includes("夏天"))).toBe(false);
   expect(app.shows("id:rate-1")).toBe(false);
@@ -1090,7 +1215,19 @@ test("Android related reading opens imported links and returns to the first docu
   }
   await add("Network.md","# 握手\n建立连接。");
   await add("Topic.md","# 另一个主题\n[正文](Network.md)");
-  await app.waitFor("另一个主题");await app.press("id:detail");await app.waitFor("id:related-0");
+  await app.waitFor("另一个主题");await app.press("id:detail");await app.waitFor("id:related-toggle");
+  expect(app.shows("id:related-0")).toBe(false);
+  const trigger=app.layout("id:related-toggle")!,container=app.layout("id:related-notes")!;
+  expect(Math.abs(trigger.x+trigger.width-container.x-container.width)<2).toBe(true);
+  await app.press("id:related-toggle");await app.waitFor("id:related-0");
+  expect(app.shows("id:related-list")).toBe(true);
+  expect(app.layout("id:related-toggle")!.y).toBe(trigger.y);
+  // The Android popover covers the trigger. Back should dismiss only the popover.
+  await app.back();
+  await app.waitUntil(()=>!app.shows("id:related-0"));
+  expect(app.shows("id:full")&&app.shows("另一个主题")).toBe(true);
+  expect(app.layout("id:related-toggle")!.y).toBe(trigger.y);
+  await app.press("id:related-toggle");await app.waitFor("id:related-0");
   await app.press("id:related-0");await app.waitFor("id:full");
   expect(app.shows("id:reading-source")).toBe(true);
   expect(app.texts()).toContain("Network.md");expect(app.texts()).toContain("握手");
@@ -1099,7 +1236,7 @@ test("Android related reading opens imported links and returns to the first docu
   expect(app.texts()).toContain("Topic.md");expect(app.texts()).toContain("另一个主题");
   await app.back();await app.press("id:card-more");await app.press("id:favorite");
   await app.press("id:tab-review");await app.press("id:review-range");await app.press("id:scope-favorites");
-  await app.press("id:reveal");await app.press("id:detail");await app.press("id:related-0");
+  await app.press("id:reveal");await app.press("id:detail");await app.press("id:related-toggle");await app.press("id:related-0");
   await app.back();await app.waitFor("id:full");await app.back();await app.waitFor("id:rate-1");
   await app.waitFor("本轮已完成 0 / 1");
 });
@@ -1109,7 +1246,7 @@ test("temporary reading never changes shuffle preference or the main round",asyn
   await app.waitFor("id:card-more");await app.press("id:card-more");
   await app.press("id:shuffle");await app.waitUntil(()=>!!app.storage()["feedlearn.round.v2:mobile"]);
   const round=app.storage()["feedlearn.round.v2:mobile"];
-  await app.press("id:follow");await app.press("id:follow-document");
+  await readSelectionFromShelf(app);
   await app.press("id:more-filters");await app.waitFor("id:exit-selection");
   expect(app.storage()["feedlearn.android.shuffle.v1"]).toBe("1");
   expect(app.storage()["feedlearn.round.v2:mobile"]).toBe(round);
@@ -1124,7 +1261,7 @@ test("reopening after temporary reading restores the parked card in the original
   }});
   await app.waitFor("本地笔记");await app.waitFor("1 / 6");
   await app.drag("id:swipe-heading",{x:-112,y:0});await app.waitFor("2 / 6");
-  await app.press("id:card-more");await app.press("id:follow");await app.press("id:follow-document");
+  await app.press("id:card-more");await readSelectionFromShelf(app);
   await app.waitUntil(()=>app.storage()[round+":return"]==="3");
   const reopened=await open("./App.tsx",{platform:"android",width:360,height:800,storage:{
     "feedlearn.android.shuffle.v1":app.storage()["feedlearn.android.shuffle.v1"]!,
@@ -1214,4 +1351,30 @@ test("rating undo restores the same card, queue and prediction",async()=>{
   await app.waitFor("3 天后");await app.press("id:rate-1");
   await app.waitFor("id:undo-rating");await app.press("id:undo-rating");
   await app.waitFor("明天");
+});
+
+test("returning to an unfinished wide block preserves its horizontal position",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  const code="const line = '"+"read slowly ".repeat(16)+"';\n\nconsole.log(line);";
+  const data=new TextEncoder().encode("# Code\n\n~~~js\n"+code+"\n~~~\n\n# Next\nEnd");
+  app.onPick(()=>[{name:"offset.md",data}]);
+  await app.waitFor("id:import");await app.press("id:import");await app.press("id:import-file");
+  await app.waitFor("id:confirm");await app.press("id:confirm");await app.waitFor("Code");
+  const block="id:horizontal-block-0",content="id:horizontal-content-0";
+  const offset=()=>app.layout(block)!.x-app.layout(content)!.x;
+  await app.drag(block,{x:-125,y:0});
+  const saved=offset();
+  expect(saved>0&&saved+app.layout(block)!.width<app.layout(content)!.width).toBe(true);
+  await app.drag("id:swipe-heading",{x:-105,y:0});await app.waitFor("Next");
+  await app.drag("id:swipe-heading",{x:105,y:0});await app.waitFor("Code");
+  expect(Math.abs(offset()-saved)<2).toBe(true);
+  await app.press("id:detail");await app.waitFor("id:code-wrap");
+  const height=app.layout("id:code-viewport")!.height;
+  await app.press("id:code-wrap");await app.waitFor("id:code-continuation");
+  expect(app.layout("id:code-viewport")!.height>height).toBe(true);
+  expect(app.texts().some(t=>/^1\n\n+2\n3$/.test(t))).toBe(true);
+  await app.press("id:code-copy");await app.waitFor("已复制");
+  expect(app.clipboardItem()?.text).toBe(code);
+  await app.press("id:code-wrap");await app.waitFor("id:code-extent");
+  expect(app.shows("id:code-continuation")).toBe(false);
 });

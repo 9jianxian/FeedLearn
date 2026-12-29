@@ -124,7 +124,10 @@ mod tests {
         .unwrap();
         let permissions = [digest(scan.root.as_bytes())].into();
         assert!(Watch::start(&db, &BTreeSet::new()).unwrap().is_none());
-        assert_eq!(allowed(&db, &permissions).unwrap(), [scan.root.clone()]);
+        assert_eq!(
+            allowed(&db, &permissions).unwrap(),
+            std::slice::from_ref(&scan.root)
+        );
         let reader = db.scan_reader().unwrap();
         assert_eq!(
             inspect(&reader, scan.root.clone(), &AtomicBool::new(false)).changes,

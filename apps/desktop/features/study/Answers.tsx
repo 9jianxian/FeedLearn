@@ -47,11 +47,11 @@ export function Answers(p:{r:ReturnType<typeof createReader>;shown:()=>boolean;r
   const r=p.r;
   const opened=linkedSignal(()=>{r.prompts();return new Set<number>();});
   const filled=(part:Part)=>part.answer===undefined||p.shown()||opened().has(part.answer);
-  const span=(part:Part):TextViewInline=>filled(part)?{type:"text",text:part.text}:
-    {type:"link",url:"feedlearn-answer:"+part.answer,content:[{type:"text",text:"  ▰ ▰ ▰  "}]};
-  function reveal(url:string){
-    if(!url.startsWith("feedlearn-answer:"))return;
-    const n=Number(url.slice(17));
+  // Never mount the hidden answer, even in accessibility labels or copied text.
+  const span=(part:Part):TextViewInline=>part.answer===undefined?{type:"text",text:part.text}:
+    filled(part)?{type:"custom",name:"solution",text:part.text}:
+    {type:"custom",name:"blank",data:part.answer,text:"　　"};
+  function reveal(n:number){
     if(!Number.isInteger(n)||n<0||n>=r.prompts().count)return;
     const set=new Set(opened());set.add(n);opened.set(set);
     if(set.size===r.prompts().count)p.reveal();
@@ -60,10 +60,14 @@ export function Answers(p:{r:ReturnType<typeof createReader>;shown:()=>boolean;r
   return <Scroll testID="review-answers" style={{flex:1}}>
     <View style={{gap:16,paddingVertical:12}}>
       {r.prompts().rows.map((row,i)=><View style={{gap:8}}>
-        {p.shown()?<Text testID={"answer-text-"+i} style={type()}>{row.map(v=>v.text).join("")}</Text>:
-          <TextView testID={"answer-line-"+i} selectable={false} links="report" onLinkPress={e=>reveal(e.url)}
-            document={{blocks:[{type:"paragraph",content:row.map(span)}]}}
-            styles={{root:type(),link:{color:c().accent,backgroundColor:c().tint,fontWeight:"600"}}}/>}
+        <TextView testID={(p.shown()?"answer-text-":"answer-line-")+i} selectable={false}
+          document={{blocks:[{type:"paragraph",content:row.map(span)}]}} styles={{root:type()}}
+          renderCustom={node=>node.name==="solution"?<Text style={{backgroundColor:c().coverBg,color:c().ink}}>{node.text}</Text>:
+            <View testID={"answer-blank-"+node.data} role="button" accessibilityLabel={t("揭晓答案","Reveal answer")}
+              onPress={()=>reveal(Number(node.data))} hoverStyle={{backgroundColor:c().coverBg}}
+              style={{cursor:"pointer",alignItems:"center",justifyContent:"center",width:54,height:Math.max(24,type().fontSize+7),backgroundColor:c().blank,borderRadius:6}}>
+              <Text style={{color:c().cover,fontWeight:"600",fontSize:16}}>···</Text>
+            </View>}/>
       </View>)}
       {r.prompts().missing.size?<Text style={small()}>{t("部分遮挡已失效，可在本卡批注中查看","Some answers no longer match. Check the card notes.")}</Text>:null}
       <Text style={small()}>{p.shown()?t("按整张卡片回顾","Rate the whole card"):t("点遮挡处查看答案","Tap a blank to reveal its answer")}</Text>

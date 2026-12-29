@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([switch]$IsolatedId, [switch]$CheckMinimize)
+param([string]$OutputDirectory='release',[switch]$IsolatedId, [switch]$CheckMinimize,[switch]$Preview,[switch]$StandardOnly)
 # Check both archives in isolated directories and never launch against the user's library.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -12,11 +12,16 @@ if ($CheckMinimize) {
     . "$PSScriptRoot/check-minimize.ps1"
 }
 $stage = New-TestRunDirectory smoke
-$null = New-Item -ItemType Directory -Force release
-$standard = "release/FeedLearn-$version-windows.zip"
+$null = New-Item -ItemType Directory -Force -Path $OutputDirectory
+if (($Preview -or $StandardOnly) -and (!$IsolatedId -or $OutputDirectory -eq 'release')) {
+    throw 'Use an isolated, separate preview output directory'
+}
+$standard = "$OutputDirectory/FeedLearn-$version-windows.zip"
 Copy-Item -LiteralPath '.nsh/out/FeedLearn.zip' -Destination $standard -Force
 $hashes = @()
-foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
+$packages=@($standard)
+if (!$StandardOnly) { $packages+="$OutputDirectory/FeedLearn-$version-windows-compact.zip" }
+foreach ($zip in $packages) {
     $artifact = Get-Item -LiteralPath $zip
     $dir = Join-Path $stage.FullName $artifact.BaseName
     Expand-Archive -LiteralPath $artifact.FullName -DestinationPath $dir
@@ -28,6 +33,8 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     if (!$bundle.Length -or $manifest.version -ne $version -or $manifest.id -ne $app.id) {
         throw "Invalid metadata or bundle in $zip"
     }
+    $edition=if($zip -like '*-compact.zip'){'compact'}else{'standard'}
+    if ([IO.File]::ReadAllText("$($exe.DirectoryName)/nsh/edition") -cne $edition) { throw "Wrong update channel in $zip" }
     $launchId = $app.id
     if ($IsolatedId) {
         # NSH uses the manifest id for both the single-instance mutex and the data folder.
@@ -52,7 +59,8 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
         throw 'A package must never contain a personal library location'
     }
     if (Test-Path (Join-Path $exe.DirectoryName 'library')) { throw 'Package contains a library' }
-    foreach ($scenario in 'readonly','fresh','migrated','portable','selected') {
+    $scenarios=if ($Preview) {'fresh'}else{'readonly','fresh','migrated','portable','selected'}
+    foreach ($scenario in $scenarios) {
         $roaming = New-Item -ItemType Directory -Path "$dir/$scenario/roaming"
         $local = New-Item -ItemType Directory -Path "$dir/$scenario/local"
         $db = Join-Path $exe.DirectoryName 'library/feedlearn.db'
@@ -181,6 +189,6 @@ foreach ($zip in $standard,"release/FeedLearn-$version-windows-compact.zip") {
     Write-Host ('ZIP {0} {1:N2} MiB EXE {2:N2} MiB SHA256 {3}' -f $zip,($artifact.Length / 1MB),($exe.Length / 1MB),$hash)
 }
 Complete-ArtifactRun $stage.FullName 'smoke'
-Save-VerifiedPackages $version $hashes
+if ($OutputDirectory -eq 'release') { Save-VerifiedPackages $version $hashes }
 & "$PSScriptRoot/cleanup.ps1" quick
 exit 0

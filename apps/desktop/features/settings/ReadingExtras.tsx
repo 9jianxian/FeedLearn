@@ -27,8 +27,8 @@ export function ReadingExtras(props:{r:ReturnType<typeof createReader>;action?:(
     } as const;
   };
   return <View style={{gap:10}}>
-    {fields.map(field=><View style={{gap:8}}>
-      {field==="margin"||field==="hide"?<View style={{height:1,marginVertical:5,backgroundColor:palette().line}}/>:null}
+    {fields.map(field=><View style={{gap:8,borderBottomWidth:r.phone?0:1,borderColor:palette().line,paddingBottom:r.phone?0:8}}>
+      {r.phone&&(field==="margin"||field==="hide")?<View style={{height:1,marginVertical:5,backgroundColor:palette().line}}/>:null}
       <View style={{...row,flexWrap:r.phone?"nowrap":"wrap",gap:r.phone?4:6}}>
       <Text style={{...small(),flexGrow:r.phone?0:1,width:r.phone?(choices()[field][1].length===3?56:112):undefined}}>{choices()[field][0]}</Text>
       {choices()[field][1].map((label,i)=><Option id={field+"-option-"+i} label={label} expand={r.phone}

@@ -1,11 +1,15 @@
 import { signal,colorScheme,platform } from "nsh";
 
 const light = {
-  surface: "#ffffff", side: "#f2f5f3", raised: "#f6f8f7", control: "#edf1ef", hover: "#e6ebe8",
-  match:"#f5cf5570", activeMatch:"#eb9425bc",
-  ink: "#192723", body: "#303b40", muted: "#52605c", faint: "#586966",
-  line: "#e1e6e3", border: "#ced6d1", strongBorder: "#83bda4",
-  accent: "#09634f", tint: "#deeee7", fill: "#10644f", fillHover: "#00583a", progress: "#85ac9c",
+  darkMode:false,
+  codePaper:"#f8f9fa", codeEdge:"#e3e6e9", codeDot:"#d0d5d9", codeHint:"#63707b",
+  surface: "#ffffff", side: "#f5f6f5", raised: "#f7f8f7", control: "#edf0ef", hover: "#e6ebe8",
+  match:"#5accc85c", activeMatch:"#61d4cb",
+  marker:"#926300", markerBg:"#fff0b8", note:"#286bad", noteBg:"#eaf3fd",
+  cover:"#7945ad", coverBg:"#f0e9fb", blank:"#ded3f1",
+  ink: "#1c2522", body: "#303936", muted: "#58635f", faint: "#64706c",
+  line: "#e5e8e6", border: "#ced6d1", strongBorder: "#83bda4",
+  accent: "#09634f", tint: "#e1f0ea", fill: "#10644f", fillHover: "#00583a", progress: "#40866f",
   danger: "#a83228", dangerBg: "#feeae8", warning: "#994621", warningBg: "#fff1e3",
   archive: "#8a3f58", archiveBg: "#fdecf1", success: "#186755", successBg: "#e6f1eb",
   blue: "#315c85", blueBg:"#e8eff8", highlight:"#feefbf", highlightInk:"#583804",
@@ -13,24 +17,26 @@ const light = {
 };
 
 const dark: typeof light = {
-  surface: "#1b1f25", side: "#22272d", raised: "#232930", control: "#2e353c", hover: "#363f46",
-  match:"#98712f78", activeMatch:"#875416",
-  ink: "#f3f6f7", body: "#e0e6e9", muted: "#c3cdd1", faint: "#abb9bd",
-  line: "#3d4650", border: "#586572", strongBorder: "#629780",
-  accent: "#8ee6bd", tint: "#263f38", fill: "#08734e", fillHover: "#096643", progress: "#64b999",
+  darkMode:true,
+  codePaper:"#151517", codeEdge:"#2d2e32", codeDot:"#393a3e", codeHint:"#989fa9",
+  surface: "#191a1c", side: "#1f2023", raised: "#222428", control: "#2b2d32", hover: "#33363b",
+  match:"#3daaa758", activeMatch:"#116662",
+  marker:"#f3ca61", markerBg:"#51401f", note:"#85baff", noteBg:"#20354a",
+  cover:"#c6a7ff", coverBg:"#382d4a", blank:"#51416a",
+  ink: "#f2f3f4", body: "#e6e7e9", muted: "#b5b9bf", faint: "#a2a6ad",
+  line: "#303236", border: "#484c52", strongBorder: "#629780",
+  accent: "#62c9a8", tint: "#213b34", fill: "#08734e", fillHover: "#096643", progress: "#64b999",
   danger: "#ffaba4", dangerBg: "#482b2b", warning: "#f4bb86", warningBg: "#433325",
   archive: "#f5afc7", archiveBg: "#442a36", success: "#93dac1", successBg: "#213e35",
   blue:"#a7cdfd", blueBg:"#26394e", highlight:"#62491f", highlightInk:"#ffe4a0",
-  dim: "#04090dac", paper: ["#1b1f25", "#302b24", "#1d302b"],
+  dim: "#04090dac", paper: ["#191a1c", "#302b24", "#1d302b"],
 };
 
 const phoneDark:typeof dark={
   ...dark,
-  surface:"#14191d", side:"#1c2227", raised:"#232b30", control:"#2a3339", hover:"#344049",
-  ink:"#f6f8fa", body:"#e3e9ec", muted:"#bdcbd1", faint:"#a9b9c1",
-  line:"#39444b", border:"#54616b", strongBorder:"#73b7a3",
-  accent:"#88e8c2", tint:"#1d4339", fill:"#076b4a", fillHover:"#065a3f",
-  paper:["#14191d","#29241f","#152a24"],
+  surface:"#17181a", side:"#1e2022", raised:"#232528",
+  muted:"#bec3c8", faint:"#abb0b7", accent:"#76d5b4",
+  paper:["#17181a","#29241f","#152a24"],
 };
 
 export const paperScheme=signal(0);

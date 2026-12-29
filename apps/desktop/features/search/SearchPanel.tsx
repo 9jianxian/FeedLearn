@@ -1,9 +1,10 @@
-import {HitSource,Match,SearchTools} from "./Matches";
+import {searchScopes,searchSummary} from "./search";
+import {HitSource,Match} from "./Matches";
 import { tr,local as t } from "../i18n";
-import { signal,Text, View, List } from "nsh";
+import { computed,signal,Text, View, List,Scroll,windowSize } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "../../Art";
-import { Button, inlineRow as row, small, box, palette } from "../../Ui";
+import { Button, IconButton,focusRing,Tip,inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 
@@ -11,7 +12,7 @@ export function Results(p:{r:ReturnType<typeof createReader>}){
   const r=p.r;
   return <List style={{flex:1}} contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} each={r.results()} estimatedItemSize={108}>
     {item=><View role="button" testID={"preview-"+item().id} onPress={()=>r.openHit(item())}
-      style={{height:108,gap:6,paddingHorizontal:12,justifyContent:"center",cursor:"pointer",borderBottomWidth:1,borderColor:palette().line,
+      style={{height:108,gap:6,marginHorizontal:6,borderRadius:9,paddingHorizontal:12,justifyContent:"center",cursor:"pointer",
         backgroundColor:r.current()?.id===item().id?palette().tint:palette().surface}} hoverStyle={{backgroundColor:palette().control}}>
       <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={15}/>
       <Match text={item().summary} term={r.query().trim()} multi={r.allWords()}/>
@@ -20,39 +21,113 @@ export function Results(p:{r:ReturnType<typeof createReader>}){
   </List>;
 }
 
-export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
-  const { r, compact } = p,advanced=signal(["range","folder","marks","code","history","later"].includes(p.r.scope()));
-  return (
-    <View style={{ flex: 1, gap: compact() ? 6 : 10 }}>
-      <Input
-        autoFocus={!r.returnedSearch()}
-        testID="query"
-        placeholder={tr("搜索标题、来源、章节路径和完整正文")}
-        value={r.query()}
-        onChange={(e) => r.setQuery(e.value)}
-        style={{
-          fontSize: compact() ? 14 : 16,
-          paddingHorizontal: compact() ? 10 : 12,
-          height: compact() ? 40 : 46,
-          borderWidth: 1,
-          borderColor: palette().strongBorder,
-          borderRadius: 7,
-          backgroundColor: palette().side,
-          color: palette().ink,
-        }}
-      />
-      <View style={{...row,gap:5,flexWrap:"wrap"}}>
-        {[["",tr("全部")],["notes",tr("本地笔记")],...(r.feeds.available()?[["rss",tr("订阅文章")]]:[]),["favorite",tr("我的收藏")],
-          ...(r.current()?[["file:"+r.current()!.name,t("当前资料","This document")]]:[])].map(([key,label])=>
-          <Button id={"scope-search-"+key.split(":")[0]} label={label} selected={r.scope()===key} press={()=>r.filterSource(key)}/>)}
-        <Button id="search-more" label={t("更多范围","More")} selected={advanced()} press={()=>advanced.set(!advanced())}/>
+type Reader=ReturnType<typeof createReader>;
+
+function SearchHistory(p:{r:Reader}){
+  const r=p.r,over=signal(-1);
+  return <View testID="search-history" style={{paddingHorizontal:10,paddingTop:6,paddingBottom:12,gap:10}}>
+    <View style={row}>
+      <Text style={{flex:1,fontSize:14,fontWeight:"600",color:palette().ink}}>{t("搜索历史","Recent searches")}</Text>
+      <View testID="forget-search" role="button" accessibilityLabel={t("清空搜索历史","Clear search history")}
+        focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().hover}}
+        style={{...box,paddingHorizontal:8,height:28,borderRadius:6}} onPress={()=>{over.set(-1);r.historySearch("");}}>
+        <Text style={small()}>{t("清空","Clear")}</Text>
       </View>
-      {advanced()?<View style={{...row,gap:6,flexWrap:"wrap"}}>
-        {[[ "range",t("当前阅读范围","Reading scope")],["later",tr("稍后再看")],["history",t("打开过正文","Reading history")],["code",t("代码块","Code blocks")],["marks",t("批注与标签","Notes and tags")],...(r.directory()?[["folder",t("当前文件夹","Folder")]]:[])].map(([key,label])=>
-        <Button id={"scope-search-"+key} label={label} selected={r.scope()===key} press={()=>r.filterSource(key)}/>)}
-      </View>:null}
-      <SearchTools r={r}/>
-      <View style={{ ...row, gap: 12, height: 32 }}>
+    </View>
+    <View style={{...row,flexWrap:"wrap",gap:10}}>
+      {r.recentQueries().map((q,i)=><View onMouseEnter={()=>over.set(i)} onMouseLeave={()=>over.set(-1)}
+        onFocusIn={()=>over.set(i)} onFocusOut={()=>over.set(-1)}
+        style={{...row,borderRadius:7,backgroundColor:over()===i?palette().tint:palette().raised}}>
+        <View role="button" testID={"recent-"+i} accessibilityLabel={q} tooltip={q.length>14?<Tip label={q}/>:undefined}
+          style={{...box,height:32,paddingHorizontal:12,borderRadius:7,maxWidth:230}} focusVisibleStyle={focusRing()}
+          onPress={()=>{over.set(-1);r.setQuery(q);}}>
+          <Text style={{fontSize:13,color:over()===i?palette().accent:palette().body,numberOfLines:1}}>{q}</Text>
+        </View>
+        <View role="button" testID={"forget-recent-"+i} accessibilityLabel={t("删除搜索记录","Remove search")+" "+q}
+          style={{...box,position:"absolute",right:-5,top:-6,width:18,height:18,borderRadius:9,opacity:over()===i?1:0,pointerEvents:over()===i?"auto":"none",
+            backgroundColor:palette().control,borderWidth:1,borderColor:palette().surface}}
+          focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().border}}
+          onPress={()=>{over.set(-1);r.forgetQuery(q);}}>
+          <Icon name="close" size={12} color={palette().body}/>
+        </View>
+      </View>)}
+    </View>
+  </View>;
+}
+
+export function SearchPanel(p:{r:Reader;compact:()=>boolean;dismiss:()=>void}){
+  const {r,compact}=p,advanced=signal(false);
+  const showResults=()=>!!(r.query().trim()||r.scope());
+  const active=()=>!!r.scope()||r.allWords()||r.grouped();
+  const sources=computed(()=>searchScopes(r));
+  const choice=(id:string,label:string,selected:()=>boolean,press:()=>void)=>
+    <View role="button" testID={id} accessibilityLabel={label} accessibilityState={{selected:selected()}} onPress={press}
+      focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().hover}}
+      style={{...box,height:31,paddingHorizontal:10,borderRadius:7,backgroundColor:selected()?palette().tint:"transparent"}}>
+      <Text style={{fontSize:13,fontWeight:selected()?"600":"400",color:selected()?palette().accent:palette().body}}>{label}</Text>
+    </View>;
+  const summary=()=>searchSummary(r,sources());
+  const filterLabel=t("高级搜索","Advanced search");
+  const optionsHeight=signal(0);
+  let previousHeight=44;
+  const resultHeight=()=>{
+    const room=windowSize().height*.8-78-(advanced()?optionsHeight()+8:active()?39:0);
+    const count=r.results().length;
+    // Preserve the list height between keystrokes while the next search runs.
+    if(!r.searching())previousHeight=count?36+count*(compact()?94:110):184;
+    return Math.min(previousHeight,510,Math.max(126,room));
+  };
+  return <View testID="card-search" style={{padding:12,gap:8}}>
+    <View style={{...row,gap:6}}>
+      <View style={{...row,flex:1,borderRadius:10,backgroundColor:palette().raised,paddingLeft:13,paddingRight:5,gap:9}}
+        focusWithinStyle={{outlineColor:palette().strongBorder,outlineWidth:1}}>
+        <Icon name="search" size={18} color={palette().muted}/>
+        <Input testID="query" autoFocus={!r.returnedSearch()} accessibilityLabel={tr("搜索卡片")} placeholder={tr("搜索卡片")}
+          value={r.query()} onChange={e=>r.setQuery(e.value)}
+          onSubmit={()=>{if(r.query().trim()&&!r.searching()&&r.results()[0])r.openHit(r.results()[0]);}}
+          style={{flex:1,height:46,fontSize:16,color:palette().ink,placeholderColor:palette().muted,backgroundColor:"transparent"}}/>
+        {r.query()?<View testID="clear-query" role="button" accessibilityLabel={t("清除关键词","Clear query")}
+          focusVisibleStyle={focusRing()} style={{...box,width:26,height:32,borderRadius:6}} onPress={()=>r.setQuery("")}>
+          <View style={{...box,width:16,height:16,borderRadius:8,backgroundColor:palette().muted}}>
+            <Icon name="close" size={11} color={palette().surface}/>
+          </View>
+        </View>:null}
+        <View style={{width:1,height:18,backgroundColor:palette().border}}/>
+        <View testID="search-more" role="button" accessibilityLabel={filterLabel} tooltip={<Tip label={filterLabel}/>}
+          accessibilityState={{expanded:advanced()}} onPress={()=>advanced.set(!advanced())}
+          style={{...box,width:36,height:36,borderRadius:8,backgroundColor:advanced()||active()?palette().tint:"transparent"}}
+          focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().hover}}>
+          <Icon name="settings" size={19} color={advanced()||active()?palette().accent:palette().body}/>
+        </View>
+      </View>
+      <IconButton id="close" icon="close" label={tr("关闭")} press={p.dismiss}/>
+    </View>
+    {advanced()?<Scroll testID="search-options" onLayout={e=>optionsHeight.set(e.bounds.size.height)} style={{maxHeight:Math.min(250,windowSize().height*.38),flexGrow:0}}>
+      <View style={{paddingVertical:4,gap:8,borderBottomWidth:1,borderColor:palette().line}}>
+        <View style={{flexDirection:"row",gap:8}}>
+          <Text style={{...small(),width:compact()?64:78,paddingLeft:8,lineHeight:31}}>{t("范围","Scope")}</Text>
+          <View style={{...row,flex:1,gap:3,flexWrap:"wrap"}}>
+            {sources().map(([key,label])=>choice("scope-search-"+key.split(":")[0],label,()=>r.scope()===key,()=>r.filterSource(key)))}
+          </View>
+        </View>
+        <View style={{flexDirection:"row",gap:8}}>
+          <Text style={{...small(),width:compact()?64:78,paddingLeft:8,lineHeight:31}}>{t("匹配","Match")}</Text>
+          <View style={{...row,flex:1,flexWrap:"wrap",gap:3}}>
+            {choice("search-phrase",t("精确短语","Phrase"),()=>!r.allWords(),()=>{if(r.allWords())r.toggleWords();})}
+            {choice("search-words",t("包含所有词","All words"),r.allWords,()=>{if(!r.allWords())r.toggleWords();})}
+            {choice("group-results",t("按资料分组","Group by source"),r.grouped,r.toggleGroup)}
+            {active()?choice("reset-options",t("重置","Reset"),()=>false,()=>r.resetSearchOptions()):null}
+          </View>
+        </View>
+        {r.allWords()?<Text style={{...small(),marginLeft:88}}>{t("用空格分隔，最多 12 个词","Separate up to 12 words with spaces")}</Text>:null}
+      </View>
+    </Scroll>:active()?<View style={{...row,paddingHorizontal:8}}>
+      <Text style={{...small(),flex:1,color:palette().accent,numberOfLines:1}}>{summary()}</Text>
+      {choice("reset-options",t("重置","Reset"),()=>false,()=>r.resetSearchOptions())}
+    </View>:null}
+    {!showResults()&&r.recentQueries().length?<SearchHistory r={r}/>:null}
+    {showResults()?<View style={{height:resultHeight(),gap:2}}>
+      <View style={{ ...row, gap: 12, height: 34,paddingHorizontal:8 }}>
         <Text style={{ ...small(), flex: 1 }}>
           {r.searching() ? tr("正在搜索…") : (r.page()?.total ?? 0) + tr(" 张匹配的卡片")}
         </Text>
@@ -75,7 +150,7 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           <Icon name="search" color={palette().muted} size={26} />
           <Text style={small()}>{tr("试试更短的关键词，或到归档中查找")}</Text>
           <View style={row}>
-            {r.query() ? <Button id="search-clear" label={tr("清除筛选")} press={() => r.setQuery("")} /> : null}
+            {r.scope()||r.query() ? <Button id="search-clear" label={tr("清除筛选")} press={()=>r.resetSearchOptions(true)} /> : null}
             {r.archiveCount() ? <Button id="search-archives" label={tr("查看归档")} press={() => {
               const q = r.query();
               r.close();
@@ -87,9 +162,9 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
       ) : (
         <List contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} style={{ flex: 1 }} each={r.results()} estimatedItemSize={compact() ? 94 : 110}>
           {(item) => (
-            <View role="button" testID={"hit-" + item().id}
-              style={{ height: compact() ? 94 : 110, gap: compact() ? 3 : 5, cursor: "pointer",
-                paddingHorizontal: 10, justifyContent: "center",borderBottomWidth:1,borderColor:palette().line }}
+            <View role="button" testID={"hit-" + item().id} focusVisibleStyle={focusRing()}
+              style={{ height: compact() ? 94 : 110, gap: compact() ? 4 : 6, cursor: "pointer",
+                paddingHorizontal: 12, justifyContent: "center",borderRadius:9 }}
               hoverStyle={{ backgroundColor: palette().control }}
               onPress={() => r.openHit(item())}
             >
@@ -100,6 +175,6 @@ export function SearchPanel(p: { r: ReturnType<typeof createReader>; compact: ()
           )}
         </List>
       )}
-    </View>
-  );
+    </View>:null}
+  </View>;
 }

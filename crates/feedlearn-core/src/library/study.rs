@@ -2,6 +2,8 @@
 use super::{Error, Library, Result, params};
 use serde::{Deserialize, Serialize};
 
+mod management;
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Change {
@@ -19,6 +21,10 @@ pub enum Change {
     DeleteLabel {
         id: i64,
     },
+    MergeTags {
+        id: i64,
+        target: i64,
+    },
     Assign {
         ids: Vec<i64>,
         label: i64,
@@ -28,6 +34,15 @@ pub enum Change {
         ids: Vec<i64>,
         field: String,
         value: bool,
+    },
+    Manage {
+        ids: Vec<i64>,
+        field: String,
+        label: Option<i64>,
+        value: bool,
+    },
+    UndoManagement {
+        token: i64,
     },
     Relink {
         id: i64,
@@ -320,6 +335,32 @@ impl Library {
             Change::DeleteLabel { id } => {
                 affected(tx.execute("DELETE FROM study_label WHERE id=?1", [id])?)?
             }
+            Change::MergeTags { id, target } => {
+                let count: i64 = tx.query_row(
+                    "SELECT count(*) FROM study_label WHERE kind='tag' AND id IN (?1,?2)",
+                    params![id, target],
+                    |row| row.get(0),
+                )?;
+                if count != 2 {
+                    return Err(Error::InvalidDecision);
+                }
+                // Include archived cards, which are absent from the visible index.
+                tx.execute(
+                    "INSERT OR IGNORE INTO study_member(card_id,label_id)
+                     SELECT card_id,?2 FROM study_member WHERE label_id=?1",
+                    params![id, target],
+                )?;
+                affected(tx.execute("DELETE FROM study_label WHERE id=?1", [id])?)?;
+            }
+            Change::Manage {
+                ids,
+                field,
+                label,
+                value,
+            } => {
+                result = management::apply(&tx, &ids, &field, label, value)?;
+            }
+            Change::UndoManagement { token } => management::undo(&tx, token)?,
             Change::Assign { ids, label, add } => {
                 let folder: bool = tx.query_row(
                     "SELECT kind='folder' FROM study_label WHERE id=?1",

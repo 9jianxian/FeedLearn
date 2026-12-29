@@ -11,7 +11,7 @@ export type Command=keyof typeof defaults;
 export const commands=Object.keys(defaults) as Command[];
 export const labels={
   f:"收藏",l:"稍后再看",m:"掌握",h:"隐藏",up:"上一张",down:"下一张",space:"下一张（备用）",
-  enter:"阅读全文",escape:"返回卡片",left:"上一章",right:"下一章",fullscreen:"切换全屏",
+  enter:"阅读全文",escape:"返回卡片",left:"切到本节",right:"切到全文",fullscreen:"切换全屏",
   again:"忘记了",unsure:"有印象",known:"已掌握",quick:"快速打开",sidebar:"切换侧栏",search:"搜索卡片",
   importFile:"导入文件",settings:"设置",manage:"知识管理",tasks:"后台任务",
 } as const satisfies Record<Command,string>;
@@ -30,7 +30,7 @@ export function captureKey(onKey:(key:string)=>void){
   for(const key of available)handlers[key]=()=>onKey(key);
   return keymap.bind(handlers,{when:"always",overFocused:true});
 }
-export function keyLabel(key:string){
+function keyLabel(key:string){
   const names:Record<string,string>={mod:"Ctrl",shift:"Shift",alt:"Alt",escape:"Esc",enter:"Enter",space:"Space",up:"↑",down:"↓",left:"←",right:"→",pageup:"PgUp",pagedown:"PgDn"};
   return key.split("+").map(k=>names[k]??k.toUpperCase()).join("+");
 }

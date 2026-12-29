@@ -1,3 +1,4 @@
+import {cardManagement,type CardStatus} from "./cardManagement";
 import type {PreferencesStore} from "../settings/preferences";
 import {createFind} from "../search/find";
 import { listPosition,selectionScope } from "../selection";
@@ -6,27 +7,29 @@ import type { Notebook } from "feedlearn-native";
 import type { Card } from "../../reader";
 import { read,reason } from "../native";
 import { day,createLearning } from "./learning";
-import {coverPrefix,isCover,displayMemo} from "./Practice";
+import {coverPrefix,isCover,displayMemo,markKind,passageBlock,samePassage,markAnchor,type MarkFilter} from "./Practice";
+import {createPassageTools} from "./passageTools";
 import { tr,local as t } from "../i18n";
 
-export function filterExcerpts(marks:Mark[],cards:Map<number,Card>,text:string,written:boolean,source=""){
+export function filterExcerpts(marks:Mark[],cards:Map<number,Card>,text:string,kind:MarkFilter,source=""){
   const term=text.trim().toLowerCase();
   return marks.filter(m=>{
     const card=cards.get(m.card);
-    return !!card&&(!source||source===card.name)&&(!written||!!m.memo.trim())&&
+    return !!card&&(!source||source===card.name)&&(kind==="all"||kind===markKind(m))&&
       (!term||[card.name,card.title,m.quote,displayMemo(m.memo)].join(" ").toLowerCase().includes(term));
   });
 }
 export type Mark={id:number;card:number;quote:string;memo:string;anchor:string;start:number};
-type Label=[number,"tag"|"folder",string,number];
+import {labelIndex,type Label} from "./labelTree";
 type Index={arrivals:[string,number][];labels:Label[];members:[number,number][];marks:Mark[];today:[number,number,number];total:[number,number]};
 type Tab="cards"|"marks"|"labels"|"stats";
 const empty:Index={arrivals:[],labels:[],members:[],marks:[],today:[0,0,0],total:[0,0]};
 
 export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefined,
-    jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void,dirty:()=>void=()=>{},prefs?:PreferencesStore,scopeName="",phone=false){
+    jump:(card:Card)=>void,refresh:()=>void,flash:(msg:string)=>void,dirty:()=>void=()=>{},prefs?:PreferencesStore,scopeName="",phone=false,excluded:(id:number)=>boolean=()=>false,
+    setExcluded:(ids:number[],value:boolean)=>void=()=>{}){
   const learning=createLearning(db);
-  const opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
+  const fromSource=signal(false),fromShelf=signal(false),opened=signal(false),tab=signal<Tab>("cards"),error=signal(""),query=signal("");
   const scroll={cards:listPosition(),marks:listPosition(),labels:listPosition(),stats:listPosition()};
   const searches={cards:"",marks:"",labels:"",stats:""};
   const data=signal<Index>(empty), entries=signal<Mark[]>([]),picked=signal(new Set<number>()),filters=signal(new Set<number>());
@@ -35,6 +38,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   const tagging=signal(0),options=signal<[number,string,number][]>([]);
   const previewAnswer=signal(false),justCovered=signal(0);
   const drawer=signal(false),revision=signal(0);
+  const tools=createPassageTools();
   const binding=signal<Mark|null>(null);
   const focus=signal<Mark|null>(null),editing=signal<Mark|null>(null),selection=signal<Mark|null>(null);
   const byId=computed(()=>new Map(cards().map(c=>[c.id,c] as const)));
@@ -91,7 +95,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     drafts.set(new Map([...drafts()].filter(([,d])=>byId().has(d.mark.card))));persistDrafts();
   }
   const id=signal(0),kind=signal<"tag"|"folder">("tag"),name=signal(""),color=signal(0),remove=signal("");
-  const onlyNotes=signal(false),onlyFavorite=signal(false);
+  const allExcerpts=signal<Mark[]>([]),excerptKind=signal<MarkFilter>("all"),cardStatus=signal<CardStatus>("all"),cardSource=signal("");
   function change(command:object){
     const result=read<number>(db.studyChange(JSON.stringify(command)));dirty();return result;
   }
@@ -102,6 +106,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   function reload(){
     const all=read<Index>(db.studyIndex(day(),0));
     if(active)entries.set(all.marks.filter(m=>m.card===active));
+    allExcerpts.set(all.marks);
     data.set({...all,marks:all.marks.filter(m=>!isCover(m))});
   }
   let active=0,since=0,foreground=true;
@@ -118,6 +123,8 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   function resume(){if(foreground && active && !opened()&&!tagging())since=Date.now();}
   function windowFocus(value:boolean){foreground=value;if(!value)pause();else resume();}
   function leave(){
+    bookMarks().clear();
+    tools.dismiss();
     hideDrawer();binding.set(null);pause();active=0;selection.set(null);focus.set(null);entries.set([]);
   }
   function enter(card:number,resuming:boolean){
@@ -141,40 +148,82 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     const groups=data().labels.filter(l=>filters().has(l[0])).map(l=>
       l[1]==="tag"?[l[0]]:data().labels.filter(t=>t[1]==="folder"&&(t[0]===l[0]||t[2].startsWith(l[2]+"/"))).map(t=>t[0]));
     const map=selectedLabels();
-    return cards().filter(c=>(!onlyFavorite()||c.favorite) && (!q||(c.title+" "+c.trail+" "+c.name).toLowerCase().includes(q))
+    const status=cardStatus(),source=cardSource();
+    return cards().filter(c=>(!source||(source.endsWith("/")?c.name.startsWith(source):c.name===source))&&(status==="all"||(status==="excluded"?excluded(c.id):c[status])) && (!q||(c.title+" "+c.trail+" "+c.name).toLowerCase().includes(q))
       && groups.every(ids=>ids.some(i=>map.get(c.id)?.has(i))));
   });
   const scope=selectionScope(()=>rows().map(c=>c.id),picked);
+  const manage=cardManagement({rows,byId,selected:picked,select:ids=>picked.set(ids),outside:scope.outside,
+    members:selectedLabels,excluded,setExcluded,command:change,summary:id=>read<string>(db.summary(id)),
+    run:action=>{
+      run(action);
+      if(error()&&!opened()&&!manage.panel())flash(error());
+    },
+    refresh:()=>{revision.set(revision()+1);refresh();if(opened())reload();else{allExcerpts.set([]);data.set(empty);}}});
+  function clearCards(){
+    scroll.cards.reset();query.set("");cardSource.set("");filters.set(new Set());cardStatus.set("all");
+  }
+  function organize(){
+    const card=current();
+    if(!card||opened())return;
+    run(()=>{manage.dismiss();manage.one.set(card.id);manage.panel.set("card");});
+  }
   const excerptSource=signal("");
-  const results=computed(()=>filterExcerpts(data().marks,byId(),query(),onlyNotes(),excerptSource()));
-  function resetQuery(text:string,notes:boolean,source:string){
-    if(text!==query()||notes!==onlyNotes()||source!==excerptSource())scroll.marks.reset();
-    query.set(text);onlyNotes.set(notes);excerptSource.set(source);
+  const results=computed(()=>filterExcerpts(allExcerpts(),byId(),query(),excerptKind(),excerptSource()));
+  function resetQuery(text:string,notes:MarkFilter,source:string){
+    if(text!==query()||notes!==excerptKind()||source!==excerptSource())scroll.marks.reset();
+    query.set(text);excerptKind.set(notes);excerptSource.set(source);
+  }
+  const labelMode=signal<Label[1]>("tag"),folded=signal(new Set<number>()),fromLabel=signal(false);
+  const labelPanel=signal<""|"menu"|"edit"|"remove"|"merge"|"parent">("");
+  const tree=computed(()=>labelIndex(data()));
+  const savedFolders=computed(()=>{
+    revision();
+    const kept=new Set(cards().filter(c=>c.favorite&&!c.dismissed).map(c=>c.id));
+    let index=empty;
+    try{index=read<Index>(db.studyIndex(day(),-1));}catch{ return {labels:[],count:kept.size,...labelIndex(empty)}; }
+    return {labels:index.labels.filter(l=>l[1]==="folder"),count:kept.size,...labelIndex(index,kept)};
+  });
+  function selectLabel(key:number){
+    show("cards");manage.cancel();clearCards();filters.set(new Set([key]));fromLabel.set(true);
+  }
+  function browseLabels(type:Label[1]){
+    labelMode.set(type);scroll.labels.reset();open("labels");query.set("");
+  }
+  function mergeTags(target:number){
+    run(()=>{
+      change({op:"mergeTags",id:id(),target});revision.set(revision()+1);reload();
+      const next=new Set(filters());if(next.delete(id()))next.add(target);
+      filters.set(next);resetLabel();
+    });
   }
   function resetLabel(label?:Label){
     id.set(label?.[0]??0);name.set(label?.[2]??"");kind.set(label?.[1]??"tag");color.set(label?.[3]??0);remove.set("");
   }
   function show(page:Tab){
-    searches[tab()]=query();
+    labelPanel.set("");manage.dismiss();manage.forget();searches[tab()]=query();
     query.set(searches[page]);tab.set(page);error.set("");editing.set(null);remove.set("");resetLabel();
     if(page==="stats")run(learning.load);
     else if(data()===empty)run(reload);
   }
-  function open(page:Tab="cards",preselect=false,source=""){
-    hideDrawer();pause();data.set(empty);show(page);
-    if(preselect||source){
-      query.set(source);filters.set(new Set());onlyFavorite.set(false);scroll.cards.reset();
+  function open(page:Tab="cards",source="",returning=false){
+    hideDrawer();pause();allExcerpts.set([]);data.set(empty);show(page);
+    if(!returning){
+      fromSource.set(false);fromLabel.set(false);manage.cancel();fromShelf.set(false);
+      if(source||cardSource()){
+        if(page==="cards")clearCards();
+        cardSource.set(source);
+      }
     }
-    picked.set(new Set(preselect && current()?[current()!.id]:[]));
     opened.set(true);
   }
   function resetSession(){
-    drafts.set(new Map());editing.set(null);picked.set(new Set());filters.set(new Set());
-    onlyFavorite.set(false);onlyNotes.set(false);excerptSource.set("");query.set("");
+    fromSource.set(false);fromLabel.set(false);labelMode.set("tag");labelPanel.set("");folded.set(new Set());manage.reset();fromShelf.set(false);cardSource.set("");drafts.set(new Map());editing.set(null);picked.set(new Set());filters.set(new Set());
+    cardStatus.set("all");excerptKind.set("all");excerptSource.set("");query.set("");
     for(const key of Object.keys(scroll) as Tab[]){scroll[key].reset();searches[key]="";}
-    data.set(empty);revision.set(revision()+1);
+    allExcerpts.set([]);data.set(empty);revision.set(revision()+1);
   }
-  function close(){opened.set(false);editing.set(null);data.set(empty);resume();}
+  function close(){labelPanel.set("");manage.dismiss();manage.forget();opened.set(false);editing.set(null);allExcerpts.set([]);data.set(empty);resume();}
   function locate(card:number,mark?:Mark){
     const target=byId().get(card);
     if(!target)return;
@@ -183,50 +232,68 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
   function toggle(set:typeof picked,i:number){
     const values=new Set(set());if(values.has(i))values.delete(i);else values.add(i);set.set(values);
   }
-  function apply(command:object){
-    if(!picked().size||scope.outside())return;
-    run(()=>{
-      change(command);revision.set(revision()+1);
-      refresh();reload();picked.set(new Set());
-      flash(tr("已更新"));
-    });
-  }
   function prepareShelf(){run(()=>data.set(read<Index>(db.studyIndex(day(),-1))));}
-  function flagShelf(ids:number[],field:"favorite"|"later",value:boolean){
-    if(!ids.length)return;
+  function saveLabel(parent=""){
     run(()=>{
-      change({op:"flag",ids,field,value});
-      revision.set(revision()+1);
-      refresh();prepareShelf();flash(tr("已更新"));
-    });
-  }
-  function flag(field:string,value:boolean){apply({op:"flag",ids:[...picked()],field,value});}
-  function assign(label:number,add:boolean){apply({op:"assign",ids:[...picked()],label,add});}
-  function saveLabel(){
-    run(()=>{
-      const label=name().trim();
+      const label=(parent?parent+"/":"")+name().trim();
+      if(kind()==="folder"){
+        const old=data().labels.find(l=>l[0]===id())?.[2];
+        const valid=(v:string)=>v.length<=128&&v.split("/").length<=8&&v.split("/").every(n=>n&&n===n.trim());
+        if(!valid(label)||old&&data().labels.some(l=>l[1]==="folder"&&l[2].startsWith(old+"/")&&!valid(label+l[2].slice(old.length))))
+          throw new Error(t("收藏夹最多 8 层，完整名称不超过 128 字","Up to 8 levels and 128 characters per path"));
+      }
       if(!label||label.length>128||data().labels.some(l=>l[0]!==id()&&l[1]===kind()&&l[2].toLowerCase()===label.toLowerCase()))
         throw new Error(tr("请使用不重复的名称，最长 128 字"));
       change({op:"label",id:id(),kind:kind(),name:label,color:color()});revision.set(revision()+1);reload();resetLabel();
     });
   }
-  function erase(key:string,command:object){
-    if(remove()!==key){remove.set(key);return;}
+  function erase(key:string,command:object,confirmed=false){
+    if(!confirmed&&remove()!==key){remove.set(key);return;}
     run(()=>{change(command);
       if(key.startsWith("m"))drafts.set(new Map([...drafts()].filter(([,d])=>"m"+d.mark.id!==key)));
       persistDrafts();remove.set("");revision.set(revision()+1);reload();filters.set(new Set());resetLabel();});
   }
-  function select(quote:string,start:number,anchor:string){
-    if(!active || opened())return;
-    selection.set(quote.trim()?{id:0,card:active,quote,start,anchor,memo:""}:null);
+  function dismissPassage(){
+    const v=tools.popup();
+    if(!v)return;
+    tools.dismiss();
+    if(!v.hover)selection.set(null);
+    v.clear?.();
+  }
+  function select(quote:string,start:number,anchor:string,card=active||current()?.id||0){
+    if((!active&&!current())||opened())return;
+    selection.set(quote.trim()?{id:0,card,quote,start,anchor,memo:""}:null);
   }
   function readMarks(card:number){return read<Index>(db.studyIndex(day(),card)).marks;}
+  // A continuous reader can display several cards. Address the visible
+  // passage directly, without moving the reading round or counting a visit.
+  function sameDocument(card:number){
+    if(!active)return !!card&&card===current()?.id;
+    return card===active||!!byId().get(active)&&byId().get(card)?.name===byId().get(active)?.name;
+  }
+  // A page can contain many Markdown fragments or PDF cells. Share the
+  // read between them and the hover actions, bounded to recent chapters.
+  const bookMarks=computed(()=>{revision();return new Map<number,Mark[]>();});
+  function passageMarks(card:number){
+    if(!active&&current()?.id===card)return currentInfo().marks;
+    if(card===active)return entries();
+    if(!sameDocument(card))return [];
+    const cache=bookMarks(),existing=cache.get(card);
+    if(existing)return existing;
+    try{
+      const values=readMarks(card);
+      if(cache.size>=32)cache.delete(cache.keys().next().value!);
+      cache.set(card,values);
+      return values;
+    }catch{return [];}
+  }
   const currentInfo=computed(()=>{
     revision();
     const card=current()?.id;
     if(!card)return empty;
     try{return read<Index>(db.studyIndex(day(),card));}catch{return empty;}
   });
+  const visibleMarks=()=>active?entries():currentInfo().marks;
   const count=()=>currentInfo().marks.filter(m=>!isCover(m)).length;
   const tags=()=>currentInfo().labels;
   function openTags(){
@@ -256,28 +323,31 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
       revision.set(revision()+1);
     });
   }
-  const match=computed(()=>{
-    const m=selection();
-    if(m)return marks().find(a=>a.anchor===m.anchor && a.start===m.start && a.quote===m.quote);
-  });
+  function matching(m:Mark|null){
+    if(m)return passageMarks(m.card).find(a=>markKind(a)==="highlight"&&samePassage(a,m));
+  }
+  function noteAt(m:Mark|null){
+    if(m?.anchor)return passageMarks(m.card).find(a=>!!a.memo&&samePassage(a,m));
+  }
+  const match=computed(()=>matching(selection()));
   function covering(m:Mark|null){
-    if(m)return covers().find(a=>a.anchor===coverPrefix+m.anchor&&a.start===m.start&&a.quote===m.quote);
+    if(m)return passageMarks(m.card).find(a=>isCover(a)&&samePassage(a,m));
   }
   const coverLabel=()=>covering(selection())?t("取消遮挡","Remove cover"):t("遮住答案","Hide answer");
   function toggleCover(highlight?:Mark){
     const m=selection()??highlight;
-    if(!active||!m||active!==m.card||!m.anchor||!m.quote.trim()){flash(tr("请先选择文字"));return;}
+    if(!m||!sameDocument(m.card)||!m.anchor||!m.quote.trim()){flash(tr("请先选择文字"));return;}
     if(m.quote.length>4096){flash(tr("请选择不超过 4096 字的内容"));return;}
     const old=covering(m);
     if(old){removeCover(old);return;}
     run(()=>{
-      change({op:"annotate",card:active,id:0,quote:m.quote,memo:"",anchor:coverPrefix+m.anchor,start:m.start});
-      changed();flash(t("已设置遮挡","Answer hidden"));justCovered.set(active);
+      change({op:"annotate",card:m.card,id:0,quote:m.quote,memo:"",anchor:coverPrefix+passageBlock(m),start:m.start});
+      changed();flash(t("已设置遮挡","Answer hidden"));justCovered.set(m.card);
     });
     if(error())flash(error());
   }
   function removeCover(m:Mark){
-    if(!active||active!==m.card||!isCover(m))return;
+    if(!sameDocument(m.card)||!isCover(m))return;
     run(()=>{change({op:"remove",card:m.card,id:m.id});changed();flash(t("已取消遮挡","Cover removed"));});
     if(error())flash(error());
   }
@@ -288,7 +358,7 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     if(!active||active!==m.card||!to||to.card!==m.card||!to.anchor||!to.quote.trim())return;
     run(()=>{
       change({op:"relink",id:m.id,card:active,previous:[m.anchor,m.start,m.quote],
-        anchor:(isCover(m)?coverPrefix:"")+to.anchor,quote:to.quote,start:to.start});
+        anchor:markAnchor(markKind(m),passageBlock(to)),quote:to.quote,start:to.start});
       changed();binding.set(null);focus.set({...to,id:m.id});
       flash(t("已重新关联原文","Passage linked"));
     });
@@ -298,8 +368,8 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     previewAnswer.set(false);drawer.set(false);editing.set(null);remove.set("");error.set("");
   }
   function newMemo(){
-    if(!active)return;
     const m=selection();
+    if(!active&&!m)return;
     if(m && m.quote.length>4096){flash(tr("请选择不超过 4096 字的内容"));return;}
     editing.set(m??{id:0,card:active,quote:"",memo:"",start:0,anchor:""});
     drawer.set(true);
@@ -313,33 +383,49 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     }
   }
   function edit(m:Mark){
-    if(m.card!==active)return;
-    editing.set(m);drawer.set(true);
+    if(!opened()&&!sameDocument(m.card))return;
+    const existing=m.memo||!m.anchor?m:opened()?allExcerpts().find(a=>a.memo&&samePassage(a,m)):noteAt(m);
+    editing.set(existing??{...m,id:0,anchor:passageBlock(m)});
+    if(!opened())drawer.set(true);
   }
   function changed(){
+    tools.dismiss();
     revision.set(revision()+1);
     selection.set(null);editing.set(null);remove.set("");focus.set(null);
     if(opened())reload();
     else if(active)entries.set(readMarks(active));
   }
   function unhighlight(m:Mark){
-    if(!active||active!==m.card||!m.anchor)return;
+    if(!sameDocument(m.card)||markKind(m)!=="highlight"||!m.id)return;
     run(()=>{change({op:"unhighlight",card:m.card,id:m.id});changed();flash(tr("已取消高亮"));});
     if(error())flash(error());
   }
   function annotate(highlight=false){
     const mark=selection();
-    if(!active)return;
-    if(!highlight){if(match())edit(match()!);else newMemo();return;}
+    if((!active&&!mark)||(mark&&!sameDocument(mark.card)))return;
+    if(!highlight){const existing=noteAt(mark);if(existing)edit(existing);else newMemo();return;}
     if(!mark?.quote){flash(tr("请先选择文字"));return;}
     if(mark.quote.length>4096){flash(tr("请选择不超过 4096 字的内容"));return;}
-    run(()=>{change({op:"annotate",...mark});changed();flash(tr("已高亮"));});
+    run(()=>{change({op:"annotate",...mark,id:0,memo:"",anchor:markAnchor("highlight",passageBlock(mark))});changed();flash(tr("已高亮"));});
     if(error())flash(error());
   }
+  function applyPassage(m:Mark,action:"highlight"|"cover"|"note"){
+    if(!sameDocument(m.card)||binding()||opened()||editing())return;
+    const prior=matching(m);
+    dismissPassage();
+    select(m.quote,m.start,passageBlock(m),m.card);
+    if(action==="cover")toggleCover();
+    else if(action==="note")annotate();
+    else if(prior)unhighlight(prior);
+    else annotate(true);
+    selection.set(null);
+  }
   function saveMark(memo:string){
-    const m=editing();if(!m)return;
+    const m=editing();if(!m||!memo.trim())return;
     run(()=>{
-      change({op:"annotate",...m,memo:memo.trim()});
+      // A recovered draft may still point to a legacy highlight. Keep it intact.
+      const existing=m.memo?m:!m.anchor?undefined:(opened()?allExcerpts():passageMarks(m.card)).find(a=>!!a.memo&&samePassage(a,m));
+      change({op:"annotate",...m,id:existing?.id??0,anchor:existing?.anchor??markAnchor("memo",passageBlock(m)),memo:memo.trim()});
       writeDraft(m,m.memo);
       changed();
     });
@@ -350,8 +436,8 @@ export function createStudy(db:Notebook,cards:()=>Card[],current:()=>Card|undefi
     try{return read<[number,string,number][]>(db.insights(kind,page));}
     catch(e){error.set(reason(e));return [];}
   }
-  return {phone,excerptSource,resetQuery,binding,bind,relink,previewAnswer,justCovered,readMarks,cardMarks:()=>currentInfo().marks,covers,coverLabel,toggleCover,removeCover,loadMarks:()=>run(reload),foreground:()=>foreground,find:createFind(),insights,prepareShelf,flagShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
-    query,filters,picked,toggle,rows,results,onlyNotes,onlyFavorite,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
-    erase,remove,assign,flag,learning,tick,windowFocus,enter,leave,pause,resume};
+  return {fromSource,labelMode,folded,fromLabel,labelPanel,tree,savedFolders,selectLabel,browseLabels,mergeTags,phone,tools,dismissPassage,applyPassage,matching,noteAt,covering,passageMarks,visibleMarks,excerptSource,resetQuery,binding,bind,relink,previewAnswer,justCovered,readMarks,cardMarks:()=>currentInfo().marks,covers,coverLabel,toggleCover,removeCover,loadMarks:()=>run(reload),foreground:()=>foreground,find:createFind(),insights,prepareShelf,readingId:()=>current()?.id??0,scroll,scope,resetSession,pruneDrafts,hasDraft,newDrafts,draftText,writeDraft,discardDraft,count,tags,tagging,openTags,closeTags,options,tag,drawer,hideDrawer,showDrawer,newMemo,edit,match,unhighlight,open,opened,close,tab,show,error,data,marks,selection,select,annotate,editing,saveMark,focus,locate,
+    query,filters,picked,toggle,rows,results,allExcerpts,excerptKind,cardStatus,byId,selectedLabels,id,name,kind,color,resetLabel,saveLabel,
+    erase,remove,manage,organize,clearCards,cardSource,fromShelf,learning,tick,windowFocus,enter,leave,pause,resume};
 }
 export type Study=ReturnType<typeof createStudy>;

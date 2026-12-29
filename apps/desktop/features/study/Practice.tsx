@@ -1,9 +1,21 @@
 import type {Card} from "../../reader";
 import type {Mark} from "./study";
 
-// A reserved anchor keeps answers independent of highlights at the same offset.
+// The store keys marks by (card, anchor, offset, quote). Keep the original
+// block address as a suffix; unprefixed legacy marks stay readable in place.
 export const coverPrefix="cover:1:";
 export const isCover=(m:Mark)=>!m.memo&&m.anchor.startsWith(coverPrefix);
+export type MarkKind="highlight"|"memo"|"cover";
+export type MarkFilter="all"|MarkKind;
+const prefixes={highlight:"highlight-1-",memo:"memo-1-",cover:coverPrefix};
+export function markKind(m:Mark):MarkKind{
+  return isCover(m)?"cover":(m.memo||!m.anchor)?"memo":"highlight";
+}
+export const passageBlock=(m:Mark)=>m.anchor.replace(/^(?:cover:1:|highlight-1-|memo-1-)/,"");
+export const markAnchor=(kind:MarkKind,block:string)=>block?prefixes[kind]+block:"";
+export function samePassage(a:Mark,b:Mark){
+  return a.card===b.card&&a.start===b.start&&a.quote===b.quote&&passageBlock(a)===passageBlock(b);
+}
 export const displayMemo=(memo:string)=>memo.replace(/\[\[\d+\|([^\]]+)\]\]/g,"$1").replace(/\{\{([^{}]+)\}\}/g,"$1");
 export function quoteRange(text:string,m:Mark){
   if(!m.quote)return null;
@@ -27,7 +39,7 @@ export function replacement(text:string,m:Mark){
     if(Math.abs(quote.length-m.quote.length)>Math.max(3,m.quote.length/4)||quote.includes("\n"))continue;
     const next=text.indexOf(right,end+1);
     if(found||next>=0&&next-start+edge<=m.quote.length+Math.max(3,m.quote.length/4))return null;
-    found={...m,anchor:m.anchor.replace(/^cover:1:/,""),quote,start};
+    found={...m,anchor:passageBlock(m),quote,start};
   }
   return found;
 }

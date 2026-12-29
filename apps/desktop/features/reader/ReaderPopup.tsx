@@ -1,9 +1,9 @@
-import {keyboardFrame,View} from "nsh";
+import {keyboardFrame,View,windowSize} from "nsh";
 import {Dialog,Sheet} from "nsh/base";
 import {palette as c} from "../../Ui";
 
 // Mount on demand so dismissed sheets never intercept the next reading gesture.
-export function ReaderPopup(p:{phone:boolean;label:string;close:()=>void;children?:ReturnType<typeof View>}){
+export function ReaderPopup(p:{phone:boolean;label:string;panelHeight?:number;close:()=>void;children?:ReturnType<typeof View>}){
   const change=(e:{open:boolean})=>{if(!e.open)p.close();};
   if(p.phone)return <View style={{position:"absolute",width:0,height:0}}>
     <Sheet open closeOnSwipe accessibilityLabel={p.label} onOpenChange={change}
@@ -13,6 +13,7 @@ export function ReaderPopup(p:{phone:boolean;label:string;close:()=>void;childre
       {p.children}
     </Sheet>
   </View>;
-  return <Dialog open onOpenChange={change} style={{alignItems:"center",justifyContent:"center",padding:16}}
+  return <Dialog open onOpenChange={change} style={{alignItems:"center",justifyContent:"center",padding:16,
+    paddingTop:p.panelHeight?Math.max(16,(windowSize().height-p.panelHeight)/2):16}}
     backdropStyle={{backgroundColor:c().dim}}>{p.children}</Dialog>;
 }

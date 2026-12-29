@@ -48,7 +48,7 @@ test("update preview and commit for two 5000-card documents", () => {
       conflicts: 0,
     });
     const commitStart = performance.now();
-    const current = read<number>(db.save(name, text, preview.revision, "[]"));
+    const current = read<number>(db.saveSelected(name, text, preview.revision, "[]", "[]"));
     const commitMs = performance.now() - commitStart;
     expect(current).toBeGreaterThan(6);
     times.push({ name, previewMs, commitMs });

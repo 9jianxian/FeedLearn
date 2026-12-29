@@ -1,3 +1,4 @@
+param([switch]$InspectOnly)
 # Optional project-local Rust and MinGW, otherwise use the system toolchain.
 $root = Split-Path -Parent $PSScriptRoot
 $tools = Join-Path $root ".tools"
@@ -15,7 +16,7 @@ if (Test-Path "$rust/cargo.exe") {
     $env:CARGO_HOME = "$tools/cargo"
     $env:PATH = "$rust;$tools/cargo/bin;$tools/nsh/bin;$env:PATH;$tools/w64devkit/bin"
     $env:RUSTFLAGS = "-C link-self-contained=yes"
-    New-Item -ItemType Directory -Force "$tools/tmp" | Out-Null
+    if (!$InspectOnly) { New-Item -ItemType Directory -Force "$tools/tmp" | Out-Null }
     $env:TMP = $env:TEMP = $env:TMPDIR = "$tools/tmp"
 }
 Set-Location $root

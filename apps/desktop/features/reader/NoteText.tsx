@@ -1,11 +1,19 @@
 import {paperScheme} from "../settings/theme";
-import { colorScheme,computed,signal,Text,View } from "nsh";
+import { colorScheme,computed,platform,signal,Text,View } from "nsh";
 import { TextView, type TextViewInline, type TextViewBlock, type TextViewStyles } from "nsh/base";
 import { palette, small } from "../../Ui";
 import { tr } from "../i18n";
 import { HorizontalBlock,type HorizontalEdges } from "./HorizontalBlock";
 import { Code,AnnotatedText } from "./AnnotatedText";
 import type { Study } from "../study/study";
+import type { createReader } from "../../reader";
+
+export function noteStyles(r:ReturnType<typeof createReader>,compact=false):TextViewStyles{
+  const c=palette();
+  return {root:{...r.appearance.type(compact),color:c.body},paragraph:r.appearance.paragraph(10),
+    blockquote:{borderLeftColor:c.strongBorder,paddingLeft:12,marginVertical:8,color:c.body},
+    codeBlockCode:{color:c.body,...r.appearance.type(compact,true)}};
+}
 
 // TextView reads static HTML into native text nodes. Images are always
 // resolved separately by card and index. No WebView or automatic URL opens.
@@ -70,33 +78,31 @@ export function noteDocument(text:string) {
 // Native Markdown defaults do not all inherit the Android paper and text colors.
 function readingStyles(base:TextViewStyles):TextViewStyles{
   const c=palette();
-  const tableHeaderCell={color:c.ink,backgroundColor:c.control,fontWeight:"600" as const,paddingVertical:9,paddingHorizontal:12};
-  const tableCell={color:c.body,borderColor:c.border,paddingVertical:8,paddingHorizontal:12};
-  if(colorScheme()!=="dark"&&paperScheme()<3)return {...base,
-    codeBlock:[base.codeBlock,{backgroundColor:c.side,borderColor:c.line}],
-    codeBlockCode:[base.codeBlockCode,{color:c.ink}],
-    tableGrid:{borderColor:c.border},tableHeaderCell,tableCell,
-  };
+  const source=base.codeBlockCode;
+  const font=source&&"fontSize" in source?source:{};
+  const size=typeof font.fontSize==="number"?font.fontSize:14;
+  const lineHeight=Math.max(Math.ceil(size*1.5),font.lineHeight??24);
+  const dark=colorScheme()==="dark"||paperScheme()>=3;
   return {...base,
     heading:{color:c.ink},strong:{color:c.ink},listMarker:{color:c.muted},
     link:{color:c.accent},highlight:{color:c.highlightInk,backgroundColor:c.highlight},
-    code:{color:"#b5f3d7",backgroundColor:c.control},keyboard:{color:c.ink,backgroundColor:c.control},
-    codeBlock:[base.codeBlock,{backgroundColor:c.side,borderColor:c.border}],
-    codeBlockCode:[base.codeBlockCode,{color:c.body,filter:"brightness(1.5)"}],
-    blockquote:[base.blockquote,{color:c.body,borderLeftColor:c.accent,backgroundColor:c.side}],
-    tableGrid:{borderColor:c.border},tableCell:{...tableCell,backgroundColor:c.side},
-    tableHeaderCell,
+    code:{color:dark?"#a1dfca":"#145d4e",backgroundColor:c.control},keyboard:{color:c.ink,backgroundColor:c.control},
+    codeBlock:{backgroundColor:c.codePaper,borderWidth:0,borderRadius:0,margin:0,marginVertical:0,paddingHorizontal:0,paddingVertical:0},
+    codeBlockCode:{...font,fontFamily:platform.os==="android"?"monospace":"Consolas",fontSize:size,lineHeight,color:c.body,...(dark?{filter:"brightness(1.18)"}:{})},
+    blockquote:[base.blockquote,{color:c.body,borderLeftWidth:3,borderLeftColor:c.strongBorder,backgroundColor:c.raised,paddingHorizontal:16,paddingVertical:12}],
+    tableGrid:{borderColor:c.line},tableCell:{color:c.body,borderColor:c.line,paddingVertical:10,paddingHorizontal:12},
+    tableHeaderCell:{color:c.ink,backgroundColor:c.control,fontWeight:"600",paddingVertical:10,paddingHorizontal:12},
   };
 }
 
-export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selectable?:boolean; styles:TextViewStyles; openWeb:(url:string)=>Promise<boolean>;study?:Study;block?:string}) {
+export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selectable?:boolean; styles:TextViewStyles; openWeb:(url:string)=>Promise<boolean>;study?:Study;block?:string;bookCard?:number;sourceOffset?:number}) {
   const failed=signal("");
   async function follow(raw:string) {
     const url=webTarget(raw)??(raw.startsWith("#")||/\.(?:md|txt|markdown|pdf)(?:#|$)/i.test(raw)?raw:"");
     if(!url) return;
     failed.set(await p.openWeb(url)?"":url);
   }
-  const renderCode=(block:import("nsh/base").TextViewCodeBlock)=><Code block={block} styles={styles()} words={[]}/>;
+  const renderCode=(block:import("nsh/base").TextViewCodeBlock)=><Code preview={!p.selectable} horizontal={p.horizontal} block={block} styles={styles()} words={[]}/>;
   const extended=()=>/[<^~]|==/.test(p.markdown);
   const styles=computed(()=>readingStyles(p.styles));
   // Keep the original document intact when selection offsets or footnotes span blocks.
@@ -106,22 +112,22 @@ export function NoteText(p:{horizontal?:HorizontalEdges;markdown:string; selecta
     if(doc.footnotes?.length)return null;
     const groups:{scroll:boolean;blocks:TextViewBlock[]}[]=[];
     for(const block of doc.blocks){
-      const scroll=block.type==="table"||!!p.horizontal&&block.type==="codeBlock";
+      const scroll=block.type==="table";
       if(scroll||!groups.length||groups[groups.length-1].scroll!==scroll)groups.push({scroll,blocks:[]});
       groups[groups.length-1].blocks.push(block);
     }
     return groups.some(g=>g.scroll)?groups:null;
   });
   return <View style={{gap:8}}>
-    {p.study?<AnnotatedText horizontal={p.horizontal} study={p.study} block={p.block??"md"} styles={styles()} document={noteDocument(p.markdown)} link={url=>void follow(url)}/>:
+    {p.study?<AnnotatedText bookCard={p.bookCard} sourceOffset={p.sourceOffset} horizontal={p.horizontal} study={p.study} block={p.block??"md"} styles={styles()} document={noteDocument(p.markdown)} link={url=>void follow(url)}/>:
     parts()?parts()!.map((part,i)=>{
-      const text=<TextView renderCodeBlock={p.selectable?renderCode:undefined} selectable={p.selectable} document={{blocks:part.blocks}} styles={styles()}
+      const text=<TextView renderCodeBlock={renderCode} selectable={p.selectable} document={{blocks:part.blocks}} styles={styles()}
         links="report" onLinkPress={event=>void follow(event.url)}/>;
       const block=part.blocks[0];
       const view=part.scroll&&p.horizontal?<HorizontalBlock edges={p.horizontal} table={block.type==="table"} index={i}>{text}</HorizontalBlock>:text;
       return view;
     }):
-    <TextView renderCodeBlock={p.selectable?renderCode:undefined} selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
+    <TextView renderCodeBlock={renderCode} selectable={p.selectable} document={extended()?noteDocument(p.markdown):undefined}
       markdown={extended()?undefined:p.markdown} options={options} styles={styles()}
       links="report" onLinkPress={event=>void follow(event.url)} />}
     {failed()?<Text style={{...small(),color:palette().warning,userSelect:"text"}}>{tr("无法打开链接")+" · "+failed()}</Text>:null}

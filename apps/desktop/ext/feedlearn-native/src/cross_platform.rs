@@ -36,16 +36,13 @@ fn desktop_to_mobile_and_back_with_active_wal() {
     archive::pack(&root, &zip).unwrap();
     archive::unpack(&zip, phone.path()).unwrap();
 
-    let path = phone.path().to_string_lossy().into_owned();
-    let mut mobile = MobileLibrary::new(path.clone());
+    let path = phone.path().join("library").to_string_lossy().into_owned();
+    let mut mobile = Notebook::new(path.clone());
     assert_eq!(value(mobile.index()), json!(desktop.index().unwrap()));
-    assert_eq!(
-        value(mobile.body(id as i32, true)),
-        desktop.detail(id).unwrap()
-    );
+    assert_eq!(value(mobile.detail(id as i32)), desktop.detail(id).unwrap());
     value(mobile.mark(id as i32, "later".into(), true));
     value(mobile.mark(id as i32, "read".into(), true));
-    value(mobile.rate(id as i32, 2, "2026-12-01".into()));
+    value(mobile.rate_card(id as i32, 2, "2026-12-01".into()));
     let doc = "phone.md";
     let source = "# Pocket\n## A\n正文甲。\n## B\n正文乙。";
     let preview = value(mobile.preview(doc.into(), source.into()));
@@ -53,12 +50,18 @@ fn desktop_to_mobile_and_back_with_active_wal() {
         preview["titles"],
         json!(desktop.preview(doc, source).unwrap().titles)
     );
-    value(mobile.confirm());
+    value(mobile.save_selected(
+        doc.into(),
+        source.into(),
+        preview["revision"].as_i64().unwrap() as i32,
+        "[]".into(),
+        "[]".into(),
+    ));
     value(mobile.mark(id as i32, "resume".into(), true));
     let before = value(mobile.index());
     drop(mobile);
 
-    let mut reopened = MobileLibrary::new(path);
+    let reopened = Notebook::new(path);
     assert_eq!(value(reopened.index()), before);
     let zip = phone.path().join("phone.zip");
     archive::pack(&phone.path().join("library"), &zip).unwrap();
@@ -93,20 +96,41 @@ fn desktop_to_mobile_and_back_with_active_wal() {
 #[test]
 fn cancel_and_unsafe_updates_cannot_commit() {
     let dir = tempfile::tempdir().unwrap();
-    let mut db = MobileLibrary::new(dir.path().to_string_lossy().into_owned());
+    let mut db = Notebook::new(dir.path().to_string_lossy().into_owned());
     let name = "fixture.md";
     let content = "# A\n正文一\n# B\n正文二";
     let initial = value(db.index());
     value(db.preview(name.into(), content.into()));
-    db.cancel();
-    assert!(db.confirm().contains("error"));
+    db.discard_preview();
+    assert!(
+        db.save_selected(name.into(), content.into(), -1, "[]".into(), "[]".into())
+            .contains("error")
+    );
     assert_eq!(initial, value(db.index()));
-    value(db.preview(name.into(), content.into()));
-    value(db.confirm());
+    let preview = value(db.preview(name.into(), content.into()));
+    let revision = preview["revision"].as_i64().unwrap() as i32;
+    value(db.save_selected(
+        name.into(),
+        content.into(),
+        revision,
+        "[]".into(),
+        "[]".into(),
+    ));
     let saved = value(db.index());
     let risky = value(db.preview(name.into(), "# A\n正文一".into()));
     assert_eq!(risky["counts"]["toArchive"], 1);
-    assert!(db.confirm().contains("error"));
+    // A stale confirmation from before this import cannot archive a card.
+    db.discard_preview();
+    assert!(
+        db.save_selected(
+            name.into(),
+            "# A\n正文一".into(),
+            revision,
+            "[]".into(),
+            "[]".into()
+        )
+        .contains("error")
+    );
     assert_eq!(saved, value(db.index()));
     assert!(
         db.preview("../evil.md".into(), content.into())

@@ -2,9 +2,12 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidateSet('status','quick','deep','trim','full','auto')]
-    [string]$Mode = 'status'
+    [string]$Mode = 'status',
+    [switch]$KeepWarm,
+    [switch]$ReportsOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($ReportsOnly -and $Mode -ne 'quick') {throw '-ReportsOnly requires quick'}
 . "$PSScriptRoot/artifacts.ps1"
 $toolsDir = Join-Path $artifactRoot '.tools'
 $appFile = Join-Path $artifactRoot 'apps/desktop/nsh.json'
@@ -65,12 +68,13 @@ function Clear-EmptyFolders([IO.DirectoryInfo]$Directory) {
 
 function Get-CompletedRuns {
     $verify = Join-Path $toolsDir 'verify'
-    foreach ($parent in $toolsDir,(Join-Path $toolsDir 'runs'),$verify) {
+    $parents = if ($ReportsOnly) { @($verify) } else { @($toolsDir,(Join-Path $toolsDir 'runs'),$verify) }
+    foreach ($parent in $parents) {
         if (![IO.Directory]::Exists($parent) -or !(Test-ArtifactPath $parent)) { continue }
         foreach ($dir in ([IO.DirectoryInfo]$parent).EnumerateDirectories()) {
             if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
             $pattern = if ($parent -eq $verify -and $dir.Name -match '^\d{8}-\d{6}-\d{3}$') { '^verify-(quick|core|ui|full|release)$' }
-                elseif ($parent -ne $verify -and $dir.Name -match '^bench-[0-9a-f]{12}$') { '^(Walk|Visual|Windows|Update)-(mixed|long|visual)$' }
+                elseif ($parent -ne $verify -and $dir.Name -match '^bench-[0-9a-f]{12}$') { '^((Walk|Visual|Windows|Update)-(mixed|long|visual)|Walk-(50k|100k)|Visual-(reader|settings|backup|about|storage|images))$' }
                 elseif ($parent -ne $verify -and $dir.Name -match '^smoke-[0-9a-f]{32}$') { '^smoke$' }
                 else { continue }
             $receipt = Join-Path $dir.FullName $artifactMarker
@@ -214,7 +218,7 @@ function Clear-Profile([IO.DirectoryInfo]$Profile) {
             $start = if ($Mode -eq 'full') { 0 } else { 1 }
             for ($i=$start; $i -lt $units.Count; $i++) {
                 # Frequent rebuilds of our own packages can exceed the budget in one day.
-                $excess = $level -eq 'pressure' -and $i -ge 2 -and
+                $excess = !$KeepWarm -and $level -eq 'pressure' -and $i -ge 2 -and
                     $crate.Name -match '^(feedlearn-(core|pdf|http|native|mobile)|nsh-app-feedlearn-(native|mobile)-[\w-]+)$'
                 Clear-CacheUnit $units[$i] $false $excess
             }
@@ -227,9 +231,9 @@ function Clear-CargoCaches {
         Write-Warning 'Build in progress. Skipping Cargo caches.'
         return
     }
-    $cutoff = [datetime]::UtcNow.AddDays(-7)
+    $cutoff = [datetime]::UtcNow.AddDays($(if ($KeepWarm) {-14} else {-7}))
     foreach ($target in '.tools/cache','.tools/cache/aarch64-linux-android','.tools/compact','.tools/pdf062/target',
-        'target','apps/desktop/target','apps/desktop/ext/feedlearn-native/target','apps/android/ext/feedlearn-mobile/target') {
+        'target','apps/desktop/target','apps/desktop/ext/feedlearn-native/target') {
         $base = Join-Path $artifactRoot $target
         $tag = Join-Path $base 'CACHEDIR.TAG'
         if (![IO.File]::Exists($tag) -or !(Test-ArtifactPath $tag) -or

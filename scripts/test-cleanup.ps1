@@ -62,6 +62,8 @@ foreach ($n in 1..4) {
     if ($n -eq 1) { Set-Content -LiteralPath $wal -Value 'changed' }
 }
 [IO.File]::SetLastWriteTimeUtc("$sandbox/$smoke/$artifactMarker",[datetime]::UtcNow.AddDays(-20))
+if ((Get-RunFileKind smoke 'FeedLearn-1.0.0-rc.1-windows-compact/FeedLearn.exe') -ne 'copy') {throw 'RC smoke copy not recognized'}
+if (Get-RunFileKind smoke 'FeedLearn-1.0.0-rc.bad-windows/FeedLearn.exe') {throw 'Malformed release should be ignored'}
 foreach ($v in '1.0.0','1.0.1','1.0.2','1.0.3','1.0.10') {
     $pair = foreach ($suffix in 'windows','windows-compact') {
         $file = Add-Sample "release/FeedLearn-$v-$suffix.zip" "$v-$suffix"
@@ -90,8 +92,12 @@ foreach ($n in 1..3) {
 }
 [IO.File]::SetLastWriteTimeUtc($inc,[datetime]::UtcNow.AddDays(-8))
 & $cleanup status
-& $cleanup full -WhatIf *> $null
+& "$PSHOME/pwsh.exe" -NoProfile -File $cleanup full -WhatIf *> $null
+if ($LASTEXITCODE) {throw 'Dry run failed'}
 foreach ($file in $exe,$logs[1],$fixture[1],$old,$fresh,$inc) { Assert-File $file $true }
+& $cleanup quick -ReportsOnly
+Assert-File $logs[1] $false
+foreach ($file in $logs[2],$exe,$fixture[1],$reports[1],$failed) { Assert-File $file $true }
 & $cleanup quick
 foreach ($file in $exe,$dx,$staleWal,$portable[2],$profiles[2],$logs[1],$fixture[1],$fixture[3],$reports[1]) { Assert-File $file $false }
 foreach ($file in $old,$protectedWal,$portable[1],$portable[3],$profiles[1],$profiles[3],$profiles[4],$modified,$reports[2],$fixture[4],$logs[2]) { Assert-File $file $true }
@@ -122,7 +128,7 @@ Assert-File $inc $true
         $null = Add-Sample "$unit/fingerprint/invoked.timestamp"
         $duplicates[$n] = Add-Sample "$unit/out/runner.exe"
         [IO.Directory]::SetLastWriteTimeUtc("$sandbox/$unit",[datetime]::UtcNow.AddMinutes($n-10))
-        $unit = "$android/runner/build/nsh-app-feedlearn-mobile-android/000000000000000$n"
+        $unit = "$android/runner/build/nsh-app-feedlearn-native-android/000000000000000$n"
         $null = Add-Sample "$unit/fingerprint/invoked.timestamp"
         $androidUnits[$n] = Add-Sample "$unit/out/libnsh.so"
         [IO.Directory]::SetLastWriteTimeUtc("$sandbox/$unit",[datetime]::UtcNow.AddMinutes($n-10))
@@ -131,6 +137,9 @@ Assert-File $inc $true
     $pressure = Join-Path $sandbox 'scripts/pressure.ps1'
     (Get-Content -Raw -LiteralPath $cleanup).Replace('$before = Measure-WorkspaceBytes $artifactRoot','$before = 60GB') |
         Set-Content -LiteralPath $pressure
+    & $pressure auto -KeepWarm
+    Assert-File $androidUnits[1] $true
+    Assert-File $duplicates[1] $true
     & $pressure auto
     Assert-File $androidUnits[1] $false
     Assert-File $androidUnits[2] $true

@@ -155,18 +155,26 @@ fn truncated_pixels_fail_even_with_correct_dimensions() {
     assert!(!decodable(&bytes[..33]));
 }
 
+pub struct Request {
+    pub id: i64,
+    pub index: usize,
+    pub choose: bool,
+    pub pdf: std::sync::Arc<Vec<u8>>,
+    pub link: Option<String>,
+    pub limit: u64,
+    pub offline: bool,
+}
 impl Pictures {
-    pub fn start(
-        &mut self,
-        db: &Library,
-        id: i64,
-        index: usize,
-        choose: bool,
-        pdf: std::sync::Arc<Vec<u8>>,
-        link: Option<String>,
-        limit: u64,
-        offline: bool,
-    ) -> Result<(), String> {
+    pub fn start(&mut self, db: &Library, request: Request) -> Result<(), String> {
+        let Request {
+            id,
+            index,
+            choose,
+            pdf,
+            link,
+            limit,
+            offline,
+        } = request;
         let blocks = db.media_blocks(id).map_err(|e| e.to_string())?;
         let Some(Block::Picture {
             src, host, local, ..

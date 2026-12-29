@@ -14,9 +14,9 @@ export function createTasks(r:ReturnType<typeof createReader>){
     if(c.busy()||cache)add(tr("图片与缓存"),(c.busy()?tr("处理中…"):cache?.cancelled?tr("已停止"):tr("已完成"))+
       " "+(cache?.done??0)+"/"+(cache?.total??0)+" · "+tr("失败 {0}",cache?.failed??0),c.busy()?c.cancel:undefined,c.busy(),
         !(r.overlay()==="settings"&&r.settingsPage()==="images"));
-    if(r.folder.scanning())add(tr("文件夹管理"),file?file.completed+"/"+file.total:tr("检查中…"),r.folder.reset,true,r.overlay()!=="folder");
-    else if(r.folder.scanError())add(tr("文件夹管理"),r.folder.scanError(),undefined,false);
-    else if(r.folder.scan())add(tr("文件夹管理"),tr("扫描完成，请到文件夹管理确认同步"),undefined,false);
+    if(r.folder.scanning())add(local("本地来源","Local sources"),file?file.completed+"/"+file.total:tr("检查中…"),r.folder.reset,true,r.overlay()!=="folder");
+    else if(r.folder.scanError())add(local("本地来源","Local sources"),r.folder.scanError(),undefined,false);
+    else if(r.folder.scan())add(local("本地来源","Local sources"),local("扫描完成，请到本地来源查看变更","Review changes in Local sources"),undefined,false);
     if(r.folder.watch.busy())add(tr("目录监测"),tr("检查中…"),r.folder.watch.pause,true,true);
     if(r.feeds.refreshing()||r.feeds.status())add(tr("订阅管理"),r.feeds.status(),r.feeds.refreshing()?r.feeds.stop:undefined,r.feeds.refreshing(),r.overlay()!=="feeds");
     if(r.overlay()==="pdf")add(tr("导入 PDF"),pdf.done+"/"+pdf.total,r.close);

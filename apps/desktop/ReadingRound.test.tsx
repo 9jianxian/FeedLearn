@@ -1,13 +1,18 @@
+import {createDav} from "./features/backup/dav";
+import {createPosition,fingerprint} from "./features/reader/position";
+import {relocate} from "./features/reader/passages";
 import {changedLines,unmatchedQuotes} from "./features/import/changes";
+import {chapterTitles} from "./features/reader/Chapters";
 import {noteTree,outlineRows} from "./features/notes/outline";
 import {readableSnippet} from "./features/search/search";
-import {matchingCards} from "./features/reader/paths";
+import {matchingSources,paths} from "./features/reader/paths";
+import {signal} from "nsh";
 import {samplePdf} from "./pdfFixture";
 import {replacement,quoteRange} from "./features/study/Practice";
 import {previewText,needsLead,adjacentNote,leadFrom,activeDelays,type Hint,recentWindow,quickPasses} from "./features/reader/rounds";
 import {passages} from "./features/reader/passages";
 import {expect,test,open} from "nsh/test";
-import {internalTarget,type Card} from "./reader";
+import {createReader,internalTarget,type Card} from "./reader";
 import {safeUpdates} from "./features/notes/watch";
 import {displayExcerpt,makeRound,restoreRound,orderedCards,contextLabel,parseRound} from "./features/reader/rounds";
 
@@ -15,6 +20,31 @@ function fixture(id:number):Card{
   return {id,name:(id%3)+".md",title:"配置",trail:"Linux / Nginx",summary:"x",sample:false,rss:false,
     favorite:false,mastered:false,later:false,dismissed:false,lastRead:null};
 }
+
+test("storage recovery survives an unavailable library at startup",()=>{
+  // The native bridge rejects relative profiles before touching the filesystem.
+  const reader=createReader("invalid-relative-profile");
+  expect(reader.failure).toBe("无法确定当前用户的应用数据目录");
+  expect(reader.storage.choice()).toBe(null);
+  expect(reader.paths.current()).toEqual({list:[],added:0,edited:0});
+});
+
+test("recent imports wait for a populated shelf and refresh after the first import",()=>{
+  const cards=signal<Card[]>([]);
+  let reads=0;
+  const p=paths({load:()=>null,save:()=>{}},cards,()=>{
+    reads++;
+    return [[1,true],[2,false],[3,true]];
+  },()=>{});
+  expect(p.current().list).toEqual([]);
+  expect(reads).toBe(0);
+  cards.set([fixture(1),fixture(2)]);
+  expect(p.current()).toEqual({list:cards(),added:1,edited:1});
+  expect(reads).toBe(1);
+  cards.set([]);
+  expect(p.current()).toEqual({list:[],added:0,edited:0});
+  expect(reads).toBe(1);
+});
 
 test("reading round preserves anchor, membership and newly imported cards",()=>{
   const list=Array.from({length:300},(_,i)=>fixture(i+1));
@@ -58,7 +88,7 @@ test("first import can omit a chapter and scope shuffle to one book",async()=>{
   await app.press("id:bookshelf");
   await app.press("id:shelf-select");
   await app.press("id:book-0");
-  await app.press("id:books-random");
+  await app.press("id:start-reading");await app.press("id:books-random");
   await app.waitFor("id:shuffle");
   await app.press("id:next");
   expect(app.shows("One")).toBe(false);
@@ -80,7 +110,8 @@ test("Windows shuffled browsing keeps card and reverses at round boundary",async
   const app=await open("./App.tsx",{platform:"windows",width:1100,height:800});
   await app.waitFor("id:shuffle");
   await app.press("id:shuffle");
-  await app.waitFor("恢复顺序");
+  await app.waitUntil(()=>app.accessibility("id:shuffle")?.selected===true);
+  expect(app.accessibility("id:shuffle")?.label).toBe("恢复顺序阅读");
   const first=app.texts();
   await app.press("id:next");
   await app.press("id:prev");
@@ -156,12 +187,43 @@ test("context reading jumps without changing the original card and checks its so
   app.onPick(()=>[{name:"Chapters.md",data:new TextEncoder().encode("# First\nAlpha\n# Second\nBeta\n# Third\nGamma")}]);
   await app.press("id:import-menu");await app.press("id:import");await app.waitFor("确认导入");
   await app.press("id:save");await app.wait(400);
-  await app.press("id:detail");await app.waitFor("id:continuous");await app.press("id:continuous");
-  await app.waitFor("id:book-list");await app.type("id:book-number","3");await app.press("id:book-jump");
-  await app.press("id:book-back");await app.waitFor("id:detail-scroll");
-  await app.keyboard.press("escape");await app.waitFor("id:reading-card");
+  await app.press("id:detail");await app.waitFor("id:section-title");
+  expect(app.shows("id:toggle-sidebar")).toBe(false);
+  const single=app.layout("id:section-body")!,heading=app.layout("id:section-title")!;
+  await app.waitFor("id:continuous");await app.press("id:continuous");
+  await app.waitFor("id:book-list");await app.waitFor("id:book-title-1");
+  const title=app.layout("id:book-title-1")!,body=app.layout("id:book-body-1")!;
+  expect(app.shows("id:book-open-note")).toBe(true);
+  expect(Math.abs(heading.x-title.x)+Math.abs(heading.y-title.y)+Math.abs(heading.width-title.width)<2).toBe(true);
+  expect(Math.abs(single.x-body.x)+Math.abs(single.y-body.y)+Math.abs(single.width-body.width)<2).toBe(true);
+  expect(Math.abs(title.x-body.x)<1).toBe(true);
+  expect(app.shows("id:book-origin")&&app.shows("id:book-focus-1")).toBe(true);
+  expect(app.shows("id:book-focus-2")||app.shows("id:pin-toc")).toBe(false);
+  expect(app.layout("id:book-title-2")!.y>body.y+body.height+32).toBe(true);
+  const delta=app.layout("id:book-title-2")!.y-title.y;
+  await app.scroll("id:book-list",Math.round(delta*0.75));await app.waitFor("id:book-focus-2");
+  expect(app.shows("id:book-focus-1")).toBe(false);
+  await app.scroll("id:book-list",-Math.ceil(delta));await app.waitFor("id:book-focus-1");
+  await app.type("id:book-number","3");await app.press("id:book-jump");
+  await app.waitFor("id:book-focus-3");
+  await app.press("id:book-return");await app.waitFor("id:book-focus-1");
+  await app.press("id:book-back");await app.waitFor("id:reading-card");
+  expect(app.shows("id:detail-scroll")).toBe(false);
   expect(app.texts()).toContain("First");
-  await app.press("id:library");await app.waitFor("id:shelf-view");await app.press("id:sources-view");await app.waitFor("id:note-audit");await app.press("id:note-audit");
+  await app.press("id:next");await app.waitFor("Second");
+  expect(app.shows("id:reading-card")&&!app.shows("id:book-list")).toBe(true);
+  await app.press("id:detail");await app.waitFor("id:detail-scroll");await app.wait(250);
+  expect(app.shows("id:book-list")).toBe(false);
+  await app.press("id:continuous");await app.waitFor("id:book-focus-2");
+  await app.press("id:book-section");await app.waitUntil(()=>!app.shows("id:book-list"));
+  await app.press("id:continuous");await app.waitFor("id:book-focus-2");
+  await app.press("id:book-title-3");await app.waitUntil(()=>!app.shows("id:book-list"));
+  await app.waitFor("Third");expect(app.shows("id:section-title")).toBe(true);
+  await app.press("id:close");await app.waitFor("id:reading-card");
+  await app.waitFor("Third");
+  await app.press("id:prev");await app.waitFor("Second");
+  await app.press("id:prev");await app.waitFor("First");
+  await app.press("id:library");await app.waitFor("id:shelf-query");await app.press("id:library-notes");await app.waitFor("id:note-audit");await app.press("id:note-audit");
   await app.waitFor("id:source-issues");await app.press("id:note-source-0");await app.waitFor("id:source-state");
   expect(app.texts()).toContain("本机未关联");
   await app.press("id:source-close");await app.waitFor("id:note-list");
@@ -209,7 +271,11 @@ test("context reading renders diagrams in full text and recognizes a renamed imp
   await pick();await app.press("id:save");await app.wait(400);
   await app.press("id:detail");await app.waitFor("id:continuous");await app.press("id:continuous");
   await app.waitFor("id:book-list");await app.waitUntil(()=>app.shows("id:book-diagram-1")||app.shows("id:book-diagram-0"));
-  await app.press("id:pin-toc");await app.waitFor("id:book-sidebar");
+  await app.hover("id:book-title-1");
+  await app.waitFor("id:book-card-tip");
+  await app.press("id:book-chapters");await app.waitFor("id:book-sidebar");
+  expect(app.shows("id:toc-list")||app.shows("id:pin-toc")).toBe(false);
+  await app.press("id:book-chapters");await app.waitUntil(()=>!app.shows("id:book-sidebar"));
   await app.press("id:book-section");await app.waitFor("id:detail-page");
   await app.press("id:close");await app.waitFor("id:reading-card");name="Renamed.md";await pick();await app.waitFor("id:same-content");
 });
@@ -233,8 +299,10 @@ test("context reading filters chapter changes without hiding saved-card impact",
 test("context reading follows a document and restores the starting card",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1100,height:820});
   await app.waitFor("1 / 6");await app.press("id:next");await app.waitFor("2 / 6");
-  await app.rightClick("id:reading-card");await app.chooseMenuItem("顺着读 > 顺着本篇读");
-  await app.waitFor("id:exit-selection");await app.waitFor("2 / 6");await app.press("id:next");
+  expect(app.shows("id:sequence")).toBe(false);
+  await app.press("id:library");await app.press("id:shelf-select");await app.press("id:book-0");
+  await app.press("id:start-reading");await app.press("id:books-read");await app.waitFor("id:exit-selection");await app.waitFor("1 / 6");
+  await app.press("id:next");await app.waitFor("2 / 6");await app.press("id:next");
   await app.waitFor("3 / 6");await app.press("id:exit-selection");await app.waitFor("2 / 6");
 });
 
@@ -256,12 +324,13 @@ test("path tools open context, collect text, save a shelf range and resume the f
   await app.waitFor("id:nearby");await app.keyboard.press("escape");await app.waitFor("1 / 6");
   await app.press("id:import-menu");await app.press("id:import-text");await app.waitFor("id:clip-text");
   await app.type("id:clip-text","Local clip");await app.press("id:save-clip");
-  await app.waitFor("2 / 7");expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");await app.press("id:reading-ranges");await app.press("id:clip-list");
+  await app.waitFor("2 / 7");expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");await app.press("id:library");await app.press("id:shelf-filter");await app.press("id:clip-list");
+  await app.keyboard.press("escape");await app.waitFor("id:clip-export");await app.press("id:group-read");
   await app.waitFor("Local clip");await app.press("id:exit-selection");await app.waitFor("2 / 7");expect(app.texts()).toContain("费曼学习法，用自己的话讲清楚");
-  await app.press("id:library");await app.press("id:bookshelf");
-  await app.press("id:shelf-select");await app.press("id:book-0");await app.press("id:save-range");
+  await app.press("id:library");await app.press("id:bookshelf");await app.press("id:clear-criteria");
+  await app.press("id:shelf-select");await app.press("id:book-0");await app.press("id:save-range");await app.press("id:group-new");
   await app.type("id:range-name","Selected notes");await app.press("id:range-save");await app.press("id:close");
-  await app.press("id:reading-ranges");await app.waitFor("Selected notes");await app.press("id:saved-range-0");
+  await app.press("id:library");await app.press("id:shelf-folders");await app.waitFor("Selected notes");await app.press("id:group-path-0");await app.press("id:group-read");
   await app.waitFor("id:exit-selection");
 });
 
@@ -270,7 +339,7 @@ test("path tools read annotations without a rating and jump back to the source",
   await app.press("id:detail");await app.press("id:add-memo");await app.type("id:memo-input","Evening notes");
   await app.press("id:memo-save");await app.waitFor("Evening notes");
   await app.keyboard.press("escape");await app.keyboard.press("escape");await app.waitFor("id:reading-card");
-  await app.press("id:reading-ranges");await app.press("id:read-excerpts");
+  await app.press("id:library");await app.press("id:study-marks");await app.press("id:browse-excerpts");
   await app.waitFor("Evening notes");await app.press("id:excerpt-memo");await app.press("id:excerpt-list");
   await app.type("id:path-filter","evening");await app.waitFor("id:excerpt-entry-0");
   await app.press("id:excerpt-entry-0");await app.press("id:excerpt-filter-source");
@@ -281,8 +350,9 @@ test("path tools read annotations without a rating and jump back to the source",
   await app.waitFor("id:clear-mark-source");await app.press("id:browse-excerpts");
   await app.waitFor("id:clear-excerpt-source");expect(app.value("id:path-filter")).toBe("evening");
   await app.waitFor("Evening notes");await app.press("id:paths-close");
-  await app.waitFor("id:reading-card");await app.press("id:reading-ranges");
-  await app.press("id:history-groups");await app.press("id:history-group-0");await app.waitFor("id:history-entry-0");
+  if(app.shows("id:workspace"))await app.press("id:close");
+  await app.waitFor("id:reading-card");await app.press("id:nav-history");
+  await app.press("id:history-more");await app.press("id:history-group-0");await app.waitFor("id:history-entry-0");
 });
 
 test("path tools latest changes exclude unchanged sections and imported range expands",async()=>{
@@ -298,9 +368,12 @@ test("path tools latest changes exclude unchanged sections and imported range ex
   await pick();await app.waitFor("id:read-changes");await app.press("id:read-changes");
   await app.waitFor("1 / 2");await app.waitFor("Beta");await app.press("id:next");await app.waitFor("Gamma");
   await app.press("id:exit-selection");await app.waitFor("Alpha");
+  await app.press("id:library");await app.press("id:shelf-filter");await app.press("id:latest-changes");
+  await app.keyboard.press("escape");await app.press("id:group-read");await app.waitFor("1 / 2");
+  await app.waitFor("Beta");await app.press("id:next");await app.waitFor("Gamma");
   const rule={name:"Technical",files:["file.md"],folders:["Notes/"]};
   const cards=["file.md","Notes/Today.md","Notes2/Other.md","Notes/Next/Added.txt"].map((name,i)=>({...fixture(i),name}));
-  expect(matchingCards(rule,cards).map(c=>c.id)).toEqual([0,1,3]);
+  expect(matchingSources(rule,cards).map(c=>c.id)).toEqual([0,1,3]);
 });
 
 test("nested chapter links restore the intermediate detail and the initial card in both directions",async()=>{
@@ -375,11 +448,11 @@ test("fresh sample reading allows covering and revealing a phrase without a grad
 test("reference only cards leave the random feed without leaving search or ordered reading",async()=>{
   const app=await open("./App.tsx",{platform:"windows",width:1120,height:810});
   await app.waitFor("1 / 6");await app.press("id:shuffle");
-  await app.rightClick("id:reading-card");await app.chooseMenuItem("不参与随机阅读");
+  await app.rightClick("id:reading-card");await app.chooseMenuItem("阅读顺序 > 不参与随机阅读");
   await app.waitFor("1 / 5");
-  await app.press("id:reading-ranges");await app.press("id:reference-only");
+  await app.press("id:library");await app.press("id:study-cards");await app.press("id:status-excluded");await app.press("id:reference-only");
   await app.waitFor("1 / 1");await app.waitFor("费曼学习法，用自己的话讲清楚");
-  await app.rightClick("id:reading-card");await app.chooseMenuItem("恢复参与随机阅读");
+  await app.rightClick("id:reading-card");await app.chooseMenuItem("阅读顺序 > 恢复参与随机阅读");
   await app.press("id:exit-selection");await app.waitUntil(()=>app.texts().some(x=>x.endsWith(" / 6")));
 });
 
@@ -387,6 +460,15 @@ test("readable search leaves literal URLs, command syntax and code intact",()=>{
   expect(readableSnippet("> **用途** [连接](https://example.org)\n| 键 | 值 |\n| --- | --- |","a.md","body","连接")).toBe("用途 连接 键 · 值");
   expect(readableSnippet("a || b && x_y","a.md","code","b")).toBe("a || b && x_y");
   expect(readableSnippet("[连接](https://example.org)","a.md","body","example")).toContain("example.org");
+});
+
+test("continuous headings preserve source numbers and only number plain Markdown notes",()=>{
+  const named=(title:string)=>({title,name:"setup.md"});
+  const original=chapterTitles(["前言","1、设置","2.3 Redis 安全基线"].map(named));
+  expect([original(0),original(1),original(2)]).toEqual(["前言","1、设置","2.3 Redis 安全基线"]);
+  const simple=chapterTitles(["设置","显示"].map(named));
+  expect(simple(0)).toBe("1、设置");
+  expect(simple(1)).toBe("2、显示");
 });
 
 test("folded contents retain the position of nested chapters",()=>{
@@ -407,4 +489,83 @@ test("import previews keep matching lines out of changes and flag lost excerpts"
   expect(unmatchedQuotes("保留 **这里**",[{quote:"保留这里"},{quote:"旧摘录"},{quote:""}])).toBe(1);
   const large=changedLines("a\n".repeat(600),"b\n".repeat(600));
   expect(large.coarse).toBe(true);expect(large.preview.length).toBe(6);
+});
+
+test("checkpoint drains writes and relocates only a single unchanged paragraph",async()=>{
+  const card=fixture(14),line="Only this paragraph remains unchanged.";
+  let raw="";
+  const prefs={getItem:async()=>raw,setItem:async(_:string,text:string)=>{await Promise.resolve();raw=text;}};
+  const pos=createPosition(prefs,"isolated",()=>{throw new Error("unexpected failure");});
+  pos.enter(card,"First\n"+line,true,true);
+  pos.scroll(421);pos.page(8);pos.bookmark(fingerprint(card,line),47);
+  await pos.flush();
+  expect(raw.includes(line)).toBe(false);
+  const again=createPosition(prefs,"isolated",()=>{});
+  let resumed=false;
+  await again.load((entry,file,ordered)=>{
+    resumed=file&&ordered;
+    const text="First\nAdded paragraph\n"+line;
+    expect(relocate(card,text,entry)).toBe(Math.round(100*text.indexOf(line)/text.length));
+    expect(relocate(card,text+"\n"+line,entry)).toBe(null);
+    expect(relocate(card,"new content",entry)).toBe(null);
+    expect(relocate({...card,rss:true},text,entry)).toBe(null);
+    expect(relocate({...card,name:"offline.pdf"},text,entry)).toBe(null);
+  });
+  expect(resumed).toBe(true);
+  expect(again.y()).toBe(421);
+  expect(again.lastPage()).toBe(8);
+});
+
+test("preview keeps code lines, removes isolated page and RSS controls and labels thin notes",()=>{
+  const prose="第一部分说明了怎样在本机上安全地准备一份副本\n接着可以检查具体内容";
+  const fenced="~~~text\n"+prose+"\n~~~";
+  expect(previewText("\n1 / 22\n"+prose+"\n"+fenced+"\n2 / 22\n","",false,true)).toBe(prose.replace("\n","")+"\n"+fenced);
+  expect(previewText("新闻\n正文\n\n阅读全文\n\n查看原文\n","新闻",true)).toBe("正文");
+  expect(previewText("正文提醒你阅读全文","新闻",true)).toBe("正文提醒你阅读全文");
+  expect(previewText("阅读全文\n","",true)).toBe("阅读全文\n");
+  const next={...fixture(1),title:"缓存策略"};
+  expect(adjacentNote("缓存","如下所示：",next,"按最近使用时间清理")).toBe("缓存策略 · 按最近使用时间清理");
+  expect(adjacentNote("缓存","如下所示：",next,"命令\n~~~\nsecret\n~~~")).toBe("");
+});
+
+test("auto sync coalesces edits and keeps a durable pending bit after an interrupted handoff",async()=>{
+  const store=new Map<string,string>();
+  const prefs={restricted:false,getItem:async(k:string)=>store.get(k)??null,
+    setItem:async(k:string,v:string)=>{store.set(k,v);},removeItem:async(k:string)=>{store.delete(k);}};
+  let sends=0;
+  const db={storagePath:()=>"sandbox",updateChannel:()=>"standard",restorePoints:()=>'{"value":[]}',trashPoints:()=>'{"value":[]}',
+    davAccount:()=>'{"value":{"address":"https://example.invalid","user":"example"}}',
+    startDav:()=>{sends++;throw new Error("timeout");}};
+  const log={add:()=>{},error:()=>{}};
+  const make=()=>createDav(db as unknown as Parameters<typeof createDav>[0],prefs,log as unknown as Parameters<typeof createDav>[2],()=>{});
+  const d=make();
+  await Promise.resolve();await Promise.resolve();
+  const stop=d.schedule(()=>false);
+  d.changed();d.focus(false);expect(sends).toBe(0);d.focus(true);
+  d.configure({sync:true});d.changed();d.changed();
+  await d.checkpoint();
+  d.focus(false);d.focus(false);
+  expect(sends).toBe(1);
+  expect(d.pending()).toBe(true);
+  expect(store.get("feedlearn.maintenance.v2:sandbox.pending")).toBe("1");
+  stop();
+  const reopened=make();
+  await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  expect(reopened.pending()).toBe(true);
+  const blocked=reopened.schedule(()=>true);
+  reopened.focus(false);expect(sends).toBe(1);
+  reopened.configure({sync:false});await reopened.checkpoint();
+  expect(store.has("feedlearn.maintenance.v2:sandbox.pending")).toBe(false);
+  blocked();
+});
+
+test("long identical runs and repeated RSS titles keep every card and the original anchor",()=>{
+  const cards=Array.from({length:110},(_,i)=>({...fixture(i+1),name:"n"+i+".md"}));
+  const hints=new Map<number,Hint>(cards.map(c=>[c.id,[c.id===109?51:9,0,false]]));
+  const order=makeRound(cards,1,[],1000,new Map(),new Set(),()=>0.5,hints);
+  expect(order.size).toBe(110);
+  expect(order.get(1)).toBe(0);
+  expect((order.get(109)??110)<108).toBe(true);
+  const rss=cards.slice(0,3).map((c,i)=>({...c,rss:true,title:i===2?"不同的文章":"Same article everywhere"}));
+  expect([...makeRound(rss,1,[],1000,new Map(),new Set(),()=>0.5).keys()]).toEqual([1,3,2]);
 });

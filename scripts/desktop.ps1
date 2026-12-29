@@ -1,6 +1,7 @@
 param(
   [ValidateSet('test','windows','package','compact','check','run')]
-  [string] $Action='test'
+  [string] $Action='test',
+  [string]$OutputDirectory='release'
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/local.ps1"
@@ -8,7 +9,7 @@ $dir = "apps/desktop"
 switch ($Action) {
     "test" { nsh test $dir }
     # Only the headless host can supply virtual files through app.onPick.
-    "windows" { nsh test $dir --target windows --filter reader }
+    "windows" { nsh test $dir --target windows --filter winflow }
     "check" { nsh check $dir }
     "run" { nsh run $dir --target windows }
     { $_ -in 'package','compact' } {
@@ -25,7 +26,15 @@ switch ($Action) {
             $env:CARGO_PROFILE_RUNNER_CODEGEN_UNITS="16"
             $env:CARGO_PROFILE_RUNNER_OPT_LEVEL="1"
             nsh package $dir --target windows -v
-            if ($LASTEXITCODE -ne 0 -or $Action -eq 'package') { exit $LASTEXITCODE }
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $edition=(Join-Path $PWD '.nsh/out/FeedLearn/nsh/edition')
+            [IO.File]::WriteAllText($edition,'standard')
+            $archive=[IO.Compression.ZipFile]::Open("$PWD/.nsh/out/FeedLearn.zip",'Update')
+            try {
+                $archive.GetEntry('FeedLearn/nsh/edition')?.Delete()
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$edition,'FeedLearn/nsh/edition')
+            } finally { $archive.Dispose() }
+            if ($Action -eq 'package') { exit 0 }
 
             # Reuse NSH 0.10.1's generated launcher and bridge, leaving the standard package intact.
             $manifest = "$dir/.nsh/rust-describe/windows-app/Cargo.toml"
@@ -54,7 +63,7 @@ switch ($Action) {
             $env:CARGO_PROFILE_RUNNER_OPT_LEVEL = $oldOpt
         }
 
-        & "$PSScriptRoot/archive-compact.ps1"
+        & "$PSScriptRoot/archive-compact.ps1" -OutputDirectory $OutputDirectory
     }
 }
 exit $LASTEXITCODE

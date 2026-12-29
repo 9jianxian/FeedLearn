@@ -5,7 +5,7 @@ const controls = [
   "library",
   "feed-feed",
   "feed-notes",
-  "archives",
+  "tree-menu",
   "source-list",
   "nav-feed",
   "nav-smart",
@@ -19,7 +19,7 @@ const controls = [
   "search",
   "detail",
   "favorite",
-  "reading-ranges",
+  "brand",
   "card-memo",
   "dismissed",
   "prev",
@@ -54,9 +54,21 @@ test("card controls stay inside default and minimum windows at 100-150 percent U
     for (const uiScale of [1, 1.25, 1.5]) {
       const app = await open("../App.tsx", { platform: "windows", width, height, uiScale });
       assertInside(app, controls, width, height);
-      await app.press("id:reading-ranges");
-      assertInside(app, ["nav-mastered","nav-dismissed"],width,height);
-      await app.press("id:paths-close");
+      expect(app.shows("id:archives")).toBe(false);
+      const nav=app.layout("id:nav-feed")!,side=app.layout("id:sidebar")!;
+      expect(nav.width>side.width*.8).toBe(true);
+      await app.hover("id:nav-feed");
+      expect(app.shows("id:reading-ranges")||app.shows("id:toggle-sidebar")).toBe(false);
+      await app.press("id:library");await app.waitFor("id:bookshelf");
+      assertInside(app,["study-cards","study-stats","bookshelf","library-notes","shelf-filter","shelf-query","shelf-select"],width,height);
+      expect(app.shows("id:shelf-ranges")).toBe(false);
+      await app.press("id:shelf-sort");
+      assertInside(app,["sort-name","sort-arrival","sort-recent"],width,height);
+      expect(app.layout("id:shelf-panel-sort")!.y>=app.layout("id:shelf-sort")!.y+app.layout("id:shelf-sort")!.height).toBe(true);
+      await app.press("id:sort-recent");await app.press("id:study-cards");
+      await app.press("id:status-mastered");assertInside(app,["nav-mastered"],width,height);
+      await app.press("id:status-dismissed");assertInside(app,["nav-dismissed"],width,height);
+      await app.press("id:study-close");
       expect(app.shows("id:feed-mixed")||app.shows("id:feed-articles")).toBe(false);
       await app.press("id:library");await app.press("id:library-feeds");
       await app.type("id:feed-url","https://example.org/test.xml");await app.press("id:feed-add");
@@ -66,6 +78,7 @@ test("card controls stay inside default and minimum windows at 100-150 percent U
       const next = app.layout("id:next");
       const memo=app.layout("id:card-memo");
       const prev=app.layout("id:prev");
+      if(!favorite||!memo||!prev||!next)throw new Error("Missing card controls");
       assertInside(app,["card-memo"],width,height);
       expect(favorite.x+favorite.width<=memo.x && memo.x+memo.width<=prev.x && prev.x+prev.width<=next.x).toBe(true);
       expect(Math.abs(favorite.y+favorite.height/2-next.y-next.height/2)<2).toBe(true);
@@ -86,13 +99,17 @@ test("long content and dialogs remain usable at minimum window and 150 percent U
     await app.press("id:save");
     await app.wait(350);
     assertInside(app, controls, 890, 660);
-    expect(app.layout("id:source-list").height >= 34).toBe(true);
-    await app.press("id:library");await app.waitFor("id:shelf-view");await app.press("id:sources-view");
+    expect((app.layout("id:source-list")?.height ?? 0) >= 34).toBe(true);
+    await app.press("id:library");await app.waitFor("id:shelf-query");await app.press("id:library-notes");
     await app.waitFor("id:note-source-0");
-    assertInside(app, ["note-file", "library-folder", "library-archive", "note-select-0", "note-source-0", "note-remove"], 890, 660);
+    assertInside(app, ["source-add", "library-notes", "library-archive", "source-multi", "note-source-0"], 890, 660);
+    await app.press("id:source-add");assertInside(app,["note-file","source-add-folder"],890,660);await app.keyboard.press("escape");
+    await app.press("id:source-multi");assertInside(app,["note-select-0","note-remove"],890,660);await app.press("id:source-multi");
     await app.press("id:note-source-0");
-    await app.waitFor("id:note-delete-0");
-    assertInside(app, ["note-delete-0","note-images-0","note-reimport-0"], 890, 660);
+    await app.press("id:source-more");await app.waitFor("id:note-reimport-0");await app.waitFor("id:note-delete-0");
+    assertInside(app, ["note-images-0","note-reimport-0"], 890, 660);
+    if(app.layout("id:note-delete-0")?.clipped)await app.scroll("id:source-scroll",500);
+    assertInside(app, ["note-delete-0"], 890, 660);
     await app.press("id:note-delete-0");
     await app.waitFor("id:note-confirm");
     assertInside(app, ["note-cancel", "note-confirm"], 890, 660);
@@ -102,14 +119,18 @@ test("long content and dialogs remain usable at minimum window and 150 percent U
 
     await app.press("id:detail");
     await app.wait(350);
-    assertInside(app, ["detail-page", "close", "detail-scroll", "toggle-sidebar"], 890, 660);
+    assertInside(app, ["detail-page", "close", "detail-scroll", "section-title"], 890, 660);
+    expect(app.shows("id:toggle-sidebar")).toBe(false);
     expect(app.shows("id:dialog-panel")).toBe(false);
     await app.keyboard.press("escape");
     await app.wait(350);
 
     await app.press("id:search");
     await app.wait(350);
-    assertInside(app, ["dialog-panel", "close", "query"], 890, 660);
+    assertInside(app, ["dialog-panel", "close", "query","search-more"], 890, 660);
+    expect(app.shows("id:search-options")).toBe(false);
+    await app.press("id:search-more");
+    assertInside(app, ["dialog-panel","query","search-options"],890,660);
     await app.keyboard.press("escape");
     await app.wait(350);
     assertInside(app, controls, 890, 660);
@@ -122,7 +143,8 @@ test("system text scaling keeps card controls inside the minimum window", async 
     assertInside(app, controls, 890, 660);
     await app.press("id:detail");
     await app.wait(350);
-    assertInside(app, ["detail-page", "close", "detail-scroll", "toggle-sidebar"], 890, 660);
+    assertInside(app, ["detail-page", "close", "detail-scroll", "section-title"], 890, 660);
+    expect(app.shows("id:toggle-sidebar")).toBe(false);
     expect(app.shows("id:dialog-panel")).toBe(false);
   }
 }, 120000);
@@ -171,7 +193,10 @@ test("conflict and archive panels stay bounded at minimum window and 150 percent
     await app.waitFor("更新预览");
     await app.press("id:save");
     await app.wait(450);
-    await app.press("id:archives");
+    await app.press("id:library");
+    await app.waitFor("id:library-archive");
+    await app.press("id:library-archive");
+    await app.waitFor("id:archive-query");
     await app.waitFor("归档卡片");
     assertInside(app, ["dialog-panel", "close", "archive-query", "archive-item-10", "archive-close"], 890, 660);
     await app.press("id:archive-item-10");
@@ -227,19 +252,32 @@ test("English controls fit the minimum window and expanded full text", async () 
     assertInside(app,["brand","library","tasks","task-popup"],890,660);
     await app.press("id:tasks-close");
     expect(app.layout("id:brand")!.height<35).toBe(true);
-    assertInside(app, [...controls, "toggle-sidebar"], 890, 660);
+    assertInside(app, controls, 890, 660);
+    expect(app.shows("id:toggle-sidebar")||app.shows("id:restore-sidebar")).toBe(false);
     await app.press("id:settings");
     await app.wait(350);
     assertInside(app, ["lang-en", "lang-zh", "settings-data", "close"], 890, 660);
     await app.press("id:settings-data");
     await app.waitFor("Change folder");
+    if(app.layout("id:change-storage")?.clipped)await app.scroll("id:data-scroll",600);
     assertInside(app, ["change-storage", "close"], 890, 660);
     await app.press("id:close");
     await app.wait(350);
     await app.press("id:detail");
-    assertInside(app,["toggle-sidebar","close","add-memo","next-chapter","focus","fullscreen","detail-actions"],890,660);
-    await app.press("id:toggle-sidebar");
-    await app.waitUntil(() => !app.shows("id:sidebar"));
-    assertInside(app, ["toggle-sidebar", "close", "detail-scroll"], 890, 660);
+    assertInside(app,["close","add-memo","mode-section","continuous","chapters","detail-actions"],890,660);
+    expect(app.shows("id:toggle-sidebar")||app.shows("id:prev-chapter")||app.shows("id:next-chapter")).toBe(false);
+    await app.press("id:detail-actions");
+    const options=app.menu()?.filter(entry=>!entry.disabled).map(entry=>entry.label)??[];
+    expect(options).toContain("Focus");
+    expect(options).toContain("Toggle full screen");
+    await app.chooseMenuItem("Focus");
+    expect(app.shows("id:sidebar")).toBe(false);
+    await app.press("id:detail-actions");
+    await app.chooseMenuItem("Exit focus");
+    await app.press("id:chapters");await app.waitFor("id:section-sidebar");
+    assertInside(app, ["section-sidebar","toc-query","close","detail-scroll"], 890, 660);
+    await app.press("id:chapters");await app.waitUntil(()=>!app.shows("id:section-sidebar"));
+    assertInside(app, ["chapters", "close", "detail-scroll"], 890, 660);
+    await app.press("id:close");await app.waitFor("id:sidebar");
   }
 }, 60000);

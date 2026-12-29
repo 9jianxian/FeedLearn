@@ -43,21 +43,51 @@ fn version(s: &str) -> Option<[u32; 3]> {
         .collect::<Option<Vec<_>>>()?;
     parts.try_into().ok()
 }
-fn select(release: Release, current: &str, android: bool) -> Result<Option<Update>> {
+// Only installed builds may be candidates. The feed remains stable-only.
+fn installed(s: &str) -> Option<([u32; 3], bool)> {
+    if let Some((base, n)) = s.split_once("-rc.") {
+        if n.starts_with('0') || !n.bytes().all(|c| c.is_ascii_digit()) || n.parse::<u32>().is_err()
+        {
+            return None;
+        }
+        Some((version(base)?, false))
+    } else {
+        Some((version(s)?, true))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channel {
+    Android,
+    Setup,
+    Portable,
+    Compact,
+}
+impl Channel {
+    pub fn filename(self, version: &str) -> String {
+        let suffix = match self {
+            Self::Android => "android-arm64.apk",
+            Self::Setup => "windows-setup.exe",
+            Self::Portable => "windows.zip",
+            Self::Compact => "windows-compact.zip",
+        };
+        format!("FeedLearn-{version}-{suffix}")
+    }
+}
+fn select(release: Release, current: &str, channel: Channel) -> Result<Option<Update>> {
     let tag = &release.tag_name;
     let next = tag.strip_prefix('v').unwrap_or(tag);
     if release.prerelease
         || release.draft
-        || version(next).ok_or(BAD)? <= version(current).ok_or(BAD)?
+        || (version(next).ok_or(BAD)?, true) <= installed(current).ok_or(BAD)?
     {
         return Ok(None);
     }
     for item in release.assets {
-        let matches = if android {
-            item.name == "FeedLearn.apk" || item.name == format!("FeedLearn-{next}-android.apk")
-        } else {
-            item.name == format!("FeedLearn-{next}-windows-setup.exe")
-        };
+        let matches = item.name == channel.filename(next)
+            || (channel == Channel::Android
+                && (item.name == "FeedLearn.apk"
+                    || item.name == format!("FeedLearn-{next}-android.apk")));
         if !matches {
             continue;
         }
@@ -153,14 +183,14 @@ fn get(url: &str, limit: u64, progress: impl Fn(u64)) -> Result<Option<Vec<u8>>>
     }
     Err(BAD.into())
 }
-pub fn latest(current: &str, android: bool) -> Result<Option<Update>> {
+pub fn latest(current: &str, channel: Channel) -> Result<Option<Update>> {
     let Some(raw) = get(API, 2 * 1024 * 1024, |_| {})? else {
         return Err("未找到公开发布的正式版本".into());
     };
     select(
         serde_json::from_slice(&raw).map_err(|_| BAD)?,
         current,
-        android,
+        channel,
     )
 }
 impl Update {
@@ -173,9 +203,6 @@ impl Update {
             return Err(BAD.into());
         }
         Ok(())
-    }
-    pub fn download(&self) -> Result<Vec<u8>> {
-        self.download_with(|_| {})
     }
     pub fn download_with(&self, progress: impl Fn(u64)) -> Result<Vec<u8>> {
         let data = get(&self.url, self.size, progress)?.ok_or(BAD)?;
@@ -203,17 +230,91 @@ mod tests {
                 browser_download_url: format!("{REPO}v0.20.1/FeedLearn.apk"),
             }],
         };
-        let asset = select(make(), "0.9.0", true).unwrap().unwrap();
+        let asset = select(make(), "0.9.0", Channel::Android).unwrap().unwrap();
         assert_eq!(asset.notes, "Notes");
+        assert!(
+            select(make(), "0.20.1-rc.1", Channel::Android)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            select(make(), "0.21.0-rc.1", Channel::Android)
+                .unwrap()
+                .is_none()
+        );
+        assert!(select(make(), "0.20.1-rc.", Channel::Android).is_err());
+        let mut candidate = make();
+        candidate.prerelease = true;
+        candidate.tag_name = "v0.20.1-rc.2".into();
+        assert!(
+            select(candidate, "0.20.1-rc.1", Channel::Android)
+                .unwrap()
+                .is_none()
+        );
+        let mut android = make();
+        android.assets[0].name = "FeedLearn-0.20.1-android-arm64.apk".into();
+        android.assets[0].browser_download_url =
+            format!("{REPO}v0.20.1/{}", android.assets[0].name);
+        assert!(
+            select(android, "0.20.1-rc.1", Channel::Android)
+                .unwrap()
+                .is_some()
+        );
         asset.verify(b"abc").unwrap();
         assert!(asset.verify(b"abd").is_err());
-        assert!(select(make(), "0.20.1", true).unwrap().is_none());
-        assert!(select(make(), "0.16.1", false).is_err());
+        assert!(
+            select(make(), "0.20.1", Channel::Android)
+                .unwrap()
+                .is_none()
+        );
+        assert!(select(make(), "0.16.1", Channel::Setup).is_err());
         let mut bad = make();
         bad.assets[0].browser_download_url = "https://example.org/FeedLearn.apk".into();
-        assert!(select(bad, "0.18.0", true).is_err());
+        assert!(select(bad, "0.18.0", Channel::Android).is_err());
         let mut bad = make();
         bad.assets[0].digest = None;
-        assert!(select(bad, "0.18.0", true).is_err());
+        assert!(select(bad, "0.18.0", Channel::Android).is_err());
+    }
+
+    #[test]
+    fn candidates_use_only_their_own_stable_asset() {
+        let channels = [
+            Channel::Setup,
+            Channel::Portable,
+            Channel::Compact,
+            Channel::Android,
+        ];
+        let release = || Release {
+            tag_name: "v1.0.0".into(),
+            body: None,
+            draft: false,
+            prerelease: false,
+            assets: channels
+                .into_iter()
+                .map(|c| {
+                    let name = c.filename("1.0.0");
+                    Asset {
+                        browser_download_url: format!("{REPO}v1.0.0/{name}"),
+                        name,
+                        size: 3,
+                        digest: Some(format!("sha256:{}", "ab".repeat(32))),
+                    }
+                })
+                .collect(),
+        };
+        for c in channels {
+            for version in ["1.0.0-rc.1", "1.0.0-rc.2"] {
+                let found = select(release(), version, c).unwrap().unwrap();
+                assert_eq!(found.url, format!("{REPO}v1.0.0/{}", c.filename("1.0.0")));
+                assert!(found.verify(b"short").is_err());
+            }
+            assert!(select(release(), "1.0.0", c).unwrap().is_none());
+            let mut missing = release();
+            missing.assets.retain(|a| a.name != c.filename("1.0.0"));
+            assert!(select(missing, "0.37.0", c).is_err());
+            let mut draft = release();
+            draft.draft = true;
+            assert!(select(draft, "0.37.0", c).unwrap().is_none());
+        }
     }
 }

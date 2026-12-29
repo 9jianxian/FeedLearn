@@ -3,6 +3,20 @@ import {fingerprint} from "./position";
 
 // The existing opt-in anchor stores one signed fingerprint and a percent.
 // Retain paragraph positions only while this document is open.
+export function relocate(card:Card,text:string,entry:{paragraph?:number;percent?:number}){
+  if(card.rss||/\.pdf$/i.test(card.name)||!Number.isInteger(entry.paragraph)||
+      entry.percent===undefined||!Number.isInteger(entry.percent)||entry.percent<=0||entry.percent>100||!text.length)return null;
+  let at=-1;
+  for(const m of text.matchAll(/[^\r\n]+/g)){
+    const line=m[0].trim();
+    if(!line||fingerprint(card,line)!==entry.paragraph)continue;
+    // Repeated headings, separators and short commands are poor anchors.
+    if(line.length<10||at>=0)return null;
+    at=m.index;
+  }
+  return at<0?null:Math.round(100*at/text.length);
+}
+
 export function passages(card:Card,text:string){
   const parts:{at:number;end:number;hash:number}[]=[];
   if(!card.rss&&/\.pdf$/i.test(card.name)){

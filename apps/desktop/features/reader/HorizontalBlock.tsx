@@ -16,6 +16,7 @@ export function HorizontalBlock(p:{edges:HorizontalEdges;index:number;identity?:
     if(fraction==null||!width()||!content())return;
     x.set(Math.max(0,Math.min(limit(),content()*fraction-width()/2)));
   });
+  const paper=()=>p.table?palette().surface:palette().codePaper;
   const thumb=()=>Math.min(width(),Math.max(24,width()*width()/content()));
   let explored=false;
   function resize(){if(content()&&width())x.set(Math.min(x(),limit()));}
@@ -37,8 +38,9 @@ export function HorizontalBlock(p:{edges:HorizontalEdges;index:number;identity?:
     }}>
     <View testID={"horizontal-content-"+p.index} style={{flexShrink:0,minWidth:"100%",position:"relative",left:-x()}}
       onLayout={e=>{content.set(e.bounds.size.width);resize();}}>{p.children}</View>
-    {p.table&&limit()-x()>2&&width()>0?<View style={{position:"absolute",right:0,top:0,bottom:0,width:16,pointerEvents:"none",backgroundImage:"linear-gradient(to right, "+palette().surface+"00, "+palette().surface+")"}}/>:null}
-    {limit()>2&&width()>0?<View style={{position:"absolute",bottom:0,height:3,borderRadius:2,width:thumb(),
+    {x()>2&&width()>0?<View style={{position:"absolute",left:0,top:0,bottom:0,width:12,pointerEvents:"none",backgroundImage:"linear-gradient(to right, "+paper()+", "+paper()+"00)"}}/>:null}
+    {limit()-x()>2&&width()>0?<View style={{position:"absolute",right:0,top:0,bottom:0,width:12,pointerEvents:"none",backgroundImage:"linear-gradient(to right, "+paper()+"00, "+paper()+")"}}/>:null}
+    {limit()>2&&width()>0?<View style={{position:"absolute",bottom:p.table?0:2,height:3,borderRadius:2,width:thumb(),
       left:x()/limit()*(width()-thumb()),backgroundColor:palette().accent,opacity:0.62,pointerEvents:"none"}}/>:null}
   </View>;
 }

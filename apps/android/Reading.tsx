@@ -1,12 +1,15 @@
+import {PassageBar} from "../desktop/features/study/PassageBar";
+import {PlainText} from "../desktop/features/reader/AnnotatedText";
 import {Answers} from "../desktop/features/study/Answers";
 import { contextLabel,displayExcerpt } from "../desktop/features/reader/rounds";
 import { cleanup,signal,linkedSignal,effect,reduceMotion,Scroll,Text,View,windowSize } from "nsh";
-import { Popover } from "nsh/base";
+import { Popover,TextView } from "nsh/base";
 import { MarkdownBody } from "../desktop/features/reader/MarkdownBody";
-import { NoteText } from "../desktop/features/reader/NoteText";
+import { NoteText,noteDocument } from "../desktop/features/reader/NoteText";
 import { PdfText } from "../desktop/features/reader/PdfText";
-import {Modes} from "../desktop/features/reader/Modes";
+import {Modes,headerModes} from "../desktop/features/reader/Modes";
 import { DetailPanel } from "../desktop/features/reader/DetailPanel";
+import {notePage} from "../desktop/features/reader/BookLayout";
 import { CardTags } from "../desktop/features/study/Tags";
 import { CardNotes,RelinkBar } from "../desktop/features/study/CardNotes";
 import { scopes,type ReviewScope } from "../desktop/features/study/learning";
@@ -32,7 +35,6 @@ const scopeIcons:Record<ReviewScope,Glyph>={all:"review",due:"clock",weak:"histo
 export function RangePicker(props:Props){
   const p=props.p;
   const r=p.r,learning=r.study.learning;
-  const advanced=linkedSignal(()=>{p.sheet();return false;});
   const review=()=>p.tab()==="review";
   const label=()=>review()?tr(scopes[learning.scope()]):r.mode()==="file"?(r.shuffled()?t("本篇卡片","This document"):t("顺序阅读","In order")):
     r.scoped()?t("所选资料","Selection"):r.mode()==="feed"?t("全部卡片","All cards"):tr(filters.find(([key])=>r.mode()===key)?.[1]??"全部");
@@ -44,20 +46,16 @@ export function RangePicker(props:Props){
       <Icon name="down" color={c().muted} size={16}/>
     </View>
     <View style={{flex:1}}/>
-    <Tray p={p} kind="filters" title={t("阅读范围","Read from")}>
-      {r.mode()==="file"?<Line id="sequence" icon="book" label={t("本篇目录","Contents")}
+    <Tray p={p} kind="filters" title={t("阅读来源","Read from")}>
+      {r.mode()==="file"?<Line id="document-contents" icon="book" label={t("本篇目录","Contents")}
         press={()=>{p.closeSheet();p.chapters(r.source());}}/>:null}
       {r.scoped()?<Line id="exit-selection" icon="restore" label={t("退出选读，回到原范围","Leave selection")} press={()=>{p.closeSheet();r.exitSelection();}}/>:null}
-      <Line id="reading-ranges" icon="book" label={t("常用范围与最近更新","Reading ranges")} press={()=>{p.closeSheet();r.openPaths("ranges");}}/>
-      <Line id="choose-scope" icon="library" label={t("从书架选择资料","Choose from shelf")} press={()=>{p.navigate("library");r.openShelf();}}/>
+      <Line id="choose-scope" icon="library" label={t("从书架选择资料","Choose from shelf")} press={()=>{p.records.set(false);p.managing.set(false);p.navigate("library");r.openShelf();r.shelf.cancel();r.shelf.selecting.set(true);}}/>
       {r.delays().size?<Line id="restore-delay" icon="restore" label={t("恢复推迟的卡片","Restore snoozed cards")} press={()=>{p.closeSheet();r.snooze(0);}}/>:null}
       {r.shuffled()?<Line id="quality" icon="shuffle" label={r.normal()?t("减少目录和相似内容","Reduce repetitive cards"):t("恢复普通随机","Normal shuffle")} press={()=>{p.closeSheet();r.toggleQuality();}}/>:null}
       {r.skipped().size||r.muted().size?<Line id="restore-sources" icon="restore" label={t("恢复全部来源","Restore all sources")} press={()=>{p.closeSheet();r.tune("reset");}}/>:null}
       {filters.filter(([id])=>id!=="mastered"&&id!=="dismissed"&&(r.feeds.available()||id!=="articles"&&id!=="mixed")).map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
         active={id===r.mode()} choice press={()=>p.choose(id)}/>)}
-      <Line id="range-extra" icon="down" label={advanced()?t("收起其他范围","Fewer ranges"):t("其他范围","More ranges")} press={()=>advanced.set(!advanced())}/>
-      {advanced()?filters.filter(([id])=>id==="mastered"||id==="dismissed").map(([id,name,icon])=><Line id={"filter-"+id} icon={icon} label={tr(name)}
-        active={id===r.mode()} choice press={()=>p.choose(id)}/>):null}
     </Tray>
     <Tray p={p} kind="scopes" title={t("回顾范围","Review scope")}>
       {(Object.keys(scopes) as ReviewScope[]).filter(id=>id!=="covers"||r.hasCovers()).map(id=><Line id={"scope-"+id} icon={scopeIcons[id]}
@@ -69,29 +67,36 @@ export function RangePicker(props:Props){
 function Summary(props:Props){
   const p=props.p;
   const r=p.r;
+  const shown=()=>displayExcerpt(r.current()?.summary??"",r.readingTitle());
+  const sourceOffset=()=>{
+    const raw=r.current()?.summary??"",text=shown();
+    return raw===text?0:Math.max(0,TextView.plainText(noteDocument(raw)).lastIndexOf(TextView.plainText(noteDocument(text))));
+  };
+  cleanup(()=>r.study.dismissPassage());
   // Return from full text to the same excerpt. Another card starts at its top.
   return <View style={{flex:1,overflow:"hidden"}}>
     {[r.current()?.id].map(id=><Scroll testID="excerpt" style={{flex:1}} contentOffset={{y:r.excerpt.id===id?r.excerpt.y:0}}
-      scrollEventThrottle={60} onScroll={e=>{if(id&&id===r.current()?.id){r.excerpt.id=id;r.excerpt.y=Math.max(0,e.offset.y);}}}>
+      scrollEventThrottle={60} onScroll={e=>{if(id&&id===r.current()?.id){if(Math.abs(r.excerpt.y-e.offset.y)>1)r.study.dismissPassage();r.excerpt.id=id;r.excerpt.y=Math.max(0,e.offset.y);}}}>
       <View testID="excerpt-content" style={{paddingTop:(r.current()?.summary.length??0)<140&&!short()?12:0}}>
         <Lead r={r}/>
         {r.contextual()?<Context r={r}/>:r.pictures.active(r.current()?.id)?<MarkdownBody r={r} compact={regular} preview/>:
         r.current()?.rss||/\.txt$/i.test(r.current()?.name??"")?
-          <Text style={{...r.appearance.type(false),...r.appearance.paragraph(0),color:c().body}}>{r.previewBody()}</Text>:
+          <PlainText study={r.study} block={r.current()?.rss?"rss-0":"plain"} text={r.previewBody()} style={{...r.appearance.type(false),...r.appearance.paragraph(0),color:c().body}}/>:
         /\.pdf$/i.test(r.current()?.name??"")?<PdfText r={r} compact={regular} text={r.previewPdf}/>:
-          <NoteText horizontal={r.horizontal} openWeb={r.openWeb} markdown={displayExcerpt(r.current()?.summary??"",r.readingTitle())}
+          <NoteText horizontal={r.horizontal} openWeb={r.openWeb} selectable study={r.study} sourceOffset={sourceOffset()} block="md-0" markdown={shown()}
             styles={{root:{...r.appearance.type(false),color:c().body},paragraph:r.appearance.paragraph(8),
             listItem:{marginBottom:0},blockquote:{padding:12,backgroundColor:c().control,borderLeftWidth:3,borderLeftColor:c().accent}}}/>}
         <Continuation r={r}/>
       </View>
       <View style={{height:p.tab()==="read"?(p.dock.anchor().fraction>0.92?68:20):8}}/>
     </Scroll>)}
+    <PassageBar s={r.study} prepareNote={r.openDetail}/>
   </View>;
 }
 
 import {Context,Lead,Continuation} from "../desktop/features/reader/ReadingPaths";
 function MenuItems(props:Props){
-  const delay=signal(false),follow=signal(false),order=props.p.moreActions;
+  const delay=signal(false),order=props.p.moreActions;
   const p=props.p;
   const r=p.r,s=r.study;
   const pick=(fn:()=>void)=>()=>{p.closeSheet();fn();};
@@ -108,10 +113,6 @@ function MenuItems(props:Props){
       </View>
     </View>:null}
     {r.appearance.value().shortcut?<Line id="menu-detail" icon="book" label={r.chapterList().length>1?t("查看本节","Read section"):tr("阅读全文")} press={pick(r.openDetail)}/>:null}
-    {p.tab()==="read"&&r.followOptions().length?<View>
-      <Line id="follow" icon="contents" label={t("顺序翻卡","Read cards in order")} press={()=>follow.set(!follow())}/>
-      {follow()?<View style={{paddingLeft:16,backgroundColor:c().control}}>{r.followOptions().map(v=><Line id={"follow-"+v.kind} icon="book" label={v.label} press={pick(v.run)}/>)}</View>:null}
-    </View>:null}
     <Line id="favorite" icon="bookmark" choice active={r.current()?.favorite}
       label={r.current()?.favorite?tr("取消收藏"):tr("收藏")} press={pick(r.actions.f)}/>
     <Line id="later" icon="clock" choice active={r.current()?.later}
@@ -125,11 +126,13 @@ function MenuItems(props:Props){
       <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>
     </View>}
     </View>:<View>
-        {!r.current()?.rss&&r.chapterList().length>1?<Line id="read-context" icon="book" label={t("阅读整篇","Read document")} press={pick(r.openBook)}/>:null}
+    {!r.current()?.rss&&r.chapterList().length>1?<Line id="read-context" icon="book" label={t("阅读整篇","Read document")} press={pick(r.openBook)}/>:null}
+    {r.localRanges().map(v=><Line id={"range-"+v.kind} icon={v.kind==="chapter"?"book":"folder"} label={v.label} press={pick(v.run)}/>)}
     {!r.current()?.rss&&r.chapterList().length>1?<Line id="context" choice icon="file" label={r.contextual()?t("收起上下文","Hide context"):t("查看上下文","Show context")} press={pick(r.context)}/>:null}
       <Line id="copy-card" choice icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
       <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>
       <View style={{height:1,marginHorizontal:16,backgroundColor:c().line}}/>
+      <Line id="organize-card" icon="stream" label={tr("整理此卡")} press={pick(s.organize)}/>
       <Line id="mastered" choice icon="check" label={r.current()?.mastered?tr("取消掌握"):tr("掌握")} press={pick(r.actions.m)}/>
       {r.canTune()&&r.visible().length>1?<View>
         <Line id="snooze" icon="clock" label={t("推迟这张卡片","Snooze card")} press={()=>delay.set(!delay())}/>
@@ -177,14 +180,14 @@ function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
   return <View {...d.handlers} onTouchStartCapture={wake} testID="floating-tools" onLayout={e=>d.size.set(e.bounds.size)}
     style={{...row,opacity:p.sheet()?1:idle()?[1,0.94,0.85][r.appearance.value().fade]:1,
       transitionProperty:"opacity",transitionDuration:reduceMotion()?0:180,flexDirection:d.rail()?"column":"row",position:"absolute",left:d.position().x+d.margin(),top:d.position().y+8,
-    borderRadius:d.rail()?20:24,
-    borderWidth:1,borderColor:c().border,backgroundColor:c().surface+(p.sheet()?"ff":idle()?["ec","c9","94"][r.appearance.value().fade]:"e6"),boxShadow:"0 2px 8px #00000018"}}>
+    borderRadius:d.rail()?18:22,
+    borderWidth:1,borderColor:c().line,backgroundColor:c().surface+(p.sheet()?"ff":idle()?["ec","c9","94"][r.appearance.value().fade]:"ea"),boxShadow:"0 4px 14px #00000024"}}>
     <View testID="detail" role="button" hitSlop={d.rail()?{left:4,right:4}:undefined} accessibilityLabel={title()} onLongPress={hold} focusVisibleStyle={focusRing()}
       onPress={e=>{if(!held&&(d.canPress()||!e.clickCount))[r.openDetail,r.actions.f,r.actions.l][shortcut()]();}}
       pressedStyle={{opacity:0.6}} style={{...center,height:48,width:d.rail()?36:undefined,paddingLeft:d.rail()?0:16,paddingRight:d.rail()?0:12}}>
       {d.rail()?<Icon name={shortcut()===1?"bookmark":shortcut()===2?"clock":"book"} size={20} color={c().accent}/>:<Text style={{color:shortcut()===0&&(r.current()?.summary.length??0)<140?c().body:c().accent,fontSize:16,fontWeight:"600"}}>{[r.chapterList().length>1?t("本节","Section"):t("全文","Read"),tr("收藏"),t("稍后","Later")][shortcut()]}</Text>}
     </View>
-    <View style={{height:d.rail()?1:20,width:d.rail()?20:1,backgroundColor:c().border}}/>
+    <View style={{height:d.rail()?1:20,width:d.rail()?20:1,backgroundColor:c().line}}/>
     <Popover open={p.sheet()==="actions"} placement={p.dock.anchor().fraction<0.5?"bottom":"top"} align={p.dock.anchor().right?"end":"start"} margin={12} offset={8}
       onOpenChange={e=>{if(e.open){if(d.canPress())p.sheet.set("actions");}else if(p.sheet()==="actions"){if(p.moreActions())p.moreActions.set(false);else p.closeSheet();}}}
       popupStyle={{backgroundColor:c().surface,borderWidth:1,borderColor:c().line,borderRadius:16,padding:8,boxShadow:"0 4px 16px #00000020"}}
@@ -238,7 +241,7 @@ function CardBody(props:Props){
       <View testID="source" role="button" accessibilityLabel={r.masked(r.current()?.name??"")} pressedStyle={{opacity:0.6}}
         style={{...row,flex:1,gap:8,minHeight:44}} onPress={()=>p.page.set("source")}>
         <Marker/>
-        <Text style={{fontSize:14,color:c().muted,numberOfLines:1,flexShrink:1}}>{displayName()}</Text>
+        <Text style={{fontSize:13,color:c().muted,numberOfLines:1,flexShrink:1}}>{displayName()}</Text>
         <Icon name="right" size={14} color={c().muted}/>
       </View>
       {!recalling()?<CardTags s={r.study}/>:null}
@@ -290,8 +293,8 @@ export function Reading(props:Props){
       {review()?<View style={{gap:10,paddingHorizontal:16,paddingTop:short()?4:8,paddingBottom:short()?4:12,width:"100%",maxWidth:640,alignSelf:"center"}}>
         {!r.recalling()?<View testID="detail" role="button" accessibilityLabel={tr("阅读全文")} onPress={r.openDetail}
           focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.7}}
-          style={{...row,...center,gap:8,minHeight:48,paddingHorizontal:12,borderRadius:10,backgroundColor:c().control}}>
-          <Icon name="book" color={c().ink} size={19}/>
+          style={{...row,...center,gap:8,minHeight:48,paddingHorizontal:12,borderRadius:8,backgroundColor:c().tint}}>
+          <Icon name="book" color={c().accent} size={19}/>
           <Text style={{fontSize:16,fontWeight:"600",color:c().ink}}>{tr("阅读全文")}</Text>
         </View>:null}
         <View style={{...row,gap:8}}>
@@ -309,32 +312,26 @@ export function Full(props:Props){
   const r=p.r,s=r.study;
   const swipe=readingGesture(p,true);
   const chapters=()=>r.chapterIndex()>=0&&r.chapterList().length>1;
-  return <View testID="full" onPress={r.barsHidden()?()=>r.hidden.set(false):r.appearance.value().hide?()=>{if(!s.drawer()&&!s.selection()&&!p.sheet()&&!s.tagging())r.hidden.set(true);}:undefined} style={{flex:1,width:"100%",alignSelf:"center",maxWidth:r.controls.width()||Math.min(920,r.appearance.type(false).fontSize*40+48),backgroundColor:r.appearance.background()}}>
-    <View {...swipe.handlers} testID="full-swipe" style={{flex:1,paddingHorizontal:inset()+r.appearance.margin(),transitionProperty:"transform",transitionDuration:reduceMotion()||swipe.offset()?0:140,paddingVertical:r.barsHidden()?4:12,gap:8,transform:[{translateX:swipe.offset()}]}}>
-      {!r.controls.focus()&&!r.barsHidden()?<View style={{...row,gap:8}}>
-        <Text style={{flex:1,color:c().ink,fontSize:windowSize().width<390?20:22,lineHeight:32,fontWeight:"600",numberOfLines:2}}>{r.readingTitle()}</Text>
+  // The shell already excludes the keyboard and system bars from this height.
+  const available=signal(windowSize().height);
+  const sheetHeight=()=>Math.round(Math.min(480,Math.max(available()*.5,Math.min(190,available()*.7))));
+  return <View testID="full" onLayout={e=>available.set(e.bounds.size.height)}
+    onPress={s.drawer()?undefined:r.barsHidden()?()=>r.hidden.set(false):r.appearance.value().hide?()=>{if(!s.selection()&&!p.sheet()&&!s.tagging())r.hidden.set(true);}:undefined} style={{flex:1,width:"100%",alignSelf:"center",maxWidth:r.controls.width()||Math.min(920,r.appearance.type(false).fontSize*40+48),backgroundColor:r.appearance.background()}}>
+    <View {...swipe.handlers} testID="full-swipe" style={{flex:1,paddingHorizontal:notePage(r)?0:inset()+r.appearance.margin(),transitionProperty:"transform",transitionDuration:reduceMotion()||swipe.offset()?0:140,paddingVertical:notePage(r)?0:r.barsHidden()?4:12,gap:8,transform:[{translateX:swipe.offset()}]}}>
+      {!notePage(r)&&!r.controls.focus()&&!r.barsHidden()?<View style={{...row,gap:8}}>
+        <Text style={{flex:1,color:c().ink,fontSize:windowSize().width<390?21:24,lineHeight:32,fontWeight:"600",numberOfLines:2}}>{r.readingTitle()}</Text>
         <CardTags s={s}/>
       </View>:null}
-      <DetailPanel r={r} compact={regular}/>
+      <DetailPanel r={r} compact={regular} bottomInset={s.drawer()?sheetHeight()+12:0}/>
     </View>
-    {!r.barsHidden()&&!s.selection()&&!r.controls.focus()&&!s.drawer()?<Modes r={r}/>:null}
-    {s.binding()?<RelinkBar s={s}/>:!r.barsHidden()?<View style={{...row,justifyContent:"space-between",borderTopWidth:1,borderColor:c().line,paddingHorizontal:12,paddingVertical:4}}>
-      <Action id="add-memo" icon="memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} active={!!(s.marks().length||s.covers().length)} press={()=>s.selection()?s.annotate():s.showDrawer()}/>
-      {s.selection()?<View style={row}>
-        <Action id="highlight" primary label={s.match()?tr("取消高亮"):tr("高亮")} press={()=>s.match()?s.unhighlight(s.match()!):s.annotate(true)}/>
-        <Action id="cover-answer" label={s.coverLabel()} press={()=>s.toggleCover()}/>
-        <Action id="clear-selection" icon="close" label={tr("取消选区")} press={()=>s.selection.set(null)}/>
-      </View>:chapters()?<View style={{...row,gap:windowSize().width<380?0:8}}>
-        <Action id="prev-chapter" icon="back" label={tr("上一章")} disabled={r.chapterIndex()===0} press={()=>r.chapter(-1)}/>
-        <Chapters r={r}/>
-        <Action id="next-chapter" icon="arrow" label={tr("下一章")} disabled={r.chapterIndex()===r.chapterList().length-1} press={()=>r.chapter(1)}/>
-      </View>:null}
-      {!s.selection()?<Action id="focus" icon="focus" active={r.controls.focus()} label={r.controls.focus()?tr("退出专注"):tr("专注")} press={()=>r.controls.focus.set(!r.controls.focus())}/>:null}
+    {!r.barsHidden()&&!r.controls.focus()&&!s.drawer()&&!headerModes(r)?<Modes r={r}/>:null}
+    {s.binding()?<RelinkBar s={s}/>:!r.barsHidden()&&!s.drawer()?<View style={{...row,justifyContent:"space-between",borderTopWidth:1,borderColor:c().line,paddingHorizontal:12,paddingVertical:4}}>
+      <Action id="add-memo" icon="memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} active={!!(s.marks().length||s.covers().length)} press={()=>{s.dismissPassage();s.showDrawer();}}/>
+      {chapters()?<Chapters r={r}/>:null}
+      <Action id="focus" icon="focus" active={r.controls.focus()} label={r.controls.focus()?tr("退出专注"):tr("专注")} press={()=>r.controls.focus.set(!r.controls.focus())}/>
     </View>:null}
+    {!r.continuous()?<PassageBar s={s}/>:null}
     <FontChoices p={p}/>
-    {s.drawer()?<View style={{position:"absolute",top:0,bottom:0,left:0,right:0,backgroundColor:c().dim}}>
-      {!s.editing()&&!s.previewAnswer()&&windowSize().height>=620?<View role="button" accessibilityLabel={tr("关闭")} testID="notes-scrim" onPress={s.hideDrawer} style={{height:Math.min(180,windowSize().height*.22)}}/>:null}
-      <CardNotes r={r} s={s} phone/>
-    </View>:null}
+    {!r.continuous()&&s.drawer()?<CardNotes r={r} s={s} phone height={sheetHeight()}/>:null}
   </View>;
 }

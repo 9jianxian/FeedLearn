@@ -52,10 +52,9 @@ impl Device {
             let key = format!("{}:{}", n.id, n.name);
             if let Some(path) = super::source_index::lookup(&self.dir, &key)
                 .or_else(|| self.policy.originals.get(&key).cloned())
+                && (n.root.is_none() || path.is_file())
             {
-                if n.root.is_none() || path.is_file() {
-                    return Ok(path);
-                }
+                return Ok(path);
             }
         }
         if let (Some(root), Some(rel)) = (&n.root, &n.relative) {
@@ -104,6 +103,15 @@ fn bytes(path: &Path, _name: &str, pdf: bool) -> Result<Vec<u8>, &'static str> {
             super::local_note::validate(path, _name)
         };
         if !exists.map_err(|_| "denied")? {
+            // A disconnected drive is not evidence that an individual note moved.
+            use std::path::{Component, Prefix};
+            if let Some(Component::Prefix(prefix)) = path.components().next()
+                && matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+                && path.is_absolute()
+                && path.ancestors().last().is_some_and(|root| !root.exists())
+            {
+                return Err("offline");
+            }
             return Err("missing");
         }
     }

@@ -37,7 +37,7 @@ export function activeDelays(raw:string|null,now=Date.now()){
 }
 
 // Use IDs only. A round stays fixed while reading, including after opening full text.
-type Pick = {id:number; name:string; score:number; fresh:boolean};
+type Pick = {id:number; name:string; score:number; fresh:boolean; index:number; hint?:Hint; headline?:string};
 
 // Take the highest ranked alternative even if it is thousands of cards away.
 // All deferred cards have the same source. Each card enters the buffer once.
@@ -77,70 +77,85 @@ export function makeRound(list:Card[],anchor:number|null,recent:number[],now=Mat
   }
   const seen=new Map(recent.map((id,i)=>[id,i]));
   const ordinary:Pick[]=[],fresh:Pick[]=[],cooldown:Pick[]=[];
-  const order=new Map<number,number>();
-  let last=list.find(c=>c.id===recent[recent.length-1])?.name;
-  for(const c of list){
-    if(c.id===anchor){order.set(c.id,0);last=c.name;continue;}
+  // File-level factors are constant over a round. Avoid splitting paths and
+  // exponentiating the document size on every card of a long book.
+  const weights=new Map<string,number>();
+  for(const [name,size] of sizes){
+    const bulk=folders.get(name.split("/")[0])?.size??1;
+    weights.set(name,(bulk>6?(6/bulk)**0.65:1)*(quiet.has(name)?0.12:1)/(size**0.94));
+  }
+  const picks:Pick[]=[];
+  let last=list.find(c=>c.id===recent[recent.length-1])?.name,hasHeadlines=false;
+  for(let index=0;index<list.length;index++){
+    const c=list[index],hint=hints.get(c.id);
+    let headline:string|undefined;
+    if(c.rss&&c.title.length>=10){
+      const key=c.title.trim().toLowerCase().replace(/\s+/g," ");
+      if(key.length>=10){headline=key;hasHeadlines=true;}
+    }
+    if(c.id===anchor){
+      picks.push({id:c.id,name:c.name,score:0,fresh:false,index,hint,headline});
+      last=c.name;continue;
+    }
     const rank=seen.get(c.id);
     const age=c.lastRead===null?30:Math.max(0,(now-c.lastRead)/86400);
-    const isNew=arrivals.has(c.name)&&arrivals.get(c.name)!>now-7*86400;
+    const arrived=arrivals.get(c.name);
+    const isNew=arrived!==undefined&&arrived>now-7*86400;
     const saved=c.favorite||marked.has(c.id);
     const revisit=savedOld.get(c.name)?.id===c.id?2.4:age>=14&&saved?1.35:1;
-    const oldEnough=age>=60||(c.lastRead===null&&(arrivals.get(c.name)??now)<now-60*86400);
+    const oldEnough=age>=60||(c.lastRead===null&&(arrived??now)<now-60*86400);
     const rediscover=oldEnough?1.35+Math.min(0.65,age/365):1;
     const transient=passed.has(c.id)&&!saved?0.45:1;
-    const quality=hints.get(c.id)?.[2]&&!c.favorite&&!marked.has(c.id)?0.08:1;
-    // Temper the first few screens when many files were imported under one root.
-    const bulk=folders.get(c.name.split("/")[0])?.size??1;
-    const folderWeight=bulk>6?(6/bulk)**0.65:1;
-    const weight=folderWeight*rediscover*transient*revisit*quality*(0.12+Math.min(1.4,age/14))*(isNew?1.2:1)*(quiet.has(c.name)?0.12:1)*
-      (c.mastered?0.15:1)/(sizes.get(c.name)!**0.94);
+    const quality=hint?.[2]&&!saved?0.08:1;
+    const weight=weights.get(c.name)!*rediscover*transient*revisit*quality*(0.12+Math.min(1.4,age/14))*(isNew?1.2:1)*(c.mastered?0.15:1);
     const score=rank??(-Math.log(Math.max(1e-12,draw()))/weight);
-    (rank!==undefined?cooldown:isNew?fresh:ordinary).push({id:c.id,name:c.name,score,fresh:isNew});
+    (rank!==undefined?cooldown:isNew?fresh:ordinary).push({id:c.id,name:c.name,score,fresh:isNew,index,hint,headline});
   }
   const byScore=(a:Pick,b:Pick)=>a.score-b.score;
   const old=spread(ordinary.sort(byScore),last),added=spread(fresh.sort(byScore),last);
   let i=0,j=0,previousNew=false;
-  function put(card:Pick){order.set(card.id,order.size);last=card.name;previousNew=card.fresh;}
+  function put(card:Pick){picks.push(card);last=card.name;previousNew=card.fresh;}
   while(i<old.length||j<added.length){
     // New arrivals can fill gaps, but never form a wall ahead of older notes.
     if(i===old.length||j<added.length&&(old[i].name===last||
       !previousNew&&added[j].name!==last&&added[j].score<old[i].score))put(added[j++]);
     else put(old[i++]);
   }
-  // Bound the look-ahead even when the entire library contains the same passage.
-  if(hints.size){
-    const ids=Array.from(order.keys()),names=new Map(list.map(c=>[c.id,c.name]));
-    const positions=new Map(list.map((c,i)=>[c.id,i]));
-    const adjacent=(a:number,b:number)=>names.get(a)===names.get(b)&&Math.abs(positions.get(a)!-positions.get(b)!)===1;
-    const span=Math.min(10,Math.max(2,Math.floor(ids.length/6)));
-    const overlaps=(a:number,b:number)=>{
-      const x=hints.get(a),y=hints.get(b);
-      return !!(x&&y&&(x[0]&&x[0]===y[0]||x[1]&&x[1]===y[1]));
-    };
-    for(let k=1;k<ids.length;k++){
-      const similar=(id:number)=>{
-        if(adjacent(ids[k-1],id))return true;
-        if(hints.get(id)?.[3]&&hints.get(ids[k-1])?.[3])return true;
-        for(let n=k-1;n>=Math.max(0,k-span);n--)if(overlaps(ids[n],id))return true;
-        return false;
-      };
-      if(!similar(ids[k]))continue;
-      for(let j=k+1;j<Math.min(ids.length,k+24);j++){
-        if(similar(ids[j])||(names.get(ids[j])===names.get(ids[k-1])&&names.get(ids[k])!==names.get(ids[k-1])))continue;
-        [ids[k],ids[j]]=[ids[j],ids[k]];
+  if(hints.size||hasHeadlines){
+    // One lookup per signature, independent of the size of the history window.
+    const span=Math.min(10,Math.max(2,Math.floor(picks.length/6)));
+    const first=new Map<number,number>(),second=new Map<number,number>(),titles=new Map<string,number>();
+    // A run of similar cards can otherwise rescan the same 23 alternatives
+    // at every step. Carry unused probes forward, up to the look-ahead limit.
+    let probes=23;
+    for(let k=1;k<picks.length;k++){
+      const prev=picks[k-1],h=prev.hint;
+      if(h?.[0])first.set(h[0],k);
+      if(h?.[1])second.set(h[1],k);
+      if(prev.headline)titles.set(prev.headline,k);
+      probes=Math.min(23,probes+3);
+      const cutoff=k-span,limit=Math.min(picks.length,k+1+probes);
+      for(let at=k;at<limit;at++){
+        if(at!==k)probes--;
+        const item=picks[at],v=item.hint;
+        if(item.name===prev.name&&(Math.abs(prev.index-item.index)===1||at!==k&&picks[k].name!==prev.name))continue;
+        if((v?.[3]&&h?.[3])||
+           (v?.[0]&&(first.get(v[0])??-span)>cutoff)||
+           (v?.[1]&&(second.get(v[1])??-span)>cutoff)||
+           (item.headline&&(titles.get(item.headline)??-span)>cutoff))continue;
+        if(at!==k){picks[at]=picks[k];picks[k]=item;}
         break;
       }
     }
-    order.clear();
-    ids.forEach((id,k)=>order.set(id,k));
-    if(ids.length)last=names.get(ids[ids.length-1]);
+    if(picks.length)last=picks[picks.length-1].name;
   }
   const tail=spread(cooldown.sort(byScore),last);
-  if(!order.size&&tail.length>1&&tail[0].id===recent[recent.length-1]){
+  if(!picks.length&&tail.length>1&&tail[0].id===recent[recent.length-1]){
     [tail[0],tail[1]]=[tail[1],tail[0]];
   }
-  for(const card of tail)put(card);
+  const order=new Map<number,number>();
+  for(const p of picks)order.set(p.id,order.size);
+  for(const p of tail)order.set(p.id,order.size);
   return order;
 }
 
@@ -161,7 +176,7 @@ export function restoreRound(list:Card[],saved:number[]){
   return order;
 }
 
-export type Round={scoped?:boolean;mode:Mode;ordered:boolean;id:number|null;ids:number[];prior:number[];forward?:number[];members?:number[];quiet?:number[];skip?:number[]};
+type Round={scoped?:boolean;mode:Mode;ordered:boolean;id:number|null;ids:number[];prior:number[];forward?:number[];members?:number[];quiet?:number[];skip?:number[]};
 export function parseRound(value:string|null):Round|null{
   if(!value)return null;
   try{
@@ -202,9 +217,15 @@ export function contextLabel(c:Card|undefined,short:boolean){
 }
 
 // Only add an attributed prompt on a dependent card. Never alter its stored summary.
+export function thinExcerpt(title:string,body:string){
+  if(body.length>240)return false;
+  const text=displayExcerpt(body,title).trim();
+  return !!text&&(text.replace(/^#{1,6}\s+/,"")===title.trim()||/^(?:如[下图表]所示|如下|见下[图表]|示意图|例如|示例)[：:。]?$/.test(text)||
+    /^!\[[^\]\n]*\]\([^\n]+\)$/.test(text));
+}
 export function needsLead(title:string,body:string){
   const text=body.trim();
-  return /^(?:参数说明|启动服务|运行命令|执行命令|继续配置|验证结果|第[一二三四五六七八九十0-9]+步|步骤\s*\d+|step\s+\d+)/i.test(title.trim())||
+  return thinExcerpt(title,body)||/^(?:参数说明|启动服务|运行命令|执行命令|继续配置|验证结果|第[一二三四五六七八九十0-9]+步|步骤\s*\d+|step\s+\d+)/i.test(title.trim())||
     /^(?:上述|如上|在此基础上|接下来|修改上述|然后|继续上|由此|同理|按照上述|as above\b|after that\b)/i.test(text)||
     /^(?:第?[一二三四五六七八九十0-9]+种?方法|方法[一二三四五六七八九十0-9]+|注意事项|其他|补充|示例|notes?|examples?)$/i.test(title.trim())||
     (/^(?:```|~~~|\|.+\||[a-z]:\\|\/[a-z0-9]+\/|\$ |\.\/|(?:git|pip3?|npm|cargo|docker|curl|sudo|python3?|adb|kubectl)\s)/i.test(text)&&text.length<1800);
@@ -233,32 +254,40 @@ export function leadFrom(previous:Card,summary:string){
 // another card's flags, reading position or annotations to the current one.
 export function adjacentNote(title:string,body:string,next:Card,text:string){
   if(body.trim().length>240||!needsLead(title,body)||text.length>420)return "";
-  if(!/^(?:验证|检查|预期|输出|结果|说明|参数|返回值|注意|示例|下一步|第.{1,4}步|步骤|check|verify|output|result|example|step\s+\d)/i.test(next.title.trim()))return "";
+  if(!thinExcerpt(title,body)&&!/^(?:验证|检查|预期|输出|结果|说明|参数|返回值|注意|示例|下一步|第.{1,4}步|步骤|check|verify|output|result|example|step\s+\d)/i.test(next.title.trim()))return "";
   const plain=displayExcerpt(text,next.title).trim();
-  if(!plain||/^(?:!\[|https?:|~~~|```|\||<)/i.test(plain)||plain.split("\n").length>4)return "";
+  if(!plain||/^(?:!\[|https?:|~~~|```|\||<)/i.test(plain)||/^\s*(?:[|\x60~#<>!]|https?:|\$ )/im.test(plain)||plain.split("\n").length>4||thinExcerpt(next.title,plain))return "";
   const chars=Array.from(plain.replace(/\s+/g," "));
   return next.title+" · "+chars.slice(0,86).join("")+(chars.length>86?"…":"");
 }
 
 // Leave technical blocks intact. Only join a paragraph split by PDF line wrapping.
-export function pdfPreviewLines(text:string){
-  return text.replace(/([\u3400-\u9fff，、])\n(?=[\u3400-\u9fff])/g,(_,last:string,offset:number)=>{
-    const before=text.slice(Math.max(0,offset-36),offset+1).split("\n").pop()!;
-    return before.length>=18&&!/[|\t]/.test(before)?last:last+"\n";
-  });
+function pdfPreviewLines(text:string){
+  const result:string[]=[];
+  let previous=false,fence="";
+  for(const line of text.split("\n")){
+    const marker=/^ {0,3}(\x60{3,}|~{3,})/.exec(line)?.[1];
+    const prose=!fence&&!marker&&/^[\u3400-\u9fff]/.test(line)&&!/[|\t{}\x60]/.test(line);
+    if(previous&&prose)result[result.length-1]+=line;
+    else result.push(line);
+    previous=prose&&line.length>=18&&/[\u3400-\u9fff，、]$/.test(line);
+    if(marker&&!fence)fence=marker;
+    else if(marker?.startsWith(fence)&&line.trim()===marker)fence="";
+  }
+  return result.join("\n");
 }
 
 export function previewText(text:string,title:string,rss:boolean,pdf=false){
   if(!rss&&!pdf)return text;
-  const lines=text.split("\n");
+  const lines=text.trimEnd().replace(/^(?:[ \t]*\r?\n)+/,"").split(/\r?\n/);
   if(pdf){
-    const counter=/^\s*(?:第\s*\d+\s*页|page\s+\d+(?:\s+of\s+\d+)?|[-–—]\s*\d+\s*[-–—])\s*$/i;
+    const counter=/^\s*(?:第\s*\d+\s*页|page\s+\d+(?:\s+of\s+\d+)?|[-–—]\s*\d+\s*[-–—]|\d{1,4}\s*\/\s*\d{1,4})\s*$/i;
     if(counter.test(lines[0]))lines.shift();
     if(lines.length&&counter.test(lines[lines.length-1]))lines.pop();
   }else{
     if(lines[0].trim()===title.trim())lines.shift();
-    while(lines.length&&/^(?:阅读全文|查看原文|点击阅读原文|read more|continue reading)[….\s]*$/i.test(lines[lines.length-1].trim()))lines.pop();
+    while(lines.length&&/^(?:(?:阅读全文|查看原文|点击阅读原文|点击查看原文|阅读原文|read more|continue reading|view original)[….\s]*)?$/i.test(lines[lines.length-1].trim()))lines.pop();
   }
   const result=pdf?pdfPreviewLines(lines.join("\n")):lines.join("\n");
-  return result.trim()?result.replace(/^\s*\n/,""):text;
+  return result.trim()?result.replace(/^(?:[ \t]*\n)+/,"").trimEnd():text;
 }

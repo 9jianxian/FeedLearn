@@ -58,12 +58,12 @@ function unfinished(line: string) {
 // Earlier imports saved the first 40 characters of every fragment as its
 // title. Only repair that exact pattern, without rewriting library records.
 export function pdfReadingTitle(cards: PdfCard[], card: PdfCard & { title: string; summary: string },
-  readBody: (id: number) => string) {
+  readBody: (id: number) => string, knownIndex = -1) {
   const first = card.summary.split("\n", 1)[0];
   let pos = location(card.trail);
   if (!pos || !first || isHeading(first) || (pos.page === 1 && pos.part === 1)
     || Array.from(first.trimStart()).slice(0, 40).join("") !== card.title) return card.title;
-  let index = cards.findIndex(c => c.id === card.id);
+  let index = cards[knownIndex]?.id===card.id?knownIndex:cards.findIndex(c => c.id === card.id);
   for (let step = 0; step < 8 && index > 0; step++) {
     const prev = cards[--index];
     const before = location(prev.trail);
@@ -87,11 +87,11 @@ export function pdfReadingTitle(cards: PdfCard[], card: PdfCard & { title: strin
 // Only the displayed text is joined. The database, original-page verification,
 // marks and navigation continue to refer to the individual physical cards.
 export function pdfSection(cards: PdfCard[], card: PdfCard, body: string,
-  readBody: (id: number) => string, limit = 32000) {
+  readBody: (id: number) => string, limit = 32000, knownIndex = -1) {
   let text = body;
   let pos = location(card.trail);
   const first = pos?.page;
-  let index = -1;
+  let index = cards[knownIndex]?.id===card.id?knownIndex:-1;
   for (let step = 0; pos && step < 16 && text.length < limit; step++) {
     const lines = text.split("\n");
     const tail = lines[lines.length - 1];

@@ -9,7 +9,7 @@ import type { EventLog } from "./log";
 import type { PreferencesStore } from "../settings/preferences";
 type Release={notes:string;version:string;digest:string;size:number};
 type Maintenance="repair"|"exportMarks"|"recoverTrash"|"backupVault"|"backup"|"recover"|"checkUpdate"|"installUpdate"|"exportLog";
-type DavResult = {repaired?:number;cleaned?:number;diff?:number[];affected?:[number,string][];point?:number;update?:Release|false;installer?:boolean;log?:boolean;delta?:number;received?:number;deltaState?:string; cancelled?:boolean; exported?:boolean; ids?: string[]; uploaded?: string; preview?: Counts; state?: "upload"|"download"|"first"|"same"|"conflict" };
+type DavResult = {repaired?:number;cleaned?:number;diff?:number[];affected?:[number,string][];point?:number;update?:Release|false;installer?:boolean;portableSaved?:boolean;log?:boolean;delta?:number;received?:number;deltaState?:string; cancelled?:boolean; exported?:boolean; ids?: string[]; uploaded?: string; preview?: Counts; state?: "upload"|"download"|"first"|"same"|"conflict" };
 type DavAccount = "save" | "load" | "forget";
 type DavTask = "cleanDelta" | "delta" | "test" | "sync" | "list" | "download" | "upload";
 
@@ -24,6 +24,11 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   const ids = signal<string[]>([]);
   let generation = 0;
   const activity=signal(""),summary=signal(""),update=signal<Release|null>(null);
+  const channel=db.updateChannel(),savedZip=signal(false);
+  const updateLibrary=()=>db.storagePath();
+  function showUpdateFolder(){
+    try{read(db.showUpdateFolder());}catch(e){error.set(reason(e));}
+  }
   const enabled=signal(true),current=appInfo().version??"",autoKey="feedlearn.autoBackup.v1";
   const outcome=signal<""|"ok"|"failed"|"cancel"|"conflict">("");
   const persistent=!!db.storagePath();
@@ -47,6 +52,21 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   const trash=signal<number[]>([]),bytes=signal<number[]>([]),diff=signal<number[]>([]);
   let foreground=true,ready=false,next=Date.now()+20000,revision=0,attempts=0;
   let writes=Promise.resolve();
+  // The database is the outbox. Store only a per-library dirty bit. Never
+  // persist credentials or the contents of a pending change in preferences.
+  const dirtyKey=policyKey+".pending";
+  const unsent=signal(false);
+  let stopped=false;
+  let wake:(delay:number)=>void=()=>{};
+  let leaving=()=>{};
+  function setUnsent(value:boolean){
+    if(unsent()===value)return;
+    unsent.set(value);
+    writes=writes.then(()=>value?prefs.setItem(dirtyKey,"1"):prefs.removeItem(dirtyKey))
+      .catch(e=>{log.error("delta",e);error.set(reason(e));});
+  }
+  function checkpoint(){return writes;}
+
   function configure(patch:Partial<ReturnType<typeof plan>>){
     const value={...plan(),...patch};
     ready=true;
@@ -55,14 +75,24 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
       error.set(reason(e));log.error("operation",e);
       if(value.sync)plan.set({...plan(),sync:false});
     });
-    if(patch.sync!==undefined){pending.set(patch.sync);attempts=0;next=Date.now()+15000;}
+    if(patch.sync!==undefined){
+      pending.set(patch.sync);attempts=0;next=Date.now()+3000;
+      if(!patch.sync){setUnsent(false);review.set(false);}
+      else wake(3000);
+    }
   }
-  void prefs.getItem(policyKey).then(raw=>{
+  void Promise.all([prefs.getItem(policyKey),prefs.getItem(dirtyKey)]).then(([raw,dirty])=>{
     if(raw&&!ready){
       const v=JSON.parse(raw);
       plan.set({hours:[6,12,24,72,168].includes(v.hours)?v.hours:24,keep:[3,7,14,30].includes(v.keep)?v.keep:3,
         vault:v.vault===true,sync:v.sync===true,last:Number.isSafeInteger(v.last)?v.last:0});
       pending.set(plan().sync);
+      if(plan().sync){
+        unsent.set(dirty==="1");
+        if(revision>0)setUnsent(true);
+        next=Date.now()+(unsent()?1200:5000);
+        wake(unsent()?1200:5000);
+      }
     }
     ready=true;
   }).catch(e=>{log.error("operation",e);ready=true;});
@@ -72,33 +102,55 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   }
   function changed(){
     revision++;
-    if(plan().sync&&!pending()){pending.set(true);next=Date.now()+45000;}
+    if(!plan().sync)return;
+    pending.set(true);
+    if(!unsent()){
+      setUnsent(true);
+      if(!attempts){next=Date.now()+3000;wake(3000);}
+    }
   }
   function focus(active:boolean){
-    if(active&&!foreground&&plan().sync){pending.set(true);next=Math.max(Date.now()+10000,plan().last+60000);}
+    if(!active&&foreground&&unsent()&&!attempts)leaving();
+    if(active&&!foreground&&plan().sync){
+      pending.set(true);
+      if(!attempts)next=Date.now()+(unsent()?1000:5000);
+      wake(Math.max(0,next-Date.now()));
+    }
     foreground=active;
   }
   function schedule(blocked:()=>boolean){
     let timer:number;
     let backupRetry=0;
-    function check(){
+    stopped=false;
+    wake=(delay)=>{
+      if(stopped)return;
+      clearTimeout(timer);
+      timer=setTimeout(()=>check(false),Math.min(15000,delay));
+    };
+    leaving=()=>check(true);
+    function check(background=false){
       const now=Date.now();
       if(persistent&&ready&&foreground&&!busy()&&!preview()&&!blocked()&&!visible()&&!confirm()){
-        if(autoReady&&enabled()&&now>=backupRetry&&now-(points()[0]??0)>=plan().hours*3600000){
+        if(!background&&autoReady&&enabled()&&now>=backupRetry&&now-(points()[0]??0)>=plan().hours*3600000){
           backupRetry=now+3600000;maintain("backup");
-        }else if(plan().sync&&pending()&&!review()&&now>=next){
+        }else if(plan().sync&&pending()&&!review()&&(now>=next||background)){
           next=now+300000;
           try{
             const a=read<{address:string;user:string}>(db.davAccount("load",""));
             if(!a||!/^https:\/\//i.test(a.address))throw new Error(t("请重新保存 HTTPS 连接","Save an HTTPS connection again"));
             start("delta","",JSON.stringify({...a,password:"",saved:true,http:false}));
-          }catch(e){configure({sync:false});log.error("delta",e);error.set(reason(e));report(reason(e));}
+          }catch(e){
+            attempts++;
+            next=Date.now()+Math.min(3600000,60000*2**Math.min(6,attempts-1));
+            retry.set("delta");log.error("delta",e);error.set(reason(e));
+            if(attempts===1)report(reason(e));
+          }
         }
       }
-      timer=setTimeout(check,15000);
+      if(!background)wake(pending()&&foreground&&next>now?next-now:15000);
     }
-    timer=setTimeout(check,30000);
-    return ()=>clearTimeout(timer);
+    wake(5000);
+    return ()=>{stopped=true;leaving=()=>{};clearTimeout(timer);};
   }
   function maintain(op:Maintenance,id=0){
     if(busy()||preview())return;
@@ -188,8 +240,9 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   function start(action: DavTask|"export"|"restore"|Maintenance,value="",automatic="") {
     if (busy()) return;
     const token = generation,started=Date.now(),initial=revision;
+    const tracked=!!automatic||saved()||!plan().sync;
     retry.set("");percent.set(0);diff.set([]);affected.set([]);
-    if(action==="delta")review.set(false);
+    if(action==="delta"&&tracked)review.set(false);
     log.add(action,"start");
     summary.set("");
     const task=action==="repair"?t("恢复并重建索引","Recover and rebuild index"):action==="cleanDelta"?t("清理远端旧块","Clean up remote blocks"):action==="exportMarks"?t("导出批注","Export notes"):action==="backup"||action==="backupVault"?t("本机备份","Local backup"):action==="recover"||action==="recoverTrash"||action==="restore"?t("恢复备份","Restore backup"):
@@ -197,13 +250,13 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
       action==="checkUpdate"||action==="installUpdate"?t("应用更新","App update"):action==="delta"?t("增量同步","Incremental sync"):"WebDAV";
     activity.set(task);
     outcome.set("");
-    if(action==="checkUpdate")update.set(null);
+    if(action==="checkUpdate"){update.set(null);savedZip.set(false);}
     busy.set(true); error.set(""); confirm.set("");
     status.set(value||action==="delta"?task+" · "+tr("处理中…"):action==="export"||action==="restore"?tr("处理中…"):action==="sync"?tr("正在比较本地与远端…"):action==="test"?tr("正在测试连接…"):action === "list" ? tr("正在读取版本列表…") : action === "upload" ? tr("正在上传并回读校验…") : tr("正在下载并校验…"));
     function failed(e: unknown) {
       log.error(action,e,started);
-      if(action==="delta"){
-        retry.set("delta");pending.set(true);attempts++;
+      if(action==="delta"&&tracked){
+        retry.set("delta");pending.set(true);if(plan().sync)setUnsent(true);attempts++;
         next=Date.now()+Math.min(3600000,60000*2**Math.min(6,attempts-1));
       }else if(action==="installUpdate"||action==="checkUpdate"||action==="backup"||action==="backupVault")retry.set(action);
       outcome.set("failed");
@@ -223,8 +276,14 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
         busy.set(false); status.set("");
         log.add(action,result.cancelled?"cancel":result.deltaState==="conflict"?"conflict":result.deltaState==="merged"?"merged":"ok",result.delta??result.received??0,started);
         if(result.point)points.set(readPoints());
-        if(result.delta!==undefined){configure({last:Date.now()});attempts=0;pending.set(revision!==initial);next=Date.now()+60000;}
-        if(result.deltaState){
+        if(result.delta!==undefined&&!result.deltaState&&tracked&&!result.cancelled){
+          configure({last:Date.now()});attempts=0;
+          const changedWhileSending=revision!==initial;
+          pending.set(changedWhileSending);setUnsent(plan().sync&&changedWhileSending);
+          next=Date.now()+(changedWhileSending?3000:60000);
+          if(changedWhileSending)wake(3000);
+        }
+        if(result.deltaState&&tracked){
           review.set(true);pending.set(true);
           if(automatic)report(t("远端有更新，请在备份与同步中预览","Review remote changes in Backup & sync"));
         }
@@ -243,9 +302,10 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
         if(result.point){status.set(t("本机备份已校验","Local backup verified"));return;}
         if(result.log){status.set(action==="exportMarks"?t("已导出 Markdown","Markdown exported"):t("日志已导出","Log exported"));return;}
         if(result.update!==undefined){status.set(result.update?t("可更新至 ","Available ")+result.update.version:t("已是最新版本","Up to date"));return;}
+        if(result.portableSaved){update.set(null);savedZip.set(true);status.set(t("ZIP 已校验并保存","ZIP verified and saved"));return;}
         if(result.installer){status.set(t("请在系统安装器中确认","Confirm in the system installer"));return;}
         if(result.delta!==undefined){status.set(result.delta?t("已上传变化块 ","Changed blocks uploaded ")+result.delta:tr("本地与远端已同步"));return;}
-        if(result.deltaState){
+        if(result.deltaState&&tracked){
           summary.set(t("下载变化块 ","Downloaded blocks ")+result.received+" · "+(result.deltaState==="merged"?
             t("学习记录已合并。切换后再同步一次，将合并结果发回另一端。","Study history merged. Sync again after switching to publish it."):
             result.deltaState==="conflict"?t("两端内容冲突，以下为远端副本。建议另存，两端原库都保留。","Conflict. Save the remote copy separately."):
@@ -281,5 +341,5 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     if(busy()||preview()){report(t("请先完成数据任务","Finish pending tasks first"));return;}
     start("exportMarks",markdown);
   }
-  return { missing,recoverOne,recovering,plan,configure,pending,review,percent,retry,trash,bytes,diff,affected,inspectFiles,focus,changed,exportMarks,log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
+  return { unsent,checkpoint,channel,savedZip,updateLibrary,showUpdateFolder,missing,recoverOne,recovering,plan,configure,pending,review,percent,retry,trash,bytes,diff,affected,inspectFiles,focus,changed,exportMarks,log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
 }

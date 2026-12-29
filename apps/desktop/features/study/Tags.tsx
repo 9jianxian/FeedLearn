@@ -13,23 +13,22 @@ export function Tones(p:{s:Study}){
     </View>)}</View>;
 }
 
-export function CardTags(p:{s:Study}){
+export function CardTags(p:{s:Study;compact?:boolean}){
   const s=p.s;
   const chosen=(id:number)=>s.tags().some(t=>t[0]===id);
-  const limit=()=>windowSize().width<960?1:2;
+  const limit=()=>p.compact?0:windowSize().width<960?1:2;
   return <Popover placement="bottom" align="end" offset={8} margin={12} popupStyle={popupSurface()}
     open={!!s.tagging()} onOpenChange={e=>e.open?s.openTags():s.closeTags()}
     trigger={<View role="button" testID="card-tags" focusVisibleStyle={focusRing()} accessibilityLabel={tr("本卡标签")}
     tooltip={<Tip label={tr("本卡标签")+(s.tags().length?" · "+s.tags().map(t=>t[2]).join("、"):"")}/>}
     hoverStyle={{backgroundColor:palette().hover}}
-    style={{...row,gap:4,paddingHorizontal:8,height:handset()?44:28,borderRadius:8,cursor:"pointer",backgroundColor:s.tags().length?palette().control:"transparent"}}>
-    <Icon name="tag" size={16} color={palette().muted}/>
-    {!s.tags().length?<Text style={{fontSize:13,color:palette().muted}}>{tr("标签")}</Text>:null}
+    style={{...row,gap:6,paddingHorizontal:8,minWidth:handset()?44:32,justifyContent:"center",height:handset()?44:32,borderRadius:6,cursor:"pointer"}}>
+    <Icon name="tag" size={16} color={p.compact&&s.tags().length?palette().accent:palette().muted}/>
     {s.tags().slice(0,limit()).map(t=><View style={{...row,gap:4}}>
       <View style={{width:9,height:9,borderRadius:5,backgroundColor:colors[t[3]]}}/>
       <Text style={{maxWidth:80,numberOfLines:1,fontSize:13,color:palette().ink}}>{t[2]}</Text>
     </View>)}
-    {s.tags().length>limit()?<Text style={hint()}>{"+"+(s.tags().length-limit())}</Text>:null}
+    {!p.compact&&s.tags().length>limit()?<Text style={hint()}>{"+"+(s.tags().length-limit())}</Text>:null}
   </View>}>
     <View testID="tag-popup" style={{width:Math.min(410,windowSize().width-28),maxHeight:windowSize().height-36,padding:16,gap:10}}>
       <View style={row}>
@@ -40,7 +39,7 @@ export function CardTags(p:{s:Study}){
       {s.options().length?<Scroll style={{maxHeight:Math.min(204,windowSize().height-320)}}>
         <View style={{...row,flexWrap:"wrap"}}>
           {s.options().map(t=><View testID={"tag-"+t[0]} role="button" onPress={()=>s.tag(t[0])}
-            accessibilityLabel={t[1]} hoverStyle={{backgroundColor:palette().hover}}
+            accessibilityLabel={t[1]} accessibilityState={{selected:chosen(t[0])}} hoverStyle={{backgroundColor:palette().hover}}
             style={{...row,paddingHorizontal:10,height:34,borderWidth:1,borderRadius:6,cursor:"pointer",
               borderColor:chosen(t[0])?colors[t[2]]:palette().line,backgroundColor:chosen(t[0])?colors[t[2]]+"20":palette().surface}}>
             <View style={{width:11,height:11,borderRadius:6,backgroundColor:colors[t[2]]}}/>
@@ -57,7 +56,7 @@ export function CardTags(p:{s:Study}){
       <View style={{...row,flexWrap:"wrap"}}>
         <Tones s={s}/>
         <View style={{flex:1}}/>
-        <Button id="tags-manage" label={tr("管理标签")} press={()=>{s.closeTags();s.open("labels");}}/>
+        <Button id="tags-manage" label={tr("管理标签")} press={()=>{s.closeTags();s.browseLabels("tag");}}/>
       </View>
       {s.error()?<Text style={{...hint(),color:palette().danger}}>{s.error()}</Text>:null}
     </View>

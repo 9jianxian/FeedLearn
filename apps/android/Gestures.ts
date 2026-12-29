@@ -1,4 +1,5 @@
-import {batch,PanResponder,reduceMotion,signal,Storage,windowSize} from "nsh";
+import {batch,PanResponder,signal,Storage,windowSize} from "nsh";
+import {readingSwipe} from "../desktop/features/reader/readingSwipe";
 import type {Phone} from "./reader";
 
 const clamp=(n:number,limit:number)=>Math.max(0,Math.min(limit,n));
@@ -64,55 +65,42 @@ export function draggable(dock:ReturnType<typeof createDock>){
   return {handlers,area,size,position,rail,margin,canPress:()=>!moved&&!cancelled};
 }
 
-export function readingGesture(p:Phone,full=false){
-  const r=p.r,offset=signal(0);
-  const allowed=()=>p.tab()!=="review"&&r.mode()!=="smart"&&!p.sheet()&&!p.tasks.opened()&&!r.study.tagging()&&!r.study.drawer()
-    &&!r.pictures.viewer.photo()&&!r.study.opened()&&(full?r.overlay()==="detail"&&!r.study.binding()&&!r.study.selection()&&!r.original.url()&&!r.continuous():!r.overlay());
-  function turn(step:number){
-    if(!full)return r.move(step);
-    const next=r.index()+step;
-    if(r.visible().length<2||r.sequential()&&!r.shuffled()&&(next<0||next>=r.visible().length))return;
-    const focused=r.controls.focus();
-    batch(()=>{
-      r.dismiss();
-      r.move(step);
-      if(!r.overlay()){r.openDetail();r.controls.focus.set(focused);}
-    });
-  }
-  const edges=r.horizontal!;
-  let cancelled=false,started=false,x=0,y=0;
-  let scrolling=false;
-  const outward=(dx:number)=>!edges.touch||(dx<0?edges.touch.right:edges.touch.left);
-  const handlers=PanResponder.create({
+// Only claim a deliberate horizontal drag. Leave edge gestures to Android and
+// never turn a vertical scroll or a two-finger gesture into a tab change.
+export function libraryGesture(allowed:()=>boolean,turn:(step:number)=>void){
+  let x=0,y=0,cancelled=true;
+  const horizontal=(dx:number,dy:number)=>Math.abs(dx)>1.5*Math.abs(dy);
+  return PanResponder.create({
+    onStartShouldSetPanResponderCapture:(e,g)=>{
+      x=e.pageX;y=e.pageY;
+      cancelled=g.numberActiveTouches!==1||x<18||x>windowSize().width-18||!allowed();
+      return false;
+    },
     onMoveShouldSetPanResponderCapture:(_,g)=>{
-      if(g.numberActiveTouches!==1||Math.abs(g.dy)>12&&Math.abs(g.dy)>Math.abs(g.dx))cancelled=true;
-      if(Math.abs(g.dx)<=10||Math.abs(g.dx)<=1.35*Math.abs(g.dy))return false;
-      if(r.study.selection())return false;
-      scrolling=!!edges.touch&&(!outward(g.dx)||!allowed());
-      return started&&!cancelled&&(scrolling||allowed());
+      if(g.numberActiveTouches!==1||Math.abs(g.dy)>10&&!horizontal(g.dx,g.dy))cancelled=true;
+      return !cancelled&&Math.abs(g.dx)>12&&horizontal(g.dx,g.dy);
     },
-    onPanResponderMove:(e,g)=>{
-      if(g.numberActiveTouches>1||(!scrolling&&Math.abs(g.dy)>24&&Math.abs(g.dy)>Math.abs(g.dx)))cancelled=true;
-      if(scrolling){if(!cancelled)edges.touch?.pan(e.pageX-x);return;}
-      if(!reduceMotion())offset.set(cancelled?0:clamp(g.dx*0.82+170,340)-170);
+    onPanResponderMove:(_,g)=>{
+      if(g.numberActiveTouches>1||Math.abs(g.dy)>24&&!horizontal(g.dx,g.dy))cancelled=true;
     },
-    onPanResponderTerminate:()=>{cancelled=true;offset.set(0);},
+    onPanResponderTerminate:()=>{cancelled=true;},
     onPanResponderRelease:e=>{
-      offset.set(0);
-      // The responder is granted after a few pixels. Count those pixels on quick swipes too.
       const dx=e.pageX-x,dy=e.pageY-y;
-      if(scrolling){if(!cancelled)edges.touch?.pan(dx);return;}
-      if(started&&!cancelled&&allowed()&&outward(dx)&&Math.abs(dx)>=(edges.touch?64:44)&&Math.abs(dx)>1.35*Math.abs(dy))turn(dx<0?1:-1);
+      if(!cancelled&&Math.abs(dx)>=48&&horizontal(dx,dy)&&allowed())turn(dx<0?1:-1);
+      cancelled=true;
     },
   }).panHandlers;
-  return {offset,handlers:{...handlers,
-    // A horizontal child snapshots its boundaries before the touch bubbles back up.
-    onTouchStartCapture:()=>{started=false;scrolling=false;edges.touch=undefined;},
-    onTouchStart:(e:{pageX:number;pageY:number;touches:unknown[]})=>{
-      x=e.pageX;y=e.pageY;
-      // Leave the two screen edges to Android's back gesture.
-      started=x>=14&&x<=windowSize().width-14;
-      cancelled=e.touches.length!==1;
-    },
-  }};
+}
+
+export function readingGesture(p:Phone,section=false){
+  const r=p.r,edges=r.horizontal!;
+  const clear=()=>!p.sheet()&&!p.tasks.opened()&&!r.study.selection();
+  if(section)return readingSwipe("section",edges,()=>clear()&&r.canExpandSection(),r.expandSection);
+  const allowed=()=>clear()&&p.tab()!=="review"&&r.mode()!=="smart"&&!r.study.tagging()&&!r.study.drawer()
+    &&!r.pictures.viewer.photo()&&!r.study.opened()&&!r.overlay();
+  return readingSwipe("cards",edges,allowed,step=>{
+    const before=r.current()?.id,touch=edges.touch;
+    r.move(step);
+    if(touch&&step>0&&before!==r.current()?.id)touch.pan(Number.MAX_SAFE_INTEGER);
+  });
 }

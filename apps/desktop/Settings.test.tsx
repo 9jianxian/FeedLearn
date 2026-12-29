@@ -7,7 +7,7 @@ test("reader event log strips private data, rotates, persists and clears",async(
     {time,event:"private",result:"ok",duration:2,count:3}]);
   const prefs={restricted:false,getItem:async()=>saved,setItem:async()=>{},removeItem:async()=>{saved="";}};
   const files=new Map<string,string>();
-  const store:import("./features/backup/log").LogStore=(op,today,date,value)=>{
+  const store:import("./features/backup/log").LogStore=(op,_today,date,value)=>{
     if(op==="append")files.set(date,(files.get(date)??"")+value+"\n");
     if(op==="list")return [...files.keys()].join("\n");
     if(op==="clear")files.clear();
@@ -50,16 +50,21 @@ test("reader event log strips private data, rotates, persists and clears",async(
 const key = "feedlearn.appearance.v1";
 const screen = { width: 1120, height: 800 };
 
-test("reader bookshelf switches to a source and optional recall gates ratings",async()=>{
-  const app=await open("./App.tsx",{...screen,storage:{[key]:JSON.stringify({recall:1})}});
+test("winflow reader bookshelf switches to a source and optional recall gates ratings",async()=>{
+  const app=await open("./App.tsx",{...screen,platform:"windows",storage:{[key]:JSON.stringify({recall:1})}});
   await app.press("id:library");
   await app.waitFor("id:bookshelf");
   await app.press("id:bookshelf");
   await app.waitFor("id:book-0");
   await app.press("id:shelf-select");
   await app.press("id:book-0");
-  await app.press("id:books-fav");
-  await app.press("id:shelf-favorite");
+  expect(app.shows("id:books-fav")).toBe(false);
+  await app.press("id:start-reading");await app.waitFor("id:only-fav");
+  await app.press("id:shelf-dismiss");await app.press("id:shelf-select");
+  await app.press("id:study-cards");await app.press("id:card-multi");await app.press("id:study-all");
+  await app.press("id:batch-flag");await app.chooseMenuItem("收藏");
+  expect(app.shows("id:shelf-history")||app.shows("id:shelf-favorite")||app.shows("id:shelf-later")).toBe(false);
+  await app.press("id:study-close");await app.press("id:nav-favorite");
   await app.waitFor("id:reading-card");
   await app.press("id:nav-smart");
   await app.waitFor("id:recall-reveal");
@@ -108,7 +113,7 @@ test("settings persist appearance on reopen and reset each field independently",
   await reopened.press("id:detail");
   await reopened.wait(350);
   expect(reopened.viewStyle("id:detail-page")?.backgroundColor).toBe("#fbf4e4ff");
-  expect(reopened.spanStyle("id:detail-scroll >> text:" + text).lineHeight).toBe(36);
+  expect(reopened.spanStyle("id:section-body >> text:" + text).lineHeight).toBe(36);
   await reopened.press("id:close");
   await reopened.wait(350);
   await reopened.press("id:settings");
@@ -241,6 +246,32 @@ test("settings reuse refresh and backup, and editing a future mix preserves the 
 const deviceKey = "feedlearn.desktop.v1";
 const windows = { ...screen, platform: "windows" } as const;
 
+test("settings main window restores its saved Windows position and normal size", async () => {
+  const bounds = { origin: { x: 64, y: 48 }, size: { width: 940, height: 688 } };
+  const app = await open("./App.tsx", {
+    ...windows,
+    storage: { "nsh.window:main": JSON.stringify({ mode: "normal", bounds }) },
+  });
+  expect(app.window("main").state()?.placement.bounds).toEqual(bounds);
+});
+
+test("settings restores a maximized window with its normal bounds on a connected display", async () => {
+  const old = { mode: "maximized", bounds: { origin: { x: -4800, y: 80 }, size: { width: 940, height: 688 } } };
+  const app = await open("./App.tsx", {
+    ...windows,
+    storage: { "nsh.window:main": JSON.stringify(old) },
+  });
+  const state = app.window("main").state()!;
+  expect(state.mode).toBe("maximized");
+  const { origin, size } = state.placement.bounds;
+  expect(size).toEqual(old.bounds.size);
+  // The test display's work area is the maximized frame, not the initial viewport.
+  const area = state.bounds;
+  expect(origin.x >= area.origin.x && origin.y >= area.origin.y).toBe(true);
+  expect(origin.x + size.width <= area.origin.x + area.size.width).toBe(true);
+  expect(origin.y + size.height <= area.origin.y + area.size.height).toBe(true);
+});
+
 test("settings close prompt cancels above an open dialog and remembers only explicit choices", async () => {
   const app = await open("./App.tsx", windows);
   const win = app.window("main");
@@ -289,7 +320,7 @@ test("settings dark palette and exit policy persist independently of paper and r
   await app.press("id:settings");
   await app.wait(350);
   await app.press("id:theme-dark");
-  await app.waitUntil(() => app.viewStyle("id:dialog-panel")?.backgroundColor === "#1b1f25ff");
+  await app.waitUntil(() => app.viewStyle("id:dialog-panel")?.backgroundColor === "#191a1cff");
   await app.press("id:behavior-quit");
   expect(JSON.parse(app.storage()[deviceKey])).toEqual({ scheme: "dark", close: "quit" });
   await app.press("id:close");
@@ -341,7 +372,9 @@ test("settings language and sidebar persist, full text replaces the cards", asyn
   await app.waitFor("Change folder");
   await app.press("id:close");
   await app.wait(350);
-  await app.press("id:toggle-sidebar");
+  expect(app.shows("id:toggle-sidebar")).toBe(false);
+  expect(app.shows("id:restore-sidebar")).toBe(false);
+  await app.keyboard.press("mod+b");
   await app.waitUntil(() => !app.shows("id:sidebar"));
   await app.press("id:detail");
   await app.waitFor("Back to cards");
@@ -352,11 +385,65 @@ test("settings language and sidebar persist, full text replaces the cards", asyn
   await app.waitUntil(() => JSON.parse(app.storage()[deviceKey]).collapsed === true);
   const next = await open("./App.tsx", { ...screen, storage: app.storage() });
   expect(next.shows("id:sidebar")).toBe(false);
+  await next.waitFor("id:restore-sidebar");
   await next.keyboard.press("mod+b");
   await next.waitFor("id:sidebar");
+  expect(next.shows("id:restore-sidebar")).toBe(false);
   await next.press("id:settings");
   await next.waitFor("General");
   await next.wait(350);
   await next.press("id:lang-zh");
   await next.waitFor("通用");
+});
+
+// A decorated Windows window also needs the non-client frame above the
+// minimum client height. Keep the smaller headless boundary fixtures above.
+test("winflow settings main window restores its saved Windows position and normal size", async () => {
+  const bounds = { origin: { x: 64, y: 48 }, size: { width: 940, height: 740 } };
+  const app = await open("./App.tsx", {
+    ...windows,
+    storage: { "nsh.window:main": JSON.stringify({ mode: "normal", bounds }) },
+  });
+  expect(app.window("main").state()?.placement.bounds).toEqual(bounds);
+});
+
+test("winflow settings restores a maximized window with its normal bounds on a connected display", async () => {
+  const old = { mode: "maximized", bounds: { origin: { x: -4800, y: 80 }, size: { width: 940, height: 740 } } };
+  const app = await open("./App.tsx", {
+    ...windows,
+    storage: { "nsh.window:main": JSON.stringify(old) },
+  });
+  const state = app.window("main").state()!;
+  expect(state.mode).toBe("maximized");
+  const { origin, size } = state.placement.bounds;
+  expect(size).toEqual(old.bounds.size);
+  // The test display's work area is the maximized frame, not the initial viewport.
+  const area = state.bounds;
+  expect(origin.x >= area.origin.x && origin.y >= area.origin.y).toBe(true);
+  expect(origin.x + size.width <= area.origin.x + area.size.width).toBe(true);
+  expect(origin.y + size.height <= area.origin.y + area.size.height).toBe(true);
+});
+
+test("winflow settings close prompt cancellation keeps full text open",async()=>{
+  const app=await open("./App.tsx",windows);
+  await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  await app.window("main").pressClose();
+  await app.waitFor("id:close-prompt");
+  await app.press("id:close-remember");
+  await app.press("id:close-cancel");
+  await app.wait(350);
+  expect(app.shows("id:detail-scroll")).toBe(true);
+  expect(app.shows("id:close-prompt")).toBe(false);
+  expect(app.storage()[deviceKey]).toBe(undefined);
+});
+
+test("winflow settings invalid saved close always asks before exit",async()=>{
+  const app=await open("./App.tsx",{...windows,storage:{[deviceKey]:'{"close":"unknown"}'}});
+  await app.window("main").pressClose();
+  await app.waitFor("id:close-prompt");
+  expect(app.shows("id:close-quit")).toBe(true);
+  await app.press("id:close-cancel");
+  await app.wait(350);
+  expect(app.window("main").state()?.visible).toBe(true);
 });

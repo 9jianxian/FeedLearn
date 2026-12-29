@@ -1,5 +1,5 @@
 import { Text,View,windowSize } from "nsh";
-import { Menu } from "nsh/desktop";
+import { showMenu } from "../ActionMenu";
 import { tr,local as t } from "../i18n";
 import { Button,box,feedback,focusRing,row,palette,Tip } from "../../Ui";
 import { Icon } from "../../Art";
@@ -11,8 +11,8 @@ export function ReviewScopePicker(p:{r:Reader}){
   const l=p.r.study.learning;
   function menu(){
     p.r.checkCovers();
-    void Menu.popup((Object.keys(scopes) as ReviewScope[]).filter(key=>key!=="covers"||p.r.hasCovers()).map(key=>({
-      label:tr(scopes[key]),onSelect:()=>p.r.startReview(key),
+    showMenu((Object.keys(scopes) as ReviewScope[]).filter(key=>key!=="covers"||p.r.hasCovers()).map(key=>({
+      group:key==="all"?"all":key==="favorites"||key==="covers"?"saved":"schedule",label:tr(scopes[key]),checked:key===l.scope(),onSelect:()=>p.r.startReview(key),
     })));
   }
   return <View role="button" testID="review-scope" onPress={menu} tooltip={<Tip label={tr("选择回顾范围")}/>}
@@ -32,13 +32,13 @@ export function ReviewButtons(p:{r:Reader}){
         focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.76}} accessibilityState={{selected:chosen()===i}}
         tooltip={<Tip label={key(i)+" · "+r.reviewInterval(i)}/>}
         style={{...box,...feedback,flex:1,...row,gap:8,borderWidth:1,borderColor:chosen()===i?palette().accent:"transparent",
-          backgroundColor:chosen()===i?palette().fill:i===0?palette().warningBg:i===1?palette().blueBg:palette().tint,height:tight()?42:48,borderRadius:8}}
+          backgroundColor:chosen()===i?palette().fill:palette().raised,height:tight()?42:48,borderRadius:8}}
         hoverStyle={{backgroundColor:chosen()===i?palette().fillHover:palette().control}}>
         {key(i).length<=2?<View style={{...box,width:20,height:20,borderRadius:4,backgroundColor:chosen()===i?palette().fill:palette().surface,borderWidth:1,borderColor:chosen()===i?"#ffffff":palette().border}}>
           <Text style={{fontSize:12,color:chosen()===i?"#ffffff":palette().muted}}>{key(i)}</Text>
         </View>:null}
         <View style={{alignItems:"center",gap:1}}><Text style={{color:chosen()===i?"#fff":i===0?palette().warning:i===1?palette().blue:palette().accent,fontWeight:"600",fontSize:tight()?13:14}}>{tr(label)}</Text>
-        <Text style={{fontSize:11,color:chosen()===i?"#fff":palette().body,numberOfLines:1}}>{r.reviewInterval(i)}</Text></View>
+        <Text style={{fontSize:12,color:chosen()===i?"#fff":palette().muted,numberOfLines:1}}>{r.reviewInterval(i)}</Text></View>
       </View>)}
   </View>;
 }

@@ -1,20 +1,39 @@
 #requires -Version 7.0
 param(
-    [ValidateSet('quick','core','ui','full','release')]
+    [ValidateSet('quick','core','ui','full','release','plan','auto','module','inventory')]
     [string] $Mode = 'quick',
     [string] $Filter,
-    [switch] $IsolatedId
+    [string] $OutputDirectory = "release",
+    [switch] $DeferCleanup,
+    [switch] $IsolatedId,
+    [string[]] $Name,
+    [string[]] $Files,
+    [switch] $Force,
+    [switch] $Stress,
+    [switch] $AndroidSmoke,
+    [ValidateSet('reader','settings','backup','about','images','storage')][string] $Visual
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 if ($Filter -and $Mode -notin 'core','ui') { throw '-Filter requires core or ui' }
 if ($IsolatedId -and $Mode -ne 'release') { throw '-IsolatedId requires release' }
+if ($AndroidSmoke -and $Mode -notin 'plan','auto') {throw '-AndroidSmoke requires plan or auto'}
+if ($Files -and $Mode -ne 'plan') {throw '-Files only simulates changes in plan mode'}
+if ($Mode -in 'plan','auto','module','inventory') {
+    if ($Mode -eq 'module' -and !$Name) {throw 'module requires -Name'}
+    if ($Name -and ($Files -or $Mode -notin 'plan','module')) {throw 'Use -Name with plan or module'}
+    & "$PSScriptRoot/validation/run.ps1" -Mode $Mode -Modules $Name -Files $Files -AndroidSmoke:$AndroidSmoke -Force:$Force -Stress:$Stress -Visual $Visual
+    return
+}
+if ($Name -or $Force -or $Stress -or $Visual) {throw 'Use plan, auto or module for incremental options'}
 $logs = '.tools/verify/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff')
 $null = New-Item -ItemType Directory -Path $logs
 Write-Host "VERIFY $Mode | $logs"
 
+. "$PSScriptRoot/results.ps1"
 function Invoke-VerificationStep {
     param([string] $Name, [scriptblock] $Run, [string] $Kind = '')
+    $watch=[Diagnostics.Stopwatch]::StartNew()
     $file = "$logs/$Name.log"
     $global:LASTEXITCODE = 0
     try {
@@ -23,32 +42,21 @@ function Invoke-VerificationStep {
         $info = ''
         if ($code -ne 0) { throw "exit $code" }
         if ($Kind -in 'cargo','nsh') {
-            $pattern = if ($Kind -eq 'cargo') { 'test result: ok\. (\d+) passed; 0 failed; (\d+) ignored' }
-                       else { '(\d+) tests?: (\d+) passed, 0 failed' }
-            $summaries = @(Select-String -LiteralPath $file -Pattern $pattern)
-            $passed = 0
-            $skipped = 0
-            foreach ($item in $summaries) {
-                $groups = $item.Matches[0].Groups
-                if ($Kind -eq 'cargo') {
-                    $passed += [int]$groups[1].Value
-                    $skipped += [int]$groups[2].Value
-                } else {
-                    $passed += [int]$groups[2].Value
-                    $skipped += [int]$groups[1].Value - [int]$groups[2].Value
-                }
+            $cases = @()
+            if ($Name -eq 'windows') {
+                $cases = @('winflow settings main window restores','winflow settings restores a maximized',
+                    'winflow settings close prompt','winflow settings invalid saved close',
+                    'winflow reader annotations','winflow reader navigation','winflow reader keyboard',
+                    'winflow reader import menu','winflow reader review feedback')
             }
-            if ($passed -eq 0) { throw 'zero matching tests or missing result' }
-            if ($skipped -or (Select-String -LiteralPath $file -Pattern 'VISUAL skip|"step"\s*:\s*"skip"')) {
-                throw "SKIP detected, results incomplete"
-            }
+            $passed = Confirm-TestResults $file $Kind $cases
             $info = " ($passed tests)"
         } elseif ($Kind -eq 'bench') {
             $summary = Select-String -LiteralPath $file -Pattern '^(BENCH |PASS |Reader start )'
             if (!($summary.Line -match '^PASS ')) { throw 'benchmark did not finish' }
             $info = ' | ' + ($summary.Line -join ' | ')
         }
-        Write-Host "PASS $Name$info"
+        Write-Host "PASS $Name$info | $([Math]::Round($watch.Elapsed.TotalSeconds,2))s"
     } catch {
         Write-Host "FAIL $Name ($($_.Exception.Message)) | $file"
         if (Test-Path $file) {
@@ -83,7 +91,7 @@ Invoke-VerificationStep 'links' {
     }
 }
 Invoke-VerificationStep 'scripts' {
-    foreach ($path in Get-ChildItem scripts -Filter '*.ps1') {
+    foreach ($path in Get-ChildItem scripts -Filter '*.ps1' -File -Recurse | Where-Object FullName -NotMatch '[\\/]target[\\/]') {
         $errors = $null
         $null = [System.Management.Automation.Language.Parser]::ParseFile($path.FullName,[ref]$null,[ref]$errors)
         if ($errors) { throw "$($path.Name) $($errors[0].Message)" }
@@ -92,8 +100,8 @@ Invoke-VerificationStep 'scripts' {
 function Complete-Verification {
     . "$PSScriptRoot/artifacts.ps1"
     Complete-ArtifactRun (Join-Path $PWD $logs) "verify-$Mode"
-    if ($Mode -eq 'quick') { & "$PSScriptRoot/cleanup.ps1" quick }
-    else { & "$PSScriptRoot/cleanup.ps1" auto }
+    if ($Mode -notin 'full','release' -or $DeferCleanup) { & "$PSScriptRoot/cleanup.ps1" quick -ReportsOnly }
+    else { & "$PSScriptRoot/cleanup.ps1" auto -KeepWarm }
 }
 if ($Mode -eq 'quick') { Complete-Verification; exit 0 }
 
@@ -109,6 +117,7 @@ if ($complete -or $Mode -eq 'core') {
 }
 if ($complete -or $Mode -eq 'ui') {
     Invoke-VerificationStep 'bridge-fmt' { cargo fmt --manifest-path apps/desktop/ext/feedlearn-native/Cargo.toml -- --check }
+    Invoke-VerificationStep 'bridge-clippy' { cargo clippy --manifest-path apps/desktop/ext/feedlearn-native/Cargo.toml --all-targets --locked -- -D warnings }
     Invoke-VerificationStep 'types' { & ./scripts/desktop.ps1 check }
     Invoke-VerificationStep 'headless' {
         if ($Filter) { nsh test apps/desktop --filter $Filter }
@@ -116,6 +125,9 @@ if ($complete -or $Mode -eq 'ui') {
     } 'nsh'
 }
 if ($complete) {
+    $nativeDigest=Get-DesktopNativeDigest "$logs/headless.log"
+    if ($nativeDigest) {Write-Host "NATIVE $nativeDigest"}
+    Invoke-VerificationStep 'workflow' { & ./scripts/test-workflow.ps1 }
     Invoke-VerificationStep 'cleanup' { & ./scripts/test-cleanup.ps1 }
     Invoke-VerificationStep 'windows' { & ./scripts/desktop.ps1 windows } 'nsh'
     Invoke-VerificationStep 'walk' { & ./scripts/perf.ps1 -Dataset mixed } 'bench'
@@ -124,8 +136,8 @@ if ($complete) {
     Invoke-VerificationStep 'update' { & ./scripts/perf.ps1 -Update } 'bench'
 }
 if ($Mode -eq 'release') {
-    Invoke-VerificationStep 'package' { & ./scripts/desktop.ps1 compact }
-    Invoke-VerificationStep 'smoke' { & ./scripts/smoke.ps1 -IsolatedId:$IsolatedId }
+    Invoke-VerificationStep 'package' { & ./scripts/desktop.ps1 compact -OutputDirectory $OutputDirectory }
+    Invoke-VerificationStep 'smoke' { & ./scripts/smoke.ps1 -IsolatedId:$IsolatedId -OutputDirectory $OutputDirectory }
     Get-Content "$logs/smoke.log" | Select-String '^ZIP ' | ForEach-Object { Write-Host $_.Line }
 }
 Complete-Verification

@@ -1,70 +1,15 @@
 import { tr,local as t } from "./features/i18n";
 import { ImageProgress } from "./features/import/ImageProgress";
-import { computed,safeArea,windowSize,List, Scroll, Text, View } from "nsh";
-import { Dialog,Input,Sheet } from "nsh/base";
-import { Icon } from "./Art";
-import { Button, handset, SelectBox, Tip, hint, row, palette } from "./Ui";
+import { Scroll, Text, View } from "nsh";
+import {Sources} from "./features/notes/Sources";
+import {Icon} from "./Art";
+import { Button, hint, row, palette } from "./Ui";
 import type { createReader } from "./reader";
 
 type Notes = ReturnType<typeof createReader>["notes"];
 type Note = ReturnType<Notes["imports"]>[number];
 const title = (n: Note) => n.relative?.split("/").pop() || n.name;
 const path = (n: Note,phone=false) => n.root ? (phone?"":n.root.split(/[\\/]/).pop() + " / ") + n.relative : tr("单文件导入");
-
-function state(n:Notes,item:Note){
-  if(item.name.startsWith("Clips/"))return t("保存在知识库中，无需关联原件","Saved locally. No file required.");
-  const v=n.report(item);
-  if(!v)return n.checking()?t("正在检查…","Checking…"):t("未检查","Unchecked");
-  return {ok:t("原件可用","Available"),denied:n.phone?t("无法读取，请检查文件授权或存储服务","Check the file grant or storage provider"):t("无法读取，请检查访问权限或连接","Check access or connection"),
-    changed:t("内容有差异，请预览更新","Content differs"),unlinked:t("本机未关联","Not linked on this device"),
-    missing:t("原件已移走或删除","Original missing")}[v.state];
-}
-
-function SourceDetail(p:{notes:Notes;item:Note}){
-  const n=p.notes,item=p.item,info=()=>n.report(item),close=()=>n.detail.set(null);
-  const clip=item.name.startsWith("Clips/"),pdf=/\.pdf$/i.test(item.name),status=()=>info()?.state;
-  const relink=()=>status()==="missing"||status()==="unlinked";
-  const index=n.filtered().findIndex(v=>v.id===item.id);
-  const body=()=> <View style={{width:"100%",maxWidth:540,maxHeight:Math.max(180,windowSize().height-safeArea().top-safeArea().bottom-50),gap:12,padding:18,borderRadius:14,backgroundColor:palette().surface}}>
-      <View style={row}>
-        <Text style={{flex:1,color:palette().ink,fontSize:17,fontWeight:"600",numberOfLines:2}}>{title(item)}</Text>
-        <Button id="source-close" label={t("关闭","Close")} press={close}/>
-      </View>
-      <Scroll style={{flexShrink:1}}>
-        <View style={{gap:10}}>
-          <Text style={hint()}>{(clip?t("随手收集","Clips"):item.root?t("文件夹","Folder"):tr("单文件导入"))+"  ·  "+item.name.split(".").pop()?.toUpperCase()+"  ·  "+item.active+tr(" 张卡片")+"  ·  "+t("修订 ","Revision ")+item.revision}</Text>
-          {info()?.location||item.root?<Text style={{fontSize:14,lineHeight:22,userSelect:"text",color:palette().body}}>{info()?.location||(item.root&&!n.phone?item.root+" / "+item.relative:path(item,n.phone))}</Text>:null}
-          <Text testID="source-state" style={{fontSize:15,color:status()==="ok"?palette().accent:palette().ink}}>{state(n,item)}</Text>
-          {info()&&(pdf||/\.md$|\.markdown$/i.test(item.name))?<Text style={hint()}>{pdf?(info()?.copy?t("已保存 PDF 副本","PDF copy saved"):t("未保存 PDF 副本","No PDF copy")):(info()?.copy?t("已启用插图副本","Image copies enabled"):t("使用关联插图","Linked images"))}</Text>:null}
-          {!clip&&relink()?<Text style={hint()}>{t("已导入的文字仍可阅读，重新关联前请核对文件。","Imported text remains available. Check the file before relinking.")}</Text>:null}
-        </View>
-      <View style={{...row,flexWrap:"wrap",gap:8,paddingTop:14}}>
-        {!clip?<Button id="source-recheck" label={t("重新检查","Recheck")} press={()=>n.audit(item.id)} disabled={n.checking()}/>:null}
-        {clip?null:item.root?<View style={{...row,flexWrap:"wrap"}}>
-          <Button id="source-scan" label={t("检查更新","Preview changes")} press={()=>n.folder(item.root!,false)}/>
-          <Button id="source-move" label={t("迁移文件夹","Relocate folder")} press={()=>n.folder(item.root!,true)}/>
-        </View>:<View style={{...row,flexWrap:"wrap"}}>
-          {!pdf&&!n.phone||n.phone&&!!info()&&!relink()&&status()!=="denied"?<Button id="source-launch" label={relink()?t("重新关联","Relink"):t("打开原件","Open original")} press={()=>n.launch(item.name,relink())}/>:null}
-          <Button id={"note-reimport-"+index} label={status()==="denied"?n.phone?t("重新授权","Allow access"):t("重新选择文件","Choose file"):relink()&&(pdf||n.phone)?status()==="missing"?t("查找原件","Find file"):t("关联本机原件","Link file"):t("预览更新","Preview update")} press={()=>{close();n.update(item.name);}}/>
-        </View>}
-        {/\.(pdf|md|markdown)$/i.test(item.name)?<Button id={"note-images-"+index} label={tr("插图管理")} press={()=>{close();n.manage(item);}}/>:null}
-        {item.archived?<Button id={"note-archive-"+index} label={tr("归档 ")+item.archived} press={()=>{close();n.archive(item.name);}}/>:null}
-      </View>
-      </Scroll>
-      <View style={{...row,justifyContent:"space-between",paddingTop:10,borderTopWidth:1,borderColor:palette().line}}>
-        <Button id={"note-delete-"+index} danger label={t("删除笔记","Delete note")} press={()=>{close();n.deleting.set([item]);}}/>
-        <Button id="source-read" primary label={tr("阅读")} press={()=>{close();n.read(item);}}/>
-      </View>
-    </View>;
-  if(n.phone)return <View style={{position:"absolute",width:0,height:0}}>
-    <Sheet open closeOnSwipe accessibilityLabel={title(item)} onOpenChange={e=>{if(!e.open)close();}} backdropStyle={{backgroundColor:palette().dim}}
-      popupStyle={{backgroundColor:palette().surface,borderTopLeftRadius:18,borderTopRightRadius:18,alignItems:"center",paddingBottom:safeArea().bottom+8}}>
-      {body()}
-    </Sheet>
-  </View>;
-  return <Dialog open onOpenChange={e=>{if(!e.open)close();}}
-    style={{alignItems:"center",justifyContent:"center",padding:14}} backdropStyle={{backgroundColor:palette().dim}}>{body()}</Dialog>;
-}
 
 function ConfirmRemoval(p: { notes: Notes }) {
   const n = p.notes;
@@ -91,101 +36,6 @@ function ConfirmRemoval(p: { notes: Notes }) {
         <Button id="note-cancel" label={tr("取消")} press={() => n.deleting.set([])} />
         <Button id="note-confirm" label={tr("确认删除")} danger press={n.remove} />
       </View>
-    </View>
-  );
-}
-
-type Props={notes:Notes;cards:ReturnType<typeof createReader>["cards"]};
-function LibraryList(p:Props) {
-  const n = p.notes;
-  const progress=computed(()=>{
-    const seen=new Map<string,number>();
-    for(const c of p.cards())if(!c.rss && c.lastRead!==null)seen.set(c.name,(seen.get(c.name)??0)+1);
-    return seen;
-  });
-  const percent=(item:Note)=>Math.min(100,Math.round(100*(progress().get(item.name)??0)/Math.max(1,item.active)));
-  const filter = (key: "all" | "file" | "folder", label: string) => (
-    <View testID={"note-filter-" + key} role="button" onPress={() => {n.scroll.reset();n.filter.set(key);}}
-      style={{ paddingHorizontal: 10, height: handset()?44:34, justifyContent: "center", cursor: "pointer",
-        backgroundColor: n.filter() === key ? palette().tint : palette().surface, borderRadius: 6 }}>
-      <Text style={{ fontSize: 13, color: n.filter() === key ? palette().accent : palette().muted, fontWeight: "500" }}>{label}</Text>
-    </View>
-  );
-  return (
-    <View style={{ flex: 1, gap: 12 }}>
-      <View style={row}>
-        <View style={{flex:1,gap:3}}>
-          <Text style={{fontSize:17,fontWeight:"600",color:palette().ink}}>{n.imports().length+tr(" 份笔记")}</Text>
-          {!handset()?<Text style={hint()}>Markdown · TXT · PDF</Text>:null}
-        </View>
-        {n.imports().length?<Button id="note-audit" label={n.checking()?t("停止检查","Stop"):t("检查原件","Check files")} press={()=>n.checking()?n.cancel():n.audit()}/>:null}
-        <Button id="note-file" label={tr("导入文件")} primary press={n.pick} />
-      </View>
-      {n.imports().length ? (
-        <View style={{ flex: 1, gap: 9 }}>
-          <View style={{ ...row, height: handset()?44:39, paddingHorizontal: 11, backgroundColor:palette().raised, borderRadius: 8 }}>
-            <Icon name="search" color={palette().muted} size={16} />
-            <Input testID="note-query" placeholder={tr("搜索文件名或路径")} value={n.query()}
-              onChange={e => {n.scroll.reset();n.query.set(e.value);}} style={{ flex: 1, height: 34, fontSize: 14, color: palette().ink }} />
-          </View>
-          <View style={{ ...row, gap: 4 }}>
-            {filter("all", tr("全部"))}
-            {filter("file", tr("单文件"))}
-            {filter("folder", tr("文件夹"))}
-            <Text style={{ ...hint(), flex: 1, textAlign: "right" }}>{n.filtered().length===n.imports().length?"":n.filtered().length + tr(" 份笔记")}</Text>
-          </View>
-          {n.problemCount()?<View style={row}>
-            <Text style={{...hint(),flex:1}}>{t(n.problemCount()+" 份原件需要确认",n.problemCount()+" need attention")}</Text>
-            <Button id="source-issues" label={n.issues()?t("显示全部","Show all"):t("只看异常","Issues only")} press={()=>{n.scroll.reset();n.issues.set(!n.issues());}}/>
-          </View>:null}
-          {n.filtered().length ? (
-            <List testID="note-list" contentOffset={n.scroll.start()} onScroll={n.scroll.scroll} each={n.filtered()} style={{ flex: 1 }} estimatedItemSize={85}>
-              {(item, i) => (
-                <View onContextMenu={n.phone?undefined:()=>n.inspect(item())} style={{ ...row, minHeight:85,paddingVertical:handset()?7:0, gap: windowSize().width<840?3:10,backgroundColor:n.checked().has(item().id)?palette().tint:palette().surface, borderTopWidth: 1, borderColor: palette().line }}>
-                  <SelectBox id={"note-select-" + i()} title={item().name} checked={n.checked().has(item().id)} press={() => n.select(item().id)} />
-                  <View role="button" testID={"note-open-" + i()} accessibilityLabel={tr("阅读") + " " + title(item())} onPress={() => n.read(item())}
-                    hoverStyle={{ backgroundColor: palette().hover }}
-                    style={{ flex: 1, minWidth:0,gap: 2, cursor: "pointer" }}>
-                    <View style={row}>
-                      <Icon name={item().root ? "folder" : "file"} color={item().root?palette().warning:palette().blue} size={17} />
-                      <Text style={{ flex: 1, color: palette().ink, fontSize: 15, fontWeight: "600", numberOfLines: 1 }}>{title(item())}</Text>
-
-                    </View>
-                    {n.report(item())&&n.report(item())?.state!=="ok"?<Text style={{...hint(),color:palette().warning,numberOfLines:1}}>{state(n,item())}</Text>:
-                      item().root?<Text style={{ ...hint(), numberOfLines:1 }}>{path(item(),n.phone)}</Text>:null}
-                    <Text style={hint()}>{item().active + tr(" 张卡片  ·  ") + item().favorites + tr(" 张收藏")}</Text>
-                  </View>
-                  {windowSize().width>=950?<View tooltip={<Tip label={tr("阅读进度")}/>} style={{...row,width:134,paddingRight:12}}>
-                    <View style={{flex:1,height:6,borderRadius:3,backgroundColor:palette().border}}>
-                      <View style={{width:`${percent(item())}%`,height:6,borderRadius:3,backgroundColor:palette().fill}}/>
-                    </View>
-                    <Text style={{...hint(),width:40,textAlign:"right"}}>{percent(item())+"%"}</Text>
-                  </View>:null}
-                  <View role="button" testID={"note-source-"+i()} accessibilityLabel={t("笔记操作","Note actions")+" "+title(item())}
-                    tooltip={<Tip label={t("来源与操作","Source and actions")}/>} onPress={()=>n.inspect(item())} hoverStyle={{backgroundColor:palette().hover}}
-                    style={{width:44,height:44,borderRadius:8,alignItems:"center",justifyContent:"center",cursor:"pointer"}}>
-                    <Text style={{fontSize:22,color:palette().body}}>⋯</Text>
-                  </View>
-                </View>
-              )}
-            </List>
-          ) : <View style={{ flex: 1, justifyContent: "center" }}><Text style={{ ...hint(), textAlign: "center" }}>{tr("没有匹配的笔记")}</Text></View>}
-          {n.lost().length&&!n.scope.outside()?<Button id="repair-checked" label={t("逐份关联已选原件","Relink missing files")+" · "+n.lost().length} press={()=>n.repairList.set(n.lost())} disabled={n.checking()}/>:null}
-          {n.scope.outside()?<Button id="note-keep" label={tr("移除筛选外 {0} 项",n.scope.outside())} press={()=>n.checked.set(new Set(n.scope.within()))}/>:null}
-          <View style={{ ...row, flexWrap:"wrap", paddingTop: 10, borderTopWidth: 1, borderColor: palette().line }}>
-            <Button id="note-all" label={n.allChecked() ? tr("取消全选") : tr("全选结果")} disabled={!n.filtered().length} press={n.toggleAll} />
-            <Text style={{ ...hint(), flex: 1,minWidth:handset()?70:0 }}>{n.checked().size ? tr("已选 ") + n.checked().size + tr(" 份") : tr("仅管理导入的笔记")}</Text>
-            {n.checked().size ? <Button id="note-clear" label={tr("清空选择")} press={() => n.checked.set(new Set())} /> : null}
-            <Button id="note-remove" label={tr("删除所选")} disabled={!n.checked().size||!!n.scope.outside()} danger press={n.confirm} />
-          </View>
-        </View>
-      ) : (
-        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}>
-          <Icon name="library" color={palette().blue} size={40} />
-          <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 16 }}>{tr("还没有导入笔记")}</Text>
-          <Text style={hint()}>{tr("可导入 Markdown、TXT 和文本型 PDF。文件夹批量导入支持 Markdown 和 TXT。")}</Text>
-        </View>
-      )}
     </View>
   );
 }
@@ -238,9 +88,9 @@ function RepairQueue(p:{notes:Notes}){
     </View>
   </View>;
 }
-export function NotesPanel(p:Props) {
-  return <View style={{ flex: 1 }}>
-    {p.notes.detail()?<SourceDetail notes={p.notes} item={p.notes.detail()!}/>:null}
-    {p.notes.repairList().length?<RepairQueue notes={p.notes}/>:p.notes.managed()?<NoteImages notes={p.notes}/>:p.notes.deleting().length ? <ConfirmRemoval notes={p.notes} /> : <LibraryList notes={p.notes} cards={p.cards}/>}
+export function NotesPanel(p:{r:ReturnType<typeof createReader>}) {
+  const n=p.r.notes;
+  return <View style={{flex:1}}>
+    {n.repairList().length?<RepairQueue notes={n}/>:n.managed()?<Scroll style={{flex:1}}><NoteImages notes={n}/></Scroll>:n.deleting().length?<ConfirmRemoval notes={n}/>:<Sources r={p.r}/>}
   </View>;
 }

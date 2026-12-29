@@ -6,7 +6,7 @@ import { tr } from "../i18n";
 import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 
-type Check={id:number;revision:number;state:"ok"|"denied"|"changed"|"unlinked"|"missing";copy:boolean;location:string|null};
+type Check={id:number;revision:number;state:"ok"|"denied"|"offline"|"changed"|"unlinked"|"missing";copy:boolean;location:string|null};
 type NoteInfo = {
   id: number; revision: number; name: string; root: string | null; relative: string | null;
   active: number; archived: number; favorites: number;
@@ -57,6 +57,23 @@ export function createNotes(db: Notebook, host: {
       }
       auditTimer=setTimeout(poll,70);
     });
+  }
+  const multi=signal(false),root=signal(""),directory=signal(""),adding=signal(false);
+  function cancelSelection(){multi.set(false);checkedNotes.set(new Set());}
+  function openRoot(path:string){
+    cancelSelection();directory.set("");resetFilters();root.set(path);
+  }
+  function stepBack(){
+    if(detail())detail.set(null);
+    else if(adding())adding.set(false);
+    else if(directory())directory.set("");
+    else if(repairList().length)finishRepair();
+    else if(managed())back();
+    else if(deleting().length)deleting.set([]);
+    else if(multi())cancelSelection();
+    else if(root())openRoot("");
+    else return false;
+    return true;
   }
   const noteFilter = signal<"all" | "file" | "folder">("all");
   const noteQuery = signal("");
@@ -113,7 +130,7 @@ export function createNotes(db: Notebook, host: {
   const filteredNotes = computed(() => {
     const type = noteFilter();
     const text = noteQuery().trim().toLowerCase();
-    return imports().filter(n => (!issues()||problem(n)) && (type === "all" || (type === "folder") === !!n.root) &&
+    return imports().filter(n => (!root()||root()===n.root) && (!issues()||problem(n)) && (type === "all" || (type === "folder") === !!n.root) &&
       (!text || (n.name + " " + (n.root ?? "") + " " + (n.relative ?? "")).toLowerCase().includes(text)));
   });
   const ids = computed(() => filteredNotes().map(n => n.id));
@@ -144,6 +161,7 @@ export function createNotes(db: Notebook, host: {
   }
   function clear() {
     finishRepair();
+    cancelSelection();adding.set(false);directory.set("");root.set("");
     cancel();detail.set(null);results.set(new Map());issues.set(false);
     back();
     deleting.set([]);
@@ -168,14 +186,14 @@ export function createNotes(db: Notebook, host: {
       afterRemoval(new Set(list.map(n => n.name)));
       batch(() => {
         imports.set(read<NoteInfo[]>(db.notes()));
-        checkedNotes.set(new Set());
+        cancelSelection();if(root()&&!imports().some(n=>n.root===root()))root.set("");
         deleting.set([]);
         if(!filteredNotes().length)resetFilters();
       });
     });
   }
   return {
-    lost,repairList,repairNext,repairBusy,repairError,finishRepair,
+    root,directory,openRoot,adding,multi,cancelSelection,stepBack,lost,repairList,repairNext,repairBusy,repairError,finishRepair,
     phone:host.phone,report,problemCount,checking,issues,audit,cancel,detail,
     inspect:(note:NoteInfo)=>{detail.set(note);if(!note.name.startsWith("Clips/")&&!report(note)&&!checking())audit(note.id);},
     folder:(root:string,repair:boolean)=>{close();host.folder(root,repair);},

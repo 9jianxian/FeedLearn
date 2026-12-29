@@ -7,7 +7,7 @@ export { palette };
 export const handset=()=>platform.os==="android" && windowSize().width<650;
 
 export const feedback = {
-  transitionProperty: "background-color, opacity", transitionDuration: 160, transitionTimingFunction: "ease-out",
+  transitionProperty: "background-color, opacity", transitionDuration: 120, transitionTimingFunction: "ease-out",
 } as const;
 export const focusRing = () => ({ outlineWidth: 2, outlineOffset: 1, outlineColor: palette().accent });
 
@@ -19,9 +19,13 @@ export function ReadingProgress(p: { position: number; total: number }) {
 }
 
 export const popupSurface = () => ({
-  backgroundColor:palette().surface,borderColor:palette().line,borderWidth:1,borderRadius:10,
-  boxShadow:"0 12px 32px #0c251f24",cursor:"default",
+  backgroundColor:palette().surface,borderColor:palette().border,borderWidth:1,borderRadius:12,
+  boxShadow:"0 8px 24px #00000030",cursor:"default",
 } as const);
+
+export function MenuDivider(p:{inset?:number}){
+  return <View style={{height:1,marginHorizontal:p.inset??12,backgroundColor:palette().border}}/>;
+}
 
 export function Tip(p:{label:string}) {
   return <View style={{backgroundColor:"#20292f",borderWidth:1,borderColor:"#53616b",borderRadius:6,
@@ -30,12 +34,13 @@ export function Tip(p:{label:string}) {
   </View>;
 }
 
-export function IconButton(p:{id:string;label:string;icon:Glyph;press:()=>void}) {
-  return <View role="button" testID={p.id} accessibilityLabel={p.label} onPress={p.press}
-    tooltip={<Tip label={p.label}/>} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.72}}
-    style={{...box,...feedback,width:handset()?44:36,height:handset()?44:36,borderRadius:8}}
-    hoverStyle={{backgroundColor:palette().hover}}>
-    <Icon name={p.icon} size={18} color={palette().ink}/>
+export function IconButton(p:{id:string;label:string;icon:Glyph;press:()=>void;disabled?:boolean;active?:boolean;reveal?:boolean}) {
+  return <View role="button" testID={p.id} accessibilityLabel={p.label} onPress={p.press} disabled={p.disabled}
+    accessibilityState={{selected:p.active,disabled:p.disabled}}
+    tooltip={<Tip label={p.label}/>} focusVisibleStyle={{...focusRing(),opacity:1}} pressedStyle={{opacity:0.72}}
+    style={{...box,...feedback,width:handset()?44:36,height:handset()?44:36,borderRadius:6,opacity:p.disabled?0.38:p.reveal===false?0:1,cursor:p.disabled?"default":"pointer",backgroundColor:p.active?palette().tint:"transparent"}}
+    hoverStyle={{backgroundColor:p.disabled?"transparent":palette().hover}}>
+    <Icon name={p.icon} size={18} color={p.active?palette().accent:palette().body}/>
   </View>;
 }
 export const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
@@ -56,18 +61,18 @@ export function SelectBox(p: { id: string; title: string; checked: boolean; pres
 }
 
 export function Button(p: {
-  id: string; label: string; press: () => void; primary?: boolean; selected?: boolean; danger?: boolean; disabled?: boolean;
+  id: string; label: string; press: () => void; primary?: boolean; selected?: boolean; danger?: boolean; disabled?: boolean; quiet?: boolean;
 }) {
   return (
     <View testID={p.id} role="button" accessibilityLabel={p.label} focusable={!p.disabled}
       accessibilityState={{selected:p.selected}} focusVisibleStyle={focusRing()}
       pressedStyle={{opacity:p.disabled?1:0.76}} onPress={() => { if (!p.disabled) p.press(); }}
       hoverStyle={{ backgroundColor: p.disabled ? palette().raised : p.danger ? "#9c3027" : p.primary ? palette().fillHover : palette().hover }}
-      style={{ ...feedback, height: handset()?44:36, paddingHorizontal: handset()?8:12, borderRadius: 8, borderWidth:1,
+      style={{ ...feedback, height: handset()?44:36, paddingHorizontal: handset()?8:p.quiet?8:12, borderRadius: handset()?8:6, borderWidth:1,
         borderColor:p.selected&&!p.primary&&!p.disabled?palette().strongBorder:"transparent", alignItems: "center", justifyContent: "center",
         cursor: p.disabled ? "default" : "pointer",
-        backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : p.selected ? palette().tint : palette().control }}>
-      <Text style={{ fontSize: 13, fontWeight: p.primary||p.selected?"600":"500", color: p.disabled ? palette().muted : p.primary || p.danger ? "#fff" : p.selected ? palette().accent : palette().ink }}>
+        backgroundColor: p.disabled ? palette().raised : p.danger ? "#b83c31" : p.primary ? palette().fill : p.selected ? palette().tint : p.quiet ? "transparent" : palette().control }}>
+      <Text style={{ fontSize: 13, fontWeight: p.primary||p.selected?"600":"500", color: p.disabled ? palette().muted : p.primary || p.danger ? "#fff" : p.selected ? palette().accent : p.quiet ? palette().muted : palette().body }}>
         {p.label}
       </Text>
     </View>

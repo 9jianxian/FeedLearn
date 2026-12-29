@@ -7,18 +7,20 @@ import { PdfText } from "./PdfText";
 import { pdfTrail, tr,local as t } from "../i18n";
 import {Context,Lead,Continuation} from "./ReadingPaths";
 import { Scroll,PanResponder,signal,reduceMotion,fontScale,Text, View, windowSize } from "nsh";
-import { NoteText } from "./NoteText";
+import {PlainText} from "./AnnotatedText";
+import {TextView} from "nsh/base";
+import { NoteText,noteDocument } from "./NoteText";
 import { Icon, type Glyph } from "../../Art";
-import { Button,Tag, ReadingProgress, feedback, focusRing, inlineRow as row, small, box, palette, Tip } from "../../Ui";
+import { Button,IconButton,Tag, ReadingProgress, feedback, focusRing, inlineRow as row, small, box, palette, Tip } from "../../Ui";
 import type { createReader } from "../../reader";
 
-function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () => void; id: string;keyHint:string }) {
+function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () => void; id: string;keyHint:string;hint?:string }) {
   return (
     <View
       testID={p.id}
       role="button"
-      accessibilityLabel={p.label}
-      tooltip={<Tip label={p.label+"  ·  "+p.keyHint}/>}
+      accessibilityLabel={p.hint??p.label}
+      tooltip={<Tip label={(p.hint??p.label)+"  ·  "+p.keyHint}/>}
       onPress={p.onPress} accessibilityState={{selected:p.active}} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.72}}
       style={{
         ...row,
@@ -37,12 +39,18 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
   );
 }
 
-export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: () => boolean; heading: () => string; stream: () => boolean }) {
-  const { r, compact, heading, stream } = p;
+export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
+  const { r, compact } = p;
+  const shown=()=>displayExcerpt(r.current()?.summary??"",r.readingTitle());
+  const sourceOffset=()=>{
+    const raw=r.current()?.summary??"",text=shown();
+    return raw===text?0:Math.max(0,TextView.plainText(noteDocument(raw)).lastIndexOf(TextView.plainText(noteDocument(text))));
+  };
+  const excerptWidth=()=>Math.min(840,r.appearance.type(compact()).fontSize*43);
   const shortText=()=>!!r.current()&&!r.current()?.rss&&!/\.pdf$/i.test(r.current()?.name??"")&&(r.current()?.summary.length??0)<160&&!/[|`!]/.test(r.current()?.summary??"");
   const offset=signal(0);
   const swipe=PanResponder.create({
-    onMoveShouldSetPanResponderCapture:(_,g)=>!review()&&g.numberActiveTouches===1&&Math.abs(g.dx)>14&&Math.abs(g.dx)>1.6*Math.abs(g.dy),
+    onMoveShouldSetPanResponderCapture:(_,g)=>!review()&&!r.study.selection()&&g.numberActiveTouches===1&&Math.abs(g.dx)>14&&Math.abs(g.dx)>1.6*Math.abs(g.dy),
     onPanResponderMove:(_,g)=>{if(!reduceMotion())offset.set(Math.min(160,Math.max(-160,g.dx*0.8)));},
     onPanResponderRelease:(_,g)=>{
       offset.set(0);
@@ -70,7 +78,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
       onWheel={(e) => r.wheel(e.delta.y)}
     >
       <View style={{ width: "100%", maxWidth: 1130, flex: 1 }}>
-        <View
+        {review()||r.scoped()||r.mode()==="mixed"||r.mode()==="mastered"||r.mode()==="dismissed"?<View
           style={{
             ...row,
             marginTop:compact()?4:8,paddingHorizontal:compact()?20:32,
@@ -78,7 +86,9 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             height: compact() ? 24 : 32,
           }}
         >
-          {r.mode()==="smart"?<ReviewScopePicker r={r}/>:r.mode()!=="file" && !stream() && !compact() ? <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink, maxWidth: 190, numberOfLines: 1 }}>{heading()}</Text> : null}
+          {r.mode()==="smart"?<ReviewScopePicker r={r}/>:null}
+          {r.mode()==="mastered"||r.mode()==="dismissed"?
+            <Text style={{fontSize:13,fontWeight:"500",color:palette().ink}}>{r.mode()==="mastered"?tr("已掌握"):tr("已隐藏")}</Text>:null}
           {r.mode()==="smart"?<Text style={{...small(),fontVariant:"tabular-nums"}}>{tr("已评 {0}",r.study.learning.answered().size)}</Text>:null}
           {r.scoped()?<Button id="exit-selection" label={t("退出选读","Leave selection")} press={r.exitSelection}/>:null}
           <View style={{flex:1}}/>
@@ -91,22 +101,9 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             tooltip={<Tip label={tr("阅读统计")}/>} style={{...row,cursor:"pointer",gap:5,paddingVertical:4}}>
             <Icon name="chart" color={palette().muted} size={16}/>
             {!compact()?<Text style={small()}>{tr("阅读统计")}</Text>:null}
-          </View>:!r.scoped()&&!r.current()?.rss && !r.current()?.dismissed ? (
-            <View testID="sequence" role="button" focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().control}} onPress={r.sequence} style={{ cursor: "pointer", paddingVertical: 4 }}>
-              <Text style={{ ...small(), color: r.sequential()?palette().accent:palette().body }}>{r.sequential() ? tr("退出顺读") : t("顺着本篇读","Follow document")}</Text>
-            </View>
-          ) : null}
-          {r.mode()!=="history"?<View
-            style={{ ...row, cursor: "pointer", gap: 4, paddingVertical: 4 }}
-            onPress={r.shuffle}
-            testID="shuffle" role="button" focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().control}}
-          >
-            <Icon name="shuffle" color={r.shuffled() ? palette().accent : palette().muted} size={compact() ? 14 : 16} />
-            <Text style={{ ...small(), color: r.shuffled() ? palette().accent : palette().muted }}>
-              {r.sequential() ? tr("从头阅读") : r.mode() === "smart" ? tr("换一轮") : r.shuffled() ? tr("恢复顺序") : tr("随机浏览")}
-            </Text>
           </View>:null}
-        </View>
+          {review()?<Button quiet id="shuffle" label={tr("换一轮")} press={r.shuffle}/>:null}
+        </View>:<View style={{height:compact()?12:20}}/>}
         <View
           testID="reading-card" {...swipe}
           onContextMenu={e=>r.readingMenu(e.pagePosition)}
@@ -129,7 +126,8 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               <View style={{ ...row, gap: 8 }}>
                 <View testID="card-source" tooltip={<Tip label={r.masked(source())}/>} accessibilityLabel={r.masked(source())}
                   style={{...row,flexShrink:1,gap:8}}>
-                  <Icon name={r.current()?.rss?"rss":"book"} color={palette().muted} size={16}/>
+                  <View style={{width:3,height:16,borderRadius:2,backgroundColor:palette().accent}}/>
+                  {r.current()?.rss?<Icon name="rss" color={palette().muted} size={16}/>:null}
                   <Text style={{fontSize:13,fontWeight:"500",flexShrink:1,numberOfLines:1,color:palette().muted}}>{file()}</Text>
                 </View>
                 <View style={{flex:1}}/>
@@ -141,8 +139,8 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               </View>
               <Text
                 style={{
-                  fontSize: compact() ? 20 : 26,
-                  lineHeight: compact() ? 28 : 36,
+                  fontSize: compact() ? 21 : 28,
+                  lineHeight: compact() ? 30 : 40,
                   fontWeight: "600",
                   color: palette().ink,
                   numberOfLines: 2,
@@ -165,16 +163,17 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             {review()&&r.prompts().count?<Answers r={r} shown={r.revealed} reveal={()=>r.revealed.set(true)}/>:r.recalling()?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:16}}>
               <Text style={{color:palette().muted,fontSize:16}}>{t("先用自己的话回想，再对照原文。","Recall the answer in your own words.")}</Text>
               <Button primary id="recall-reveal" label={t("查看答案","Reveal answer")} press={()=>r.revealed.set(true)}/>
-            </View>:r.contextual()?<Scroll style={{flex:1}}><Context r={r}/></Scroll>:<View testID="summary" style={{ flexShrink: 1, overflow: "hidden",width:"100%",maxWidth:Math.min(840,r.appearance.type(compact()).fontSize*43) }}>
+            </View>:r.contextual()?<Scroll style={{flex:1}}><Context r={r}/></Scroll>:<View testID="summary" style={{ flexShrink: 1, overflow: "hidden",width:"100%",maxWidth:excerptWidth() }}>
               <Lead r={r}/>
               {r.pictures.active(r.current()?.id) ? <MarkdownBody r={r} compact={compact} preview /> :
               r.current()?.rss || /\.txt$/i.test(r.current()?.name ?? "") ? (
-                <Text style={{ ...r.appearance.type(compact()),...r.appearance.paragraph(0), color: palette().ink }}>{r.previewBody()}</Text>
+                <PlainText study={r.study} block={r.current()?.rss?"rss-0":"plain"} text={r.previewBody()}
+                  style={{...r.appearance.type(compact()),...r.appearance.paragraph(0),color:palette().ink}}/>
               ) : /\.pdf$/i.test(r.current()?.name ?? "") ? (
                 <PdfText r={r} compact={compact} text={r.previewPdf} />
               ) : (
                 <NoteText openWeb={r.openWeb}
-                  markdown={displayExcerpt(r.current()?.summary??"",r.readingTitle())}
+                  study={r.study} block="md-0" sourceOffset={sourceOffset()} markdown={shown()}
                   styles={{
                     root: { ...r.appearance.type(compact()), color: palette().body },
                     paragraph:r.appearance.paragraph(compact()?8:12),
@@ -198,19 +197,12 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             {/* Keep the fade at the clipping edge so short excerpts end in full ink. */}
             {!shortText()&&!r.prompts().count?<View style={{pointerEvents:"none",position:"absolute",bottom:compact()?36:48,left:0,right:0,height:20,
               backgroundImage:"linear-gradient(to bottom, "+r.appearance.background()+"00, "+r.appearance.background()+")"}}/>:null}
-            <View
-              style={{
-                ...row,
-                gap: 8,
-                height: compact() ? 36 : 48,
-                cursor: "pointer",
-                alignSelf: "flex-start",
-              }}
-              onPress={r.openDetail}
-              testID="detail" role="button" focusVisibleStyle={focusRing()} hoverStyle={{opacity:0.76}}
-            >
-              <Text style={{ color:shortText()?palette().muted:palette().accent, fontSize:compact()?13:14,fontWeight:shortText()?"400":"600" }}>{r.current()?.rss ? tr("查看详情与出处") : r.chapterList().length>1?t("查看本节","Read section"):tr("阅读全文")}</Text>
-              {!shortText()?<Icon name="arrow" color={palette().accent} size={compact() ? 14 : 16} />:null}
+            <View style={{width:"100%",maxWidth:excerptWidth(),alignItems:"flex-end"}}>
+              <View style={{...row,gap:8,height:compact()?36:48,cursor:"pointer",paddingLeft:12,borderRadius:6}}
+                onPress={r.openDetail} testID="detail" role="button" focusVisibleStyle={focusRing()} hoverStyle={{opacity:0.76}}>
+                <Text style={{color:shortText()?palette().muted:palette().accent,fontSize:compact()?13:14,fontWeight:shortText()?"400":"600"}}>{r.current()?.rss ? tr("查看详情与出处") : r.chapterList().length>1?t("查看本节","Read section"):tr("阅读全文")}</Text>
+                <Icon name="arrow" color={shortText()?palette().muted:palette().accent} size={compact()?14:16}/>
+              </View>
             </View>
           </View>
           <ReadingProgress position={review()?r.study.learning.answered().size:r.index()+1} total={r.visible().length}/>
@@ -224,20 +216,20 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             }}
           >
             <Action
-              id="favorite" keyHint={r.controls.label("f")}
+              id="favorite" hint={r.current()?.favorite?t("取消收藏","Remove from favorites"):undefined} keyHint={r.controls.label("f")}
               icon="bookmark"
               active={!!r.current()?.favorite}
               label={r.current()?.favorite ? tr("已收藏") : tr("收藏")}
               onPress={() => r.toggle("favorite")}
             />
             <Action
-              id="later" keyHint={r.controls.label("l")}
+              id="later" hint={r.current()?.later?t("移出稍后再看","Remove from read later"):undefined} keyHint={r.controls.label("l")}
               icon="clock"
               active={!!r.current()?.later}
               label={r.current()?.later ? tr("已加入稍后") : tr("稍后")}
               onPress={() => r.toggle("later")}
             />
-            {r.current()?.mastered&&r.mode()!=="smart"?<Text testID="mastered-state" style={small()}>{tr("已掌握")}</Text>:null}
+            {r.current()?.mastered&&!review()&&r.mode()!=="mastered"?<Text testID="mastered-state" style={small()}>{tr("已掌握")}</Text>:null}
             <Action
               id="dismissed" keyHint={r.controls.label("h")}
               icon={r.current()?.dismissed ? "restore" : "hide"}
@@ -252,6 +244,8 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               <Text style={{fontSize:13,color:palette().body}}>{tr("批注")+(r.study.count()?" "+r.study.count():"")}</Text>
             </View>
             <View style={{flex:1}}/>
+            {!review()&&r.mode()!=="history"?<IconButton id="shuffle" icon="shuffle" active={!!r.shuffled()}
+              label={r.sequential()?tr("从头阅读"):r.shuffled()?t("恢复顺序阅读","Read in order"):t("开启随机阅读","Shuffle cards")} press={r.shuffle}/>:null}
             {!review()?<Text style={{...small(),fontVariant:"tabular-nums",marginRight:compact()?4:12}}>{(r.index()+1)+" / "+r.visible().length}</Text>:null}
           <View
             onPress={() => r.move(-1)}

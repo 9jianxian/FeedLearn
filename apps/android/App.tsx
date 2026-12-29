@@ -1,3 +1,6 @@
+import {CardOverlays} from "../desktop/features/study/CardActions";
+import {Modes,headerModes} from "../desktop/features/reader/Modes";
+import {notePage} from "../desktop/features/reader/BookLayout";
 import {ActivityBar,Feedback} from "../desktop/features/reader/ActivityBar";
 import {catalog} from "../desktop/features/settings/catalog";
 import {DataTools} from "../desktop/features/backup/DataTools";
@@ -9,7 +12,7 @@ import {useTaskNotifications} from "./TaskNotifications";
 import {TaskCenter} from "../desktop/features/Tasks";
 import {PictureViewer} from "../desktop/features/reader/PictureViewer";
 import {dialogLayout} from "../desktop/features/dialogs";
-import {palette as c,feedback,focusRing,small} from "../desktop/Ui";
+import {palette as c,feedback,focusRing} from "../desktop/Ui";
 import {Icon,type Glyph} from "../shared/Art";
 import {createLibraries,phone,t,type Props,type Tab,type Libraries} from "./reader";
 import {Action,center,compact,row,inset,Line,Tray} from "./MobileUi";
@@ -26,9 +29,10 @@ function Bottom(props:Props){
   return <View style={{...row,paddingVertical:2,backgroundColor:c().surface,borderTopWidth:1,borderColor:c().line}}>
     {tabs().map(([id,icon,label])=><View testID={"tab-"+id} role="button" accessibilityLabel={label}
       accessibilityState={{selected:p.tab()===id}} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.64}}
-      onPress={()=>p.navigate(id)} style={{...center,...feedback,flex:1,minHeight:52,gap:1}}>
-      <View style={{...center,...feedback,width:50,height:27,borderRadius:14,backgroundColor:p.tab()===id?c().tint:"transparent"}}>
-        <Icon name={icon} size={20} color={p.tab()===id?c().accent:c().muted}/>
+      onPress={()=>p.navigate(id)} style={{...center,...feedback,flex:1,minHeight:52,gap:2}}>
+      <View style={{...center,...feedback,width:48,height:28}}>
+        {p.tab()===id?<View style={{position:"absolute",top:-4,width:20,height:2,backgroundColor:c().accent,borderRadius:1}}/>:null}
+        <Icon name={icon} size={21} color={p.tab()===id?c().accent:c().muted}/>
       </View>
       <Text style={{fontSize:12,lineHeight:16,fontWeight:p.tab()===id?"600":"400",color:p.tab()===id?c().accent:c().muted}}>{label}</Text>
     </View>)}
@@ -56,6 +60,7 @@ function Shell(props:Props){
   const main=()=>!p.page()&&!r.overlay()&&!r.study.opened();
   const full=()=>r.overlay()==="detail"&&!r.study.opened();
   const canImport=()=>main()&&(p.tab()==="read"||p.tab()==="library");
+  const searchSaved=()=>p.tab()==="read"&&r.mode()==="favorite";
   const reading=()=>main()&&(p.tab()==="read"||p.tab()==="review");
   BackHandler.on("press",p.back);
   useTaskNotifications(p);
@@ -80,6 +85,10 @@ function Shell(props:Props){
     return !item?"":"path" in item?item.path.split("/").pop():item.subject||item.text.trim().slice(0,60);
   };
   const size=()=>r.appearance.value().size;
+  const section=()=>full()&&notePage(r);
+  const expandedFile=signal<number|null>(null);
+  const expanded=()=>expandedFile()===r.current()?.id;
+  const file=()=>r.current()?.name.split(/[\\/]/).pop()??"";
   const {dialogTitle}=dialogLayout(r,compact);
   const title=computed(()=>r.study.opened()?dialogTitle():full()?t("全文","Full text"):
     r.overlay()==="settings"?r.transfer.dav.log.opened()?t("运行日志","Activity log"):r.transfer.dav.preview()?t("恢复预览","Restore preview"):r.transfer.dav.visible()?"WebDAV":catalog(true).find(page=>page.id===r.settingsPage())?.label??t("设置","Settings"):r.overlay()?dialogTitle():
@@ -88,7 +97,7 @@ function Shell(props:Props){
   cleanup(untracked(()=>r.feeds.startSchedule()));
   effect(()=>{
     const active=lifecycle()==="active";
-    untracked(()=>{r.study.windowFocus(active);r.transfer.dav.focus(active);if(!active)r.position.flush();});
+    untracked(()=>{r.study.windowFocus(active);if(!active)void r.checkpoint();r.transfer.dav.focus(active);});
   });
   effect(()=>{
     const k=r.controls.keys();
@@ -97,22 +106,35 @@ function Shell(props:Props){
     return keymap.bind({
       [k.f]:action(r.actions.f),[k.l]:action(r.actions.l),[k.m]:action(r.actions.m),[k.h]:action(r.actions.h),
       [k.down]:action(r.actions.down),[k.space]:action(r.actions.down),[k.up]:action(r.actions.up),
-      [k.enter]:action(r.openDetail),[k.left]:()=>{if(!p.sheet())r.chapter(-1);},[k.right]:()=>{if(!p.sheet())r.chapter(1);},
+      [k.enter]:action(r.openDetail),[k.right]:()=>{if(!p.sheet()&&!p.tasks.opened())r.expandSection();},
       [k.again]:rate(0),[k.unsure]:rate(1),[k.known]:rate(2),[k.escape]:()=>{p.back();},
-      [k.tasks]:()=>{if(!p.sheet())p.tasks.open();},[k.search]:action(r.search),[k.manage]:action(()=>r.study.open("cards",true)),
+      [k.tasks]:()=>{if(!p.sheet())p.tasks.open();},[k.search]:action(r.search),[k.manage]:action(()=>r.study.organize()),
       [k.settings]:()=>{if(main()&&!p.sheet())p.navigate("settings");},[k.importFile]:()=>{if(canImport()&&!p.sheet())p.sheet.set("import");},
     },{when:"notEditing"});
   });
   return <View style={{flex:1,paddingBottom:r.study.editing()?Math.max(0,keyboardFrame().height-Math.max(12,safeArea().bottom)):0}}>
-    {!full()||!r.study.drawer()&&!r.controls.focus()&&!r.barsHidden()?<View style={{...row,minHeight:56,paddingLeft:main()?inset():4,paddingRight:8,gap:0,backgroundColor:reading()||full()?r.appearance.background():main()&&p.tab()==="settings"?c().side:c().surface}}>
+    {!full()||!r.study.drawer()&&!r.controls.focus()&&!r.barsHidden()?<View style={{...row,minHeight:section()?52:full()?48:56,paddingLeft:main()?inset():4,paddingRight:section()?12:8,gap:0,
+      borderBottomWidth:section()?1:0,borderColor:c().line,backgroundColor:section()?c().surface:reading()||full()?r.appearance.background():main()&&p.tab()==="settings"?c().side:c().surface}}>
       {!main()?<Action id="back" icon="back" label={full()?r.backLabel():t("返回","Back")} press={p.back}/>:reading()?
         <Image src={logo} style={{width:24,height:24,marginRight:8}}/>:null}
-      {reading()?<RangePicker p={p}/>:<Text style={{flex:1,fontSize:main()?25:18,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}
+      {reading()?<RangePicker p={p}/>:section()?
+        <View testID="reading-source" role="button" accessibilityLabel={r.current()?.name} onPress={()=>expandedFile.set(expanded()?null:r.current()?.id??null)}
+          style={{...row,flex:1,minHeight:44,gap:4,paddingRight:4}}>
+          <Text style={{flexShrink:1,fontSize:14,fontWeight:"500",numberOfLines:1,color:c().body}}>{file()}</Text>
+          <Icon name={expanded()?"up":"down"} color={c().muted} size={14}/>
+        </View>:full()&&headerModes(r)?
+        <View style={{flex:1,alignItems:"center"}}><Modes r={r}/></View>:<Text style={{flex:1,fontSize:main()?24:18,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}
       {main()&&p.tab()==="review"?<Action id="stats" icon="chart" label={t("阅读统计","Statistics")} press={()=>r.study.open("stats")}/>:null}
-      {canImport()?<Action id="search" icon="search" label={r.mode()==="favorite"?t("搜索收藏","Search favorites"):t("搜索","Search")}
-        press={()=>r.mode()==="favorite"?r.collectionOptions("search"):r.search()}/>:null}
+      {canImport()?<Action id="search" icon="search" label={searchSaved()?t("搜索收藏","Search favorites"):t("搜索","Search")}
+        press={()=>searchSaved()?r.collectionOptions("search"):r.search()}/>:null}
       {canImport()?<Action id="import" icon="import" label={t("导入笔记","Import")} press={()=>p.sheet.set("import")}/>:null}
       {full()?<Action id="font" label={"Aa "+size()} press={()=>p.sheet.set("font")}/>:null}
+      {section()&&headerModes(r)?<Modes r={r}/>:null}
+    </View>:null}
+    {section()&&expanded()&&!r.study.drawer()&&!r.controls.focus()&&!r.barsHidden()?<View style={{gap:6,paddingHorizontal:16,paddingVertical:8,backgroundColor:c().surface}}>
+      <Text style={{color:c().body,fontSize:14,lineHeight:22,userSelect:"text"}}>{[r.current()?.name,r.current()?.trail].filter(Boolean).join("   /   ")}</Text>
+      {r.missingPhoneNote()?<Action id="phone-relink" label={t("关联原件","Link file")} disabled={r.launching()} press={()=>void r.repairPhoneNote()}/>:null}
+      {r.phoneOriginal()?<Action id="external-note" label={t("外部打开","Open file")} press={()=>r.viewOriginal(r.current()!.name)}/>:null}
     </View>:null}
     {!main()&&!full()?<View style={{height:1,marginBottom:12,backgroundColor:c().line}}/>:null}
     {main()&&inbox().length?<View style={{...row,backgroundColor:c().tint,paddingHorizontal:12}}>
@@ -135,6 +157,7 @@ function Shell(props:Props){
       <TaskCenter tasks={p.tasks}/>
     </Sheet>
     <PictureViewer viewer={r.pictures.viewer} phone/>
+    <CardOverlays r={r}/>
     <ReadingPaths r={r}/>
   </View>;
 }

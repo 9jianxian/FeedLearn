@@ -1,7 +1,7 @@
 import { tr, nativeMessage, local as t } from "./features/i18n";
 import {Icon} from "./Art";
 import { ImageReview } from "./features/import/ImageProgress";
-import { computed,signal,List, Text, View } from "nsh";
+import { computed,signal,List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
@@ -16,9 +16,32 @@ const labels = () => ({
 export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
   const f = p.folder;
   const repair=()=>!!f.scan()?.repairing;
-  const only=signal(false);
-  const canFilter=computed(()=>!repair()&&!!f.changeTotal()&&!!f.scan()?.items.some(v=>v.change==="unchanged"));
-  const rows=computed(()=>(f.scan()?.items??[]).map((value,index)=>({value,index})).filter(v=>!only()||!canFilter()||v.value.change!=="unchanged"));
+  type Filter="changes"|"added"|"changed"|"review"|"all";
+  const filter=signal<Filter>("changes");
+  const items=computed(()=>(f.scan()?.items??[]).map((value,index)=>{
+    const counts=f.reviewed().get(index)?.counts??value.counts;
+    const category=value.legacy||counts.conflicts||value.change==="skipped"||value.change==="missing"?"review":
+      value.change==="moved"?"changed":value.change;
+    return {index,value,category};
+  }));
+  const changes=computed(()=>items().filter(v=>v.category!=="unchanged"||f.selected().has(v.index)));
+  const current=()=>repair()?"all":filter();
+  const rows=computed(()=>current()==="all"?items():current()==="changes"?changes():changes().filter(v=>v.category===current()));
+  const hidden=computed(()=>f.selected().size-rows().filter(v=>f.selected().has(v.index)).length);
+  const latest=()=>!repair()&&items().length>0&&!changes().length&&current()!=="all";
+  const options=()=>[["added",tr("新增")],["changed",tr("更新")],["review",t("需确认","Review")]] as const;
+  const pick=(key:Filter)=>{f.previewScroll.reset();filter.set(key);};
+  const available=computed(()=>new Set(f.available()));
+  const selectedHere=computed(()=>rows().filter(v=>available().has(v.index)&&!v.value.legacy).map(v=>v.index));
+  const all=()=>selectedHere().every(i=>f.selected().has(i));
+  function toggle(){
+    const next=new Set(f.selected()),clear=all();
+    for(const i of selectedHere())if(clear)next.delete(i);else next.add(i);
+    f.selected.set(next);
+  }
+  function countsText(n:{added:number;modified:number;toArchive:number;restored:number}){
+    return [n.added?tr("新增 ")+n.added:"",n.modified?t("修改 ","Edited ")+n.modified:"",n.toArchive?tr("归档 ")+n.toArchive:"",n.restored?t("恢复 ","Restored ")+n.restored:""].filter(Boolean).join(" · ")||tr("更新");
+  }
   const name=(path:string)=>p.phone?path.split("/").pop():path;
   return (
     <View style={{ flex: 1, gap: 12 }}>
@@ -36,7 +59,8 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
         </View>
       ) : !f.scan() ? (
         <View style={{ flex: 1, gap: 12 }}>
-          <View style={{gap:12,padding:14,backgroundColor:palette().raised,borderRadius:12}}>
+          <Scroll style={{flex:1}}>
+          <View style={{gap:18,maxWidth:540,width:"100%",alignSelf:"center",paddingTop:16}}>
           <View style={row}>
             <Icon name="folder" size={26} color={palette().warning}/>
             <Text style={{...hint(),flex:1}}>{tr("包含子目录中的 Markdown 和 TXT 文件。不会修改原文件，也不会自动删除失联笔记。")}</Text>
@@ -59,71 +83,39 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
             </View>
           </View>:null}
           </View>
-          <View style={row}>
-            <Text style={{ color: palette().ink, fontSize:16,fontWeight: "600", flex:1 }}>{tr("已添加的文件夹")}</Text>
-            {f.watch.enabled().size?<Button id="watch-now" label={f.watch.busy()?tr("检查中…"):tr("立即检查")} disabled={f.watch.busy()} press={()=>f.watch.check()}/>:null}
-          </View>
-          {f.watch.enabled().size?<Text style={hint()}>{t("每 5 分钟检查。默认只提醒。自动更新仅限已导入的纯文字笔记，新增文件、移动、冲突和归档需确认。","Checks every 5 min. Auto-update applies only to existing text notes. Review new files, moves, conflicts and archives.")}</Text>:null}
-          {f.watch.error()?<Text style={{...hint(),color:palette().danger}}>{f.watch.error()}</Text>:null}
-          {!f.roots().length ? <Text style={hint()}>{tr("首次确认导入后，可在这里手动重新扫描。")}</Text> : (
-            <List contentOffset={f.scroll.start()} onScroll={f.scroll.scroll} each={f.roots()} style={{ flex: 1 }} estimatedItemSize={116}>
-              {(root, i) => (
-                <View style={{paddingVertical:8,gap:4,borderBottomWidth:1,borderColor:palette().border}}>
-                <View style={{ ...row,minHeight:50 }}>
-                  <Icon name="folder" size={21} color={palette().warning}/>
-                  <View testID={"rescan-"+i()} role="button" onPress={()=>f.start(root())} style={{flex:1,gap:3,cursor:"pointer"}}>
-                    <Text style={{...hint(),color:palette().ink,numberOfLines:1}}>{p.phone?root().split("/").pop():root()}</Text>
-                    <View style={row}>
-                      <Text style={{fontSize:13,color:palette().accent}}>{tr("重新扫描 ›")}</Text>
-                      {f.watch.reports().filter(v=>v.root===root()).map(v=><Text style={hint()}>{v.unavailable?tr("目录不可用"):tr("{0} 个文件变化",v.changes)}</Text>)}
-                    </View>
-                  </View>
-                  <Button id={"watch-"+i()} primary={f.watch.enabled().has(root())} label={f.watch.enabled().has(root())?tr("监测中"):tr("开启监测")} press={()=>f.watch.toggle(root())}/>
-                </View>
-                <View style={{...row,justifyContent:"space-between",flexWrap:"wrap",gap:8}}>
-                  <Button id={"repair-folder-"+i()} label={t("迁移原件位置…","Relocate originals…")} press={()=>f.start("",root())}/>
-                  {f.watch.enabled().has(root())?<View style={{...row,flexWrap:"wrap",gap:8}}>
-                  {p.phone&&f.watch.reports().some(v=>v.root===root()&&v.unavailable)?
-                    <Button id={"grant-"+i()} label={t("重新授权原目录","Grant access again")} press={()=>f.start("")}/>:null}
-                  <Button id={"auto-folder-"+i()} primary={f.watch.automatic().has(root())}
-                    label={f.watch.automatic().has(root())?t("自动更新已开启","Auto-update on"):t("开启自动更新","Enable auto-update")}
-                    press={()=>f.watch.toggleAuto(root())}/>
-                </View>:null}
-                </View>
-                </View>
-              )}
-            </List>
-          )}
+          </Scroll>
         </View>
       ) : (
         <View style={{ flex: 1, gap: 9 }}>
           <View style={row}>
             <Text style={{ ...hint(), flex: 1, numberOfLines: 2 }}>{repair()?name(f.scan()!.repairing!)+"  →  "+name(f.scan()!.root):name(f.scan()?.root??"")}</Text>
-            <View role="button" testID="folder-back" onPress={f.reset} style={button()}>
-              <Text style={{ fontSize: 13, color: palette().accent }}>{tr("返回")}</Text>
-            </View>
+            {!repair()&&items().length!==changes().length?<BarAction id="folder-changes" icon="filter" selected={current()==="all"}
+              label={current()==="all"?t("只看变更","Changes only"):t("全部文件","All files")} press={()=>pick(current()==="all"?"changes":"all")}/>:null}
           </View>
-          <View style={{ ...row,flexWrap:"wrap", justifyContent: "space-between" }}>
-            <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 14 }}>
-              {repair()?t("匹配 "+f.available().length+" / "+f.scan()!.items.length+" 份","Matched "+f.available().length+" / "+f.scan()!.items.length):(f.scan()?.items.length ?? 0) + tr(" 项 · ") + f.changeTotal() + tr(" 项变更")}
-            </Text>
-            {canFilter()?<Button id="folder-changes" selected={only()} label={only()?t("全部文件","All files"):t("只看变更","Changes only")} press={()=>{f.previewScroll.reset();only.set(!only());}}/>:null}
-            {f.scan()?.items.some(item=>item.images) ? <Button id="folder-copy" label={tr("切换全部图片副本")} press={()=>f.folderCopy()} /> : null}
-            {f.defaultFiles().length ? (
-              <View role="button" testID="folder-all" onPress={f.selectAll} style={{ paddingVertical: 5, cursor: "pointer" }}>
-                <Text style={{ fontSize: 13, color: palette().accent }}>{f.allPicked() ? tr("取消全选") : repair()?t("全选匹配项","Select matches"):tr("全选可导入项")}</Text>
-              </View>
-            ) : null}
+          {latest()?<View style={{flex:1,alignItems:"center",justifyContent:"center",gap:12}}>
+            <Icon name="tick" color={palette().accent} size={26}/><Text style={{fontSize:16,color:palette().ink}}>{t("已是最新","Up to date")}</Text>
+            <Button id="folder-back" quiet label={t("返回本地来源","Back to sources")} press={f.back}/>
+          </View>:<View style={{flex:1,gap:9}}>
+          {repair()?<Text style={hint()}>{t("匹配 "+f.available().length+" / "+items().length+" 份。仅更新所选位置，保留卡片和学习记录。","Matched "+f.available().length+" / "+items().length+". Only selected file locations change.")}</Text>:
+            <View style={{...row,gap:p.phone?10:20}}>
+              {options().map(([key,label])=><BarTab id={"scan-"+key} touch={p.phone} selected={current()===key}
+                label={label+" "+changes().filter(v=>v.category===key).length} press={()=>pick(current()===key?"changes":key)}/>)}
+            </View>}
+          {changes().some(v=>v.category==="review")&&!repair()?<Text style={hint()}>{tr("缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。")}</Text>:null}
+          <View style={{...row,flexWrap:"wrap",gap:6}}>
+            {selectedHere().length?<BarAction id="folder-all" icon="check" label={all()?tr("取消全选"):tr("全选结果")} press={toggle}/>:null}
+            {current()==="all"&&items().some(v=>v.value.images)?<Button quiet id="folder-copy" label={tr("切换全部图片副本")} press={()=>f.folderCopy()}/>:null}
+            {hidden()>0?<Button quiet id="scan-reset" label={t("另选 "+hidden()+" 份，查看全部","View "+hidden()+" hidden selections")} press={()=>pick("all")}/>:null}
           </View>
-          <Text style={hint()}>{repair()?t("仅更新勾选的原件位置。卡片、批注和收藏不变。未匹配的笔记仍保留原位置。","Only selected paths change. Cards and annotations stay intact. Unmatched notes keep their original locations."):tr("缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。")}</Text>
+          {!rows().length&&items().length?<Text style={hint()}>{t("该分类没有变更","No changes in this category")}</Text>:null}
           {!f.scan()?.items.length ? <Text style={hint()}>{tr("文件夹为空")}</Text> : (
             <List contentOffset={f.previewScroll.start()} onScroll={f.previewScroll.scroll} each={rows()} estimatedItemSize={p.phone?120:68} style={{ flex: 1 }}>
               {(record) => {
                 const i=()=>record().index,entry=()=>record().value;
                 const counts = () => f.reviewed().get(i())?.counts ?? entry().counts;
-                const locked = () => !f.available().includes(i()) || !!counts().conflicts;
+                const locked = () => !available().has(i()) || !!counts().conflicts;
                 return (
-                  <View style={{ ...row, minHeight:68, flexWrap:p.phone?"wrap":"nowrap",paddingBottom:p.phone?6:0, borderBottomWidth: 1, borderColor: palette().border }}>
+                  <View style={{ ...row, minHeight:68, flexWrap:p.phone?"wrap":"nowrap",paddingBottom:p.phone?6:0, borderBottomWidth: 1, borderColor: palette().line }}>
                     <View testID={"folder-file-" + i()} role="button"
                       onPress={() => { if (counts().conflicts && entry().change === "changed") f.review(i()); else if (!locked()&&!entry().legacy) f.toggle(i()); }}
                       style={{ ...row, flex: 1,minWidth:p.phone?"95%":0, height: 64, cursor: locked() && !counts().conflicts ? "default" : "pointer" }}>
@@ -136,7 +128,7 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
                         <Text style={{ fontSize: 14, color: palette().ink, numberOfLines: 1 }}>{entry().relative}</Text>
                         <Text style={{ fontSize: 12, numberOfLines: 1, color: counts().conflicts ? palette().danger : palette().muted }}>
                           {counts().conflicts ? tr("待确认 ") + counts().conflicts : f.links().has(i()) ? tr("关联原笔记，保留学习状态")
-                            : entry().legacy?t("与已导入的单文件内容相同","Identical to an imported note"): entry().reason==="插图更新" ? tr("插图更新") : entry().change === "changed" ? tr("新增 ") + counts().added + tr(" · 修改 ") + counts().modified + tr(" · 归档 ") + counts().toArchive + tr(" · 恢复 ") + counts().restored
+                            : entry().legacy?t("与已导入的单文件内容相同","Identical to an imported note"): entry().reason==="插图更新" ? tr("插图更新") : entry().change === "changed" ? countsText(counts())
                             : nativeMessage(entry().reason ?? "") || counts().added + tr(" 张卡片")}
                         </Text>
                       </View>
@@ -161,10 +153,12 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
           )}
           <View style={{ ...row, justifyContent: "flex-end" }}>
             <Text style={{ ...hint(), flex: 1 }}>{tr("已选 ") + f.selected().size + tr(" 个文件")}</Text>
-            <Button id="folder-apply" primary disabled={!f.selected().size} press={f.apply} label={repair()?t("确认修复","Confirm move"):tr("确认同步")} />
+            <Button id="folder-apply" primary disabled={!f.selected().size||hidden()>0} press={f.apply} label={repair()?t("确认修复","Confirm move"):t("应用更新","Apply updates")} />
           </View>
+          </View>}
         </View>
       )}
     </View>
   );
 }
+import {BarAction,BarTab} from "./features/BarControls";

@@ -3,6 +3,7 @@
 param(
     [ValidateSet('mixed','long','visual','50k','100k')][string] $Dataset = 'mixed',
     [switch] $Visual,
+    [ValidateSet('reader','settings','backup','about','storage','images')][string]$Page,
     [switch] $Windows,
     [switch] $Update,
     [switch] $Folder,
@@ -10,6 +11,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/local.ps1"
+if ($Page) { $Visual=$true }
 if ($Visual -or $Folder) { $Dataset = 'visual' }
 if ($Windows -and $Dataset -notin 'mixed','long') { throw 'Use -Windows only for mixed or long.' }
 if ($Update -and $Dataset -ne 'mixed') { throw 'Use -Update only with the mixed dataset.' }
@@ -56,19 +58,33 @@ foreach ($entry in @('Art.tsx','implementation.ts','features/native.ts','feature
     (Get-Content -Raw -LiteralPath $file).Replace('../shared/','./shared/') |
         Set-Content -LiteralPath $file -NoNewline -Encoding utf8NoBOM
 }
-Copy-Item "$PSScriptRoot/bench/$scenario.test.tsx" "$dir/bench/"
+if ($Page) { Copy-Item "$PSScriptRoot/validation/Page.test.tsx" "$dir/bench/Visual.test.tsx" }
+else { Copy-Item "$PSScriptRoot/bench/$scenario.test.tsx" "$dir/bench/" }
 if ($scenario -eq 'Folder') { Copy-Item "$PSScriptRoot/bench/Folder.tsx" "$dir/bench/" }
 if ($scenario -eq 'Walk') { Copy-Item "$PSScriptRoot/bench/Walk.tsx" "$dir/bench/" }
 $location = ConvertTo-Json -InputObject "$dir/data" -Compress
 $documents = switch ($Dataset) { '50k' {10} '100k' {20} default {2} }
-"export const documents = $documents;`nexport const shots = '$run/shots/';`nexport const dataDir = $location;" | Set-Content "$dir/fixture.ts" -Encoding utf8
+"export const page:string = '$Page';`nexport const documents = $documents;`nexport const shots = '$run/shots/';`nexport const dataDir = $location;" | Set-Content "$dir/fixture.ts" -Encoding utf8
 # The real Windows picker cannot supply a synthetic file. Inject only its decoded input.
 $fixtureImport = ''
 $picker = if ($scenario -eq 'Visual') {
     $null = New-Item -ItemType Directory -Path "$dir/data/notes/甲","$dir/data/notes/乙"
     # Only the disposable visual fixture gets synthetic cache and trash entries.
     $null = New-Item -ItemType Directory -Path "$dir/data/cache","$dir/data/trash" -Force
-    Copy-Item 'docs/images/reader.png' "$dir/data/cache/$('a'*64)"
+    # Build an offline 16:9 image fixture without shipping a screenshot of an old UI.
+    Add-Type -AssemblyName System.Drawing
+    $sampleImage = "$dir/data/cache/$('a'*64)"
+    $bitmap = [Drawing.Bitmap]::new(640,360)
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $graphics.Clear([Drawing.Color]::WhiteSmoke)
+            $graphics.FillRectangle([Drawing.Brushes]::Teal,32,32,576,100)
+            $graphics.FillRectangle([Drawing.Brushes]::SlateGray,32,156,368,172)
+            $graphics.FillRectangle([Drawing.Brushes]::Goldenrod,424,156,184,172)
+        } finally { $graphics.Dispose() }
+        $bitmap.Save($sampleImage,[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bitmap.Dispose() }
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     foreach ($stamp in $now,($now-60000)) {
         'fixture' | Set-Content "$dir/data/trash/feedlearn-$stamp.zip"
@@ -80,7 +96,7 @@ $picker = if ($scenario -eq 'Visual') {
     "不可导入" | Set-Content "$dir/data/outside/不应导入.md" -Encoding utf8
     $null = New-Item -ItemType Junction -Path "$dir/data/notes/link" -Target "$dir/data/outside"
     $null = New-Item -ItemType Directory -Path "$dir/data/illustrated/handbook" -Force
-    Copy-Item 'docs/images/reader.png' "$dir/data/illustrated/handbook/reader.png"
+    Copy-Item -LiteralPath $sampleImage -Destination "$dir/data/illustrated/handbook/reader.png"
     @'
 # Field guide
 ## Illustrated notes
@@ -191,30 +207,30 @@ try {
 }
 $log = @(Get-Content -LiteralPath $stdout,$stderr -Encoding utf8)
 $marker = @{Folder='folder 1';Walk='walk 6000';Visual='visual 76';Windows='windows 500';Update='update 10000'}[$scenario]
+if ($Page) { $marker="page $Page" }
 if ($proc.ExitCode -ne 0 -or !($log -match '1 test: 1 passed, 0 failed') -or
     !($log -match "BENCH_OK $marker") -or ($log -match 'VISUAL skip|"step":"skip"')) {
     $log | Select-Object -Last 10
     throw "Incomplete $scenario run (exit $($proc.ExitCode)). See $run"
 }
-if ($scenario -eq 'Visual') {
-    $shots = @(Get-ChildItem "$dir/shots/*.png" | Where-Object Length -gt 0)
-    if ($shots.Count -ne 76) { throw "Expected 76 screenshots, found $($shots.Count)" }
-    if ($shots.Name -notcontains 'windows-table-inline.png') { throw "Missing inline table screenshot" }
-    if ($shots.Name -notcontains 'windows-about.png') { throw "Missing diagnostics screenshot" }
-    # A blank white SVG can still have a correctly laid out Image node.
+if ($Page) {
     Add-Type -AssemblyName System.Drawing
-    $bitmap = [System.Drawing.Bitmap]::new("$dir/shots/windows-mermaid-viewer.png")
-    try {
-        $ink = $paper = 0
-        foreach ($x in ([int]($bitmap.Width * 0.44))..([int]($bitmap.Width * 0.56))) {
-            foreach ($y in ([int]($bitmap.Height * 0.49))..([int]($bitmap.Height * 0.53))) {
-                $pixel = $bitmap.GetPixel($x,$y)
-                if ($pixel.GetBrightness() -lt 0.65) { $ink++ }
-                if ($pixel.GetBrightness() -gt 0.85) { $paper++ }
-            }
-        }
-        if ($ink -lt 30 -or $paper -lt 100) { throw "Missing Mermaid drawing ($ink ink, $paper paper)" }
-    } finally { $bitmap.Dispose() }
+    foreach($theme in 'light','dark') {
+        $bitmap=[Drawing.Bitmap]::new("$dir/shots/windows-$Page-$theme.png")
+        try {
+            if ($bitmap.Width -ne 890 -or $bitmap.Height -ne 660) { throw 'Page viewport changed' }
+            $dark=0;$light=0
+            for($x=5;$x -lt 890;$x+=9) {for($y=5;$y -lt 660;$y+=9) {
+                $value=$bitmap.GetPixel($x,$y).GetBrightness()
+                if ($value -lt 0.35) {$dark++}
+                if ($value -gt 0.65) {$light++}
+            }}
+            if ($dark -lt 8 -or $light -lt 8 -or (($theme -eq 'dark') -ne ($dark -gt $light))) { throw "Wrong theme or blank view: $Page $theme" }
+        } finally {$bitmap.Dispose()}
+    }
+} elseif ($scenario -eq 'Visual') {
+    . "$PSScriptRoot/results.ps1"
+    Confirm-VisualScreenshots $dir
 } elseif ($scenario -eq 'Walk') {
     $rows = @(foreach ($line in $log) {
         if ($line -match 'WALK (\{.*\})') {
@@ -228,6 +244,26 @@ if ($scenario -eq 'Visual') {
         throw "Missing benchmark checkpoints. See $run"
     }
     $rows | ConvertTo-Json | Set-Content "$dir/metrics.json" -Encoding utf8
+    $history = ".tools/perf-$Dataset.jsonl"
+    $sample = [ordered]@{ time=(Get-Date -Format o); startup=[double]$rows[0].startupMs; turn=[double]$rows[-2].avgMs; search=[double]$rows[-1].searchMs }
+    if ($documents -gt 2) {
+        $rounds=@(foreach($line in $log){if($line -match 'ROUND (\{.*\})'){ $Matches[1] | ConvertFrom-Json }})
+        if ($rounds.Count -ne 1 -or $rounds[0].count -ne ($documents*5000+6) -or
+            $rounds[0].steps -ne 500 -or $rounds[0].shuffleMs -le 0) {
+            throw "Missing or incomplete random round. See $run"
+        }
+        $sample.shuffle=[double]$rounds[0].shuffleMs
+        Write-Host ('Reader shuffle {0:N2} ms, {1} cards, {2} moves' -f $sample.shuffle,$rounds[0].count,$rounds[0].steps)
+    }
+    $recent = if (Test-Path $history) { Get-Content $history -Tail 5 | ForEach-Object { $_ | ConvertFrom-Json } }
+    foreach ($metric in 'startup','turn','search') {
+        if ($sample[$metric] -le 0) { throw "Missing performance metric: $metric" }
+        if (@($recent).Count -ge 3) {
+            $base = @($recent.$metric | Sort-Object)[[Math]::Floor(@($recent).Count/2)]
+            if ($sample[$metric] -gt 1.5*$base) { Write-Warning "$metric exceeded 150% of recent median ($base ms)" }
+        }
+    }
+    $sample | ConvertTo-Json -Compress | Add-Content -LiteralPath $history
     Write-Host ('Reader start {0:N2} ms, first/last 500 avg {1:N3}/{2:N3} ms, search {3:N2} ms, RSS samples {4}/14' -f $rows[0].startupMs,$rows[1].avgMs,$rows[-2].avgMs,$rows[-1].searchMs,$memory.Count)
 } elseif ($scenario -eq 'Update') {
     $log | Where-Object { $_ -match 'UPDATE \{' } | Select-Object -Last 1 | ForEach-Object { Write-Host $_.Trim() }
@@ -240,7 +276,8 @@ if ($scenario -eq 'Visual') {
         [IO.Directory]::Delete($link.FullName)
     }
 }
-Complete-ArtifactRun $dir "$scenario-$Dataset"
+$group=if ($Page) {"Visual-$Page"}else{"$scenario-$Dataset"}
+Complete-ArtifactRun $dir $group
 & "$PSScriptRoot/cleanup.ps1" quick
 Write-Host "PASS $marker $run"
 exit 0

@@ -115,6 +115,33 @@ fn server(
 }
 
 #[test]
+fn delta_reports_transport_storage_and_integrity_errors_separately() {
+    use super::delta::{Manifest, Store};
+    let path = fixture(b"one");
+    let id = file_hash(&path).unwrap();
+    let manifest = Manifest::build(&path).unwrap();
+    let (client, task) = server(1, Some((0, 503)), None);
+    let error = client.get(&id).unwrap_err();
+    assert!(error.contains("503") && error.contains("重试"), "{error}");
+    assert!(task.join().unwrap().is_empty());
+
+    let (client, task) = server(1, Some((0, 507)), None);
+    assert_eq!(
+        client.publish(&manifest, None).unwrap_err(),
+        "WebDAV 可用空间不足"
+    );
+    assert!(task.join().unwrap().is_empty());
+
+    let (client, task) = server(1, Some((0, 403)), None);
+    assert!(client.put(&id, b"one").unwrap_err().contains("授权失败"));
+    assert!(task.join().unwrap().is_empty());
+
+    let (client, task) = server(3, None, Some(2));
+    assert_eq!(client.put(&id, b"one").unwrap_err(), BAD_DATA);
+    assert_eq!(task.join().unwrap().len(), 1);
+}
+
+#[test]
 fn delta_http_conditional_write_and_verified_block_download() {
     use super::delta::{self, Manifest, Store};
     let (client, task) = server(15, Some((0, 404)), None);

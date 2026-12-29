@@ -22,7 +22,7 @@ if ($iss -notmatch "(?m)^AppVersion=$([regex]::Escape($version))\r?$" -or
     $iss -match '(?i)function\s+InitializeSetup') {throw 'Unexpected Windows staging metadata'}
 $stage = (New-Item -ItemType Directory -Path (Join-Path .tools ("installer-"+[guid]::NewGuid().ToString("N")))).FullName
 $bundle = Join-Path $stage FeedLearn
-$release = (Get-Item release).FullName
+$release = [IO.Path]::GetFullPath($Destination)
 Expand-Archive -LiteralPath "$src/FeedLearn.zip" -DestinationPath $stage
 if (!(Test-Path "$bundle/FeedLearn.exe") -or (Test-Path "$bundle/library")) {throw 'Bad installer input'}
 function Get-BundleManifest([string]$Folder) {
@@ -50,6 +50,7 @@ begin
     end;
 end;
 '@
+[IO.File]::WriteAllText("$bundle/nsh/edition",'setup')
 ($iss.Replace('CloseApplications=force','CloseApplications=yes') + $probe) |
     Set-Content "$stage/FeedLearn.iss" -Encoding utf8BOM
 & $Compiler /Qp "/O$stage" "/F$base" "$stage/FeedLearn.iss" *> "$stage/compile.log"

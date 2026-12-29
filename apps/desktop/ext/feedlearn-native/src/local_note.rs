@@ -735,7 +735,7 @@ fn portable_pdf_import_reopens_original_after_restart() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    let id = unpack(app.save(name.into(), String::new(), 0, "[]".into()))
+    let id = unpack(app.save_selected(name.into(), String::new(), 0, "[]".into(), "[]".into()))
         .as_i64()
         .unwrap() as i32;
     assert_eq!(

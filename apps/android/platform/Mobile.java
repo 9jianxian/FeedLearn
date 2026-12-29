@@ -375,6 +375,15 @@ public final class Mobile extends Activity {
         }
     }
 
+    private static boolean stableUpdates(Context context) throws Exception {
+        if (!"io.github.a9jianxian.feedlearn".equals(context.getPackageName())) return false;
+        PackageInfo me=context.getPackageManager().getPackageInfo(context.getPackageName(),PackageManager.GET_SIGNATURES);
+        if(me.signatures==null||me.signatures.length!=1)return false;
+        byte[] fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(me.signatures[0].toByteArray());
+        StringBuilder hex=new StringBuilder();
+        for(byte b:fingerprint)hex.append(String.format(java.util.Locale.ROOT,"%02X",b&255));
+        return ReleaseIdentity.CERTIFICATE.equals(hex.toString());
+    }
     private static byte[] install(Context c, byte[] apk) throws Exception {
         PackageManager manager=c.getPackageManager();
         File file=File.createTempFile("release-", ".apk",c.getCacheDir());
@@ -512,7 +521,8 @@ public final class Mobile extends Activity {
                 streamDocument(context,uri,command.getString("file"),command.getLong("limit"));
                 return new byte[]{1};
             }
-            case "install": return install(context,bytes);
+            case "stableUpdates": return new byte[]{(byte)(stableUpdates(context)?1:0)};
+            case "install": return stableUpdates(context)?install(context,bytes):new byte[0];
             case "progress": progress(context, command); return new byte[0];
             case "taskTap": return new byte[]{(byte)(showTasks.getAndSet(false)?1:0)};
             case "open": case "seal": return protect(bytes, op.equals("seal"));

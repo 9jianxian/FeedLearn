@@ -58,7 +58,7 @@ export function phone(libraries:Libraries){
   const device=createDeviceSettings({tray:()=>{},quit:()=>{}},r.prefs,true);
   const tasks=createTasks(r),dock=createDock();
   const folder=signal(""),managing=signal(false),records=signal(false);
-  const sheet=signal<""|"filters"|"scopes"|"actions"|"font"|"flags"|"assign"|"remove"|"search"|"import">("");
+  const sheet=signal<""|"filters"|"scopes"|"actions"|"font"|"search"|"import">("");
   const moreActions=linkedSignal(()=>{sheet();return false;});
   const closeSheet=()=>{moreActions.set(false);sheet.set("");};
   const page=signal<"source"|"chapters"|"">(""), document=signal("");
@@ -74,6 +74,8 @@ export function phone(libraries:Libraries){
     closeSheet();
     if(to==="review"&&r.mode()!=="smart")return review("all");
     if(to==="read"&&r.mode()==="smart")r.returnToReading();
+    if(to==="library"&&tab()!=="library"&&!managing()&&!records()&&r.shelf.preferShelf())r.openShelf();
+    if(to!=="library"&&r.bookshelf()){r.shelf.cancel();r.bookshelf.set(false);}
     tab.set(to);
   }
   function chapters(file:string){
@@ -85,22 +87,25 @@ export function phone(libraries:Libraries){
   }
   function back(){
     const s=r.study;
-    if(r.paths.screen())r.paths.open("");
+    if(s.tools.popup()){s.dismissPassage();return true;}
+    if(r.continuous()&&s.drawer()){s.hideDrawer();return true;}
+    if(s.manage.panel()||s.opened()&&s.tab()==="cards"&&s.manage.picking())return s.manage.back();
+    if(tab()==="library"&&r.bookshelf()&&!r.overlay()&&!r.paths.screen()&&r.shelf.back())return true;
+    else if(r.paths.screen())r.paths.open("");
     else if(sheet()==="actions"&&moreActions())moreActions.set(false);
     else if(sheet())closeSheet();
     else if(r.contextual()&&!r.overlay())r.context();
     else if(r.pictures.viewer.photo())r.pictures.viewer.close();
     else if(r.continuous())r.closeBook();
-    else if(r.notes.detail())r.notes.detail.set(null);
+    else if(r.overlay()==="notes"&&r.notes.stepBack())return true;
     else if(tasks.opened())tasks.close();
     else if(s.tagging())s.closeTags();
     else if(s.editing())s.editing.set(null);
-    else if(s.opened())s.close();
+    else if(s.opened())r.leaveManagement();
     else if(s.drawer())s.hideDrawer();
     else if(s.binding())s.bind(null);
     else if(r.controls.focus())r.controls.focus.set(false);
-    else if(r.notes.deleting().length)r.notes.deleting.set([]);
-    else if(r.overlay()==="notes"&&r.notes.managed())r.notes.back();
+    else if(r.overlay()==="folder")r.folder.back();
     else if(r.overlay()==="feeds"&&r.feeds.removing())r.feeds.removing.set(null);
     else if(r.overlay()==="feeds"&&r.feeds.editing())r.feeds.editing.set(null);
     else if(r.overlay()==="feeds"&&r.feeds.scheduleOpen())r.feeds.scheduleOpen.set(false);
@@ -113,9 +118,9 @@ export function phone(libraries:Libraries){
     else if(r.overlay())r.close();
     else if(page())page.set("");
     else if(tab()==="library"&&r.duplicates())r.duplicates.set(false);
-    else if(tab()==="library"&&r.bookshelf())r.bookshelf.set(false);
-    else if(tab()==="library"&&records())records.set(false);
-    else if(tab()==="library"&&managing())managing.set(false);
+    else if(tab()==="library"&&r.bookshelf())navigate("read");
+    else if(tab()==="library"&&records()){records.set(false);if(r.shelf.preferShelf())r.openShelf();}
+    else if(tab()==="library"&&managing()){managing.set(false);if(r.shelf.preferShelf())r.openShelf();}
     else if(tab()==="library"&&folder())folder.set(folder().split("/").slice(0,-1).join("/"));
     else if(tab()!=="read")navigate("read");
     else if(r.mode()!=="feed")choose("feed");

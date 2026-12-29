@@ -1,9 +1,11 @@
 import {signal,Text,View,Scroll} from "nsh";
 import type {Study} from "../study/study";
-import {Button,small,row,palette as c} from "../../Ui";
+import {BarTab} from "../BarControls";
+import {Icon} from "../../Art";
+import {Button,small,row,palette as c,focusRing} from "../../Ui";
 import {local as t} from "../i18n";
 
-export function Insights(p:{s:Study;position?:ReturnType<typeof import("../selection").listPosition>;savedPage?:{():number;set:(n:number)=>void};visit?:(id:number)=>void;weak?:boolean;duplicates?:boolean;close:()=>void}){
+export function Insights(p:{s:Study;position?:ReturnType<typeof import("../selection").listPosition>;savedPage?:{():number;set:(n:number)=>void};visit?:(id:number)=>void;weak?:boolean;duplicates?:boolean;phone?:boolean;close?:()=>void}){
   const s=p.s,kind=signal(p.duplicates?"files":p.weak?"weak":"history"),page=p.savedPage??signal(0);
   const data=signal<ReturnType<Study["insights"]>>([]);
   function load(which:string,n=0){if(n!==page())p.position?.reset();kind.set(which);page.set(n);data.set(s.insights(which,n));}
@@ -13,15 +15,26 @@ export function Insights(p:{s:Study;position?:ReturnType<typeof import("../selec
     (kind()==="titles"?date:"#"+date)+"  ·  "+n+t(" 处"," matches");
   return <View style={{flex:1,gap:8}}>
     {p.visit?null:<View style={{...row,flexWrap:"wrap",gap:5}}>
-      <Button id="insight-close" label={t("返回","Back")} press={p.close}/>
-      {tabs().map(([k,label])=><Button id={"insight-"+k} label={label} selected={kind()===k} press={()=>load(k)}/>)}
+      {p.close?<Button quiet id="insight-close" label={t("返回","Back")} press={p.close}/>:null}
+      {tabs().map(([k,label])=><BarTab stretch={p.phone} id={"insight-"+k} label={label} selected={kind()===k} press={()=>load(k)}/>)}
     </View>}
     {kind()!=="history"&&kind()!=="weak"?<Text style={small()}>{t("按已导入的内容比对，仅列出候选项，点开核对原文。","Compare imported content. Open a match to verify.")}</Text>:null}
     {s.error()?<Text style={{...small(),color:c().danger}}>{s.error()}</Text>:null}
     {!data().length?<Text style={small()}>{t("暂无匹配记录","No matches")}</Text>:null}
     <Scroll contentOffset={p.position?.start()} onScroll={p.position?.scroll} style={{flex:1}}>
-      {data().slice(0,50).map(([id,key,n],i)=><View role="button" testID={"insight-item-"+i} onPress={()=>p.visit?p.visit(id):s.locate(id)}
-        style={{paddingVertical:12,paddingLeft:16,marginLeft:6,gap:5,borderLeftWidth:2,borderColor:c().line,cursor:"pointer"}} hoverStyle={{backgroundColor:c().hover}}>
+      {data().slice(0,50).map(([id,key,n],i)=>p.visit?<View>
+        {!i||data()[i-1][1]!==key?<Text style={{...small(),fontWeight:"600",marginTop:i?16:4,marginBottom:5,paddingLeft:8,color:c().body}}>{key}</Text>:null}
+        <View role="button" testID={"insight-item-"+i} focusVisibleStyle={focusRing()} onPress={()=>p.visit?.(id)}
+          style={{...row,paddingVertical:10,paddingHorizontal:8,borderRadius:8,cursor:"pointer"}} hoverStyle={{backgroundColor:c().hover}} pressedStyle={{backgroundColor:c().tint}}>
+          <View style={{flex:1,gap:5}}>
+            <Text style={{fontSize:15,color:c().ink,numberOfLines:2}}>{s.byId().get(id)?.title}</Text>
+            <Text style={{...small(),numberOfLines:1}}>{s.byId().get(id)?.name}</Text>
+          </View>
+          {n>0?<Text style={{...small(),fontVariant:"tabular-nums"}}>{Math.floor(n/60)+":"+String(n%60).padStart(2,"0")}</Text>:null}
+          <Icon name="right" color={c().muted} size={14}/>
+        </View>
+      </View>:<View role="button" testID={"insight-item-"+i} onPress={()=>s.locate(id)}
+        style={{paddingVertical:12,paddingLeft:16,marginLeft:6,gap:5,borderRadius:8,borderLeftWidth:2,borderColor:c().line,cursor:"pointer"}} hoverStyle={{backgroundColor:c().hover}}>
         <View style={{position:"absolute",left:-5,top:16,width:9,height:9,borderRadius:5,backgroundColor:kind()==="weak"?c().warning:c().accent}}/>
         <Text style={{...small(),fontVariant:"tabular-nums",numberOfLines:1,color:kind()==="weak"?c().warning:c().accent}}>{info(key,n)}</Text>
         <Text style={{fontSize:16,color:c().ink,numberOfLines:2}}>{s.byId().get(id)?.title}</Text>

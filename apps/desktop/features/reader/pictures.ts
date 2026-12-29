@@ -11,7 +11,7 @@ type Size = { width: number; height: number; mime: string };
 type Photo = Size & { url: string; blob?:Blob };
 type Diagram = Size & { svg: string };
 const limit = 8 * 1024 * 1024;
-export const previewBlocks = 3;
+const previewBlocks = 3;
 export function richMarkdown(doc: string, text: string) {
   return /\.(md|markdown)$/i.test(doc) &&
     (text.includes("![") || /<(?:details|img)\b/i.test(text) || /(?:`{3,}|~{3,})[ \t]*(?:mermaid|math)\b/i.test(text)

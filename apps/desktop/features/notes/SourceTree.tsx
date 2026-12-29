@@ -4,7 +4,7 @@ import { inlineRow as row, palette, small, Tip, focusRing } from "../../Ui";
 import type { createReader } from "../../reader";
 import { tr,local as t } from "../i18n";
 import { Input } from "nsh/base";
-import { Menu } from "nsh/desktop";
+import { showMenu } from "../ActionMenu";
 import { noteTree, sourceTree, supportsOutline, type Folder, type Node } from "./outline";
 
 type Reader = ReturnType<typeof createReader>;
@@ -167,14 +167,14 @@ export function createOutline(r: Reader) {
   }
   function menu(item:Row|undefined,at?:{x:number;y:number}){
     const source=item?.file??item?.folder;
-    void Menu.popup([
-      !!item && {label:tr("打开"),onSelect:()=>jump(item)},
-      !!source && {label:tr("管理这些卡片"),onSelect:()=>r.study.open("cards",false,source+(item?.folder?"/":""))},
-      !!source&&{label:t("在这里随机读","Shuffle this source"),onSelect:()=>r.readSet(r.cards().filter(c=>item?.folder?c.name.startsWith(source+"/"):c.name===source),true)},
-      {label:t("从书架选择阅读范围…","Choose reading scope…"),onSelect:r.openShelf},
-      {label:tr("筛选目录"),onSelect:()=>filtering.set(true)},
-      {label:tr("全部展开"),onSelect:expand},{label:tr("全部收起"),onSelect:collapse},
-      {label:tr("定位当前卡片"),onSelect:locate},
+    showMenu([
+      !!item&&{group:"read",glyph:"book",label:tr("打开"),onSelect:()=>jump(item)},
+      !!source&&{group:"read",glyph:"shuffle",label:t("在这里随机读","Shuffle this source"),onSelect:()=>r.readSet(r.cards().filter(c=>item?.folder?c.name.startsWith(source+"/"):c.name===source),true)},
+      !!source&&{group:"manage",glyph:"stream",label:tr("管理这些卡片"),onSelect:()=>r.study.open("cards",source+(item?.folder?"/":""))},
+      !item&&{group:"outline",glyph:"search",label:tr("筛选目录"),onSelect:()=>filtering.set(true)},
+      !item&&{group:"outline",glyph:"locate",label:tr("定位当前卡片"),onSelect:locate},
+      !item&&{group:"outline",glyph:"down",label:tr("全部展开"),onSelect:expand},
+      !item&&{group:"outline",glyph:"up",label:tr("全部收起"),onSelect:collapse},
     ],at);
   }
   return { name, hasOpen, rows, jump, toggle, locate,percent,collapse,menu,query,filtering,bind: (node: ListRef | undefined) => { list = node; }};
@@ -182,6 +182,7 @@ export function createOutline(r: Reader) {
 
 export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutline>; compact: () => boolean }) {
   const { r, outline, compact } = p;
+  const progressKey=signal("");
   const current = (entry: Row) => entry.depth > 0 && entry.id !== undefined && r.current()?.id === entry.id;
   const active = (entry: Row) => entry.file
     ? r.mode() === "file" && r.source() === entry.file || r.current()?.name === entry.file
@@ -199,38 +200,41 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
     <List testID="source-list" ref={node => outline.bind(node)} style={{ flex: 1 }}
       each={outline.rows()} estimatedItemSize={compact() ? 32 : 36}>
       {(item, i) => (
-        <View style={{ ...row, height: compact() ? 32 : 36, borderRadius: 8,
+        <View style={{ ...row, height: compact() ? 32 : 36, borderRadius: 6,
           paddingLeft: 4 + Math.min(item().depth, 6) * (compact() ? 8 : 12),
-          paddingRight: 8, gap: 2, backgroundColor: current(item()) ? palette().control : palette().side }}>
+          paddingRight: 4, gap: 2, backgroundColor: current(item()) ? palette().tint : palette().side }}>
+          {i()>0&&!current(item())?<View style={{position:"absolute",top:0,left:8+Math.min(item().depth,6)*(compact()?8:12),right:4,height:1,backgroundColor:palette().line}}/>:null}
           {current(item()) || (active(item()) && !item().open) ?
             <View testID={current(item())?"toc-current-item":"source-current"} style={{position:"absolute",left:0,width:2,height:20,borderRadius:1,backgroundColor:palette().accent}}/> : null}
           {item().branch && !item().file && !item().folder ? (
             <View role="button" testID={"toc-toggle-" + i()} accessibilityLabel={item().open ? tr("收起章节") : tr("展开章节")}
-              style={{ width: 20, height: 30, alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+              style={{ width: 20, height: 30,borderRadius:6, alignItems: "center", justifyContent: "center", cursor: "pointer" }}
               onPress={() => outline.toggle(item())} hoverStyle={{ backgroundColor: palette().control }}>
               <Icon name={item().open ? "down" : "right"} size={14} color={palette().muted} />
             </View>
           ) : null}
           <View testID={(item().folder ? "dir-" : item().file ? "source-" : "toc-") + i()} role="button"
+            onMouseEnter={()=>progressKey.set(item().key)} onMouseLeave={()=>progressKey.set("")}
+            onFocusIn={()=>progressKey.set(item().key)} onFocusOut={()=>progressKey.set("")}
             onContextMenu={e=>outline.menu(item(),e.pagePosition)}
             focusVisibleStyle={focusRing()} accessibilityState={{selected:active(item())}}
             accessibilityLabel={item().file || item().folder || item().title} onPress={() => press(item())}
             tooltip={<Tip label={item().file || item().folder || item().title}/>}
-            style={{ ...row, flex: 1, height: "100%", cursor: "pointer", gap: 4, borderRadius: 6 }}
+            style={{ ...row, flex: 1, height: "100%", cursor: "pointer", gap: 6,paddingRight:4,borderRadius: 6 }}
             hoverStyle={{ backgroundColor: palette().control }}>
             {item().folder || item().file ? (
-              <Icon name={!item().branch ? "file" : item().open ? "down" : "right"} color={palette().muted} size={16} />
+              <Icon name={!item().branch ? "file" : item().open ? "down" : "right"} color={palette().faint} size={14} />
             ) : !item().branch ? (
               <View style={{ width: 2, height: 16, marginHorizontal: 9, borderRadius: 1,
                 backgroundColor: palette().line }} />
             ) : null}
-            {item().folder ? <Icon name="folder" size={16} color={palette().muted} /> : null}
-            <Text style={{ flex: 1, numberOfLines: 1, fontSize: compact() ? 12 : item().depth ? 13 : 14,
-              fontWeight: active(item()) || item().folder || (item().branch && !item().file) ? "600" : "400",
+            {item().folder ? <Icon name="folder" size={16} color={palette().faint} /> : null}
+            <Text style={{ flex: 1, numberOfLines: 1, fontSize: compact() ? 12 : 13,
+              fontWeight: active(item()) ? "600" : "400",
               color: active(item()) ? palette().accent : palette().body }}>
               {item().title}
             </Text>
-            {item().file||item().folder?<Text style={{...small(),fontSize:12,fontVariant:"tabular-nums"}}>{outline.percent(item().file||item().folder)}</Text>:null}
+            {progressKey()===item().key&&outline.percent(item().file||item().folder)&&outline.percent(item().file||item().folder)!=="0%"?<Text style={{...small(),fontSize:12,fontVariant:"tabular-nums"}}>{outline.percent(item().file||item().folder)}</Text>:null}
           </View>
         </View>
       )}

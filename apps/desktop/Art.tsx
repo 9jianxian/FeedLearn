@@ -1,1 +1,1 @@
-export { Icon, type Glyph } from "../shared/Art";
+export { Icon, iconSource, type Glyph } from "../shared/Art";
