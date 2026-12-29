@@ -2,8 +2,11 @@ import { Image, PanResponder, signal, Text, View, windowSize } from "nsh";
 import { Dialog } from "nsh/base";
 import { Button,IconButton, inlineRow, palette, small } from "../../Ui";
 import { tr,local as t } from "../i18n";
+import {FormulaGlyph,FormulaTools} from "./Formula";
+import type {FormulaTarget} from "./formulas";
+import type {Study} from "../study/study";
 
-type Photo = { url: string; width: number; height: number; title?: string;blob?:Blob };
+type Photo = { url: string; width: number; height: number; title?: string;blob?:Blob;formula?:FormulaTarget };
 const clamp = (v: number, bound: number) => Math.max(-bound, Math.min(v, bound));
 
 export function createViewer(write?:(blob:Blob)=>Promise<boolean>,phone=false) {
@@ -31,6 +34,8 @@ export function createViewer(write?:(blob:Blob)=>Promise<boolean>,phone=false) {
   let fitting = true;
   function fitScale() {
     const p = photo();
+    if(p?.formula&&area.width&&area.height)
+      return Math.min(phone?2:2.5,Math.max(1,area.width-24)/p.width,Math.max(1,area.height-24)/p.height);
     return p && area.width && area.height ? Math.min(1, area.width / p.width, area.height / p.height) : 1;
   }
   function place(scale: number, x: number, y: number) {
@@ -72,8 +77,9 @@ export function createViewer(write?:(blob:Blob)=>Promise<boolean>,phone=false) {
       pinch={distance,x,y,scale:old.scale,left:old.x,top:old.y};
       return true;
     }
-    const scale=Math.min(8,Math.max(fitScale(),pinch.scale*distance/pinch.distance));
-    if(scale<=fitScale()){fit();return true;}
+    const minimum=Math.min(1,fitScale());
+    const scale=Math.min(8,Math.max(minimum,pinch.scale*distance/pinch.distance));
+    if(scale<=minimum&&!photo()?.formula){fit();return true;}
     fitting=false;
     // The point under the original midpoint follows both fingers.
     place(scale,x+(pinch.left-pinch.x)*scale/pinch.scale,y+(pinch.top-pinch.y)*scale/pinch.scale);
@@ -122,18 +128,29 @@ export function createViewer(write?:(blob:Blob)=>Promise<boolean>,phone=false) {
   }).panHandlers;
   const close = () => { stop(); photo.set(null);gallery.set([]);tap=0; };
   const open = (p: Photo,items:Photo[]=[p]) => { stop();gallery.set(items);status.set('');tap=0;photo.set(p);fit(); };
+  const openFormula=(formula:FormulaTarget)=>open({url:"",width:1,height:1,formula,title:t("数学公式","Formula")});
+  function measureFormula(size:{width:number;height:number}){
+    const p=photo();
+    if(!p?.formula||!size.width||!size.height||p.width===size.width&&p.height===size.height)return;
+    p.width=size.width;p.height=size.height;
+    if(fitting)fit();
+  }
   return { photo,save,status,saving,index,turn,gallery,position, dragging, panHandlers, resize, zoom, open, close, fit,
+    openFormula,measureFormula,
     actual: () => { fitting = false; place(1,0,0); } };
 }
 
-export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>;phone?:boolean}) {
+export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>;phone?:boolean;study:Study;prepareNote?:()=>void}) {
   const v = p.viewer;
+  const formula=()=>v.photo()?.formula;
+  const heightLimit=()=>Math.min(formula()?p.phone?420:460:820,windowSize().height-60);
   const width = () => (v.photo()?.width ?? 1) * v.position().scale;
   const height = () => (v.photo()?.height ?? 1) * v.position().scale;
   return (
     <Dialog open={!!v.photo()} onOpenChange={e => { if (!e.open) v.close(); }} animation="fade"
-      style={{alignItems:"center",justifyContent:"center",padding:p.phone?4:22}} backdropStyle={{backgroundColor:"#050b10bf"}}>
-      <View testID="picture-viewer" style={{width:p.phone?"100%":"94%",maxWidth:1180,height:Math.min(820, windowSize().height - 60),flexShrink:0,borderRadius:12,
+      style={{alignItems:"center",justifyContent:"center",padding:p.phone?4:22,
+        paddingTop:formula()?Math.max(0,(windowSize().height-heightLimit())/2):p.phone?4:22}} backdropStyle={{backgroundColor:"#050b10bf"}}>
+      <View testID="picture-viewer" style={{width:p.phone?"100%":"94%",maxWidth:formula()?900:1180,height:heightLimit(),flexShrink:0,borderRadius:12,
         overflow:"hidden",backgroundColor:palette().surface}}>
         <View style={{...inlineRow,gap:p.phone?3:7,padding:p.phone?6:12,justifyContent:"space-between"}}>
           {!p.phone?<Text style={{color:palette().ink,fontWeight:"600",flex:1,numberOfLines:1}}>{v.photo()?.title || tr("图片查看器")}</Text>:null}
@@ -144,13 +161,17 @@ export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>;phone?
           <IconButton icon="actual" id="zoom-actual" label={tr("原始大小")} press={v.actual} />
           <IconButton icon="close" id="zoom-close" label={tr("关闭")} press={v.close} />
         </View>
-        <View testID="zoom-stage" style={{flex:1,overflow:"hidden",backgroundColor:"#171b20",
+        <View testID="zoom-stage" style={{flex:1,overflow:"hidden",backgroundColor:formula()?palette().raised:"#171b20",
           cursor:v.dragging() ? "grabbing" : "grab",alignItems:"center",justifyContent:"center"}}
           {...v.panHandlers}
           onLayout={e => v.resize(e.bounds.size)}
           onWheel={e => { if (e.delta.y) v.zoom(Math.exp(-clamp(e.delta.y * (e.deltaMode === "lines" ? 0.09 : 0.004),0.5)),e.position); }}
           onPinch={e => v.zoom(1 + e.delta,e.position)}>
-          {v.photo() ? <View testID="zoom-image" style={{width:width(),height:height(),flexShrink:0,
+          {formula()?<View testID="zoom-formula" onLayout={e=>v.measureFormula(e.bounds.size)}
+            style={{flexShrink:0,flexDirection:"row",left:v.position().x,top:v.position().y,
+              transform:[{scale:v.position().scale}],pointerEvents:"none"}}>
+            <FormulaGlyph tex={formula()!.tex} display={formula()!.display}/>
+          </View>:v.photo() ? <View testID="zoom-image" style={{width:width(),height:height(),flexShrink:0,
             left:v.position().x,top:v.position().y,pointerEvents:"none",
             backgroundColor:v.photo()?.title==="Mermaid" ? "#fff" : "transparent"}}>
             <Image src={v.photo()!.url} style={{width:"100%",height:"100%"}} />
@@ -165,7 +186,8 @@ export function PictureViewer(p: {viewer: ReturnType<typeof createViewer>;phone?
           {!p.phone?<Button id="photo-save" label={t("保存图片","Save image")} disabled={v.saving()} press={()=>void v.save()}/>:null}
           {v.status()?<Text style={small()}>{v.status()}</Text>:null}
         </View>:null}
-        <Text style={{...small(),padding:9,textAlign:"center"}}>{p.phone?t("双指缩放 · 双击长图铺满 · 下拉或长按关闭","Pinch · Double tap to fit width · Pull down or hold to close"):v.photo()?.blob?t("双击缩放 · 长按保存","Double tap to zoom · Hold to save"):tr("滚轮缩放 · 拖动平移")+" · Esc"}</Text>
+        {formula()?<FormulaTools target={formula()!} study={p.study} close={v.close} prepareNote={p.prepareNote}/>:
+          <Text style={{...small(),padding:9,textAlign:"center"}}>{p.phone?t("双指缩放 · 双击长图铺满 · 下拉或长按关闭","Pinch · Double tap to fit width · Pull down or hold to close"):v.photo()?.blob?t("双击缩放 · 长按保存","Double tap to zoom · Hold to save"):tr("滚轮缩放 · 拖动平移")+" · Esc"}</Text>}
       </View>
     </Dialog>
   );

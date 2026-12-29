@@ -1,13 +1,13 @@
-import {computed,fontScale,Overlay,signal,Text,View,type Point} from "nsh";
-import {focusRing,inlineRow as row,small,palette as c,Tip} from "../../Ui";
+import {computed,fontScale,signal,Text,View,type Point} from "nsh";
+import {clickable,focusRing,inlineRow as row,small,palette as c,HintView,PointerHint} from "../../Ui";
 import type {createReader} from "../../reader";
-import {language,local as t} from "../i18n";
+import {language,local as t,pdfTrail} from "../i18n";
 import {Icon} from "../../Art";
 import {chapterContext} from "./Chapters";
 import {BookAction} from "./BookBar";
 
 type Reader=ReturnType<typeof createReader>;
-export const notePage=(r:Reader)=>!!r.current()&&!r.current()!.rss&&!/\.pdf$/i.test(r.current()!.name);
+export const notePage=(r:Reader)=>!!r.current()&&!r.current()!.rss;
 export const barStyle=(phone:boolean)=>({...row,paddingHorizontal:phone?12:16,height:phone?52:58,gap:8,
   backgroundColor:c().surface,borderBottomWidth:1,borderColor:c().line});
 export const columnStyle=(r:Reader,width:number)=>({
@@ -20,27 +20,29 @@ export function FocusLine(p:{id:string;phone:boolean}){
   return <View testID={p.id} style={{position:"absolute",left:p.phone?-13:-22,top:4,bottom:3,width:2,pointerEvents:"none",
     backgroundImage:"linear-gradient(to bottom, "+c().accent+", "+c().accent+"88 75%, "+c().accent+"00)"}}/>;
 }
-export function SectionHeading(p:{n?:number;open?:()=>void;tools?:()=>ReturnType<typeof View>|null;file:string;title:string;heading:string;trail:string;size:number;origin:boolean;phone:boolean;active:boolean}){
-  const path=computed(()=>chapterContext(p.file,p.title,p.trail));
+export function SectionHeading(p:{source?:()=>void;n?:number;open?:()=>void;tools?:()=>ReturnType<typeof View>|null;file:string;title:string;heading:string;trail:string;size:number;origin:boolean;phone:boolean;active:boolean}){
+  const path=computed(()=>/\.pdf$/i.test(p.file)?pdfTrail(p.trail).replace(/^PDF · /,""):chapterContext(p.file,p.title,p.trail));
   const hint=()=>t("查看卡片","View card");
   const pointer=signal<Point|null>(null);
   const line=()=>Math.ceil(p.size*1.45);
   const prefix=()=>p.title&&p.heading.endsWith(p.title)?p.heading.slice(0,-p.title.length):"";
   const titleStyle=()=>({fontSize:p.size,lineHeight:line(),fontWeight:"600",color:p.active?c().accent:c().ink,
-    userSelect:p.open?"none":"text"} as const);
+    userSelect:p.open?"none":"text",cursor:p.open?"pointer":"text"} as const);
   const extra=()=>p.open&&p.phone?Math.max(0,(44-line())/2):0;
   return <View testID={p.open?"book-card-"+p.n:undefined} role={p.open?"button":undefined}
     accessibilityLabel={p.open?hint()+" · "+p.heading:undefined}
-    onMouseMove={p.open&&!p.phone?e=>pointer.set(e.pressedButton?null:e.pagePosition):undefined}
-    onMouseLeave={()=>pointer.set(null)} onPress={p.open}
+    onPress={p.open}
     focusVisibleStyle={focusRing()} pressedStyle={p.open?{opacity:0.68}:undefined}
     style={{gap:5,cursor:p.open?"pointer":"default",paddingVertical:extra(),marginVertical:-extra()}}>
-    {pointer()?<Overlay anchor={pointer()} placement="bottom" align="start" offset={16} margin={8} style={{pointerEvents:"none"}}>
-      <View testID="book-card-tip" style={{pointerEvents:"none"}}><Tip label={hint()}/></View>
-    </Overlay>:null}
-    {path()?<Text testID={p.n?"book-context-"+p.n:"section-context"} style={{...small(),lineHeight:19,numberOfLines:1}}>{path()}</Text>:null}
+    {pointer()?<PointerHint id="book-card-tip" point={pointer()!} label={hint()}/>:null}
+    {path()?<HintView hint={p.phone?undefined:(/\.pdf$/i.test(p.file)?pdfTrail(p.trail):p.trail||p.file)}>
+      <Text onPress={p.source} hoverStyle={p.source?{color:c().accent}:undefined} testID={p.n?"book-context-"+p.n:"section-context"}
+        style={{...small(),lineHeight:19,numberOfLines:1,...(p.source||p.open?clickable:{})}}>{path()}</Text>
+    </HintView>:null}
     <View style={{...row,alignItems:"flex-start",gap:p.phone?4:12,marginRight:p.phone?-6:0}}>
       <View testID={p.n?"book-title-"+p.n:"section-title"} role="header" accessibilityLabel={p.heading}
+        onMouseMove={p.open&&!p.phone?e=>pointer.set(e.pressedButton?null:e.pagePosition):undefined}
+        onMouseLeave={()=>pointer.set(null)}
         style={{...row,flex:1,alignItems:"flex-start",gap:0}}>
         {prefix()?<Text style={titleStyle()}>{prefix()}</Text>:null}
         <Text style={{...titleStyle(),flex:1}}>{prefix()?p.title:p.heading}</Text>

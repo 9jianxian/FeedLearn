@@ -7,18 +7,19 @@ import {t,type Phone} from "./reader";
 export const row={flexDirection:"row",alignItems:"center"} as const;
 export const center={alignItems:"center",justifyContent:"center"} as const;
 export const compact=()=>true;
+export const lowWindow=()=>windowSize().height-safeArea().top-safeArea().bottom<500&&windowSize().width>windowSize().height;
 export const inset=()=>windowSize().width<360?16:windowSize().width<540?20:32;
 
 export function Action(a:{id:string;label:string;press:()=>void;icon?:Glyph;primary?:boolean;expand?:boolean;active?:boolean;disabled?:boolean;rating?:number;when?:string}){
   return <View role="button" accessibilityLabel={a.label} testID={a.id} onPress={a.press}
     disabled={a.disabled} accessibilityState={{selected:a.active,disabled:a.disabled}}
-    focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.6}}
-    style={{...center,...feedback,flex:a.expand?1:undefined,minWidth:44,minHeight:48,borderRadius:8,opacity:a.disabled?0.4:1}}>
+    focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.76,backgroundColor:c().hover}}
+    style={{...center,...feedback,flex:a.expand?1:undefined,minWidth:44,minHeight:48,borderRadius:9,opacity:a.disabled?0.65:1,cursor:a.disabled?"default":"pointer"}}>
     <View style={{...row,...center,width:a.expand?"100%":undefined,borderRadius:8,
       paddingHorizontal:a.icon?10:a.expand?4:12,minHeight:a.expand?48:40,
       backgroundColor:a.primary?c().fill:a.active?c().tint:a.rating!==undefined?c().raised:a.expand?c().control:"transparent"}}>
       {a.icon?<Icon name={a.icon} color={a.primary?"#fff":a.active?c().accent:c().ink} size={20}/>:
-        <View style={{alignItems:"center",gap:1}}><Text style={{fontSize:15,lineHeight:20,fontWeight:a.primary||a.active||a.expand?"600":"500",textAlign:"center",
+        <View style={{alignItems:"center",gap:1}}><Text style={{fontSize:15,lineHeight:20,fontVariant:"tabular-nums",fontWeight:a.primary||a.active||a.expand?"600":"500",textAlign:"center",
           color:a.primary?"#fff":a.rating===0?c().warning:a.rating===1?c().blue:a.rating===2||a.active?c().accent:c().body}}>{a.label}</Text>{a.when?<Text style={{fontSize:12,lineHeight:16,color:c().muted}}>{a.when}</Text>:null}</View>}
     </View>
   </View>;
@@ -46,7 +47,7 @@ export function Group(a:{children?:ReturnType<typeof View>}){
 export function Line(a:{id:string;icon:Glyph;label:string;press:()=>void;hint?:string;active?:boolean;choice?:boolean;disabled?:boolean}){
   return <View testID={a.id} role="button" accessibilityLabel={a.label} onPress={a.press}
     disabled={a.disabled} accessibilityState={{selected:a.active,disabled:a.disabled}} focusVisibleStyle={focusRing()} pressedStyle={{backgroundColor:c().hover}}
-    style={{...row,...feedback,opacity:a.disabled?0.5:1,minHeight:a.choice?48:56,gap:12,paddingHorizontal:12,borderRadius:8,backgroundColor:a.active?c().tint:"transparent"}}>
+    style={{...row,...feedback,opacity:a.disabled?0.68:1,minHeight:a.choice?48:56,gap:12,paddingHorizontal:12,borderRadius:8,backgroundColor:a.active?c().tint:"transparent"}}>
     <View style={{...center,width:24,height:32}}>
       <Icon name={a.icon} color={a.active?c().accent:c().muted} size={20}/>
     </View>

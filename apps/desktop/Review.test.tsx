@@ -116,7 +116,7 @@ test("conflicts stay pending, show old bodies and commit explicit choices atomic
   await app.press("id:pending-back");
   await app.press("id:pending-back");
   expect(app.texts()).toContain("请先处理冲突");
-  await app.press("id:save");
+  await expect(app.press("id:save")).rejects.toMatchObject({code:"ERR_NSH_TEST_DISABLED"});
   expect(app.texts()).toContain("待确认 2");
 
   await app.press("id:review-item-0");
@@ -422,3 +422,35 @@ test("rating undo restores the same card, queue and prediction",async()=>{
   await app.waitFor("id:undo-rating");await app.press("id:undo-rating");
   await app.waitFor("明天");
 });
+
+test("archive manager pages keep selection and restore only matching results",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:890,height:660});
+  const keep="# 保留\n继续阅读";
+  const entries=Array.from({length:53},(_,i)=>"# 旧标题 "+i+"\n旧正文 group-"+(i%2)).join("\n");
+  await chooseText(app,"多页归档.md",keep+"\n"+entries);
+  await app.waitFor("确认导入");await app.press("id:save");await app.waitFor("保留");
+  await chooseText(app,"多页归档.md",keep);
+  await app.waitFor("即将归档 53");await app.press("id:save");await app.wait(400);
+  await openArchiveList(app,53);
+  await app.waitFor("1 / 2");
+  await app.press("id:archive-check-60");
+  await app.press("id:archive-next");
+  await app.waitFor("2 / 2");
+  await app.press("id:archive-item-8");
+  await app.waitFor("旧正文 group-0");
+  await app.press("id:archive-back");
+  await app.waitFor("2 / 2");
+  expect(app.texts()).toContain("已选 1");
+  await app.press("id:archive-all");
+  await app.waitFor("恢复所选 (53)");
+  await app.type("id:archive-query","group-1");
+  await app.waitFor("26 张归档卡片");
+  expect(app.shows("id:archive-restore-many")).toBe(false);
+  await app.press("id:archive-all");
+  await app.waitFor("恢复所选 (26)");
+  await app.press("id:archive-restore-many");
+  await app.press("id:archive-restore-many");
+  await app.waitFor("27 张归档卡片");
+  expect(app.texts()).toContain("已恢复 26 张卡片");
+  expect(app.shows("id:archive-next")).toBe(false);
+},60000);

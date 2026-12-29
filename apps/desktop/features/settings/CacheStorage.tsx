@@ -11,18 +11,19 @@ export function size(bytes:number){
   if(bytes<1024*mib)return (bytes/mib).toFixed(2)+" MiB";
   return (bytes/(1024*mib)).toFixed(2)+" GiB";
 }
-export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transfer"]}){
+export type CacheRequest=number|"clear"|null;
+export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transfer"];confirm:()=>CacheRequest;request:(value:CacheRequest)=>void}){
   const store=p.transfer,usage=store.usage;
-  const editing=signal(false),draft=signal(""),confirm=signal<number|"clear"|null>(null);
+  const editing=signal(false),draft=signal(""),confirm=p.confirm;
   const valid=()=>/^\d+$/.test(draft().trim())&&Number(draft())<=2147483647;
   const limit=(v:number)=>v?v+" MiB":t("不限制","Unlimited");
   function apply(value:number|"clear"){
     store.manageCache(value);
     draft.set("");
-    confirm.set(null);
+    p.request(null);
   }
   function choose(value:number){
-    if(value>0&&usage().cached>value*mib)confirm.set(value);
+    if(value>0&&usage().cached>value*mib)p.request(value);
     else apply(value);
   }
   return <View style={{gap:10}}>
@@ -30,7 +31,7 @@ export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transf
     {store.storageError()?<Text style={{...hint(),color:palette().danger}}>{store.storageError()}</Text>:null}
     <View style={{...row,flexWrap:"wrap"}}>
       <Text testID="cache-current" style={{flex:1,fontSize:14,color:palette().body}}>{t("缓存上限 · ","Cache limit · ")+limit(usage().limit)}</Text>
-      <Button id="edit-cache" selected={editing()} label={editing()?t("收起","Close"):t("调整上限","Edit limit")} press={()=>{confirm.set(null);editing.set(!editing());draft.set("");}}/>
+      <Button id="edit-cache" selected={editing()} label={editing()?t("收起","Close"):t("调整上限","Edit limit")} press={()=>{p.request(null);editing.set(!editing());draft.set("");}}/>
     </View>
     {usage().saved>0||usage().cached>0?<View style={{gap:8}}>
       {usage().limit&&usage().cached?<View style={{height:5,borderRadius:3,backgroundColor:palette().line}}>
@@ -41,9 +42,9 @@ export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transf
     {confirm()!==null?<View style={{gap:8}}>
       <Text style={{...hint(),color:palette().warning}}>{confirm()==="clear"?
         t("清空 ","Clear ")+size(usage().cached)+t(" 图片缓存？再次查看需要联网。永久副本和备份会保留。"," of cached images? Viewing them again needs a connection. Saved copies and backups are kept."):
-        t("降低至 ","Lower to ")+limit(Number(confirm()))+t(" 将移除较早的缓存。继续吗？"," and evict older images?")}</Text>
+        t("降低至 ","Lower to ")+limit(Number(confirm()))+t("，预计至少清理 "," and remove at least ")+size(Math.max(0,usage().cached-Number(confirm())*mib))+t(" 较早缓存。继续吗？"," of older images?")}</Text>
       <View style={row}>
-        <Button id="cache-cancel" label={tr("取消")} press={()=>confirm.set(null)}/>
+        <Button id="cache-cancel" label={tr("取消")} press={()=>p.request(null)}/>
         <Button id="cache-confirm" danger disabled={store.locked()} label={confirm()==="clear"?t("确认清空","Clear cache"):t("确认调整","Apply limit")} press={()=>{const v=confirm();if(v!==null)apply(v);}}/>
       </View>
     </View>:<View style={{gap:9}}>
@@ -62,7 +63,7 @@ export function CacheStorage(p:{transfer:ReturnType<typeof createReader>["transf
       </View>:null}
       <View style={{...row,flexWrap:"wrap"}}>
         <Text style={{...hint(),flex:1}}>{usage().cached?t("已用 ","Used ")+size(usage().cached):t("暂无缓存","No cached images")}</Text>
-        <Button id="clear-images" disabled={store.locked()||!usage().cached} label={t("清空图片缓存","Clear image cache")} press={()=>{editing.set(false);confirm.set("clear");}}/>
+        <Button id="clear-images" disabled={store.locked()||!usage().cached} label={t("清空图片缓存","Clear image cache")} press={()=>{editing.set(false);p.request("clear");}}/>
       </View>
     </View>}
   </View>;

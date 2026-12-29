@@ -1,6 +1,6 @@
 import { computed,linkedSignal,windowSize,signal,Text,View,Scroll } from "nsh";
 import { Popover } from "nsh/base";
-import { Button,IconButton,popupSurface,box,row,palette,hint,Tip } from "../Ui";
+import { clickable, Button,IconButton,popupSurface,box,row,palette,hint,HintView } from "../Ui";
 import { Icon } from "../Art";
 import { local,tr } from "./i18n";
 import type { createReader } from "../reader";
@@ -39,7 +39,8 @@ export function createTasks(r:ReturnType<typeof createReader>){
   const kinds=computed(()=>background().map(task=>task.name).join("|"));
   const hidden=linkedSignal(()=>{kinds();return false;});
   const inPanel=()=>r.study.opened()||!!r.overlay()&&r.overlay()!=="detail";
-  return {shortcut:()=>r.controls.label("tasks"),inPanel,list,running,background,hidden,opened,open:()=>opened.set(true),close:()=>opened.set(false)};
+  const showingResult=()=>!!r.notice()||!!r.study.manage.undo();
+  return {shortcut:()=>r.controls.label("tasks"),showingResult,inPanel,list,running,background,hidden,opened,open:()=>opened.set(true),close:()=>opened.set(false)};
 }
 export type Tasks=ReturnType<typeof createTasks>;
 
@@ -48,22 +49,22 @@ export function TaskButton(p:{tasks:Tasks;workspace?:boolean}){
   const t=p.tasks;
   return <View>{n()||t.opened()?<Popover open={t.opened()&&!!p.workspace===t.inPanel()} onOpenChange={e=>e.open?t.open():t.close()}
     placement="bottom" align="end" offset={6} popupStyle={popupSurface()}
-    trigger={<View testID={p.workspace?"dialog-tasks":"tasks"} role="button"
-    accessibilityLabel={tr("后台任务")} tooltip={<Tip label={tr("后台任务")+" · "+t.shortcut()}/>}
-    hoverStyle={{backgroundColor:palette().hover}} style={{...row,...box,opacity:n()||t.opened()?1:0.75,gap:4,height:34,paddingHorizontal:8,borderRadius:6}}>
+    trigger={<HintView testID={p.workspace?"dialog-tasks":"tasks"} role="button"
+    accessibilityLabel={tr("后台任务")} hint={tr("后台任务")+" · "+t.shortcut()}
+    hoverStyle={{backgroundColor:palette().hover}} style={{...row,...box,userSelect:"none",opacity:n()||t.opened()?1:0.75,gap:4,height:34,paddingHorizontal:8,borderRadius:6}}>
     <Icon name="tasks" color={n()?palette().accent:palette().muted} size={n()?18:16}/>
     {n()?<Text style={{fontSize:13,color:palette().accent,fontWeight:"700"}}>{n()}</Text>:null}
-  </View>}>
+  </HintView>}>
     <TaskCenter tasks={t}/>
   </Popover>:null}</View>;
 }
 export function TaskToast(p:{tasks:Tasks}){
   const t=p.tasks;
   const first=()=>t.background()[0];
-  return <View style={{position:"absolute",bottom:74,right:16,zIndex:24}}>
+  return <View style={{position:"absolute",bottom:t.showingResult()?154:74,right:16,zIndex:24}}>
     {first()&&!t.hidden()&&!t.opened()?<View testID="task-toast" style={{...row,gap:8,width:286,padding:10,
         borderRadius:9,backgroundColor:palette().surface,borderWidth:1,borderColor:palette().strongBorder,boxShadow:"0 4px 14px #162c2620"}}>
-      <View testID="task-details" role="button" onPress={t.open} style={{...row,flex:1,cursor:"pointer"}}>
+      <View testID="task-details" role="button" onPress={t.open} style={{...row,flex:1,...clickable}}>
         <Icon name="tasks" color={palette().accent} size={18}/>
         <View style={{flex:1,gap:3}}>
           <Text style={{fontSize:14,fontWeight:"600",color:palette().ink,numberOfLines:1}}>
@@ -72,10 +73,10 @@ export function TaskToast(p:{tasks:Tasks}){
           <Text style={{...hint(),numberOfLines:2}}>{first()?.info||tr("处理中…")}</Text>
         </View>
       </View>
-      <View testID="task-dismiss" role="button" accessibilityLabel={tr("收起提示")} tooltip={<Tip label={tr("收起提示")}/>}
-        onPress={()=>t.hidden.set(true)} style={{...box,width:27,height:28}}>
+      <HintView testID="task-dismiss" role="button" accessibilityLabel={tr("收起提示")} hint={tr("收起提示")}
+        onPress={()=>t.hidden.set(true)} style={{...box,userSelect:"none",width:27,height:28}}>
         <Icon name="close" size={15} color={palette().muted}/>
-      </View>
+      </HintView>
     </View>:null}
   </View>;
 }

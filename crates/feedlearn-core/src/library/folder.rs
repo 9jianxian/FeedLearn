@@ -14,6 +14,40 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use super::{Section, pdf::PdfRules};
+use std::sync::Arc;
+
+// Extraction lives in the PDF adapter. FolderScan retains text and figure
+// anchors, never the complete source bytes or a path provided by the view.
+#[derive(Debug, Clone, Copy)]
+pub struct PdfAdapter {
+    pub read: fn(&Path) -> Result<Vec<u8>>,
+    pub extract: fn(&[u8], &PdfRules, &AtomicBool) -> Result<FolderPdf>,
+}
+
+#[derive(Debug)]
+pub struct FolderPdf {
+    pub sections: Vec<Section>,
+    pub figures: HashMap<usize, Vec<crate::media::Figure>>,
+    pub partial: bool,
+    pub empty: Vec<usize>,
+    pub failed: Vec<usize>,
+    pub pages: usize,
+}
+
+fn pdf_bytes(path: &Path, adapter: PdfAdapter) -> Result<(Vec<u8>, Hash)> {
+    check_path(path)?;
+    if !fs::symlink_metadata(path)?.is_file() {
+        return Err(Error::InvalidFile);
+    }
+    let bytes = (adapter.read)(path)?;
+    if bytes.len() > crate::media::PDF_LIMIT {
+        return Err(Error::PdfLimit);
+    }
+    let hash = Sha256::digest(&bytes).into();
+    Ok((bytes, hash))
+}
+
 type Hash = [u8; 32];
 const MAX: u64 = crate::MAX_TEXT_BYTES as u64;
 
@@ -47,6 +81,7 @@ struct Source {
     name: String,
     relative: String,
     digest: Vec<u8>,
+    saving: bool,
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -54,12 +89,27 @@ pub struct FolderItem {
     pub relative: String,
     pub change: FileChange,
     pub reason: String,
+    #[serde(skip)]
+    adapter: Option<PdfAdapter>,
+    #[serde(skip)]
+    pdf: Option<Arc<FolderPdf>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<PdfRules>,
+    pub pages: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub empty: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub samples: Vec<String>,
     pub legacy: bool,
     pub images: bool,
     pub saving: bool,
     pub counts: ReviewCounts,
     #[serde(skip)]
     previous: Option<Source>,
+    #[serde(skip)]
+    allow_whole: bool,
     #[serde(skip)]
     digest: Option<Hash>,
 }
@@ -166,7 +216,7 @@ impl FolderScan {
         let root = Path::new(&self.root);
         check_path(root)?;
         let text = item.checked_text(root, self.level)?;
-        let sections = crate::parse::with_level(filename(&item.relative), &text, self.level)?;
+        let sections = item.parts(&text, self.level)?;
         let mut seen = HashSet::new();
         Ok(sections
             .iter()
@@ -183,7 +233,15 @@ impl FolderItem {
             reason,
             change: FileChange::Skipped,
             previous: None,
+            allow_whole: true,
             digest: None,
+            adapter: None,
+            pdf: None,
+            rules: None,
+            pages: 0,
+            empty: vec![],
+            failed: vec![],
+            samples: vec![],
             legacy: false,
             images: false,
             saving: false,
@@ -191,7 +249,20 @@ impl FolderItem {
         }
     }
 
+    fn parts(&self, text: &str, level: u8) -> Result<Vec<Section>> {
+        if let Some(pdf) = &self.pdf {
+            return Ok(pdf.sections.clone());
+        }
+        crate::parse::import_sections(filename(&self.relative), text, level, self.allow_whole)
+    }
     fn checked_text(&self, root: &Path, level: u8) -> Result<String> {
+        if let Some(adapter) = self.adapter {
+            let (_, digest) = pdf_bytes(&root.join(&self.relative), adapter)?;
+            if self.digest != Some(digest) {
+                return Err(Error::Stale);
+            }
+            return Ok(String::new());
+        }
         let (text, digest) = file_text(&root.join(&self.relative), level)?;
         if self.digest != Some(digest) {
             return Err(Error::Stale);
@@ -208,6 +279,32 @@ fn root_id(db: &Connection, root: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
+// Read the image preference with the source identity. A scan of an
+// unchanged folder must not prepare a separate SQL query per document.
+fn folder_sources(db: &Connection, root: Option<i64>) -> Result<Vec<Source>> {
+    let Some(id) = root else {
+        return Ok(Vec::new());
+    };
+    let mut stmt = db.prepare(
+        "SELECT d.id,d.revision,d.name,f.relative,f.digest,p.document_id IS NOT NULL
+         FROM folder_source f JOIN document d ON d.id=f.document_id
+         LEFT JOIN picture_mode p ON p.document_id=d.id
+         WHERE f.root_id=?1 ORDER BY f.relative",
+    )?;
+    Ok(stmt
+        .query_map([id], |row| {
+            Ok(Source {
+                id: row.get(0)?,
+                revision: row.get(1)?,
+                name: row.get(2)?,
+                relative: row.get(3)?,
+                digest: row.get(4)?,
+                saving: row.get(5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 fn cancelled(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Relaxed) {
         Err(Error::Cancelled)
@@ -216,7 +313,11 @@ fn cancelled(cancel: &AtomicBool) -> Result<()> {
     }
 }
 
-fn enumerate(root: &Path, cancel: &AtomicBool) -> Result<Vec<FolderItem>> {
+fn enumerate(
+    root: &Path,
+    cancel: &AtomicBool,
+    adapter: Option<PdfAdapter>,
+) -> Result<Vec<FolderItem>> {
     let mut items = Vec::new();
     let mut todo = vec![root.to_owned()];
     while let Some(dir) = todo.pop() {
@@ -261,6 +362,9 @@ fn enumerate(root: &Path, cancel: &AtomicBool) -> Result<Vec<FolderItem>> {
                     continue;
                 }
                 Ok(m) if !m.is_file() => "非常规文件".into(),
+                Ok(_) if adapter.is_some() && relative.to_ascii_lowercase().ends_with(".pdf") => {
+                    String::new()
+                }
                 Ok(_)
                     if path
                         .extension()
@@ -268,7 +372,11 @@ fn enumerate(root: &Path, cancel: &AtomicBool) -> Result<Vec<FolderItem>> {
                         .and_then(crate::DocumentFormat::from_extension)
                         .is_none() =>
                 {
-                    "仅支持 Markdown 和 TXT".into()
+                    if adapter.is_some() {
+                        "不支持的文件格式".into()
+                    } else {
+                        "仅支持 Markdown 和 TXT".into()
+                    }
                 }
                 Ok(_) => String::new(),
             };
@@ -320,6 +428,16 @@ impl Library {
         &self,
         root: &Path,
         cancel: &AtomicBool,
+        report: impl FnMut(usize, usize),
+    ) -> Result<FolderScan> {
+        self.scan_documents(root, cancel, None, report)
+    }
+
+    pub fn scan_documents(
+        &self,
+        root: &Path,
+        cancel: &AtomicBool,
+        adapter: Option<PdfAdapter>,
         mut report: impl FnMut(usize, usize),
     ) -> Result<FolderScan> {
         cancelled(cancel)?;
@@ -332,20 +450,9 @@ impl Library {
             .map(std::path::PathBuf::from)
             .unwrap_or(canonical);
         let root = canonical.to_str().ok_or(Error::Folder)?.to_owned();
-        let mut items = enumerate(&canonical, cancel)?;
+        let mut items = enumerate(&canonical, cancel, adapter)?;
         let root_id = root_id(&self.0, &root)?;
-        let mut stmt=self.0.prepare("SELECT d.id,d.revision,d.name,f.relative,f.digest FROM folder_source f JOIN document d ON d.id=f.document_id WHERE f.root_id=?1 ORDER BY f.relative")?;
-        let known: Vec<Source> = stmt
-            .query_map([root_id], |r| {
-                Ok(Source {
-                    id: r.get(0)?,
-                    revision: r.get(1)?,
-                    name: r.get(2)?,
-                    relative: r.get(3)?,
-                    digest: r.get(4)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+        let known = folder_sources(&self.0, root_id)?;
         let by_path: HashMap<_, _> = known
             .iter()
             .map(|s| (s.relative.to_ascii_lowercase(), s))
@@ -369,7 +476,10 @@ impl Library {
                 continue;
             }
             let prior = by_path.get(&key).copied();
-            match self.classify_file(&canonical, item, prior) {
+            if item.relative.to_ascii_lowercase().ends_with(".pdf") {
+                item.adapter = adapter;
+            }
+            match self.classify_file(&canonical, item, prior, cancel, None) {
                 Ok(hash) => {
                     item.digest = Some(hash);
                     *frequencies.entry(hash).or_default() += 1;
@@ -398,6 +508,7 @@ impl Library {
                 item.change = FileChange::Moved;
                 item.reason = format!("原位置 · {}", prior.relative);
                 item.legacy = false;
+                item.saving = prior.saving;
                 item.previous = Some((*prior).clone());
                 moved.insert(prior.id);
             }
@@ -431,18 +542,7 @@ impl Library {
             return Err(Error::InvalidDecision);
         }
         let old_id = root_id(&self.0, old_root)?.ok_or(Error::Stale)?;
-        let mut stmt=self.0.prepare("SELECT d.id,d.revision,d.name,f.relative,f.digest FROM folder_source f JOIN document d ON d.id=f.document_id WHERE f.root_id=? ORDER BY f.relative")?;
-        let sources = stmt
-            .query_map([old_id], |r| {
-                Ok(Source {
-                    id: r.get(0)?,
-                    revision: r.get(1)?,
-                    name: r.get(2)?,
-                    relative: r.get(3)?,
-                    digest: r.get(4)?,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let sources = folder_sources(&self.0, Some(old_id))?;
         let mut counts = HashMap::new();
         for src in &sources {
             *counts.entry(src.digest.clone()).or_insert(0usize) += 1;
@@ -482,6 +582,7 @@ impl Library {
             if let Some(file) = candidate.filter(|f| f.change == FileChange::Added) {
                 item.relative = file.relative.clone();
                 item.digest = file.digest;
+                item.adapter = file.adapter;
                 item.change = FileChange::Moved;
                 item.reason = if exact.is_some() {
                     "路径与内容一致".into()
@@ -513,16 +614,29 @@ impl Library {
         root: &Path,
         item: &mut FolderItem,
         prior: Option<&Source>,
+        cancel: &AtomicBool,
+        override_rules: Option<PdfRules>,
     ) -> Result<Hash> {
-        let (text, hash) = file_text(&root.join(&item.relative), self.3)?;
+        let path = root.join(&item.relative);
+        let mut bytes = Vec::new();
+        let (text, hash) = if let Some(adapter) = item.adapter {
+            let (raw, digest) = pdf_bytes(&path, adapter)?;
+            bytes = raw;
+            let name = prior.map_or_else(|| filename(&item.relative), |s| s.name.as_str());
+            item.rules = Some(self.pdf_rules(name)?);
+            (String::new(), digest)
+        } else {
+            file_text(&path, self.3)?
+        };
         let lower = item.relative.to_ascii_lowercase();
         item.images = (lower.ends_with(".md") || lower.ends_with(".markdown"))
             && (text.contains("![")
                 || (text.contains('<') && !super::media::sources(&text).is_empty()));
         if let Some(source) = prior {
-            item.saving = self.saves_images(&source.name)?;
+            item.saving = source.saving;
         }
         if let Some(source) = prior
+            && override_rules.is_none()
             && source.digest == hash
         {
             item.change = if item.relative == source.relative {
@@ -552,13 +666,67 @@ impl Library {
                     }
                 }
             }
+            if item.change == FileChange::Changed && self.3 == 0 {
+                item.allow_whole = self.whole_note_layout(source.id)?;
+            }
             return Ok(hash);
         }
         let name = filename(&item.relative);
-        let parts = crate::parse::with_level(name, &text, self.3)?;
+        if let Some(adapter) = item.adapter {
+            let rules = override_rules
+                .or_else(|| item.rules.clone())
+                .ok_or(Error::PdfRules)?;
+            let mut pdf = (adapter.extract)(&bytes, &rules, cancel)?;
+            item.empty = pdf.empty.clone();
+            item.failed = pdf.failed.clone();
+            item.pages = pdf.pages;
+            if pdf.sections.is_empty() {
+                return Err(Error::Empty);
+            }
+            if let Some(source) = prior {
+                if pdf.partial {
+                    return Err(Error::PartialPdf);
+                }
+                if !rules.pages.trim().is_empty() {
+                    let selected = rules.selection(super::pdf::MAX_PAGES)?;
+                    for old in old_cards(&self.0, source.id)?
+                        .into_iter()
+                        .filter(|c| !c.archived)
+                    {
+                        if !super::pdf::selected_span(&old.trail, &selected)? {
+                            pdf.sections.push(Section {
+                                title: old.title,
+                                trail: old.trail,
+                                body: old.body,
+                            });
+                        }
+                    }
+                    pdf.sections
+                        .sort_by_key(|s| super::pdf::page_number(&s.trail));
+                }
+            }
+            if pdf.sections.len() > super::pdf::MAX_CARDS {
+                return Err(Error::PdfLimit);
+            }
+            item.samples = pdf
+                .sections
+                .iter()
+                .take(3)
+                .map(|s| s.title.chars().take(80).collect())
+                .collect();
+            item.rules = Some(rules);
+            item.pdf = Some(Arc::new(pdf));
+        }
+        if let Some(source) = prior
+            && self.3 == 0
+            && format(&item.relative) == Some(crate::DocumentFormat::Markdown)
+        {
+            item.allow_whole = self.whole_note_layout(source.id)?;
+        }
+        let parts = item.parts(&text, self.3)?;
         if let Some(source) = prior {
             let old = old_cards(&self.0, source.id)?;
-            item.counts = plan_import(&old, &parts, &[], false)?.counts;
+            item.counts = plan_import(&old, &parts, &[], item.pdf.is_some())?.counts;
             item.change = FileChange::Changed;
             item.previous = Some(source.clone());
         } else {
@@ -574,6 +742,20 @@ impl Library {
                 .optional()?
             {
                 let old = old_cards(&self.0, id)?;
+                // A folder may take over an older single-file import. Compare
+                // using that file's original layout, even when a fresh copy
+                // would now be read as one note.
+                let legacy;
+                let parts = if self.3 == 0
+                    && parts.len() == 1
+                    && format(&item.relative) == Some(crate::DocumentFormat::Markdown)
+                    && !self.whole_note_layout(id)?
+                {
+                    legacy = crate::parse::import_sections(name, &text, 0, false)?;
+                    &legacy
+                } else {
+                    &parts
+                };
                 let mut active = old.iter().filter(|c| !c.archived);
                 if parts.iter().all(|s| {
                     active.next().is_some_and(|c| {
@@ -588,12 +770,47 @@ impl Library {
                         name: name.into(),
                         relative: String::new(),
                         digest: Vec::new(),
+                        saving: false,
                     });
                     item.reason = "与同名单文件完全一致，可选择关联".into();
                 }
             }
         }
         Ok(hash)
+    }
+
+    pub fn configure_folder_pdf(
+        &self,
+        scan: &mut FolderScan,
+        index: usize,
+        rules: PdfRules,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
+        let item = scan.items.get(index).ok_or(Error::InvalidDecision)?;
+        if item.adapter.is_none()
+            || !matches!(
+                item.change,
+                FileChange::Added | FileChange::Changed | FileChange::Unchanged
+            )
+            || scan.repairing.is_some()
+        {
+            return Err(Error::InvalidDecision);
+        }
+        let mut next = FolderItem::skipped(item.relative.clone(), String::new());
+        next.adapter = item.adapter;
+        let prior = if item.change == FileChange::Added {
+            None
+        } else {
+            item.previous.as_ref()
+        };
+        let hash =
+            self.classify_file(Path::new(&scan.root), &mut next, prior, cancel, Some(rules))?;
+        if item.digest != Some(hash) {
+            return Err(Error::Stale);
+        }
+        next.digest = Some(hash);
+        scan.items[index] = next;
+        Ok(())
     }
 
     pub fn folder_draft(&self, scan: &FolderScan, index: usize) -> Result<FolderDraft> {
@@ -604,10 +821,10 @@ impl Library {
         let source = item.previous.as_ref().ok_or(Error::Stale)?;
         let text = item.checked_text(Path::new(&scan.root), scan.level)?;
         let name = source.name.clone();
-        let sections = crate::parse::with_level(filename(&item.relative), &text, scan.level)?;
+        let sections = item.parts(&text, scan.level)?;
         *self.1.borrow_mut() = Some(super::Draft {
             partial_pdf: false,
-            pdf_rules: None,
+            pdf_rules: item.rules.clone(),
             name: name.clone(),
             text: text.clone(),
             sections: sections.into(),
@@ -726,7 +943,7 @@ impl Library {
             let text = item.checked_text(root, scan.level)?;
             let rel = &item.relative;
             let display = format!("{label} [{root_id}]/{rel}");
-            let parts = || crate::parse::with_level(filename(rel), &text, scan.level);
+            let parts = || item.parts(&text, scan.level);
             let (doc, first_card) = match item.change {
                 FileChange::Added if !choice.link => {
                     if super::document(&tx, &display)?.is_some() {
@@ -773,7 +990,7 @@ impl Library {
                             true,
                             &parts()?,
                             &choice.decisions,
-                            None,
+                            item.pdf.as_ref().map(|v| v.partial),
                             &choice.retained,
                         )?
                     } else {
@@ -791,10 +1008,42 @@ impl Library {
                 }
                 _ => return Err(Error::InvalidDecision),
             };
+            let modified = std::fs::metadata(root.join(rel))
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .filter(|n| *n > 0);
+            super::context::save(&tx, doc, rel, &text, modified)?;
             tx.execute("INSERT INTO folder_source(document_id,root_id,relative,digest) VALUES(?1,?2,?3,?4)
                 ON CONFLICT(document_id) DO UPDATE SET relative=excluded.relative,digest=excluded.digest",
                 params![doc,root_id,rel,item.digest.ok_or(Error::Stale)?.as_slice()])?;
-            if item.images || item.saving {
+            if item.adapter.is_some() {
+                if let (Some(pdf), Some(rules)) = (&item.pdf, &item.rules)
+                    && !matches!(item.change, FileChange::Moved)
+                    && !choice.link
+                {
+                    let mut plan = crate::media::Plan {
+                        configured: true,
+                        figures: pdf.figures.clone(),
+                        ..Default::default()
+                    };
+                    if item.saving {
+                        let (bytes, hash) =
+                            pdf_bytes(&root.join(rel), item.adapter.ok_or(Error::Folder)?)?;
+                        if Some(hash) != item.digest {
+                            return Err(Error::Stale);
+                        }
+                        plan.save = true;
+                        plan.copies.insert(
+                            crate::media::PDF_ORIGINAL.into(),
+                            store.as_ref().ok_or(Error::Folder)?.save(&bytes)?,
+                        );
+                    }
+                    plan.apply(&tx, doc, &pdf.sections, Some(rules))?;
+                    rules.write(&tx, doc)?;
+                }
+            } else if item.images || item.saving {
                 let parts = parts()?;
                 let mut plan = crate::media::Plan {
                     configured: true,

@@ -1,11 +1,18 @@
+import {ReadingTable} from "./ReadingTable";
+import {Callout,type AlertKind} from "./Callout";
+import {FootnoteReturn} from "./Footnotes";
+import {InlineLink} from "./NotePanel";
+import type {NoteLink} from "./noteContext";
 import {codeInk} from "./codeInk";
 import {showMenu} from "../ActionMenu";
 import {findRanges} from "../search/find";
 import {HorizontalBlock,type HorizontalEdges} from "./HorizontalBlock";
+import {Formula} from "./Formula";
+import type {FormulaSpan} from "./formulas";
 import { Clipboard,computed,effect,signal,Text,View,platform,Scroll } from "nsh";
 import { TextView,type TextViewProps,type TextViewCustomNode,type TextViewSelectionEvent,type TextViewBlock,type TextViewInline,type TextViewCodeBlock,type TextViewDocument,type TextViewRef,type TextViewStyles } from "nsh/base";
 import {Icon} from "../../Art";
-import { row,palette,Button,focusRing,Tip } from "../../Ui";
+import { clickable, row,palette,Button,focusRing,HintView } from "../../Ui";
 import { tr,local as t } from "../i18n";
 import type { Study } from "../study/study";
 
@@ -58,7 +65,7 @@ export function Code(p:{
   select?:(e:TextViewSelectionEvent,node?:TextViewRef)=>void;
   content?:(length:number)=>TextViewInline[]|undefined;
   renderPassage?:TextViewProps["renderCustom"];
-  preview?:boolean;horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:TextViewStyles;words:string[];at?:number}){
+  entire?:boolean;preview?:boolean;horizontal?:HorizontalEdges;block:TextViewCodeBlock;styles:TextViewStyles;words:string[];at?:number}){
   const matches=computed(()=>findRanges(p.block.code,p.words));
   const selected=()=>{
     if(p.at===undefined)return null;
@@ -80,7 +87,7 @@ export function Code(p:{
     return Object.hasOwn(languages,key)?languages[key]:name;
   };
   const lines=computed(()=>p.block.code.split("\n"));
-  const folded=()=>!p.preview&&!matches().length&&lines().length>14&&!expanded();
+  const folded=()=>!p.entire&&!p.preview&&!matches().length&&lines().length>14&&!expanded();
   const reflow=()=>wrap()||matches().length>0;
   const labels=signal(""),marks=signal("");
   const shown=()=>folded()?lines().slice(0,8).join("\n"):p.block.code;
@@ -113,7 +120,7 @@ export function Code(p:{
     onLayout={e=>natural.set(e.bounds.size.width)}>{code()}</View>;
   const wrapLabel=()=>wrap()?t("横向滚动","Scroll sideways"):t("自动换行","Wrap lines");
   const tool=()=>({width:mobile()?44:32,height:mobile()?44:32,alignItems:"center",justifyContent:"center",
-    borderRadius:6,cursor:"pointer"} as const);
+    borderRadius:6,...clickable} as const);
   return <View testID="code-block" style={{marginVertical:8,borderRadius:10,borderWidth:1,borderColor:palette().codeEdge,
     backgroundColor:palette().codePaper,overflow:"hidden",paddingBottom:mobile()?6:0}}>
     <View style={{...row,gap:0,height:mobile()?44:36,paddingHorizontal:mobile()?4:8}}>
@@ -125,15 +132,15 @@ export function Code(p:{
         <Text style={{color:copy()?palette().body:palette().codeHint,fontSize:12,numberOfLines:1,flexShrink:1}}>{copy()||language()}</Text>
       </View>
       <View testID="code-tools" style={{...row,flex:1,gap:0,justifyContent:"flex-end"}}>
-        {!matches().length&&(wrap()||overflow())?<View role="button" testID="code-wrap" accessibilityLabel={wrapLabel()}
-          accessibilityState={{selected:wrap()}} focusVisibleStyle={focusRing()} tooltip={<Tip label={wrapLabel()}/>}
+        {!matches().length&&(wrap()||overflow())?<HintView role="button" testID="code-wrap" accessibilityLabel={wrapLabel()}
+          accessibilityState={{selected:wrap()}} focusVisibleStyle={focusRing()} hint={wrapLabel()}
           style={tool()} hoverStyle={{backgroundColor:palette().control}} pressedStyle={{opacity:0.68}}
-          onPress={()=>wrap.set(!wrap())}><Icon name={wrap()?"unwrap":"wrap"} size={16} color={wrap()?palette().accent:palette().codeHint}/></View>:null}
-        {!p.preview?<View role="button" testID="code-copy" accessibilityLabel={copy()||tr("复制代码")} focusVisibleStyle={focusRing()}
-          tooltip={<Tip label={copy()||tr("复制代码")}/>} style={tool()} hoverStyle={{backgroundColor:palette().control}}
+          onPress={()=>wrap.set(!wrap())}><Icon name={wrap()?"unwrap":"wrap"} size={16} color={wrap()?palette().accent:palette().codeHint}/></HintView>:null}
+        {!p.preview?<HintView role="button" testID="code-copy" accessibilityLabel={copy()||tr("复制代码")} focusVisibleStyle={focusRing()}
+          hint={copy()||tr("复制代码")} style={tool()} hoverStyle={{backgroundColor:palette().control}}
           pressedStyle={{opacity:0.68}} onPress={()=>void copyAll()}>
           <Icon name={copy()===tr("已复制")?"tick":"clipboard"} size={16} color={copy()?palette().accent:palette().codeHint}/>
-        </View>:null}
+        </HintView>:null}
       </View>
     </View>
     <View style={{flexDirection:"row",alignItems:"center"}}>
@@ -157,7 +164,7 @@ export function Code(p:{
           report={(rows,arrows)=>{labels.set(rows);marks.set(arrows);}}/>:null}
       </View>
     </View>
-    {!p.preview&&!matches().length&&lines().length>14?<View style={{alignSelf:"center",marginBottom:8}}>
+    {!p.entire&&!p.preview&&!matches().length&&lines().length>14?<View style={{alignSelf:"center",marginBottom:8}}>
       <Button quiet id="code-toggle" label={expanded()?tr("收起代码"):tr("展开代码")} press={()=>expanded.set(!expanded())}/>
     </View>:null}
   </View>;
@@ -179,9 +186,19 @@ function markedRuns(plain:string,at:number,offset:number,hits:PassageRun[],code=
   if(pos<offset)out.push({type:"text",text:plain.slice(pos,offset)});
   return out;
 }
-function hitDocument(doc:TextViewDocument,plain:string,hits:PassageRun[],searching:boolean){
+function hitDocument(doc:TextViewDocument,plain:string,hits:PassageRun[],searching:boolean,preview:boolean){
   if(!hits.length&&!searching&&!doc.blocks.some(b=>b.type==="codeBlock"||b.type==="list"||"children" in b))return doc;
   let offset=0;
+  // The trial drawer floats over the original. Mask the same formula behind
+  // it, including its accessible/copy text, until the trial is closed.
+  function hide(node:TextViewCustomNode){
+    if(!preview||node.name!=="formula")return;
+    const f=node.data as FormulaSpan;
+    if(!hits.some(h=>h.cover&&h.start<f.start+f.tex.length&&h.end>f.start))return;
+    node.name="formula-blank";
+    node.data=f.display;
+    node.text=" ".repeat(f.tex.length);
+  }
   function parts(nodes:TextViewInline[],inside=false):TextViewInline[]{
     const out:TextViewInline[]=[];
     for(const n of nodes){
@@ -189,10 +206,11 @@ function hitDocument(doc:TextViewDocument,plain:string,hits:PassageRun[],searchi
         out.push({...n,content:parts(n.content,inside||n.type==="link")});
         continue;
       }
-      const text=n.type==="text"||n.type==="keyboard"?n.text:n.type==="code"?n.code:"";
+      const text=n.type==="text"||n.type==="keyboard"?n.text:n.type==="code"?n.code:n.type==="custom"?n.text??"":"";
       const at=text?plain.indexOf(text,offset):-1;
       if(at<0){out.push(n);continue;}
       offset=at+text.length;
+      if(n.type==="custom")hide(n);
       if(inside||n.type!=="text"){out.push(n);continue;}
       out.push(...markedRuns(plain,at,offset,hits));
     }
@@ -200,9 +218,10 @@ function hitDocument(doc:TextViewDocument,plain:string,hits:PassageRun[],searchi
   }
   function walk(blocks:TextViewBlock[]){
     for(const b of blocks){
-      if(b.type==="codeBlock"||b.type==="math"){
+      if(b.type==="codeBlock"||b.type==="math"||b.type==="custom"&&b.name==="formula"){
         const text=TextView.plainText({blocks:[b]}),at=plain.indexOf(text,offset);
         if(b.type==="codeBlock")b.id=String(Math.max(0,plain.indexOf(b.code,offset)));
+        if(b.type==="custom")hide(b);
         if(at>=0)offset=at+text.length;
         continue;
       }
@@ -219,11 +238,12 @@ function hitDocument(doc:TextViewDocument,plain:string,hits:PassageRun[],searchi
   return copy;
 }
 
-export function AnnotatedText(p:{bookCard?:number;sourceOffset?:number;horizontal?:HorizontalEdges;study:Study;block:string;document:TextViewDocument;styles:TextViewStyles;link?:(s:string)=>void}){
+export function AnnotatedText(p:{matches?:{start:number;end:number}[];chosen?:number;query?:string;image?:TextViewProps["renderImage"];diagram?:(code:string)=>ReturnType<typeof View>;readOnly?:boolean;anchor?:(target:string)=>boolean;bookCard?:number;sourceOffset?:number;horizontal?:HorizontalEdges;study:Study;block:string;document:TextViewDocument;styles:TextViewStyles;link?:(s:string)=>void}){
   const s=p.study;
   const views=new Map<number,TextViewRef>();
   const plain=computed(()=>TextView.plainText(p.document));
   const hits=computed(()=>{
+    if(p.readOnly)return [];
     const entries=p.bookCard?s.passageMarks(p.bookCard):s.visibleMarks();
     const matches=entries.flatMap(m=>{
       if(passageBlock(m)!==p.block)return [];
@@ -234,6 +254,7 @@ export function AnnotatedText(p:{bookCard?:number;sourceOffset?:number;horizonta
     return passageRuns(matches);
   });
   const found=computed(()=>{
+    if(p.readOnly)return p.matches??[];
     if(p.bookCard||!s.find.words().length)return [];
     if(!s.find.codeOnly())return findRanges(plain(),s.find.words());
     const results:{start:number;end:number}[]=[];
@@ -259,22 +280,24 @@ export function AnnotatedText(p:{bookCard?:number;sourceOffset?:number;horizonta
   });
   effect(()=>{if(!p.bookCard)return s.find.register(p.block,found());});
 
-  const active=()=>!p.bookCard&&s.find.current()?.name===p.block?s.find.current():undefined;
+  const active=()=>p.readOnly?found()[p.chosen??-1]:!p.bookCard&&s.find.current()?.name===p.block?s.find.current():undefined;
   function activeIndex(base:number,end:number){
     const at=active();
     if(!at||at.start<base||at.end>end)return null;
     return found().filter(r=>r.start>=base&&r.end<=end).findIndex(r=>r.start===at.start);
   }
-  const rendered=computed(()=>hitDocument(p.document,plain(),hits(),!!found().length));
+  const rendered=computed(()=>hitDocument(p.document,plain(),hits(),!!found().length,s.previewAnswer()));
   const menu=computed(()=>[
     {id:"copy",label:tr("复制")},
+    ...(s.selection()?[{id:"cite",label:t("复制并附带出处","Copy with source")},{id:"cite-md",label:t("带出处复制为 Markdown","Copy as Markdown with source")},
+      ...(s.selection()!.quote.length<=4096?[{id:"verify",label:s.context.find(s.selection()!)?t("已核实","Verified"):t("需要核实","Needs verification")}]:[])]:[]),
     {id:"openLink",label:t("打开链接","Open link")},{id:"copyLink",label:t("复制链接地址","Copy link address")},
     {id:"highlight",label:s.match()?tr("取消高亮"):tr("高亮")},
     {id:"memo",label:tr("添加批注")},{id:"cover",label:s.coverLabel()}
   ]);
   effect(()=>{
-    if(p.bookCard)return;
-    const m=s.focus();
+    if(p.bookCard&&!p.readOnly)return;
+    const m=p.readOnly?null:s.focus();
     const range=active()??(m&&passageBlock(m)===p.block?quoteRange(plain(),{...m,start:m.start-(p.sourceOffset??0)}):null);
     if(!range)return;
     const timer=setTimeout(()=>{
@@ -290,7 +313,7 @@ export function AnnotatedText(p:{bookCard?:number;sourceOffset?:number;horizonta
     return {origin:{x:point.x,y:Math.max(0,point.y-12)},size:{width:1,height:24}};
   }
   function choose(e:TextViewSelectionEvent,base:number,node?:TextViewRef){
-    if(s.editing()||s.opened())return;
+    if(p.readOnly||s.editing()||s.opened())return;
     if(e.dragging){
       s.tools.dismiss();
       if(e.text.trim())s.select(e.text,base+(e.start??0)+(p.sourceOffset??0),p.block,p.bookCard);
@@ -321,6 +344,31 @@ export function AnnotatedText(p:{bookCard?:number;sourceOffset?:number;horizonta
     }else if(s.phone)s.tools.show(m,nearTouch(),!!p.bookCard,clear);
   }
   const renderPassage=(node:TextViewCustomNode)=>{
+    if(node.name==="footnote-back")return <FootnoteReturn name={String(node.data)} size={Number((p.styles.root as {fontSize?:number})?.fontSize)||16}/>;
+    if(node.name==="library-link"){
+      if(s.context.card(p.bookCard??s.readingId())?.rss)return <Text>{node.text}</Text>;
+      const target=(node.data as NoteLink).target;
+      if(p.anchor&&target.startsWith("#"))return <Text style={{color:palette().accent,...clickable}} onPress={()=>p.anchor?.(target)}>{node.text}</Text>;
+      return <InlineLink s={s} size={Number((p.styles.root as {fontSize?:number})?.fontSize)||16} id={p.bookCard??s.readingId()} link={node.data as NoteLink} label={node.text??""}/>;
+    }
+    if(node.name==="formula-blank")return <View testID="formula-masked" style={{alignItems:"center",justifyContent:"center",minHeight:node.data?48:24}}>
+      <View style={{backgroundColor:palette().blank,borderRadius:6,width:54,alignItems:"center"}}>
+        <Text style={{color:palette().cover,fontWeight:"600",lineHeight:24}}>···</Text>
+      </View>
+    </View>;
+    if(node.name==="formula"){
+      const f=node.data as FormulaSpan;
+      const card=()=>p.bookCard??s.readingId();
+      const hit=()=>hits().find(h=>h.start<=f.start&&h.end>f.start);
+      const mark=()=>{
+        const existing=hit()?.mark;
+        const start=existing?.quote===f.tex&&hit()?.start===f.start?existing.start:f.start+(p.sourceOffset??0);
+        return {card:card(),id:0,start,anchor:p.block,quote:f.tex,memo:""};
+      };
+      return <Formula span={f} edges={p.horizontal} identity={card()+":"+p.block+":"+f.start}
+        covered={hit()?.cover} highlight={hit()?.highlight} note={!!hit()?.note}
+        open={()=>s.viewFormula({tex:f.tex,display:f.display,mark:p.readOnly||f.start<0?undefined:mark()})}/>;
+    }
     const run=hits()[Number(node.data)];
     if(!run)return <Text>{node.text}</Text>;
     const {mark,cover,highlight,note}=run;
@@ -346,28 +394,41 @@ export function AnnotatedText(p:{bookCard?:number;sourceOffset?:number;horizonta
         s.dismissPassage();
         showMenu([
           {group:"copy",glyph:"clipboard",label:tr("复制"),onSelect:()=>void Clipboard.writeText(m.quote)},
+          {group:"copy",glyph:"clipboard",label:t("复制并附带出处","Copy with source"),submenu:[
+            {label:t("纯文本","Plain text"),onSelect:()=>void s.context.copy(m.card,false,m.quote)},
+            {label:"Markdown",onSelect:()=>void s.context.copy(m.card,true,m.quote)},
+          ]},
+          m.quote.length<=4096&&{glyph:"review",label:s.context.find(m)?t("已核实","Verified"):t("需要核实","Needs verification"),onSelect:()=>s.context.check(m)},
           {glyph:match?"eraser":"marker",label:match?tr("取消高亮"):tr("高亮"),onSelect:()=>s.applyPassage(m,"highlight")},
           {glyph:"hide",label:s.covering(m)?t("取消遮挡","Remove cover"):t("遮住答案","Hide answer"),onSelect:()=>s.applyPassage(m,"cover")},
           {glyph:"memo",label:memo?t("编辑批注","Edit note"):tr("添加批注"),onSelect:()=>s.applyPassage(m,"note")},
         ],e.pagePosition);
       }}>{node.text}{showNote?<Icon name="memo" size={12} color={palette().note}/>:null}</Text>;
   };
-  const text=(doc:()=>TextViewDocument,base=0,end=Infinity)=><TextView ref={node=>{views.set(base,node);}}
-    testID={(p.bookCard?"book-text-"+p.bookCard+"-":"text-")+p.block+(base?"-"+base:"")} selectable document={doc()} styles={{...p.styles,...searchColors()}} links="report"
+  const text=(doc:()=>TextViewDocument,base=0,end=Infinity,cell?:TextViewStyles)=><TextView ref={node=>{views.set(base,node);}}
+    testID={(p.bookCard?"book-text-"+p.bookCard+"-":"text-")+p.block+(base?"-"+base:"")} selectable document={doc()} styles={{...p.styles,...cell,...searchColors()}} links="report"
     onLinkPress={e=>p.link?.(e.url)}
     renderCustom={renderPassage}
+    renderImage={p.image}
     renderCodeBlock={block=>{
+      if(p.diagram&&block.language?.trim().toLowerCase()==="mermaid")return p.diagram(block.code);
       const at=block.id==null?Math.max(base,plain().indexOf(block.code,base)):Number(block.id);
-      return <Code horizontal={p.horizontal} block={block} styles={p.styles} words={p.bookCard?[]:s.find.words()} at={active()?.start}
+      return <Code entire={p.readOnly} horizontal={p.horizontal} block={block} styles={p.styles} words={p.readOnly?(p.query?[p.query]:[]):p.bookCard?[]:s.find.words()} at={active()?.start}
         renderPassage={renderPassage} select={(e,node)=>choose(e,at,node)}
         content={length=>hits().some(h=>h.start<at+length&&h.end>at)?markedRuns(plain(),at,at+length,hits(),true):undefined}/>;
     }}
     currentSearchMatch={activeIndex(base,end)}
     searchMatches={found().filter(r=>r.start>=base&&r.end<=end).map(r=>({start:r.start-base,end:r.end-base}))}
     onSelectionChange={e=>choose(e,base,views.get(base))}
-    contextMenu={menu()}
+    contextMenu={p.readOnly?undefined:menu()}
     onContextMenuSelect={e=>{
       const selected=s.selection();
+      if(selected&&(e.id==="cite"||e.id==="cite-md"||e.id==="verify")){
+        s.dismissPassage();
+        if(e.id==="verify")s.context.check(selected);
+        else void s.context.copy(selected.card,e.id==="cite-md",selected.quote);
+        return;
+      }
       if(selected&&(e.id==="highlight"||e.id==="cover"||e.id==="memo")){
         s.applyPassage(selected,e.id==="memo"?"note":e.id);
         return;
@@ -385,23 +446,35 @@ export function AnnotatedText(p:{bookCard?:number;sourceOffset?:number;horizonta
   // block, including the separators TextView inserts between its children.
   const parts=computed(()=>{
     const doc=rendered();
-    if(doc.footnotes?.length||!doc.blocks.some(b=>b.type==="table"))return null;
-    const groups:TextViewDocument[]=[];
-    for(const b of doc.blocks){
-      const prev=groups[groups.length-1];
-      if(!prev||b.type==="table"||prev.blocks[0].type==="table")groups.push({blocks:[b]});
-      else prev.blocks.push(b);
+    if(doc.footnotes?.length||!doc.blocks.some(b=>b.type==="table"||b.type==="blockquote"&&b.alert))return null;
+    let pos=0,index=0;
+    function split(blocks:TextViewBlock[]){
+      const groups:TextViewDocument[]=[];
+      for(const b of blocks){
+        const prev=groups[groups.length-1];
+        if(!prev||b.type==="table"||prev.blocks[0].type==="table")groups.push({blocks:[b]});
+        else prev.blocks.push(b);
+      }
+      return groups.map(part=>{
+        const chunk=TextView.plainText(part);
+        const base=Math.max(pos,plain().indexOf(chunk,pos));
+        pos=base+chunk.length;
+        return {part,base,end:pos,i:index++};
+      });
     }
-    let pos=0;
-    return groups.map(part=>{
-      const chunk=TextView.plainText(part);
-      const base=Math.max(pos,plain().indexOf(chunk,pos));
-      pos=base+chunk.length;
-      return {part,base,end:pos};
-    });
+    const sections:{kind?:AlertKind;parts:ReturnType<typeof split>}[]=[];
+    let pending:TextViewBlock[]=[];
+    function flush(){if(pending.length)sections.push({parts:split(pending)});pending=[];}
+    for(const b of doc.blocks){
+      if(b.type!=="blockquote"||!b.alert){pending.push(b);continue;}
+      flush();
+      const kind=(b.alert[0].toUpperCase()+b.alert.slice(1)) as AlertKind;
+      sections.push({kind,parts:split(b.children)});
+    }
+    flush();
+    return sections;
   });
-  return <View onTouchStart={s.phone?e=>{touch={x:e.pageX,y:e.pageY};}:undefined} style={{gap:8}}>{parts()?parts()!.map(({part,base,end},i)=>{
-    const node=text(()=>part,base,end);
+  function renderPart({part,base,end,i}:{part:TextViewDocument;base:number;end:number;i:number}){
     const b=part.blocks[0];
     const column=()=>{
       const match=active();
@@ -420,8 +493,17 @@ export function AnnotatedText(p:{bookCard?:number;sourceOffset?:number;horizonta
       }
       return null;
     };
+    if(b.type==="table"&&b.head.length>=2&&b.head.length<=32&&(b.rows?.length??0)*b.head.length<=1000&&
+      [b.head,...(b.rows??[])].every(r=>r.length===b.head.length&&r.every(cell=>(cell.colspan??1)===1))){
+      return <ReadingTable table={b} base={base} plain={plain()} edges={p.horizontal} column={column} index={i}
+        font={Number((p.styles.root as {fontSize?:number})?.fontSize)||16} render={text}/>;
+    }
+    const node=text(()=>part,base,end);
     return b.type==="table"&&p.horizontal?<HorizontalBlock edges={p.horizontal} table index={i} column={column}>{node}</HorizontalBlock>:node;
-  }):text(()=>rendered())}</View>;
+  }
+  return <View onTouchStart={s.phone?e=>{touch={x:e.pageX,y:e.pageY};}:undefined} style={{gap:8}}>{parts()?parts()!.map(group=>
+    group.kind?<Callout kind={group.kind}><View style={{gap:8}}>{group.parts.map(renderPart)}</View></Callout>:
+      group.parts.map(renderPart)):text(()=>rendered())}</View>;
 }
 
 export function PlainText(p:{bookCard?:number;study:Study;block:string;text:string;style:TextViewStyles["root"]}){

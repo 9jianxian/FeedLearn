@@ -29,7 +29,7 @@ if (Get-ChildItem -LiteralPath $output -File -Filter "$prefix-*") { throw 'This 
 $lock=[IO.File]::Open("$parent/build.lock",'OpenOrCreate','ReadWrite','None')
 try {
 function Get-SourceInputs {
-    $paths=@(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- apps crates fixtures Cargo.lock Cargo.toml scripts/bench scripts/android-certificate.sha256)
+    $paths=@(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- apps crates fixtures Cargo.lock Cargo.toml LICENSE THIRD-PARTY-NOTICES.txt scripts/bench scripts/android-certificate.sha256)
     if ($LASTEXITCODE -or !$paths.Count) {throw 'Cannot enumerate build inputs'}
     foreach($path in ($paths|Sort-Object -Unique)) {
         if ($path -like '*.md' -and $path -notlike 'fixtures/*') {continue}

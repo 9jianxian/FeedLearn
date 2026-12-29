@@ -49,11 +49,11 @@ function browsingState(){
     scroll:listPosition(),passage:listPosition(),dates:listPosition()
   };
 }
-export function paths(layout:Layout,cards:()=>Card[],updates:()=>[number,boolean][],flash:(s:string)=>void,legacy?:()=>Promise<string|null>){
+export function paths(layout:Layout,cards:()=>Card[],updates:()=>[number,boolean][],flash:(s:string)=>void,legacy?:()=>Promise<string|null>,lookup?:()=>Map<number,Card>){
   const screen=signal<Screen>(""),error=signal(""),text=signal(""),recent=signal(false),context=signal(0);
   const rules=signal<RangeRule[]>([]);
   const current=computed(()=>{
-    const map=new Map(cards().map(c=>[c.id,c]));
+    const map=lookup?lookup():new Map(cards().map(c=>[c.id,c]));
     let added=0;
     const list:Card[]=[];
     // This computation runs during startup, including before a library is chosen.

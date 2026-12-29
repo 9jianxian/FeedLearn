@@ -310,28 +310,81 @@ public final class Mobile extends Activity {
     private static final class Mirror {
         final ContentResolver resolver;
         final Uri tree;
+        final byte[] incoming=new byte[65536], local=new byte[65536];
         long available = 1024*MIB;
         int entries = 0;
         Mirror(ContentResolver r, Uri uri) { resolver = r; tree = uri; }
-        void scan(String parent, File dir, int depth) throws Exception {
+        // Size and timestamp only identify candidates. Providers can keep both
+        // unchanged across edits, so verify the bytes before sharing an inode.
+        boolean reuse(Uri source,File old,File target,long size,long modified) throws IOException {
+            if(old==null || modified<=0 || size<0 || size>Math.min(available,32*MIB)
+                    || !old.isFile() || old.length()!=size || old.lastModified()!=modified
+                    || !old.getCanonicalFile().equals(old))return false;
+            try(InputStream in=resolver.openInputStream(source);
+                DataInputStream previous=new DataInputStream(new FileInputStream(old))){
+                if(in==null)throw new IOException();
+                long left=size;
+                while(left>0){
+                    int n=in.read(incoming,0,(int)Math.min(left,incoming.length));
+                    if(n<=0)return false;
+                    previous.readFully(local,0,n);
+                    for(int i=0;i<n;i++)if(local[i]!=incoming[i])return false;
+                    left-=n;
+                }
+                if(in.read()!=-1 || previous.read()!=-1)return false;
+            }
+            // Both names belong to private immutable snapshots on this device.
+            // Never link a provider file or change the previous snapshot.
+            try { android.system.Os.link(old.getPath(),target.getPath()); }
+            catch(android.system.ErrnoException unsupported){return false;}
+            available-=size;
+            return true;
+        }
+        void scan(String parent, File dir, File previous, int depth) throws Exception {
             if (depth > 32 || !dir.mkdir()) throw new IOException();
             Uri list = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent);
             String[] cols = { Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE };
-            try (Cursor cursor = resolver.query(list,cols,null,null,null)) {
+            Cursor result;
+            try {
+                result = resolver.query(list,new String[]{cols[0],cols[1],cols[2],Document.COLUMN_LAST_MODIFIED,Document.COLUMN_SIZE},null,null,null);
+            } catch (IllegalArgumentException unsupported) {
+                try {
+                    result = resolver.query(list,new String[]{cols[0],cols[1],cols[2],Document.COLUMN_LAST_MODIFIED},null,null,null);
+                } catch (IllegalArgumentException noDate) {
+                    result = resolver.query(list,cols,null,null,null);
+                }
+            }
+            try (Cursor cursor = result) {
                 if (cursor == null || cursor.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING)) throw new IOException();
                 while (cursor.moveToNext()) {
                     String id = cursor.getString(0), name = cursor.getString(1);
                     if (++entries > 20000 || name == null || name.isEmpty() || name.contains("/") || name.contains("\\")
                             || name.equals(".") || name.equals("..")) throw new IOException();
                     File target = new File(dir,name);
+                    File old=previous==null?null:new File(previous,name);
                     if (Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
-                        scan(id,target,depth+1);
+                        scan(id,target,old,depth+1);
+                    } else if (name.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+                        // Only the provider's child ID enters the private mirror.
+                        // Resolve it under the same persisted tree grant on demand.
+                        byte[] child=id.getBytes(StandardCharsets.UTF_8);
+                        if (child.length>16384 || !target.createNewFile()) throw new IOException();
+                        try (OutputStream out=new FileOutputStream(target)) { out.write(child); }
+                        int date=cursor.getColumnIndex(Document.COLUMN_LAST_MODIFIED);
+                        target.setLastModified(date<0||cursor.isNull(date)?0:Math.max(0,cursor.getLong(date)));
                     } else if (name.toLowerCase(Locale.ROOT).matches(".*[.](txt|md|markdown|png|jpg|jpeg|gif|webp)")) {
+                        int date=cursor.getColumnIndex(Document.COLUMN_LAST_MODIFIED);
+                        long modified=date<0||cursor.isNull(date)?0:Math.max(0,cursor.getLong(date));
+                        int column=cursor.getColumnIndex(Document.COLUMN_SIZE);
+                        long size=column<0||cursor.isNull(column)?-1:cursor.getLong(column);
+                        Uri source=DocumentsContract.buildDocumentUriUsingTree(tree,id);
+                        if(reuse(source,old,target,size,modified))continue;
                         if (!target.createNewFile()) throw new IOException();
-                        try (InputStream in = resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree,id));
+                        try (InputStream in = resolver.openInputStream(source);
                              OutputStream out = new FileOutputStream(target)) {
                             available -= copy(in,out,Math.min(available,32*MIB));
                         }
+                        target.setLastModified(modified);
                     }
                 }
             }
@@ -365,7 +418,7 @@ public final class Mobile extends Activity {
             discard(temp);
             discard(old);
             try {
-                new Mirror(c.getContentResolver(),uri).scan(id,temp,0);
+                new Mirror(c.getContentResolver(),uri).scan(id,temp,root.isDirectory()?root:null,0);
                 if (root.exists() && !root.renameTo(old)) throw new IOException();
                 if (!temp.renameTo(root)) { old.renameTo(root); throw new IOException(); }
                 discard(old);
@@ -434,6 +487,77 @@ public final class Mobile extends Activity {
         return token;
     }
     private static synchronized Uri documentUri(Context c, String token) {
+        return documentUri(c,token,null);
+    }
+    private static synchronized Uri documentUri(Context c, String token, byte[] status) {
+        if(token.startsWith("saf:child:")){
+            if(status!=null)status[0]=2;
+            try {
+                File child=new File(token.substring(10)).getCanonicalFile();
+                File base=new File(c.getFilesDir(),"trees").getCanonicalFile();
+                if(!child.getPath().startsWith(base.getPath()+File.separator))return null;
+                SharedPreferences trees=c.getSharedPreferences("trees",Context.MODE_PRIVATE);
+                java.util.ArrayDeque<String> names=new java.util.ArrayDeque<>();
+                String grant=null;
+                for(File cur=child;cur!=null && !cur.equals(base);cur=cur.getParentFile()){
+                    grant=trees.getString(cur.getPath(),null);
+                    if(grant!=null)break;
+                    names.addFirst(cur.getName());
+                }
+                if(grant==null || names.isEmpty() || names.size()>64)return null;
+                Uri tree=Uri.parse(grant);
+                ContentResolver resolver=c.getContentResolver();
+                boolean allowed=false;
+                for(UriPermission p:resolver.getPersistedUriPermissions())
+                    if(p.isReadPermission() && tree.equals(p.getUri()))allowed=true;
+                if(!allowed)return null;
+                String parent=DocumentsContract.getTreeDocumentId(tree);
+                for(String name:names){
+                    Uri siblings=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent);
+                    String found=null;
+                    try(Cursor rows=resolver.query(siblings,new String[]{Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME},null,null,null)){
+                        if(rows==null || rows.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING))return null;
+                        while(rows.moveToNext())if(name.equals(rows.getString(1))){
+                            if(found!=null)return null;
+                            found=rows.getString(0);
+                        }
+                    }
+                    if(found==null){
+                        if(status!=null)status[0]=3;
+                        return null;
+                    }
+                    parent=found;
+                }
+                return DocumentsContract.buildDocumentUriUsingTree(tree,parent);
+            }catch(Exception ignored){return null;}
+        }
+        if(token.startsWith("saf:tree:")){
+            try {
+                File marker=new File(token.substring(9)).getCanonicalFile();
+                File base=new File(c.getFilesDir(),"trees").getCanonicalFile();
+                if(!marker.getPath().startsWith(base.getPath()+File.separator)
+                    || !marker.getName().toLowerCase(Locale.ROOT).endsWith(".pdf")
+                    || !marker.isFile() || marker.length()<1 || marker.length()>16384)return null;
+                File root=marker.getParentFile();
+                SharedPreferences trees=c.getSharedPreferences("trees",Context.MODE_PRIVATE);
+                while(root!=null && !root.equals(base)){
+                    String value=trees.getString(root.getPath(),null);
+                    if(value!=null){
+                        Uri tree=Uri.parse(value);
+                        for(android.content.UriPermission grant:c.getContentResolver().getPersistedUriPermissions()){
+                            if(grant.isReadPermission() && tree.equals(grant.getUri())){
+                                byte[] bytes=new byte[(int)marker.length()];
+                                try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.FileInputStream(marker))){in.readFully(bytes);}
+                                return DocumentsContract.buildDocumentUriUsingTree(tree,new String(bytes,StandardCharsets.UTF_8));
+                            }
+                        }
+                        return null;
+                    }
+                    root=root.getParentFile();
+                }
+            }catch(Exception ignored){return null;}
+            return null;
+        }
         Uri staged=pendingDocs.get(token);
         if(staged!=null)return staged;
         String value=documents(c).getString(token,null);
@@ -471,6 +595,16 @@ public final class Mobile extends Activity {
         try(InputStream in=c.getContentResolver().openInputStream(uri);
             OutputStream out=new FileOutputStream(file)){copy(in,out,limit);}
     }
+    // Called by the picker worker only. A provider that omits dates still works.
+    private static long documentModified(Context c,Uri uri) {
+        if(uri!=null)try(Cursor rows=c.getContentResolver().query(uri,new String[]{Document.COLUMN_LAST_MODIFIED},null,null,null)){
+            if(rows!=null&&rows.moveToFirst()){
+                int column=rows.getColumnIndex(Document.COLUMN_LAST_MODIFIED);
+                if(column>=0&&!rows.isNull(column))return Math.max(0,rows.getLong(column)/1000);
+            }
+        }catch(RuntimeException unavailable){return 0;}
+        return 0;
+    }
     private static byte[] selectDocument(Context c,JSONObject cmd,Selection picked) throws Exception{
         ContentResolver resolver=c.getContentResolver();
         String name;
@@ -483,27 +617,68 @@ public final class Mobile extends Activity {
         boolean pdf=name.toLowerCase(Locale.ROOT).endsWith(".pdf");
         streamDocument(c,picked.uri,cmd.getString("file"),(pdf?128:5)*MIB);
         String token=stage(c,picked.uri,"import");
-        return new JSONObject().put("name",name).put("token",token).toString().getBytes(StandardCharsets.UTF_8);
+        return new JSONObject().put("name",name).put("token",token).put("modified",documentModified(c,picked.uri)).toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    // Lexical address of an imported ExternalStorage document. Do not query
+    // a provider, open the target or turn an opaque document ID into a path.
+    @SuppressWarnings("deprecation")
+    private static byte[] linkPath(Context context, JSONObject command) {
+        boolean tree=command.has("tree");
+        SharedPreferences prefs=tree?context.getSharedPreferences("trees",Context.MODE_PRIVATE):documents(context);
+        String value=prefs.getString(command.optString(tree?"tree":"token"),null);
+        if(value==null)return new byte[0];
+        try {
+            Uri uri=Uri.parse(value);
+            if(!"com.android.externalstorage.documents".equals(uri.getAuthority()))return new byte[0];
+            String id=tree?DocumentsContract.getTreeDocumentId(uri):DocumentsContract.getDocumentId(uri);
+            int split=id.indexOf(':');
+            if(split<=0)return new byte[0];
+            String volume=id.substring(0,split), file=id.substring(split+1);
+            String root;
+            if("primary".equalsIgnoreCase(volume))root=Environment.getExternalStorageDirectory().getAbsolutePath();
+            else if(volume.matches("[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"))root="/storage/"+volume;
+            else return new byte[0];
+            return (root+"/"+file).getBytes(StandardCharsets.UTF_8);
+        } catch(IllegalArgumentException invalid) {
+            return new byte[0];
+        }
     }
 
     public static byte[] run(Context context, String raw, byte[] bytes) throws Exception {
         JSONObject command = new JSONObject(raw);
         String op = command.getString("op");
         switch (op) {
+            case "memoryClass": {
+                android.app.ActivityManager manager=(android.app.ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
+                manager.getMemoryInfo(info);
+                long headroom=Math.max(0,info.availMem-info.threshold)/MIB;
+                long mb=manager.isLowRamDevice()||info.lowMemory?0:Math.min(headroom,manager.getMemoryClass());
+                return Long.toString(mb).getBytes(StandardCharsets.UTF_8);
+            }
+            case "linkPath": return linkPath(context,command);
             case "documentCommit": return commitDocument(context,command);
             case "documentCancel": return cancelDocument(context,command.getString("token"));
             // Only the explicit, off-main-thread original-file audit queries
             // the provider. An empty cursor and a lost grant are distinct.
             case "documentStatus": {
                 String token=command.getString("token");
-                Uri uri=documentUri(context, token);
-                if(uri==null)return new byte[]{(byte)(documents(context).contains(token)?2:0)};
+                byte[] status={0};
+                Uri uri=documentUri(context,token,status);
+                if(uri==null)return status[0]!=0?status:new byte[]{(byte)(documents(context).contains(token)?2:0)};
                 try(android.database.Cursor rows=context.getContentResolver().query(uri,
                         new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
                     if(rows!=null && !rows.moveToFirst())return new byte[]{3};
                 } catch(SecurityException denied){return new byte[]{2};}
                 catch(RuntimeException unavailable){/* Try the normal read for providers without metadata. */}
                 return new byte[]{1};
+            }
+            case "treeKnown": {
+                String treeUri=context.getSharedPreferences("trees",Context.MODE_PRIVATE).getString(command.getString("root"),null);
+                if(treeUri!=null)for(android.content.UriPermission grant:context.getContentResolver().getPersistedUriPermissions())
+                    if(grant.isReadPermission() && grant.getUri().equals(Uri.parse(treeUri)))return new byte[]{1};
+                return new byte[]{0};
             }
             case "documentKnown": return new byte[]{(byte)(documentUri(context,command.getString("token"))!=null?1:0)};
             case "documentView": {
@@ -515,6 +690,8 @@ public final class Mobile extends Activity {
                 context.startActivity(view);
                 return new byte[]{1};
             }
+            case "documentModified":
+                return Long.toString(documentModified(context,documentUri(context,command.getString("token")))).getBytes(StandardCharsets.UTF_8);
             case "documentRead": {
                 Uri uri=documentUri(context,command.getString("token"));
                 if(uri==null)throw new IOException();

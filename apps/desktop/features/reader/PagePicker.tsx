@@ -1,7 +1,7 @@
 import {signal,View,Text,safeArea,windowSize} from "nsh";
 import {Sheet} from "nsh/base";
 import {Icon} from "../../Art";
-import {Button,focusRing,palette as c,inlineRow as row,small} from "../../Ui";
+import {clickable,Button,focusRing,palette as c,inlineRow as row,small} from "../../Ui";
 import {local as t} from "../i18n";
 
 // Android uses a compact numeric sheet. Nothing takes IME focus over the page.
@@ -10,7 +10,7 @@ export function PagePicker(p:{physical:boolean;total:number;at:()=>number;jump:(
   const valid=()=>+digits()>0&&+digits()<=p.total;
   const label=()=>p.physical?t("页码","Page"):t("章节","Section");
   const key=(digit:string)=><View role="button" testID={"jump-key-"+digit} accessibilityLabel={digit}
-    style={{height:Math.min(50,Math.max(34,(windowSize().height-150)/4)),flex:1,borderRadius:8,alignItems:"center",justifyContent:"center",backgroundColor:c().control}}
+    style={{...clickable,height:Math.min(50,Math.max(34,(windowSize().height-150)/4)),flex:1,borderRadius:8,alignItems:"center",justifyContent:"center",backgroundColor:c().control}}
     pressedStyle={{backgroundColor:c().tint}} onPress={()=>{
       if(digit==="⌫")digits.set(digits().slice(0,-1));
       else if(digit==="C")digits.set("");
@@ -19,8 +19,8 @@ export function PagePicker(p:{physical:boolean;total:number;at:()=>number;jump:(
   return <View>
     <View role="button" testID="book-number" focusVisibleStyle={focusRing()} accessibilityLabel={label()+" "+(p.at()+1)+" / "+p.total}
       onPress={()=>{digits.set("");show.set(true);}} pressedStyle={{backgroundColor:c().control}}
-      style={{...row,height:46,gap:5,paddingHorizontal:9,borderRadius:8}}>
-      <Text style={{fontSize:14,fontVariant:"tabular-nums",color:c().body}}>{p.at()+1+" / "+p.total}</Text>
+      style={{...clickable,...row,height:46,gap:5,paddingHorizontal:9,borderRadius:8}}>
+      <Text style={{fontSize:14,fontVariant:"tabular-nums",color:c().body}}>{p.at()+1+" / "+p.total+(p.physical?t(" 页"," pp."):"")}</Text>
       <Icon name="down" color={c().muted} size={14}/>
     </View>
     {show()?<Sheet open closeOnSwipe accessibilityLabel={label()} onOpenChange={e=>show.set(e.open)} popupStyle={{alignItems:"center",backgroundColor:c().surface,borderTopLeftRadius:16,borderTopRightRadius:16}} backdropStyle={{backgroundColor:c().dim}}>

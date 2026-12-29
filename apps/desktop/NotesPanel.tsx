@@ -1,6 +1,6 @@
 import { tr,local as t } from "./features/i18n";
 import { ImageProgress } from "./features/import/ImageProgress";
-import { Scroll, Text, View } from "nsh";
+import { List, Scroll, Text, View } from "nsh";
 import {Sources} from "./features/notes/Sources";
 import {Icon} from "./Art";
 import { Button, hint, row, palette } from "./Ui";
@@ -17,24 +17,23 @@ function ConfirmRemoval(p: { notes: Notes }) {
   return (
     <View style={{ flex: 1, gap: 14 }}>
       <Text style={{ color: palette().ink, fontSize: 15, fontWeight: "600" }}>
-        {tr("从知识库删除 ") + n.deleting().length + tr(" 份笔记？")}
+        {n.removing()?t("从知识库移除「"+n.removing()!.label+"」？","Remove “"+n.removing()!.label+"” from library?"):tr("从知识库删除 ") + n.deleting().length + tr(" 份笔记？")}
       </Text>
       <Text style={hint()}>{sum("active") + tr(" 张卡片  ·  ") + sum("archived") + tr(" 张归档  ·  ") + sum("favorites") + tr(" 张收藏")}</Text>
-      <Scroll style={{ flex: 1, backgroundColor: palette().raised, borderRadius: 7 }}>
-        <View style={{ padding: 14, gap: 12 }}>
-          {n.deleting().map(note => (
-            <View style={{ gap: 3 }}>
-              <Text style={{ color: palette().ink, fontSize: 14, fontWeight: "500" }}>{title(note)}</Text>
-              <Text style={hint()}>{path(note)}</Text>
-            </View>
-          ))}
-        </View>
-      </Scroll>
+      {n.removing()?<Text style={hint()}>{n.deleting().length+tr(" 份笔记")+t("，包含子文件夹"," including subfolders")}</Text>:null}
+      {n.removing()?.prefix?<Text style={hint()}>{t("再次检查上级文件夹时，仍可发现这些原件。","Scanning the parent folder again can rediscover these files.")}</Text>:null}
+      <List each={n.deleting()} keyExtractor={item=>String(item.id)} estimatedItemSize={64}
+        style={{flex:1,backgroundColor:palette().raised,borderRadius:7}}>
+        {note=><View style={{paddingHorizontal:14,paddingVertical:10,gap:3}}>
+          <Text style={{color:palette().ink,fontSize:14,fontWeight:"500",numberOfLines:1}}>{title(note())}</Text>
+          <Text style={{...hint(),numberOfLines:2}}>{path(note(),n.phone)}</Text>
+        </View>}
+      </List>
       <Text style={{ ...hint(), padding:12,borderRadius:8,backgroundColor:palette().dangerBg,color: palette().danger }}>{tr("相关卡片、标记和阅读记录将一并删除，无法撤销。硬盘上的原文件和已有备份会保留。")}</Text>
       <View style={row}>
         <View style={{ flex: 1 }} />
-        <Button id="note-cancel" label={tr("取消")} press={() => n.deleting.set([])} />
-        <Button id="note-confirm" label={tr("确认删除")} danger press={n.remove} />
+        <Button id="note-cancel" label={tr("取消")} press={n.cancelRemoval} />
+        <Button id="note-confirm" label={n.removing()?t("确认移除","Remove folder"):tr("确认删除")} danger press={n.remove} />
       </View>
     </View>
   );

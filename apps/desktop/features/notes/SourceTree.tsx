@@ -1,6 +1,6 @@
 import { computed, List, signal, Text, View, type ListRef } from "nsh";
 import { Icon } from "../../Art";
-import { inlineRow as row, palette, small, Tip, focusRing } from "../../Ui";
+import { clickable, inlineRow as row, palette, small, HintView, focusRing } from "../../Ui";
 import type { createReader } from "../../reader";
 import { tr,local as t } from "../i18n";
 import { Input } from "nsh/base";
@@ -20,29 +20,15 @@ export function createOutline(r: Reader) {
   const folded = signal(new Set<string>());
   const folders = signal(new Set<string>());
   const filtering=signal(false),query=signal(""),all=signal(false),closed=signal(new Set<string>());
-  const progress=computed(()=>{
-    const counts=new Map<string,[number,number]>();
-    for(const c of r.cards()){
-      if(c.rss||c.dismissed)continue;
-      const parts=c.name.split("/");
-      let path="";
-      for(const part of parts){
-        path=path?path+"/"+part:part;
-        const count=counts.get(path)??[0,0];
-        count[1]++;if(c.lastRead!==null)count[0]++;
-        counts.set(path,count);
-      }
-    }
-    return counts;
-  });
+  const progress=r.sourceProgress;
   const root = computed(() => sourceTree(r.sources()));
   const name = computed(() => r.sources().some(s => s.name === expanded()) ? expanded() : "");
-  const tree = computed(() => name() ? noteTree(r.cards(), name(), reveal()) : []);
+  const tree = computed(() => name() ? noteTree(r.structure(), name(), reveal()) : []);
   const rows = computed(() => {
     const result: Row[] = [];
     const q=query().trim().toLowerCase();
     const groups=new Map<string,ReturnType<typeof r.cards>>();
-    if(all()||q) for(const card of r.cards()){
+    if(all()||q) for(const card of r.structure()){
       if(card.rss)continue;
       if(!groups.has(card.name))groups.set(card.name,[]);
       groups.get(card.name)!.push(card);
@@ -195,7 +181,7 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
     {outline.filtering()?<View style={{...row,gap:3}}>
       <Input autoFocus testID="tree-filter" value={outline.query()} placeholder={tr("筛选目录")} onChange={e=>outline.query.set(e.value)}
         style={{flex:1,height:32,paddingHorizontal:6,backgroundColor:palette().surface,color:palette().ink,borderRadius:5}}/>
-      <View role="button" testID="tree-clear" onPress={()=>{outline.query.set("");outline.filtering.set(false);}} style={{padding:5,cursor:"pointer"}}><Icon name="close" color={palette().body} size={16}/></View>
+      <View role="button" testID="tree-clear" onPress={()=>{outline.query.set("");outline.filtering.set(false);}} style={{padding:5,...clickable}}><Icon name="close" color={palette().body} size={16}/></View>
     </View>:null}
     <List testID="source-list" ref={node => outline.bind(node)} style={{ flex: 1 }}
       each={outline.rows()} estimatedItemSize={compact() ? 32 : 36}>
@@ -208,19 +194,19 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
             <View testID={current(item())?"toc-current-item":"source-current"} style={{position:"absolute",left:0,width:2,height:20,borderRadius:1,backgroundColor:palette().accent}}/> : null}
           {item().branch && !item().file && !item().folder ? (
             <View role="button" testID={"toc-toggle-" + i()} accessibilityLabel={item().open ? tr("收起章节") : tr("展开章节")}
-              style={{ width: 20, height: 30,borderRadius:6, alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+              style={{ width: 20, height: 30,borderRadius:6, alignItems: "center", justifyContent: "center", ...clickable }}
               onPress={() => outline.toggle(item())} hoverStyle={{ backgroundColor: palette().control }}>
               <Icon name={item().open ? "down" : "right"} size={14} color={palette().muted} />
             </View>
           ) : null}
-          <View testID={(item().folder ? "dir-" : item().file ? "source-" : "toc-") + i()} role="button"
+          <HintView testID={(item().folder ? "dir-" : item().file ? "source-" : "toc-") + i()} role="button"
             onMouseEnter={()=>progressKey.set(item().key)} onMouseLeave={()=>progressKey.set("")}
             onFocusIn={()=>progressKey.set(item().key)} onFocusOut={()=>progressKey.set("")}
             onContextMenu={e=>outline.menu(item(),e.pagePosition)}
             focusVisibleStyle={focusRing()} accessibilityState={{selected:active(item())}}
             accessibilityLabel={item().file || item().folder || item().title} onPress={() => press(item())}
-            tooltip={<Tip label={item().file || item().folder || item().title}/>}
-            style={{ ...row, flex: 1, height: "100%", cursor: "pointer", gap: 6,paddingRight:4,borderRadius: 6 }}
+            hint={item().file || item().folder || item().title}
+            style={{ ...row, flex: 1, height: "100%", ...clickable, gap: 6,paddingRight:4,borderRadius: 6 }}
             hoverStyle={{ backgroundColor: palette().control }}>
             {item().folder || item().file ? (
               <Icon name={!item().branch ? "file" : item().open ? "down" : "right"} color={palette().faint} size={14} />
@@ -235,7 +221,7 @@ export function SourceTree(p: { r: Reader; outline: ReturnType<typeof createOutl
               {item().title}
             </Text>
             {progressKey()===item().key&&outline.percent(item().file||item().folder)&&outline.percent(item().file||item().folder)!=="0%"?<Text style={{...small(),fontSize:12,fontVariant:"tabular-nums"}}>{outline.percent(item().file||item().folder)}</Text>:null}
-          </View>
+          </HintView>
         </View>
       )}
     </List>

@@ -1,4 +1,5 @@
-import { Picker, signal } from "nsh";
+import {readingBudget} from "./resources";
+import { Picker, signal, type Point } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import { read, reason } from "../native";
 import { tr } from "../i18n";
@@ -25,8 +26,9 @@ export function textBlocks(db:Notebook,id:number,doc:string,text:string,rss:bool
   return rss||items.some(b=>b.src||b.mermaid||b.alert||b.until||b.text?.startsWith("$$"))?items:null;
 }
 
-export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>, openWeb:(url:string)=>Promise<boolean>, phone=false) {
+export function createPictures(db: Notebook, link: (name: string) => Promise<string | undefined>, openWeb:(url:string)=>Promise<boolean>, phone=false,budget=()=>readingBudget(phone)) {
   const blocks = signal<Block[]>([]);
+  const zoomTip=signal<{owner:object;point:Point}|null>(null);
   const closed = signal(new Set<number>());
   function toggle(index:number) {
     const next = new Set(closed());
@@ -57,6 +59,16 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
     const opened=await openWeb(target);
     if (token===generation) status.set(opened?"":tr("无法打开图片链接")+" · "+target);
   }
+  // Keep only layout measurements across card/book transitions. No bytes, URLs or extra reads.
+  const sizes=new Map<string,{width:number;height:number}>();
+  function rememberSize(key:string,size:{width:number;height:number}){
+    if(!(size.width>0&&size.height>0))return;
+    sizes.delete(key);
+    sizes.set(key,{width:size.width,height:size.height});
+    if(sizes.size>256)sizes.delete(sizes.keys().next().value!);
+  }
+  const dimensions=(key:string)=>sizes.get(key);
+  const pending=(index:number)=>busy()===index||queue.includes(index);
   const images = signal(new Map<number, Photo>());
   const busy = signal(-1);
   const error = signal<{ index: number; text: string } | null>(null);
@@ -83,6 +95,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
   let diagramBytes = 0;
 
   function clear() {
+    zoomTip.set(null);
     generation++;
     attempted.clear();
     caching.set(false); status.set(""); queue = []; card = 0;
@@ -213,7 +226,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       let pixels = size.width * size.height;
       for (const photo of next.values()) pixels += photo.width * photo.height;
       for (const [key, photo] of next) {
-        if (next.size < (automatic ? 64 : 8) && pixels <= 32_000_000) break;
+        if (next.size < (automatic ? (phone?budget().photos:64) : 8) && pixels <= (phone?budget().pixels:32_000_000)) break;
         if(viewer.photo()?.url===photo.url)continue;
         pixels -= photo.width * photo.height;
         URL.revokeObjectURL(photo.url);
@@ -221,6 +234,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       }
       const blob=new Blob([bytes],{type:size.mime});
       const url=URL.createObjectURL(blob);
+      rememberSize(card+"/"+index,size);
       next.set(index, { ...size, url,blob });
       images.set(next);
       if(viewer.photo()?.blob)viewer.gallery.set(gallery());
@@ -238,7 +252,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       try {
         const result = read<Size | false | null>(db.pollPicture());
         if (result === null) { timer = setTimeout(poll, 80); return; }
-        if (result === false) { busy.set(-1); return; }
+        if (result === false) { busy.set(-1); if(caching())failedCount++; advance(); return; }
         finish(result, db.takePicture());
       } catch (e) { fail(e); }
     }
@@ -247,7 +261,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
         const [file] = await Picker.pickFiles({ multiple: false, maxSize: limit,
           filters: [{ name: tr("本地图片"), extensions: ["png", "jpg", "jpeg", "webp", "gif"] }] });
         if (token !== generation) return;
-        if (!file) { busy.set(-1); return; }
+        if (!file) { busy.set(-1); advance(); return; }
         if (!file.file || file.size > limit) throw new Error(tr("图片读取失败或超过 8 MiB"));
         const bytes = new Uint8Array(await file.file.arrayBuffer());
         if (token === generation) finish(read<Size>(db.inspectPicture(bytes)), bytes);
@@ -259,7 +273,7 @@ export function createPictures(db: Notebook, link: (name: string) => Promise<str
       }
     } catch (e) { if (token === generation) fail(e); }
   }
-  return { clear, prepare, blocks, children, closed, toggle, follow, images, load, busy, error, failed, pin, cache, caching, status,
-    viewer, openPicture, openDiagram, diagrams, diagramBusy, diagramFailed, rejectDiagram,
+  return { clear, prepare, dimensions,rememberSize,pending,blocks, children, closed, toggle, follow, images, load, busy, error, failed, pin, cache, caching, status,
+    touch:phone,zoomTip,viewer, openPicture, openDiagram, diagrams, diagramBusy, diagramFailed, rejectDiagram,
     active: (id?: number) => blocks().length > 0 && id === card };
 }

@@ -1,7 +1,7 @@
 import { ReadingExtras } from "./ReadingExtras";
 import { tr,local as t } from "../i18n";
 import { Scroll, Text, View, colorScheme } from "nsh";
-import { Button, focusRing, hint, palette, row } from "../../Ui";
+import { clickable, Button, focusRing, hint, palette, row } from "../../Ui";
 import type { createReader } from "../../reader";
 import { defaults, maxSize, minSize } from "./appearance";
 
@@ -16,7 +16,7 @@ export function ReadingOptions(p: { r: Reader }) {
       {names.map((name, index) => (
         <View testID={field + "-" + index} role="button" accessibilityLabel={name} focusVisibleStyle={focusRing()} accessibilityState={{selected:a.value()[field]===index}}
           onPress={() => void a.change({ [field]: index })}
-          style={{ ...row, gap: 4, cursor: "pointer", justifyContent: "center", borderRadius: 8, height: p.r.phone?44:36,
+          style={{ ...row, gap: 4, ...clickable, justifyContent: "center", borderRadius: 8, height: p.r.phone?44:36,
             flex: 1, borderWidth: 1, borderColor: a.value()[field] === index ? palette().accent : palette().line,
             backgroundColor: a.value()[field] === index ? palette().tint : palette().surface }}>
           {field === "paper" ? <View style={{ width: 14, height: 14, backgroundColor: palette().paper[index],

@@ -1,14 +1,14 @@
+import {SourceFacts} from "../desktop/features/reader/NotePanel";
 import {Insights} from "../desktop/features/notes/Insights";
 import {Bookshelf} from "../desktop/features/notes/Bookshelf";
 import {tr} from "../desktop/features/i18n";
 import {batch,computed,List,Scroll,signal,Text,View,windowSize,type ListRef} from "nsh";
 import { Input } from "nsh/base";
-import {countsFor} from "../desktop/features/reader/queue";
 import {libraryActions,type Entry} from "../desktop/features/LibraryEntries";
 import {sourceTree,type Folder} from "../desktop/features/notes/outline";
 import {palette as c,feedback,focusRing,small} from "../desktop/Ui";
 import {Icon,type Glyph} from "../shared/Art";
-import {Action,inset,Line,row} from "./MobileUi";
+import {Action,inset,Line,row,lowWindow} from "./MobileUi";
 import {t,type Props} from "./reader";
 import {libraryGesture} from "./Gestures";
 
@@ -38,7 +38,7 @@ const cardCount=(n=0)=>n?n+t(" 张"," cards"):"";
 function Records(props:Props){
   const p=props.p,r=p.r;
   const actions=computed(()=>libraryActions(r));
-  const counts=computed(()=>countsFor(r.cards()));
+  const counts=r.counts;
   return <Scroll style={{flex:1}}>
     <LibraryGroup label={t("阅读足迹","Reading")} items={[
       {id:"record-history",icon:"history",title:t("阅读历史","History"),go:()=>r.openPaths("history")},
@@ -97,6 +97,14 @@ export function Library(props:Props){
     r.shelf.cancel();
     if(shelf)r.openShelf();else r.bookshelf.set(false);
   }
+  const switcher=()=>
+      <View style={{...row,gap:4,backgroundColor:c().raised,borderRadius:10,padding:3,marginTop:lowWindow()?0:12,width:lowWindow()?"40%":"100%"}}>
+        {[false,true].map(shelf=><View testID={shelf?"bookshelf":"library-directory"} role="tab" accessibilityState={{selected:r.bookshelf()===shelf}}
+          accessibilityLabel={shelf?t("书架","Bookshelf"):t("目录","Files")} onPress={()=>switchView(shelf)} focusVisibleStyle={focusRing()}
+          style={{...row,flex:1,justifyContent:"center",height:38,borderRadius:8,backgroundColor:r.bookshelf()===shelf?c().surface:"transparent"}}>
+          <Text style={{fontSize:14,color:r.bookshelf()===shelf?c().ink:c().muted,fontWeight:r.bookshelf()===shelf?"600":"400"}}>{shelf?t("书架","Bookshelf"):t("目录","Files")}</Text>
+        </View>)}
+      </View>;
   return <View {...swipe} testID="library-pages" style={{flex:1,paddingHorizontal:inset()}}>
     <View role="tablist" style={{...row,borderBottomWidth:1,borderColor:c().line}}>
       {["browse","records","manage"].map((key,i)=>{
@@ -109,28 +117,23 @@ export function Library(props:Props){
           {active()?<View style={{position:"absolute",bottom:0,height:2,width:32,backgroundColor:c().accent}}/>:null}
         </View>;
       })}
+      {lowWindow()&&!tab()?switcher():null}
     </View>
     {p.records()?<Records p={p}/>:p.managing()?<Management p={p}/>:<View style={{flex:1}}>
-      <View style={{...row,gap:4,backgroundColor:c().raised,borderRadius:10,padding:3,marginTop:12}}>
-        {[false,true].map(shelf=><View testID={shelf?"bookshelf":"library-directory"} role="tab" accessibilityState={{selected:r.bookshelf()===shelf}}
-          accessibilityLabel={shelf?t("书架","Bookshelf"):t("目录","Files")} onPress={()=>switchView(shelf)} focusVisibleStyle={focusRing()}
-          style={{...row,flex:1,justifyContent:"center",height:38,borderRadius:8,backgroundColor:r.bookshelf()===shelf?c().surface:"transparent"}}>
-          <Text style={{fontSize:14,color:r.bookshelf()===shelf?c().ink:c().muted,fontWeight:r.bookshelf()===shelf?"600":"400"}}>{shelf?t("书架","Bookshelf"):t("目录","Files")}</Text>
-        </View>)}
-      </View>
-      {!r.bookshelf()&&!folder()&&r.current()?<View style={{...row,marginTop:16,backgroundColor:c().raised,borderRadius:12,paddingRight:4}}>
+      {!lowWindow()?switcher():null}
+      {!r.bookshelf()&&!folder()&&r.current()?<View style={{...row,marginTop:lowWindow()?4:16,backgroundColor:c().raised,borderRadius:12,paddingRight:4}}>
         <View testID="current-document" role="button" onPress={r.openDetail} pressedStyle={{opacity:0.65}} focusVisibleStyle={focusRing()}
-          style={{flex:1,gap:4,paddingHorizontal:16,paddingVertical:12}}>
+          style={{flex:1,gap:4,paddingHorizontal:16,paddingVertical:lowWindow()?4:12}}>
           <View style={{...row,gap:8}}>
             <Text style={{...small(),color:c().accent,fontWeight:"600"}}>{t("继续阅读","Continue")}</Text>
             <Text style={{...small(),flex:1,numberOfLines:1}}>{r.current()?.name.split("/").pop()}</Text>
           </View>
-          <Text style={{fontSize:17,lineHeight:24,fontWeight:"600",color:c().ink,numberOfLines:2}}>{r.readingTitle()}</Text>
+          <Text style={{fontSize:17,lineHeight:24,fontWeight:"600",color:c().ink,numberOfLines:lowWindow()?1:2}}>{r.readingTitle()}</Text>
         </View>
         <View style={{width:1,height:24,backgroundColor:c().border}}/>
         <Action id="locate" label={t("定位当前卡片","Locate card")} icon="locate" press={()=>p.chapters(r.current()!.name)}/>
       </View>:null}
-      {!r.bookshelf()?<View style={{...row,minHeight:52,gap:8,marginTop:4}}>
+      {!r.bookshelf()&&(!lowWindow()||folder())?<View style={{...row,minHeight:lowWindow()?44:52,gap:8,marginTop:4}}>
         {folder()?<View role="button" testID="parent" onPress={()=>folder.set(folder().split("/").slice(0,-1).join("/"))}
           accessibilityLabel={t("返回上一级","Up one folder")} pressedStyle={{opacity:0.65}} style={{...row,gap:8,flex:1,minHeight:48}}>
           <Icon name="back" size={20} color={c().body}/>
@@ -192,6 +195,7 @@ export function Source(props:Props){
     <Text style={{fontSize:20,fontWeight:"600",color:c().ink,userSelect:"text"}}>{r.current()?.name}</Text>
     <Text style={small()}>{r.current()?.trail}</Text>
     <Text style={{color:c().body,fontSize:16}}>{r.current()?.title}</Text>
+    <SourceFacts ctx={r.study.context} id={r.study.readingId()}/>
     <Line id="to-chapters" label={t("查看目录","Contents")} icon="book" press={()=>p.chapters(r.current()!.name)}/>
     <Line id="manage-current" label={t("管理本卡","Manage card")} icon="edit" press={()=>{p.page.set("");r.study.organize();}}/>
   </View></Scroll>;

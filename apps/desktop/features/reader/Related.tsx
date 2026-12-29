@@ -1,6 +1,6 @@
 import {batch,computed,safeArea,signal,Text,View,type ViewRef,windowSize} from "nsh";
 import {Popover} from "nsh/base";
-import {palette as c,row,focusRing,Tip,popupSurface,MenuDivider} from "../../Ui";
+import {clickable,palette as c,row,focusRing,HintView,popupSurface,MenuDivider} from "../../Ui";
 import {local as t} from "../i18n";
 import {Icon} from "../../Art";
 import type {Card,createReader} from "../../reader";
@@ -34,24 +34,24 @@ export function Related(p:{r:ReturnType<typeof createReader>;card:()=>Card|undef
       popupStyle={{...popupSurface(),backgroundColor:c().raised}}
       trigger={<View testID="related-toggle" role="button" accessibilityLabel={label()} accessibilityState={{expanded:expanded()}}
         focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.68}}
-        style={{...row,gap:5,minHeight:p.r.phone?44:32,paddingLeft:10,borderRadius:4,cursor:"pointer"}}>
+        style={{...row,gap:5,minHeight:p.r.phone?44:32,paddingLeft:10,borderRadius:4,...clickable}}>
         <Text style={{fontSize:13,lineHeight:20,color:ink()}} hoverStyle={{color:expanded()?c().accent:c().ink}}>{label()}</Text>
         <Icon name={expanded()?"up":"down"} size={14} color={ink()}/>
       </View>}>
       {expanded()?<View testID="related-list" style={{width:Math.min(344,windowSize().width-44),padding:5}}>
         {list().map((card,i)=><View>
           {i?<MenuDivider/>:null}
-          <View testID={"related-"+i} role="button" accessibilityLabel={card.title+" · "+card.name}
-            tooltip={<Tip label={card.name}/>} focusVisibleStyle={focusRing()}
+          <HintView testID={"related-"+i} role="button" accessibilityLabel={card.title+" · "+card.name}
+            hint={card.name} focusVisibleStyle={focusRing()}
             onPress={()=>{openCard.set(null);p.r.openFromTools(card);}}
-            style={{...row,gap:10,paddingHorizontal:12,paddingVertical:10,borderRadius:6,cursor:"pointer"}}
+            style={{...row,gap:10,paddingHorizontal:12,paddingVertical:10,borderRadius:6,...clickable}}
             hoverStyle={{backgroundColor:c().hover}} pressedStyle={{backgroundColor:c().control}}>
             <Icon name={card.rss?"rss":"file"} size={16} color={c().faint}/>
             <View style={{flex:1,gap:2}}>
               <Text style={{color:c().ink,fontSize:14,lineHeight:21,fontWeight:"500",numberOfLines:2}}>{card.title}</Text>
               <Text style={{fontSize:12,lineHeight:18,color:c().faint,numberOfLines:1}}>{card.rss?card.name:card.name.split("/").slice(-2).join(" / ")}</Text>
             </View>
-          </View>
+          </HintView>
         </View>)}
       </View>:null}
     </Popover>

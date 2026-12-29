@@ -1,7 +1,8 @@
 import {computed,keyboardFrame,safeArea,Scroll,Text,View,windowSize} from "nsh";
 import {Input} from "nsh/base";
 import {Icon} from "../../Art";
-import {Button,focusRing,IconButton,palette as c,row,small} from "../../Ui";
+import {readDate as stamp,shortPath,distinguishingParents} from "../presentation";
+import {clickable,Button,HintView,focusRing,IconButton,palette as c,row,small} from "../../Ui";
 import {local as t} from "../i18n";
 import {Insights} from "../notes/Insights";
 import {ReaderPopup} from "./ReaderPopup";
@@ -43,29 +44,23 @@ export function HistoryPanel(p:{r:ReturnType<typeof createReader>}){
     return <View role="tab" testID={id} accessibilityLabel={label} accessibilityState={{selected:active()}}
       onPress={()=>{if(!active()){historyDays.set(day);recentOnly.set(visits);reset();}}}
       focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}}
-      style={{height:phone?44:38,flex:phone?1:undefined,paddingHorizontal:phone?2:6,justifyContent:"center",alignItems:"center",cursor:"pointer",
+      style={{height:phone?44:38,flex:phone?1:undefined,paddingHorizontal:phone?2:6,justifyContent:"center",alignItems:"center",...clickable,
         borderBottomWidth:2,borderColor:active()?c().accent:"transparent"}}>
       <Text style={{fontSize:14,fontWeight:active()?"600":"400",color:active()?c().accent:c().body}}>{label}</Text>
     </View>;
   };
-  const stamp=(seconds:number|null)=>{
-    if(!seconds)return "";
-    const d=new Date(seconds*1000),now=new Date();
-    const two=(n:number)=>String(n).padStart(2,"0");
-    if(d.toDateString()===now.toDateString())return two(d.getHours())+":"+two(d.getMinutes());
-    return (d.getFullYear()===now.getFullYear()?"":d.getFullYear()+"/")+(d.getMonth()+1)+"/"+d.getDate();
-  };
+  const parents=computed(()=>distinguishingParents(groups().filter(([,list])=>!list[0].rss).map(([name])=>name)));
   const showTrail=(card:Card)=>!!card.trail&&card.trail!==card.title&&card.trail!==card.name.split("/").pop()?.replace(/\.[^.]+$/,"");
-  const line=(id:string,card:Card,group=false)=><View testID={id} role="button" onPress={()=>jump(card)} accessibilityLabel={card.title}
+  const line=(id:string,card:Card,group=false)=><HintView testID={id} role="button" hint={phone?undefined:(card.name+" · "+card.title)} onPress={()=>jump(card)} accessibilityLabel={card.title}
     focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}} pressedStyle={{backgroundColor:c().tint}}
-    style={{...row,borderRadius:8,minHeight:phone?54:46,cursor:"pointer",paddingVertical:9,paddingHorizontal:10}}>
+    style={{...row,borderRadius:8,backgroundColor:r.recentlyOpened()===card.id?c().tint:"transparent",minHeight:phone?54:46,...clickable,paddingVertical:9,paddingHorizontal:10}}>
     <View style={{flex:1,gap:4}}>
       <Text style={{color:c().ink,fontSize:15,lineHeight:21,numberOfLines:2}}>{card.title}</Text>
-      {!group||showTrail(card)?<Text style={{...small(),numberOfLines:1}}>{group?card.trail:card.name}</Text>:null}
+      {!group||showTrail(card)?<Text style={{...small(),numberOfLines:1}}>{group?card.trail:shortPath(card.name,phone?21:48)}</Text>:null}
     </View>
     {!recentOnly()?<Text style={{...small(),fontVariant:"tabular-nums"}}>{stamp(card.lastRead)}</Text>:null}
     <Icon name="right" size={14} color={c().muted}/>
-  </View>;
+  </HintView>;
   const title=t("阅读历史","Reading history");
   const pages=()=>Math.ceil(groups().length/15);
   const dates=()=>historyDays()&&!filter().trim();
@@ -78,7 +73,7 @@ export function HistoryPanel(p:{r:ReturnType<typeof createReader>}){
         {filter().trim()&&history().length>1?<Button quiet id="history-play" label={t("连读这几张","Read matches")} press={()=>start(history())}/>:null}
         <IconButton id="paths-close" icon="close" label={t("关闭","Close")} press={close}/>
       </View>:null}
-      <View style={{...row,borderRadius:10,backgroundColor:c().raised,paddingHorizontal:12}}>
+      <View focusWithinStyle={{outlineColor:c().strongBorder,outlineWidth:1}} style={{...row,borderRadius:10,backgroundColor:c().raised,paddingHorizontal:12}}>
         <Icon name="search" size={17} color={c().muted}/>
         <Input testID="path-filter" value={filter()} onChange={e=>{if(e.value!==filter()){filter.set(e.value);reset();}}}
           placeholder={t("搜索标题、章节或资料名","Search titles, sections or sources")} style={{flex:1,fontSize:15,height:44,color:c().ink,placeholderColor:c().muted,backgroundColor:"transparent"}}/>
@@ -100,18 +95,18 @@ export function HistoryPanel(p:{r:ReturnType<typeof createReader>}){
             {history().length>limit()?<Button quiet id="more-visits" label={t("展开更多","More")} press={()=>limit.set(limit()+16)}/>:null}
           </View>:<View>
             {groups().slice(page()*15,page()*15+15).map(([key,list],i)=><View>
-              <View testID={"history-group-"+i} accessibilityLabel={key} accessibilityState={{expanded:expanded()===key}}
+              <HintView testID={"history-group-"+i} hint={phone?undefined:(key)} accessibilityLabel={key} accessibilityState={{expanded:expanded()===key}}
                 role="button" focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}} pressedStyle={{backgroundColor:c().tint}}
                 onPress={()=>{limit.set(8);expanded.set(expanded()===key?"":key);}}
-                style={{...row,cursor:"pointer",paddingHorizontal:10,paddingVertical:12,borderRadius:10,gap:12,backgroundColor:expanded()===key?c().raised:"transparent"}}>
+                style={{...row,...clickable,paddingHorizontal:10,paddingVertical:12,borderRadius:10,gap:12,backgroundColor:expanded()===key?c().raised:"transparent"}}>
                 <Icon name={list[0].rss?"rss":"book"} size={18} color={c().muted}/>
                 <View style={{flex:1,gap:5}}>
                   <Text style={{fontSize:15,fontWeight:"600",color:c().ink,numberOfLines:1}}>{list[0].rss?key:key.split("/").pop()}</Text>
-                  {expanded()!==key||!list[0].rss&&key.includes("/")?<Text style={{...small(),numberOfLines:1}}>{expanded()===key?key.slice(0,key.lastIndexOf("/")):list[0].title}</Text>:null}
+                  {expanded()!==key||!list[0].rss&&key.includes("/")?<Text style={{...small(),numberOfLines:1}}>{expanded()===key?shortPath(key.slice(0,key.lastIndexOf("/")),phone?24:52):[shortPath(parents().get(key)??"",phone?20:40),list[0].title].filter(Boolean).join(" · ")}</Text>:null}
                 </View>
                 <Text style={small()}>{list.length+t(" 张"," cards")}</Text>
                 <Icon name={expanded()===key?"down":"right"} size={15} color={c().muted}/>
-              </View>
+              </HintView>
               {expanded()===key?<View style={{marginLeft:18,paddingLeft:8,borderLeftWidth:1,borderColor:c().line,marginVertical:6}}>
                 {list.slice(0,limit()).map((card,j)=>line("history-entry-"+j,card,true))}
                 {list.length>limit()?<Button quiet id="more-history" label={t("展开更多","More")} press={()=>limit.set(limit()+20)}/>:null}

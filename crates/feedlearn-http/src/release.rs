@@ -303,7 +303,7 @@ mod tests {
                 .collect(),
         };
         for c in channels {
-            for version in ["1.0.0-rc.1", "1.0.0-rc.2"] {
+            for version in ["1.0.0-rc.1", "1.0.0-rc.2", "1.0.0-rc.3"] {
                 let found = select(release(), version, c).unwrap().unwrap();
                 assert_eq!(found.url, format!("{REPO}v1.0.0/{}", c.filename("1.0.0")));
                 assert!(found.verify(b"short").is_err());

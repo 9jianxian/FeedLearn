@@ -1,15 +1,18 @@
 //! Offline library for FeedLearn. No desktop or network dependencies.
+mod context;
 mod folds;
 mod library;
 mod parse;
 pub use library::discovery::{Recommendation, SearchHits, SearchPage};
-pub use library::folder::{FileChange, FolderChoice, FolderDraft, FolderItem, FolderScan};
+pub use library::folder::{
+    FileChange, FolderChoice, FolderDraft, FolderItem, FolderPdf, FolderScan, PdfAdapter,
+};
 #[cfg(feature = "legacy-transfer-tests")]
 pub use library::transfer;
 pub use library::{
     Action, Candidate, CandidateGroup, Card, ChangeKind, Decision, IndexCard, IndexDocument,
-    IndexShelf, Library, NoteInfo, NoteOrigin, OldCardView, PendingArchive, Preview, ReviewCounts,
-    ReviewDetail, ReviewItem, SectionView, Shelf,
+    IndexShelf, Library, NoteEntry, NoteInfo, NoteOrigin, OldCardView, PendingArchive, Preview,
+    ReviewCounts, ReviewDetail, ReviewItem, SectionView, Shelf,
 };
 pub use library::{archive, feeds, learning, media, pdf, pictures, study};
 pub use parse::{DocumentFormat, MAX_TEXT_BYTES, ParsedDocument, Section, parse, parse_document};
@@ -20,6 +23,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("部分页面未能提取，更新可能覆盖或归档旧卡。已保留原库，请修复文件或改名后另行导入")]
     PartialPdf,
+    #[error("{0}")]
+    FolderPdf(String),
     #[error("所选页码只覆盖已有章节的一部分，请选全该章节的页码或导入全部页")]
     PdfChapterRange,
     #[error("请检查页码范围（如 1-5,8）和每张卡片的字数（300–4000）")]

@@ -113,6 +113,9 @@ pub(super) fn document_status(key: &str) -> Result<(), &'static str> {
         Err(_) => Err("denied"),
     }
 }
+pub(super) fn tree_granted(root: &str) -> bool {
+    call(json!({"op":"treeKnown","root":root}), &[]).is_ok_and(|v| v.first() == Some(&1))
+}
 pub(super) fn known(key: &str) -> Result<bool, String> {
     Ok(call(json!({"op":"documentKnown","token":key}), &[])?.first() == Some(&1))
 }
@@ -130,6 +133,31 @@ pub(super) fn document_bytes(key: &str, pdf: bool) -> Result<Vec<u8>, String> {
         })?;
     std::fs::read(file.path()).map_err(|_| UNAVAILABLE.into())
 }
+pub(super) fn text_token(app: &super::Notebook, name: &str) -> Option<String> {
+    let origin = app.db.as_ref().ok()?.note_origin(name).ok()??;
+    if let (Some(root), Some(relative)) = (origin.root, origin.relative) {
+        if !tree_granted(&root)
+            || !std::path::Path::new(&relative)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            return None;
+        }
+        return Some(format!(
+            "saf:child:{}",
+            std::path::Path::new(&root).join(relative).display()
+        ));
+    }
+    key(app, name).ok()
+}
+pub(super) fn child_image(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    let file = scratch()?;
+    call(
+        json!({"op":"documentRead","token":format!("saf:child:{}",path.display()),"file":file.path(),"limit":feedlearn_core::pictures::MAX_BYTES}),
+        &[],
+    )?;
+    std::fs::read(file.path()).map_err(|_| UNAVAILABLE.into())
+}
 fn key(app: &super::Notebook, name: &str) -> Result<String, String> {
     let origin = app
         .db
@@ -137,7 +165,7 @@ fn key(app: &super::Notebook, name: &str) -> Result<String, String> {
         .map_err(Clone::clone)?
         .note_origin(name)
         .map_err(|e| e.to_string())?
-        .filter(|n| n.root.is_none())
+        .filter(|n| n.root.is_none() || name.to_ascii_lowercase().ends_with(".pdf"))
         .ok_or("未找到本地笔记")?;
     Ok(slot(&app.directory, origin.id, name))
 }
@@ -151,7 +179,10 @@ fn commit(key: &str, token: &str) -> Result<(), String> {
     call(json!({"op":"documentCommit","key":key,"token":token}), &[]).map(|_| ())
 }
 pub(super) fn forget(app: &super::Notebook, notes: &[feedlearn_core::NoteInfo]) {
-    for n in notes.iter().filter(|n| n.root.is_none()) {
+    for n in notes
+        .iter()
+        .filter(|n| n.root.is_none() || n.name.to_ascii_lowercase().ends_with(".pdf"))
+    {
         let _ = commit(&slot(&app.directory, n.id, &n.name), "");
     }
 }
@@ -166,6 +197,7 @@ impl Drop for Grant {
 }
 struct Picked {
     name: String,
+    modified: Option<i64>,
     grant: Grant,
     bytes: Vec<u8>,
 }
@@ -177,6 +209,13 @@ pub(super) struct Sources {
     pub verified: Grant,
 }
 impl Sources {
+    pub(super) fn selected_modified(&self, name: &str) -> Option<i64> {
+        self.selected
+            .as_ref()
+            .filter(|p| p.name == name)?
+            .modified
+            .filter(|t| *t > 0)
+    }
     pub fn take(&mut self) -> Vec<u8> {
         self.selected
             .as_mut()
@@ -191,6 +230,7 @@ fn pick_note() -> Result<Option<Picked>, String> {
     #[derive(serde::Deserialize)]
     struct Info {
         name: String,
+        modified: Option<i64>,
         token: String,
     }
     let file = scratch()?;
@@ -201,6 +241,7 @@ fn pick_note() -> Result<Option<Picked>, String> {
     let info: Info = serde_json::from_slice(&data).map_err(|_| UNAVAILABLE)?;
     Ok(Some(Picked {
         name: info.name,
+        modified: info.modified,
         grant: Grant(info.token),
         bytes: std::fs::read(file.path()).map_err(|_| UNAVAILABLE)?,
     }))
@@ -212,9 +253,52 @@ pub(super) fn source(
     text: String,
 ) -> Result<Value, String> {
     match action {
+        "memoryClass" => {
+            let bytes = call(json!({"op":"memoryClass"}), &[])?;
+            Ok(json!(serde_json::from_slice::<u32>(&bytes).unwrap_or(0)))
+        }
+        "linkPath" => {
+            let Some(origin) = app
+                .db
+                .as_ref()
+                .map_err(Clone::clone)?
+                .note_origin(&input)
+                .map_err(|e| e.to_string())?
+            else {
+                return Ok(Value::Null);
+            };
+            let (root, relative) = match (origin.root, origin.relative) {
+                (Some(root), Some(relative)) => {
+                    let raw = call(json!({"op":"linkPath","tree":root}), &[])?;
+                    // A synchronized desktop folder can retain its original
+                    // address even when this device has no Windows drive.
+                    let tree = String::from_utf8(raw)
+                        .ok()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(root);
+                    (tree, relative)
+                }
+                _ => {
+                    let key = slot(&app.directory, origin.id, &input);
+                    let raw = call(json!({"op":"linkPath","token":key}), &[])?;
+                    return Ok(json!(String::from_utf8(raw).ok().filter(|s| !s.is_empty())));
+                }
+            };
+            Ok(json!(format!(
+                "{}/{}",
+                root.trim_end_matches(['/', '\\']),
+                relative
+            )))
+        }
         "openDocument" => {
-            let token = key(app, &input)?;
-            call(json!({"op":"documentView","token":token,"pdf":input.to_ascii_lowercase().ends_with(".pdf")}),&[]).map_err(|_| "无法打开，请检查原件授权或阅读应用")?;
+            let pdf = input.to_ascii_lowercase().ends_with(".pdf");
+            let token = if pdf {
+                key(app, &input)?
+            } else {
+                text_token(app, &input).ok_or(UNAVAILABLE)?
+            };
+            call(json!({"op":"documentView","token":token,"pdf":pdf}), &[])
+                .map_err(|_| "无法打开，请检查原件授权或阅读应用")?;
             Ok(json!(true))
         }
         "pick" | "reload" => {
@@ -235,6 +319,9 @@ pub(super) fn source(
                                 document_bytes(&key, input.to_ascii_lowercase().ends_with(".pdf"))?;
                             Ok(Some(Picked {
                                 name: input,
+                                modified: call(json!({"op":"documentModified","token":key}), &[])
+                                    .ok()
+                                    .and_then(|b| serde_json::from_slice::<i64>(&b).ok()),
                                 grant: Grant(key),
                                 bytes,
                             }))

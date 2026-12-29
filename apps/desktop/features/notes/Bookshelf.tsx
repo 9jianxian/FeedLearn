@@ -1,7 +1,8 @@
-import {computed,List,Scroll,signal,Text,View,windowSize,type ListRef} from "nsh";
+import {computed,effect,List,Scroll,signal,Text,View,windowSize,type ListRef} from "nsh";
 import {Input} from "nsh/base";
 import {Icon,type Glyph} from "../../Art";
-import {Button,IconButton,focusRing,palette as c,row,small} from "../../Ui";
+import {distinguishingParents,readDate as whenRead,shortPath} from "../presentation";
+import {clickable,Button,IconButton,HintView,focusRing,palette as c,row,small} from "../../Ui";
 import type {Card} from "../../reader";
 import {local as t} from "../i18n";
 import {BarAction,BarMenu} from "../BarControls";
@@ -31,14 +32,7 @@ function books(cards:Card[],arrivals:Map<string,number>){
 const fileTitle=(b:Book)=>b.last.rss?b.name:b.name.split("/").pop()!;
 const progress=(b:Book)=>b.read===b.cards.length?t("读完","Finished"):b.read?
   t("已读 ","Read ")+b.read+" / "+b.cards.length:b.cards.length+t(" 张"," cards");
-function whenRead(seconds:number|null){
-  if(!seconds)return "";
-  const date=new Date(seconds*1000),today=new Date();
-  if(date.toDateString()===today.toDateString())return t("今天 ","Today ")+date.getHours()+":"+String(date.getMinutes()).padStart(2,"0");
-  const year=date.getFullYear()===today.getFullYear()?"":date.getFullYear()+"/";
-  return year+(date.getMonth()+1)+"/"+date.getDate();
-}
-function BookRow(p:{b:Book;i:number;r:Reader;press:()=>void;menu:(at?:{x:number;y:number})=>void}){
+function BookRow(p:{b:Book;parent?:string;i:number;r:Reader;press:()=>void;menu:(at?:{x:number;y:number})=>void}){
   const v=p.r.shelf,phone=p.r.phone,over=signal(false);
   const ext=()=>p.b.last.rss?"":fileTitle(p.b).match(/\.(md|markdown|txt|pdf|html?|epub)$/i)?.[0]??"";
   const title=()=>fileTitle(p.b).slice(0,fileTitle(p.b).length-ext().length)||fileTitle(p.b);
@@ -46,16 +40,16 @@ function BookRow(p:{b:Book;i:number;r:Reader;press:()=>void;menu:(at?:{x:number;
   const path=()=>!p.b.last.rss&&p.b.name.includes("/")?p.b.name.slice(0,p.b.name.lastIndexOf("/")):"";
   const chapter=()=>p.b.read>0&&p.b.cards.length>1?p.b.last.title:"";
   const type=()=>p.b.last.rss?"rss":/\.pdf$/i.test(p.b.name)?"book":"file";
-  const subtitle=()=>[whenRead(p.b.last.lastRead),chapter(),path()].filter(Boolean).join("   ·   ");
+  const subtitle=()=>[p.parent?shortPath(p.parent,phone?20:36):"",whenRead(p.b.last.lastRead),phone&&p.parent?"":chapter(),!p.parent&&!chapter()?shortPath(path(),phone?20:36):""].filter(Boolean).join("   ·   ");
   const label=()=>p.b.name+" "+progress(p.b);
   return <View onMouseEnter={()=>over.set(true)} onMouseLeave={()=>over.set(false)} style={{paddingTop:2,paddingBottom:1,borderBottomWidth:1,borderColor:c().line}}>
-    <View style={{...row,gap:0,borderRadius:10,paddingHorizontal:phone?2:10,backgroundColor:selected()?c().tint:"transparent"}}
+    <View style={{...row,gap:0,borderRadius:10,paddingHorizontal:phone?2:10,backgroundColor:selected()||!v.selecting()&&p.r.study.byId().get(p.r.recentlyOpened())?.name===p.b.name?c().tint:"transparent"}}
       hoverStyle={{backgroundColor:selected()?c().tint:c().hover}}>
-      <View testID={"book-"+p.i} role="button" accessibilityLabel={label()} accessibilityState={{selected:selected()}}
+      <HintView testID={"book-"+p.i} role="button" hint={phone?undefined:(p.b.name)} accessibilityLabel={label()} accessibilityState={{selected:selected()}}
         onContextMenu={e=>{if(!phone&&!v.selecting())p.menu(e.pagePosition);}}
         onLongPress={()=>{if(phone&&!v.selecting())p.menu();}} onPress={p.press}
         focusVisibleStyle={focusRing()} pressedStyle={{backgroundColor:c().tint}}
-        style={{...row,cursor:"pointer",borderRadius:9,flex:1,height:phone?70:68,gap:phone?10:16,paddingHorizontal:phone?2:8}}>
+        style={{...row,...clickable,borderRadius:9,flex:1,height:phone?70:68,gap:phone?10:16,paddingHorizontal:phone?2:8}}>
         {v.selecting()?<View style={{width:18,height:18,borderWidth:1,borderColor:selected()?c().accent:c().strongBorder,borderRadius:5,alignItems:"center",justifyContent:"center"}}>
           {selected()?<Icon name="tick" color={c().accent} size={15}/>:null}
         </View>:<Icon name={type()} color={type()==="rss"?c().warning:type()==="book"?c().blue:c().muted} size={phone?18:20}/>}
@@ -68,7 +62,7 @@ function BookRow(p:{b:Book;i:number;r:Reader;press:()=>void;menu:(at?:{x:number;
         </View>
         {p.b.read===p.b.cards.length?!phone?<Icon name="tick" size={15} color={c().muted}/>:null:
           !phone?<Text style={{...small(),fontVariant:"tabular-nums",color:p.b.read?c().accent:c().muted}}>{progress(p.b)}</Text>:null}
-      </View>
+      </HintView>
       {!v.selecting()?<IconButton reveal={phone||over()} id={"book-more-"+p.i} icon="more" label={t("更多操作","More actions")} press={()=>p.menu()}/>:null}
     </View>
   </View>;
@@ -94,6 +88,19 @@ export function Bookshelf(props:{r:Reader;importNotes?:()=>void}){
   }
   const arrivals=computed(()=>new Map(s.data().arrivals));
   const all=computed(()=>books(r.cards(),arrivals()));
+  const parents=computed(()=>distinguishingParents(all().filter(b=>!b.last.rss).map(b=>b.name)));
+  const localHint=signal<string|undefined>(undefined);
+  effect(()=>{
+    localHint.set(undefined);
+    const card=local(),first=card&&r.documents().get(card.name)?.[0];
+    if(!resume()||!card||!first)return;
+    let cancelled=false;
+    void r.activity.lastBook(first.id,true).then(point=>{
+      if(cancelled||point?.[0]!==card.id)return;
+      localHint.set(point[3]?t("第 ","Page ")+point[3]+t(" 页",""):point[2]+"%");
+    });
+    return ()=>{cancelled=true;};
+  });
   const sourceBooks=computed(()=>v.special()?books(v.special()==="updates"?paths.current().list:paths.collected(),arrivals()):all());
   const dirs=computed(()=>{
     const result=new Set<string>();
@@ -196,14 +203,16 @@ export function Bookshelf(props:{r:Reader;importNotes?:()=>void}){
     if(open)panel.set(kind);
     else if(panel()===kind)panel.set("");
   }
+  const widePhone=()=>phone&&windowSize().width>=520;
+  const iconsOnly=()=>widePhone()&&windowSize().width<680;
   const tools=()=><View style={{...row,gap:phone?1:4}}>
-    {phone?<BarAction touch={phone} id="shelf-sort" label={orderNames()[v.sort()]} icon="sort" press={()=>panel.set("sort")}/>:
+    {phone?<BarAction touch={phone} compact={iconsOnly()} id="shelf-sort" label={orderNames()[v.sort()]} icon="sort" press={()=>panel.set("sort")}/>:
       <BarMenu id="shelf-sort" label={orderNames()[v.sort()]} icon="sort" open={panel()==="sort"} change={open=>change("sort",open)} content={sortMenu}/>}
-    {phone?<View style={{flex:1}}/>:null}
-    {phone?<BarAction touch={phone} id="shelf-folders" icon="library" label={t("组合","Collections")} selected={!!rule()} press={()=>collections()}/>:
+    {phone&&!widePhone()?<View style={{flex:1}}/>:null}
+    {phone?<BarAction touch={phone} compact={iconsOnly()} id="shelf-folders" icon="library" label={t("组合","Collections")} selected={!!rule()} press={()=>collections()}/>:
       <BarMenu id="shelf-folders" label={t("组合","Collections")} icon="library" compact={compact()} selected={!!rule()}
         open={panel()==="collections"} change={open=>open?collections():change("collections",false)} content={groups}/>}
-    <BarAction touch={phone} id="shelf-select" icon="check" label={t("多选","Select")} compact={!phone&&compact()} press={()=>select()}/>
+    <BarAction touch={phone} id="shelf-select" icon="check" label={t("多选","Select")} compact={iconsOnly()||!phone&&compact()} press={()=>select()}/>
   </View>;
   const scopeCards=computed(()=>visible().flatMap(b=>b.cards));
   function exportClips(){
@@ -229,13 +238,13 @@ export function Bookshelf(props:{r:Reader;importNotes?:()=>void}){
     r.readSet(eligible(),random);
   }
   const addSelected=()=>collections(chosen().map(b=>b.name));
-  return <View style={{flex:1,gap:phone?4:8,paddingTop:phone?10:0}}>
+  return <View style={{flex:1,gap:phone?4:8,paddingTop:widePhone()?4:phone?10:0}}>
     {selecting()?<View style={{...row,minHeight:44}}>
       <Text style={{flex:1,fontSize:14,fontWeight:"500",color:c().ink}}>{t("已选 ","Selected ")+chosen().length+t(" 份，"," notes, ")+total()+t(" 张卡片"," cards")}</Text>
       <Button quiet id="shelf-select" label={t("取消","Cancel")} press={v.cancel}/>
     </View>:<View style={{gap:3}}>
       <View style={{...row,gap:phone?4:8}}>
-        <View style={{...row,height:42,backgroundColor:c().raised,borderRadius:10,flex:1,paddingLeft:12,paddingRight:4}}>
+        <View focusWithinStyle={{outlineWidth:1,outlineColor:c().strongBorder}} style={{...row,height:42,backgroundColor:c().raised,borderRadius:10,flex:1,paddingLeft:12,paddingRight:4}}>
           <Icon name="search" color={c().muted} size={17}/>
           <Input testID="shelf-query" value={query()} placeholder={t("搜索笔记名称或路径","Find a note or path")}
             onChange={e=>{query.set(e.value);reset();}} style={{flex:1,height:42,fontSize:15,color:c().ink,placeholderColor:c().muted,backgroundColor:"transparent"}}/>
@@ -244,21 +253,23 @@ export function Bookshelf(props:{r:Reader;importNotes?:()=>void}){
         {phone?<BarAction touch={phone} id="shelf-filter" icon="filter" label={t("筛选","Filter")} selected={!!active()} press={()=>panel.set("filter")}/>:
           <BarMenu id="shelf-filter" label={t("筛选","Filter")} icon="filter" compact={compact()} selected={!!active()}
             open={panel()==="filter"} change={open=>change("filter",open)} content={filters}/>}
-        {!phone?tools():null}
+        {!phone||widePhone()?tools():null}
       </View>
-      {phone?tools():null}
+      {phone&&!widePhone()?tools():null}
       {active()||rule()?<View style={{paddingLeft:6}}>
-        {phone?scopeTitle():null}
+        {phone&&!widePhone()?scopeTitle():null}
         <View style={{...row,gap:3,justifyContent:"flex-end"}}>
-          {!phone?scopeTitle():null}
+          {!phone||widePhone()?scopeTitle():null}
           {v.special()==="clips"&&visible().length?<BarAction touch={phone} id="clip-export" icon="external" label={t("导出 MD","Export MD")} press={()=>{if(!r.transfer.busy())exportClips();}}/>:null}
           {readScope()&&visible().length?<BarAction touch={phone} id="group-random" icon="shuffle" label={t("随机读","Shuffle")} press={()=>r.readSet(scopeCards(),true)}/>:null}
           {readScope()&&visible().length?<BarAction touch={phone} id="group-read" icon="book" label={t("按序读","Read in order")} press={()=>r.readSet(scopeCards(),false)}/>:null}
           {!phone?<IconButton id="clear-criteria" icon="close" label={t("清除筛选","Clear filters")} press={clearScope}/>:null}
         </View>
       </View>:null}
-      {local()&&!rule()&&!active()&&!query()?<Choice id="continue-local" icon="book" title={t("继续阅读 · ","Continue · ")+local()!.title} press={continueHere}/>:null}
-      {resume()&&!rule()&&!active()&&!query()?<Choice id="resume-shared" icon="restore" title={t("共享位置 · ","Shared · ")+resume()!.title} hint={shared()![2]+"%"} press={()=>{freeze();r.resumeShared(resume()!);}}/>:null}
+      {(local()||resume())&&!rule()&&!active()&&!query()?<View style={{flexDirection:widePhone()?"row":"column"}}>
+        {local()?<View style={{flex:widePhone()?1:undefined}}><Choice id="continue-local" icon="book" title={(resume()?t("本机位置 · ","This device · "):t("继续阅读 · ","Continue · "))+local()!.title} hint={localHint()} press={continueHere}/></View>:null}
+        {resume()?<View style={{flex:widePhone()?1:undefined}}><Choice id="resume-shared" icon="restore" title={t("共享位置 · ","Shared · ")+resume()!.title} hint={shared()![2]+"%"} press={()=>{freeze();r.resumeShared(resume()!);}}/></View>:null}
+      </View>:null}
     </View>}
     {s.error()?<Text style={{...small(),color:c().danger}}>{s.error()}</Text>:null}
     {paths.error()&&!panel()?<Text style={{...small(),color:c().danger}}>{paths.error()}</Text>:null}
@@ -269,7 +280,7 @@ export function Bookshelf(props:{r:Reader;importNotes?:()=>void}){
         <Button id="shelf-import" primary label={t("导入笔记","Import notes")} press={props.importNotes??(()=>{r.close();void r.pick();})}/>}
     </View>:<List testID="books" ref={node=>{list=node;}} contentOffset={v.scroll.start()} onScroll={v.scroll.scroll}
       style={{flex:1}} each={visible()} keyExtractor={b=>b.name} estimatedItemSize={phone?74:72}>
-      {(item,i)=><BookRow b={item()} i={i()} r={r} press={()=>{if(!panel()){if(selecting())toggle(item());else open(item());}}} menu={at=>menu(item(),at)}/>}
+      {(item,i)=><BookRow b={item()} parent={parents().get(item().name)} i={i()} r={r} press={()=>{if(!panel()){if(selecting())toggle(item());else open(item());}}} menu={at=>menu(item(),at)}/>}
     </List>}
     {selecting()?<View style={{...row,borderTopWidth:1,borderColor:c().line,paddingVertical:6,gap:phone?3:8}}>
       {phone||!total()?<Button id="save-range" quiet label={t("加入组合","Collect")} disabled={!total()} press={addSelected}/>:

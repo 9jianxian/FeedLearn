@@ -22,9 +22,31 @@ pub(super) struct Sources {
     opened: Option<(String, PathBuf, Stamp)>,
 }
 
+impl Sources {
+    pub(super) fn selected_modified(&self, name: &str) -> Option<i64> {
+        let path = self.selected.as_ref()?;
+        if path.file_name()?.to_str()? != name {
+            return None;
+        }
+        Some(
+            stamp(path)?
+                .1
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_secs() as i64,
+        )
+    }
+}
+
 fn stamp(path: &Path) -> Option<Stamp> {
     let meta = path.metadata().ok()?;
     Some((meta.len(), meta.modified().ok()?))
+}
+pub(super) fn text_path(app: &Notebook, name: &str) -> Option<PathBuf> {
+    locate_record(app, name, Lookup::Approved).ok()?.path
+}
+pub(super) fn approved_text(path: PathBuf) -> Option<Vec<u8>> {
+    Some(read_document(path).ok()??.1)
 }
 fn read_document(path: PathBuf) -> Result<Option<(PathBuf, Vec<u8>)>, String> {
     use std::io::Read;
@@ -58,13 +80,28 @@ struct Location {
     confirm: bool,
 }
 
+pub(super) fn modified(app: &Notebook, name: &str) -> Option<u64> {
+    let path = locate_record(app, name, Lookup::Approved).ok()?.path?;
+    stamp(&path)?
+        .1
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|t| t.as_secs())
+}
+
+enum Lookup {
+    Identity,
+    Approved,
+    WithHints,
+}
+
 fn identity(app: &Notebook, name: &str) -> Result<Location, String> {
-    locate_record(app, name, false)
+    locate_record(app, name, Lookup::Identity)
 }
 fn resolve(app: &Notebook, name: &str) -> Result<Location, String> {
-    locate_record(app, name, true)
+    locate_record(app, name, Lookup::WithHints)
 }
-fn locate_record(app: &Notebook, name: &str, lookup: bool) -> Result<Location, String> {
+fn locate_record(app: &Notebook, name: &str, lookup: Lookup) -> Result<Location, String> {
     let entry = app
         .db
         .as_ref()
@@ -80,7 +117,7 @@ fn locate_record(app: &Notebook, name: &str, lookup: bool) -> Result<Location, S
         .ok_or("仅支持 Markdown 或 TXT 原件")?
         .to_owned();
     let key = format!("{}:{}", entry.id, name);
-    if !lookup {
+    if matches!(lookup, Lookup::Identity) {
         return Ok(Location {
             key,
             leaf,
@@ -105,6 +142,9 @@ fn locate_record(app: &Notebook, name: &str, lookup: bool) -> Result<Location, S
     // A missing old association must not shadow a working folder source.
     let mut candidate = |path: Option<PathBuf>, confirm: bool| {
         let path = path?;
+        if confirm && matches!(lookup, Lookup::Approved) {
+            return None;
+        }
         match validate(&path, &leaf) {
             Ok(true) => Some((path, confirm)),
             Ok(false) => None,
@@ -118,6 +158,9 @@ fn locate_record(app: &Notebook, name: &str, lookup: bool) -> Result<Location, S
         .or_else(|| candidate(app.policy.originals.get(&key).cloned(), false))
         .or_else(|| candidate(linked, !approved))
         .or_else(|| {
+            if matches!(lookup, Lookup::Approved) {
+                return None;
+            }
             candidate(
                 app.policy.legacy_original(&key),
                 !super::device::low_integrity(),
@@ -193,7 +236,10 @@ pub(super) fn forget(app: &mut Notebook, notes: &[feedlearn_core::NoteInfo]) {
 }
 // PDF grants are only for the in-app renderer. Never pass a PDF to the text editor.
 fn pdf_key(app: &Notebook, name: &str) -> Result<String, String> {
-    if name.contains([':', '/', '\\', '\0']) || !name.to_ascii_lowercase().ends_with(".pdf") {
+    if name.contains([':', '\\', '\0'])
+        || name.split('/').any(|s| matches!(s, "" | "." | ".."))
+        || !name.to_ascii_lowercase().ends_with(".pdf")
+    {
         return Err("无效的 PDF 文件名".into());
     }
     let entry = app
@@ -202,7 +248,7 @@ fn pdf_key(app: &Notebook, name: &str) -> Result<String, String> {
         .map_err(Clone::clone)?
         .note_origin(name)
         .map_err(|e| e.to_string())?
-        .filter(|n| n.root.is_none())
+        .filter(|n| n.root.is_some() || !name.contains('/'))
         .ok_or("未找到本地笔记")?;
     Ok(format!("{}:{}", entry.id, name))
 }
@@ -233,6 +279,30 @@ pub(super) fn source(
 ) -> Result<serde_json::Value, String> {
     use serde_json::json;
     match action {
+        // The caller supplies an indexed document name only, never the link.
+        // Do not validate, open or search the disk for a link destination.
+        "linkPath" => {
+            let Some(origin) = app
+                .db
+                .as_ref()
+                .map_err(Clone::clone)?
+                .note_origin(&input)
+                .map_err(|e| e.to_string())?
+            else {
+                return Ok(serde_json::Value::Null);
+            };
+            if let (Some(root), Some(rel)) = (origin.root, origin.relative) {
+                return Ok(json!(format!(
+                    "{}/{}",
+                    root.trim_end_matches(['/', '\\']),
+                    rel
+                )));
+            }
+            let key = format!("{}:{}", origin.id, input);
+            let path = source_index::lookup(&app.directory, &key)
+                .or_else(|| app.policy.originals.get(&key).cloned());
+            Ok(json!(path))
+        }
         "folder" => Ok(json!(start(app, input, false, true)?)),
         "pdfPath" => pdf_path(app, &input, text),
         "pdfRemember" => {
@@ -521,6 +591,263 @@ pub(super) fn poll(app: &mut Notebook) -> Result<Option<bool>, String> {
     remember(app, key, path)?;
     Ok(Some(true))
 }
+#[cfg(test)]
+mod original_files {
+    use super::*;
+    use serde_json::Value;
+
+    fn view(app: &mut Notebook, id: i64, name: &str) -> Value {
+        let mut result: Value = serde_json::from_str(&app.note_source(
+            "originalView".into(),
+            id.to_string(),
+            name.into(),
+        ))
+        .unwrap();
+        while result["value"].is_null() && result["error"].is_null() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            result = serde_json::from_str(&app.note_source(
+                "pollOriginal".into(),
+                id.to_string(),
+                String::new(),
+            ))
+            .unwrap();
+        }
+        assert!(result["error"].is_null(), "{:?}", result["error"]);
+        result["value"].clone()
+    }
+
+    // Exercise the same operations on desktop-only workstations, without an SDK dependency.
+    #[test]
+    fn mixed_real_documents_reopen_and_relink() {
+        use std::{fs, sync::atomic::AtomicBool};
+        let temp = tempfile::tempdir().unwrap();
+        let sdk = std::env::var_os("FEEDLEARN_DOC_TESTS").map(PathBuf::from);
+        let base = sdk.clone().unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../.tools/android")
+        });
+        let ndk = fs::read_dir(base.join("ndk"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|f| f.path())
+            .find(|p| p.join("simpleperf/doc/introduction.pdf").exists());
+        let doc = if let Some(ndk) = ndk.as_ref() {
+            ndk.join("simpleperf/doc")
+        } else {
+            assert!(
+                sdk.is_none(),
+                "FEEDLEARN_DOC_TESTS must point to an SDK with simpleperf documentation"
+            );
+            let dir = temp.path().join("fixtures");
+            fs::create_dir(&dir).unwrap();
+            fs::write(
+                dir.join("inferno.md"),
+                include_str!("../../../../../docs/使用指南.md"),
+            )
+            .unwrap();
+            fs::write(dir.join("introduction.pdf"), test_pdf(true)).unwrap();
+            for (i, file) in [
+                "inferno_small.png",
+                "main_thread_flamegraph.png",
+                "bottleneck.png",
+            ]
+            .iter()
+            .enumerate()
+            {
+                image::RgbImage::new(20 + i as u32, 20)
+                    .save(dir.join(file))
+                    .unwrap();
+            }
+            dir
+        };
+        let root = temp.path().join("real");
+        fs::create_dir(&root).unwrap();
+        for name in [
+            "inferno.md",
+            "introduction.pdf",
+            "inferno_small.png",
+            "bottleneck.png",
+            "main_thread_flamegraph.png",
+        ] {
+            fs::copy(doc.join(name), root.join(name)).unwrap();
+        }
+        if let Some(ndk) = ndk {
+            fs::copy(
+                ndk.join("sources/third_party/googletest/CMakeLists.txt"),
+                root.join("CMakeLists.txt"),
+            )
+            .unwrap();
+        } else {
+            fs::write(
+                root.join("CMakeLists.txt"),
+                include_str!("../../../../../README.md"),
+            )
+            .unwrap();
+        }
+        let dir = temp.path().to_string_lossy().into_owned();
+        let mut app = Notebook::new(dir.clone());
+        let db = app.db.as_mut().unwrap();
+        let scan = db
+            .scan_documents(
+                &root,
+                &AtomicBool::new(false),
+                Some(crate::folders::pdf_adapter()),
+                |_, _| {},
+            )
+            .unwrap();
+        let mut choices = vec![];
+        for (index, row) in scan.items.iter().enumerate() {
+            eprintln!(
+                "{} {:?} pages={} empty={:?} failed={:?} {}",
+                row.relative, row.change, row.pages, row.empty, row.failed, row.reason
+            );
+            if row.change == feedlearn_core::FileChange::Added {
+                choices.push(feedlearn_core::FolderChoice {
+                    index,
+                    link: false,
+                    retained: vec![],
+                    decisions: vec![],
+                });
+            }
+        }
+        assert_eq!(choices.len(), 3);
+        db.apply_folder(&scan, &choices).unwrap();
+        let shelf = db.shelf().unwrap();
+        let card = |suffix: &str| {
+            shelf
+                .cards
+                .iter()
+                .find(|c| c.name.ends_with(suffix))
+                .unwrap()
+        };
+        app.policy.note_roots.insert(scan.root.clone());
+        for file in ["inferno.md", "CMakeLists.txt"] {
+            let c = card(file);
+            let before = fs::read_to_string(root.join(file)).unwrap();
+            let after = format!("  \n\t{before}\n\t  end \n\n");
+            fs::write(root.join(file), &after).unwrap();
+            let data = view(&mut app, c.id, &c.name);
+            assert_eq!(data["offline"], false);
+            assert_eq!(data["changed"], true);
+            assert!(data["text"] == after.replace("\r\n", "\n"));
+            assert!(
+                app.db
+                    .as_ref()
+                    .unwrap()
+                    .original_text(c.id)
+                    .unwrap()
+                    .unwrap()
+                    == before
+            );
+        }
+        let c = card("inferno.md");
+        for file in [
+            "./inferno_small.png",
+            "./main_thread_flamegraph.png",
+            "./bottleneck.png",
+        ] {
+            let result = app.note_source(
+                "sourcePicture".into(),
+                c.id.to_string(),
+                serde_json::json!([file, false, false]).to_string(),
+            );
+            assert!(
+                serde_json::from_str::<Value>(&result).unwrap()["error"].is_null(),
+                "{result}"
+            );
+            while app.book_pictures.poll().unwrap().is_null() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(app.take_book_media() == fs::read(root.join(file)).unwrap());
+        }
+        let c = card("introduction.pdf");
+        let path = root.join("introduction.pdf");
+        let render = |app: &mut Notebook, path: &Path| {
+            let msg = app.linked_page(c.id as i32, path.display().to_string(), 0, String::new());
+            assert!(
+                serde_json::from_str::<Value>(&msg).unwrap()["error"].is_null(),
+                "{msg}"
+            );
+            while !app.page.as_ref().unwrap().is_finished() {
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+            let result = serde_json::from_str::<Value>(&app.poll_page()).unwrap();
+            assert!(result["error"].is_null(), "{result}");
+            assert!(app.take_page().starts_with(b"\x89PNG"));
+            result["value"].clone()
+        };
+        let original = render(&mut app, &path);
+        assert!(original["pages"].as_u64().unwrap() > 1);
+        assert_eq!(original["changed"], false);
+        let mut data = fs::read(&path).unwrap();
+        data.extend_from_slice(b"\n% revision\n");
+        fs::write(&path, &data).unwrap();
+        assert_eq!(render(&mut app, &path)["changed"], true);
+        let other = temp.path().join("relocated.pdf");
+        fs::write(&other, &data).unwrap();
+        app.linked_page(c.id as i32, other.display().to_string(), 0, String::new());
+        assert!(app.page.take().unwrap().join().unwrap().is_err());
+        fs::copy(doc.join("introduction.pdf"), &other).unwrap();
+        fs::rename(&path, root.join("moved.pdf")).unwrap();
+        render(&mut app, &other);
+        let addr = other.display().to_string();
+        let msg = app.note_source("pdfRemember".into(), c.name.clone(), addr.clone());
+        assert_eq!(serde_json::from_str::<Value>(&msg).unwrap()["value"], true);
+        drop(app);
+        let mut app = Notebook::new(dir);
+        let msg = app.note_source("pdfPath".into(), c.name.clone(), String::new());
+        assert_eq!(serde_json::from_str::<Value>(&msg).unwrap()["value"], addr);
+        let report = render(&mut app, &other);
+        let last = report["pages"].as_i64().unwrap() as i32;
+        app.book_page(last);
+        let (png, _, _) = app.page.take().unwrap().join().unwrap().unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn updated_file_wins_after_restart_and_never_edits_learning_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_string_lossy().into_owned();
+        let name = "manual.md";
+        let path = temp.path().join(name);
+        let before = include_str!("../../../../../docs/使用指南.md");
+        let mut app = Notebook::new(root.clone());
+        std::fs::write(&path, before).unwrap();
+        let id = app.db.as_mut().unwrap().import(name, before, 0).unwrap();
+        let saved = app.db.as_ref().unwrap().detail(id).unwrap();
+        assert_eq!(
+            source(
+                &mut app,
+                "drop",
+                path.to_string_lossy().into_owned(),
+                before.into()
+            )
+            .unwrap(),
+            true
+        );
+        assert_eq!(
+            source(&mut app, "bind", name.into(), String::new()).unwrap(),
+            true
+        );
+        drop(app);
+        let mut app = Notebook::new(root);
+        let current = format!(
+            "---\nauthor: Test\n---\n环境：测试\n{before}\n\n## 新增\n结尾[^1]\n\n[^1]: 追加脚注\n"
+        );
+        std::fs::write(&path, &current).unwrap();
+        let fresh = view(&mut app, id, name);
+        assert_eq!(fresh["text"].as_str().unwrap().len(), current.len());
+        assert!(fresh["text"] == current);
+        assert_eq!(fresh["changed"], true);
+        assert_eq!(fresh["offline"], false);
+        assert_eq!(app.db.as_ref().unwrap().detail(id).unwrap(), saved);
+        std::fs::rename(&path, temp.path().join("away.md")).unwrap();
+        let copy = view(&mut app, id, name);
+        assert_eq!(copy["offline"], true);
+        assert!(copy["text"] == before);
+    }
+}
+
 #[test]
 fn old_import_never_invokes_a_dialog_and_grants_survive_restart() {
     let temp = tempfile::tempdir().unwrap();
@@ -567,6 +894,10 @@ fn old_import_never_invokes_a_dialog_and_grants_survive_restart() {
         key, path: known, ..
     } = resolve(&app, "sample.md").unwrap();
     assert_eq!(known.as_ref(), Some(&path));
+    assert_eq!(
+        source(&mut app, "linkPath", "sample.md".into(), String::new()).unwrap(),
+        serde_json::json!(path)
+    );
     app.sources.opened = Some((key, path.clone(), stamp(&path).unwrap()));
     std::fs::write(&path, "changed").unwrap();
     assert_eq!(
@@ -640,6 +971,8 @@ fn folder_address_survives_a_stale_link_without_granting_watch_permission() {
     )
     .unwrap();
     assert_eq!(resolve(&app, &name).unwrap().path.as_ref(), Some(&path));
+    let address = source(&mut app, "linkPath", name.clone(), String::new()).unwrap();
+    assert_eq!(Path::new(address.as_str().unwrap()), path.as_path());
     remember(&mut app, loc.key, path).unwrap();
     assert!(!resolve(&app, &name).unwrap().confirm);
     assert!(app.policy.watched.is_empty());
@@ -689,24 +1022,93 @@ fn only_local_matching_regular_notes() {
 // The portable library is reopened with no JS File, picker or PDF bytes in memory.
 #[cfg(test)]
 fn sample_pdf() -> Vec<u8> {
+    test_pdf(false)
+}
+#[cfg(test)]
+fn test_pdf(two: bool) -> Vec<u8> {
     let body = "BT /F 12 Tf 50 730 Td (Portable document) Tj ET";
-    let objects = [
+    let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".into(),
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into(),
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents 4 0 R >>".into(),
         format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len()),
     ];
+    if two {
+        objects[1] = "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>".into();
+        objects.push(objects[2].clone());
+    }
+    let size = objects.len() + 1;
     let mut pdf = String::from("%PDF-1.4\n");
-    let mut xref = String::from("xref\n0 5\n0000000000 65535 f \n");
+    let mut xref = format!("xref\n0 {size}\n0000000000 65535 f \n");
     for (index, object) in objects.iter().enumerate() {
         xref.push_str(&format!("{:010} 00000 n \n", pdf.len()));
         pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
     }
     format!(
-        "{pdf}{xref}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+        "{pdf}{xref}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
         pdf.len()
     )
     .into_bytes()
+}
+
+#[test]
+fn folder_copy_validates_whole_text_only_pdf_before_publishing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("folder");
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("doc.pdf");
+    std::fs::write(&path, sample_pdf()).unwrap();
+    let mut app = Notebook::new(dir.path().join("library").to_string_lossy().into_owned());
+    let db = app.db.as_mut().unwrap();
+    let scan = db
+        .scan_documents(
+            &root,
+            &std::sync::atomic::AtomicBool::new(false),
+            Some(crate::folders::pdf_adapter()),
+            |_, _| {},
+        )
+        .unwrap();
+    let id = db
+        .apply_folder(
+            &scan,
+            &[feedlearn_core::FolderChoice {
+                index: 0,
+                link: false,
+                decisions: vec![],
+                retained: vec![],
+            }],
+        )
+        .unwrap();
+    app.policy.note_roots.insert(scan.root.clone());
+    let entry = db.notes().unwrap().pop().unwrap();
+    let request =
+        serde_json::json!([entry.id, entry.revision, entry.root, entry.relative]).to_string();
+    let run = |app: &mut Notebook| -> Result<(), String> {
+        assert!(crate::media::start_copy(
+            app,
+            entry.name.clone(),
+            request.clone()
+        )?);
+        for _ in 0..500 {
+            if !crate::media::poll_copy(app)?.is_null() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("PDF copy timed out");
+    };
+    std::fs::write(&path, test_pdf(true)).unwrap();
+    assert!(run(&mut app).unwrap_err().contains("原件版本不符"));
+    std::fs::write(&path, sample_pdf()).unwrap();
+    run(&mut app).unwrap();
+    let hash = app
+        .db
+        .as_ref()
+        .unwrap()
+        .copied(id, feedlearn_core::media::PDF_ORIGINAL)
+        .unwrap()
+        .unwrap();
+    assert_eq!(hash, feedlearn_core::media::digest(&sample_pdf()));
 }
 
 #[test]

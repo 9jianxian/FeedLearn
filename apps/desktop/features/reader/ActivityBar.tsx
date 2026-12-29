@@ -1,3 +1,4 @@
+import {shortPath} from "../presentation";
 import {BarAction,BarMenu,BarTab} from "../BarControls";
 import {Choice,field} from "../notes/ShelfControls";
 import {leaf} from "../study/labelTree";
@@ -5,7 +6,7 @@ import {ReaderPopup} from "./ReaderPopup";
 import {Input} from "nsh/base";
 import {computed,fontScale,keyboardFrame,List,Scroll,safeArea,signal,Text,View,windowSize} from "nsh";
 import type {createReader} from "../../reader";
-import {Button,IconButton,small,palette as c,row,focusRing} from "../../Ui";
+import {clickable,Button,IconButton,ResultBar,small,palette as c,row,focusRing} from "../../Ui";
 import {local as t} from "../i18n";
 type Props={r:ReturnType<typeof createReader>};
 
@@ -62,7 +63,7 @@ export function ActivityBar(p:Props){
     r.mode()==="favorite"&&a.bySource()&&!r.shuffled()?t("按资料","By source"):""].filter(Boolean).join(" · ");
   const filterLabel=()=>{
     const name=a.filter(),max=9;
-    if(name)return (name.length>max?"…"+name.slice(-max):name)+" ▾";
+    if(name)return shortPath(name,max)+" ▾";
     if(a.withNotes()&&r.mode()==="favorite")return t("有批注 ▾","With notes ▾");
     return t("筛选 ▾","Filter ▾");
   };
@@ -84,7 +85,7 @@ export function ActivityBar(p:Props){
         <List each={matches()} keyExtractor={v=>v.name} estimatedItemSize={54} style={{flex:1}}>
           {(v,i)=><View role="button" testID={"collection-"+i()} accessibilityState={{selected:a.filter()===v().name}}
             onPress={()=>select(v().name)} hoverStyle={{backgroundColor:c().hover}} focusVisibleStyle={focusRing()} pressedStyle={{backgroundColor:c().control}}
-            style={{...row,borderRadius:8,paddingHorizontal:10,height:54,gap:12,cursor:"pointer",backgroundColor:a.filter()===v().name?c().tint:c().surface}}>
+            style={{...row,borderRadius:8,paddingHorizontal:10,height:54,gap:12,...clickable,backgroundColor:a.filter()===v().name?c().tint:c().surface}}>
             <Text style={{flex:1,fontSize:14,color:a.filter()===v().name?c().accent:c().ink,numberOfLines:2}}>{v().name}</Text>
             <Text style={small()}>{v().count}</Text>
           </View>}
@@ -132,18 +133,17 @@ function FavoriteOptions(p:Props){
     <Button id="collection-sort" label={a.bySource()&&!r.shuffled()?t("按收藏时间","By date"):t("按资料","By source")} press={()=>r.collectionOptions("source")}/>
   </View>;
 }
-export function Feedback(p:Props){
+export function Feedback(p:Props&{controlsHeight?:number}){
   const r=p.r;
-  return <View testID="flag-feedback" style={{pointerEvents:r.reversal()||r.paths.recent()||r.coverFeedback()?"auto":"none",...row,alignSelf:"center",gap:12,position:"absolute",bottom:r.phone?(r.reversal()?.key==="rating"?198:146):72,zIndex:40,
-    paddingLeft:16,paddingRight:r.reversal()?6:16,minHeight:46,maxWidth:"90%",backgroundColor:c().ink,borderRadius:10}}>
-    <Text style={{...small(),color:c().surface,flexShrink:1,numberOfLines:2}}>{r.notice()}</Text>
+  return <ResultBar id="flag-feedback" phone={r.phone} timer={r.noticeTimer} message={r.notice()} warning={r.noticeWarning()} controlsHeight={p.controlsHeight}
+    interactive={!!r.reversal()||r.paths.recent()||r.coverFeedback()}>
     {r.coverFeedback()?<Button id="try-answer" label={t("立即试试","Try it")} press={()=>{
       r.notice.set("");r.study.showDrawer();r.study.previewAnswer.set(!!r.prompts().count);
     }}/>:null}
     {r.paths.recent()?<Button id="read-changes" label={t("阅读更新","Read changes")} press={()=>{r.notice.set("");r.readSet(r.paths.current().list,false);}}/>:null}
-    {r.reversal()?<View role="button" testID={r.reversal()?.key==="rating"?"undo-rating":"undo-flag"} onPress={r.undoFlag}
-      style={{...row,cursor:"pointer",minHeight:44,paddingHorizontal:10}}>
-      <Text style={{color:c().surface,fontSize:15,fontWeight:"700"}}>{r.reversal()?.key==="rating"?t("撤销评分","Undo grade"):t("撤销","Undo")}</Text>
+    {r.reversal()?<View role="button" testID={r.reversal()?.key==="rating"?"undo-rating":"undo-flag"} onPress={r.undoFlag} focusVisibleStyle={focusRing()} onFocusIn={r.phone?undefined:r.noticeTimer.focus} onFocusOut={r.phone?undefined:r.noticeTimer.blur}
+      style={{...row,...clickable,minHeight:44,paddingHorizontal:10}}>
+      <Text style={{color:r.noticeWarning()?c().warning:c().surface,fontSize:15,fontWeight:"700"}}>{r.reversal()?.key==="rating"?t("撤销评分","Undo grade"):t("撤销","Undo")}</Text>
     </View>:null}
-  </View>;
+  </ResultBar>;
 }

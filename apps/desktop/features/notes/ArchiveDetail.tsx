@@ -1,7 +1,7 @@
 import { displayTrail, tr } from "../i18n";
 import { Text, View, Scroll } from "nsh";
 import { NoteText } from "../reader/NoteText";
-import { StateTags, inlineRow as row, small, box, palette } from "../../Ui";
+import { clickable, StateTags, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: () => boolean }) {
@@ -47,7 +47,7 @@ export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: 
           role="button"
           accessibilityLabel={tr("返回归档列表")}
           onPress={r.backToArchives}
-          style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: 12, borderRadius: 7, backgroundColor: palette().control, cursor: "pointer" }}
+          style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: 12, borderRadius: 7, backgroundColor: palette().control, ...clickable }}
         >
           <Text style={{ fontSize: compact() ? 13 : 14, color: palette().body }}>{tr("返回归档列表")}</Text>
         </View>
@@ -57,7 +57,7 @@ export function ArchiveDetail(p: { r: ReturnType<typeof createReader>; compact: 
           accessibilityLabel={tr("恢复到当前笔记")}
           onPress={r.restoreArchived}
           hoverStyle={{ backgroundColor: palette().fillHover }}
-          style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: compact() ? 11 : 14, borderRadius: 7, backgroundColor: palette().fill, cursor: "pointer" }}
+          style={{ ...box, height: compact() ? 36 : 40, paddingHorizontal: compact() ? 11 : 14, borderRadius: 7, backgroundColor: palette().fill, ...clickable }}
         >
           <Text style={{ color: "#fff", fontSize: compact() ? 13 : 14, fontWeight: "600" }}>
             {tr("恢复到当前笔记")}</Text>

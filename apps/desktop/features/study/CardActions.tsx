@@ -1,6 +1,6 @@
 import {computed,keyboardFrame,safeArea,Scroll,Text,View,windowSize} from "nsh";
 import type {Glyph} from "../../Art";
-import {Button,IconButton,palette as c,row,small} from "../../Ui";
+import {clickable,Button,IconButton,ResultBar,palette as c,row,small} from "../../Ui";
 import {showMenu} from "../ActionMenu";
 import {Choice,type Reader} from "../notes/ShelfControls";
 import {ReaderPopup} from "../reader/ReaderPopup";
@@ -95,12 +95,11 @@ export function CardOverlays(p:Props&{inList?:boolean}){
   const here=()=>!!p.inList===s.opened()&&(!s.opened()||s.tab()==="cards");
   return <View style={{position:"absolute",left:0,right:0,bottom:0,zIndex:42}}>
     {here()&&m.panel()&&m.panel()!=="filter"?<ActionPanel r={p.r}/>:null}
-    {here()&&m.undo()&&!m.panel()&&(!s.opened()||!m.picking())?<View testID="card-result" style={{...row,alignSelf:"center",maxWidth:"96%",marginBottom:p.inList?6:p.r.phone?106:72,
-      paddingLeft:16,paddingRight:4,backgroundColor:c().ink,borderRadius:12}}>
-      <Text style={{fontSize:14,color:c().surface,flexShrink:1,numberOfLines:1}}>{m.undo()?.label}</Text>
-      <View role="button" testID="card-undo" onPress={m.revert} style={{padding:12,cursor:"pointer"}}>
+    {here()&&m.undo()&&!m.panel()&&(!s.opened()||!m.picking())?<ResultBar id="card-result" phone={p.r.phone}
+      timer={m.timer} message={m.undo()!.label} interactive>
+      <View role="button" testID="card-undo" onPress={m.revert} onFocusIn={p.r.phone?undefined:m.timer.focus} onFocusOut={p.r.phone?undefined:m.timer.blur} style={{padding:12,...clickable}}>
         <Text style={{color:c().surface,fontSize:14,fontWeight:"600"}}>{t("撤销","Undo")}</Text>
       </View>
-    </View>:null}
+    </ResultBar>:null}
   </View>;
 }

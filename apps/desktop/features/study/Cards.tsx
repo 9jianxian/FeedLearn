@@ -1,6 +1,6 @@
 import {computed,List,signal,Text,View} from "nsh";
 import {Icon} from "../../Art";
-import {Button,focusRing,IconButton,palette as c,row,small} from "../../Ui";
+import {clickable,Button,focusRing,IconButton,HintView,palette as c,row,small} from "../../Ui";
 import type {Card} from "../../reader";
 import type {Reader} from "../notes/ShelfControls";
 import {local as t,tr} from "../i18n";
@@ -31,19 +31,19 @@ function CardRow(p:Props&{card:Card;notes:boolean}){
     <View onMouseEnter={()=>hover.set(true)} onMouseLeave={()=>hover.set(false)}
       onContextMenu={e=>{if(!phone&&!m.picking())openActions(r,"card",id(),e.pagePosition);}}
       hoverStyle={{backgroundColor:checked()?c().tint:c().hover}}
-      style={{...row,borderRadius:10,height:phone?94:88,paddingHorizontal:phone?2:10,gap:phone?3:6,backgroundColor:checked()?c().tint:"transparent"}}>
+      style={{...row,borderRadius:10,height:phone?94:88,paddingHorizontal:phone?2:10,gap:phone?3:6,backgroundColor:checked()||!m.picking()&&r.recentlyOpened()===id()?c().tint:"transparent"}}>
       {m.picking()?<View role="button" testID={"study-select-"+id()} accessibilityLabel={card().title}
         accessibilityState={{checked:checked()}} focusVisibleStyle={focusRing()} onPress={e=>m.pick(id(),e.modifiers.shift)}
-        style={{justifyContent:"center",alignItems:"center",height:46,width:phone?35:32,cursor:"pointer"}}>
+        style={{justifyContent:"center",alignItems:"center",height:46,width:phone?35:32,...clickable}}>
         <View style={{height:18,width:18,borderRadius:5,borderWidth:1,borderColor:checked()?c().accent:c().strongBorder,
           backgroundColor:checked()?c().fill:"transparent",alignItems:"center",justifyContent:"center"}}>
           {checked()?<Icon name="tick" color="#ffffff" size={15}/>:null}
         </View>
       </View>:null}
-      <View role="button" testID={"study-card-"+id()} accessibilityLabel={card().title+" · "+card().name}
+      <HintView role="button" testID={"study-card-"+id()} hint={phone?undefined:(card().title+" · "+card().name)} accessibilityLabel={card().title+" · "+card().name}
         onPress={e=>choose(e.modifiers.shift)} onLongPress={()=>{if(phone&&!m.picking())m.pick(id());}}
         focusVisibleStyle={focusRing()} pressedStyle={{backgroundColor:c().tint}}
-        style={{flex:1,justifyContent:"center",borderRadius:9,gap:4,paddingHorizontal:5,height:"100%",cursor:"pointer"}}>
+        style={{flex:1,justifyContent:"center",borderRadius:9,gap:4,paddingHorizontal:5,height:"100%",...clickable}}>
         <View style={{...row,gap:7}}>
           <Text style={{fontSize:16,fontWeight:"600",color:c().ink,numberOfLines:1,flexShrink:1,lineHeight:22}}>{card().title}</Text>
           {card().favorite&&status()!=="favorite"?<Icon name="bookmark" color={c().accent} size={14}/>:null}
@@ -57,7 +57,7 @@ function CardRow(p:Props&{card:Card;notes:boolean}){
           <Icon name={icon()} color={c().muted} size={13}/>
           <Text style={{fontSize:12,color:c().muted,numberOfLines:1,lineHeight:17,flexShrink:1}}>{path()}</Text>
         </View>
-      </View>
+      </HintView>
       {m.picking()?<IconButton icon="book" id={"peek-"+id()} label={t("查看卡片","View card")} press={open}/>:
         status()!=="all"?<DirectAction r={r} id={id()} status={status() as Flag}/>:
         <IconButton id={"card-more-"+id()} reveal={phone||hover()} icon="more" label={t("更多操作","More actions")}
@@ -68,7 +68,7 @@ function CardRow(p:Props&{card:Card;notes:boolean}){
 
 export function Cards(p:Props){
   const r=p.r,s=r.study,m=s.manage,phone=r.phone;
-  const notes=computed(()=>new Set(s.data().marks.map(mark=>mark.card)));
+  const notes=computed(()=>new Set(s.data().marked??s.data().marks.map(mark=>mark.card)));
   const count=()=>s.picked().size;
   const blocked=()=>!count()||!!s.scope.outside();
   const all=()=>s.rows().length&&s.scope.within().length===s.rows().length;
@@ -78,7 +78,7 @@ export function Cards(p:Props){
   return <View style={{flex:1,gap:phone?5:7}}>
     <CardFilters r={r}/>
     {m.picking()?<View style={{...row,gap:5,paddingLeft:6}}>
-      <Text style={{fontSize:14,fontWeight:"500",color:c().accent,flex:1,numberOfLines:1}}>{t("已选 ","Selected ")+count()+t(" 张"," cards")}</Text>
+      <Text style={{fontSize:14,fontWeight:"500",fontVariant:"tabular-nums",color:c().accent,flex:1,numberOfLines:1}}>{t("已选 ","Selected ")+count()+t(" 张"," cards")}</Text>
       {s.scope.outside()?<Button quiet id="study-keep" label={tr("移除筛选外 {0} 项",s.scope.outside())}
         press={()=>s.picked.set(new Set(s.scope.within()))}/>:
         <Button quiet id={all()?"study-none":"study-all"} label={all()?tr("清空选择"):tr("全选结果")}

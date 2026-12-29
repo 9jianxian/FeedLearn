@@ -1,3 +1,4 @@
+import {local as t} from "../i18n";
 import { signal } from "nsh";
 import type {PreferencesStore} from "../settings/preferences";
 import type {EventLog} from "./log";
@@ -9,7 +10,7 @@ import { read, reason } from "../native";
 export function createTransfer(db: Notebook,prefs:PreferencesStore,log:EventLog, host: {
   recovered:()=>void;
   refreshing: () => boolean;
-  flash: (text: string) => void;
+  flash: (text: string,warning?:boolean) => void;
 }, restored?:(path:string,open:boolean)=>Promise<void>) {
   const { flash, refreshing } = host;
   const dav = createDav(db,prefs,log,flash,restored,host.recovered);
@@ -63,11 +64,24 @@ export function createTransfer(db: Notebook,prefs:PreferencesStore,log:EventLog,
     } finally {dav.inspectFiles();}
   }
   const localResult=signal<{kind:"snapshot"|"complete";path:string;error:string}|null>(null);
+  const saving=signal(""),folderError=signal("");
+  function showLocalFolder(){
+    if(!localResult()?.path||dav.phone)return;
+    folderError.set("");
+    try{
+      const host=db as Notebook&{showBackupFolder?:()=>string};
+      if(!host.showBackupFolder)throw Error(t("请复制路径，在资源管理器中打开","Copy the path and open it in Explorer"));
+      read(host.showBackupFolder());
+    }catch(e){folderError.set(reason(e));}
+  }
   function saveLocal(kind:"snapshot"|"complete"){
-    if(locked())return;
+    if(locked()||saving()===kind)return;
+    folderError.set("");
     const start=Date.now();
     try {
       const path=read<string>(kind==="complete"?db.completeBackup():db.backup());
+      saving.set(kind);
+      setTimeout(()=>{if(saving()===kind)saving.set("");},900);
       localResult.set({kind,path,error:""});
       log.add(kind,"ok",0,start);
     } catch(e){
@@ -78,6 +92,6 @@ export function createTransfer(db: Notebook,prefs:PreferencesStore,log:EventLog,
   return {
     clear(){localResult.set(null);storageError.set("");dav.clear();},
     usage, imageCache, locked, storageError, inspectStorage, manageCache, discardTrash,
-    directory:db.storagePath(), dav, busy, localResult, saveLocal,
+    directory:db.storagePath(), dav, busy, localResult, saveLocal, saving,showLocalFolder,folderError,
   };
 }

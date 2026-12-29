@@ -4,6 +4,24 @@ type Location = { page: number; part: number; total: number };
 type Run = { kind: "title" | "heading" | "code" | "body" | "table" | "item"; text: string; bullet?:string };
 const listItem = /^\s*([•●○▪◦‣◆·]|[-*+]\s|\d{1,3}[.)、](?!\d)|[（(]\d{1,3}[)）])\s*(\S.*)$/;
 const joinWrap = (a:string,b:string) => /[A-Za-z0-9]$/.test(a) && /^[A-Za-z0-9]/.test(b) ? " " : "";
+export function pdfPages(trail:string){
+  const hit=/^PDF · 第 (\d+)(?:[–-](\d+))? 页(?: · |$)/.exec(trail);
+  if(!hit)return;
+  const first=+hit[1],last=+(hit[2]??hit[1]);
+  if(first>0&&last>=first)return {first,last};
+}
+
+// Keep the selected fragment when many cards share a page. A gap between
+// imported ranges has no text target, even if it follows a known chapter.
+export function pdfCardAt(cards:readonly Pick<Card,"trail">[],page:number,prefer=-1){
+  const contains=(i:number)=>{
+    const range=pdfPages(cards[i]?.trail??"");
+    return !!range&&page>=range.first&&page<=range.last;
+  };
+  if(contains(prefer))return prefer;
+  return cards.findIndex((_,i)=>contains(i));
+}
+
 type PdfCard = Pick<Card, "id" | "name" | "trail" | "dismissed" | "rss">;
 
 function location(trail: string): Location | undefined {

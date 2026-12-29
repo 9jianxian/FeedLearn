@@ -5,10 +5,10 @@ import { computed,signal,List, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { createReader } from "./reader";
 
-import { Button, HeadingLevel, hint, row, palette } from "./Ui";
+import { clickable, Button, HeadingLevel, hint, row, palette } from "./Ui";
 
 type Folder = ReturnType<typeof createReader>["folder"];
-const button = () => ({ borderRadius: 7, paddingHorizontal: 13, height: 36, cursor: "pointer",
+const button = () => ({ borderRadius: 7, paddingHorizontal: 13, height: 36, ...clickable,
   alignItems: "center", justifyContent: "center", backgroundColor: palette().control } as const);
 const labels = () => ({
   added: tr("新增"), changed: tr("更新"), moved: tr("移动"), skipped: tr("跳过"), missing: tr("缺失"), unchanged: tr("未变"),
@@ -26,7 +26,28 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
   }));
   const changes=computed(()=>items().filter(v=>v.category!=="unchanged"||f.selected().has(v.index)));
   const current=()=>repair()?"all":filter();
-  const rows=computed(()=>current()==="all"?items():current()==="changes"?changes():changes().filter(v=>v.category===current()));
+  function warning(item?:{empty?:number[];failed?:number[]}){
+    const list=(pages:number[])=>pages.slice(0,12).join(", ")+(pages.length>12?" … ("+pages.length+")":"");
+    return [item?.empty?.length?t("未提取到文字的页码 ","No text on pages ")+list(item.empty):"",
+      item?.failed?.length?t("解析失败的页码 ","Failed pages ")+list(item.failed):""].filter(Boolean).join(" · ");
+  }
+  const kind=signal(""),format=(path:string)=>/\.pdf$/i.test(path)?"PDF":/\.txt$/i.test(path)?"TXT":/\.md$|\.markdown$/i.test(path)?"Markdown":"";
+  const kinds=computed(()=>["Markdown","TXT","PDF"].filter(k=>items().some(v=>format(v.value.relative)===k)));
+  const rows=computed(()=>(current()==="all"?items():current()==="changes"?changes():changes().filter(v=>v.category===current()))
+    .filter(v=>!kind()||format(v.value.relative)===kind()));
+  const pages=signal(""),limit=signal("1100"),split=signal(true);
+  const pdf=()=>f.scan()?.items[f.pdfFile()??-1];
+  const pendingRules=()=>{
+    const rules=pdf()?.rules;
+    return !!rules&&(rules.pages!==pages().trim()||rules.length!==+limit()||rules.sentences!==split());
+  };
+  function edit(i:number){
+    const rules=f.scan()?.items[i].rules;
+    if(!rules)return;
+    pages.set(rules.pages);limit.set(String(rules.length));split.set(rules.sentences);
+    f.ruleError.set("");f.pdfFile.set(i);
+  }
+  const field=()=>({height:40,paddingHorizontal:12,borderRadius:8,backgroundColor:palette().raised,color:palette().ink,fontSize:14,borderWidth:1,borderColor:palette().border});
   const hidden=computed(()=>f.selected().size-rows().filter(v=>f.selected().has(v.index)).length);
   const latest=()=>!repair()&&items().length>0&&!changes().length&&current()!=="all";
   const options=()=>[["added",tr("新增")],["changed",tr("更新")],["review",t("需确认","Review")]] as const;
@@ -47,7 +68,34 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
     <View style={{ flex: 1, gap: 12 }}>
       {f.imports.busy() || f.imports.incomplete() || f.imports.error() ?
         <ImageReview images={f.imports} cancel={f.reset} save={f.apply} folder/> :
-      f.scanning() ? (
+      pdf()&&!f.scanning()?<View style={{flex:1,gap:12}}>
+        <Text style={{fontSize:16,fontWeight:"600",color:palette().ink}}>{pdf()!.relative}</Text>
+        <Scroll style={{flex:1}}>
+          <View style={{gap:12}}>
+            {warning(pdf()??undefined)?<Text style={{...hint(),color:palette().danger}}>{warning(pdf()??undefined)}</Text>:null}
+            <Text style={hint()}>{t("导入范围","Page range")+(pdf()?.pages?" · "+pdf()!.pages+tr(" 页"):"")}</Text>
+            <Input testID="folder-pdf-pages" value={pages()} onChange={e=>pages.set(e.value)} placeholder={tr("留空导入全部，例 1-5,8,12-20")} style={field()}/>
+            <View style={row}>
+              <Button id="folder-pdf-natural" selected={split()} label={t("目录优先","By outline")} press={()=>split.set(true)}/>
+              <Button id="folder-pdf-fixed" selected={!split()} label={tr("固定字数")} press={()=>split.set(false)}/>
+              <Input testID="folder-pdf-length" value={limit()} onChange={e=>limit.set(e.value)} style={{...field(),width:76}}/>
+            </View>
+            <Text style={hint()}>{t("每卡 300–4000 字。目录优先时，仅未匹配的内容使用字数上限。","300–4,000 characters. With outlines, the limit only applies to unmatched text.")}</Text>
+            {f.ruleError()?<Text style={{color:palette().danger}}>{f.ruleError()}</Text>:null}
+            {pendingRules()?<Text testID="folder-pdf-pending" style={{...hint(),color:palette().accent}}>{t("设置已更改，重新预览后生效","Preview again to apply changes")}</Text>:
+            pdf()!.samples?.length?<View style={{gap:8,paddingTop:12,borderTopWidth:1,borderColor:palette().line}}>
+              <Text testID="folder-pdf-result" style={{...hint(),color:palette().accent}}>{t("当前预览","Current preview")+" · "+countsText(pdf()!.counts)}</Text>
+              {pdf()!.samples!.map(v=><Text style={{fontSize:15,color:palette().ink}}>{v}</Text>)}
+            </View>:null}
+            <Text style={hint()}>{t("默认关联目录中的原件。需要离线副本时，可在本地来源中保存。","Linked to the folder. Save an offline copy in Local sources.")}</Text>
+          </View>
+        </Scroll>
+        <View style={{...row,justifyContent:"flex-end"}}>
+          <Button id="folder-pdf-back" primary={!pendingRules()} label={pendingRules()?tr("取消"):t("完成","Done")} press={()=>f.pdfFile.set(null)}/>
+          {pendingRules()||!pdf()!.samples?.length?<Button id="folder-pdf-apply" label={tr("重新预览")} primary disabled={!Number.isInteger(+limit())||+limit()<300||+limit()>4000}
+            press={()=>f.changeFolderPdf({pages:pages().trim(),length:+limit(),sentences:split()})}/>:null}
+        </View>
+      </View>:f.scanning() ? (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 16 }}>
           <Text style={{ color: palette().ink, fontSize: 17 }}>
             {f.progress() ? tr("正在检查文件 ") + f.progress()!.completed + " / " + f.progress()!.total : tr("正在准备文件夹预览…")}
@@ -101,11 +149,15 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
               {options().map(([key,label])=><BarTab id={"scan-"+key} touch={p.phone} selected={current()===key}
                 label={label+" "+changes().filter(v=>v.category===key).length} press={()=>pick(current()===key?"changes":key)}/>)}
             </View>}
+          {!repair()&&kinds().length>1?<View style={{...row,gap:12}}>
+            {["",...kinds()].map(k=><BarTab id={"format-"+(k||"all")} selected={kind()===k} label={(k||tr("全部"))+" "+items().filter(v=>!k||format(v.value.relative)===k).length}
+               touch={p.phone} press={()=>{kind.set(k);pick("all");}}/>)}
+          </View>:null}
           {changes().some(v=>v.category==="review")&&!repair()?<Text style={hint()}>{tr("缺失或读取失败的文件保留原卡。需要确认的章节请先查看差异。")}</Text>:null}
           <View style={{...row,flexWrap:"wrap",gap:6}}>
             {selectedHere().length?<BarAction id="folder-all" icon="check" label={all()?tr("取消全选"):tr("全选结果")} press={toggle}/>:null}
             {current()==="all"&&items().some(v=>v.value.images)?<Button quiet id="folder-copy" label={tr("切换全部图片副本")} press={()=>f.folderCopy()}/>:null}
-            {hidden()>0?<Button quiet id="scan-reset" label={t("另选 "+hidden()+" 份，查看全部","View "+hidden()+" hidden selections")} press={()=>pick("all")}/>:null}
+            {hidden()>0?<Button quiet id="scan-reset" label={t("另选 "+hidden()+" 份，查看全部","View "+hidden()+" hidden selections")} press={()=>{kind.set("");pick("all");}}/>:null}
           </View>
           {!rows().length&&items().length?<Text style={hint()}>{t("该分类没有变更","No changes in this category")}</Text>:null}
           {!f.scan()?.items.length ? <Text style={hint()}>{tr("文件夹为空")}</Text> : (
@@ -118,7 +170,7 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
                   <View style={{ ...row, minHeight:68, flexWrap:p.phone?"wrap":"nowrap",paddingBottom:p.phone?6:0, borderBottomWidth: 1, borderColor: palette().line }}>
                     <View testID={"folder-file-" + i()} role="button"
                       onPress={() => { if (counts().conflicts && entry().change === "changed") f.review(i()); else if (!locked()&&!entry().legacy) f.toggle(i()); }}
-                      style={{ ...row, flex: 1,minWidth:p.phone?"95%":0, height: 64, cursor: locked() && !counts().conflicts ? "default" : "pointer" }}>
+                      style={{ ...row, flex: 1,minWidth:p.phone?"95%":0, height: 64, userSelect:"none",cursor: locked() && !counts().conflicts ? "default" : "pointer" }}>
                       <View style={{ width: 18, height: 18, borderRadius: 5, alignItems: "center", justifyContent: "center",
                         borderWidth: 1, borderColor: f.selected().has(i()) ? palette().accent : palette().border,
                         backgroundColor: locked() ? palette().border : f.selected().has(i()) ? palette().fill : palette().surface }}>
@@ -131,9 +183,12 @@ export function FolderPanel(p: { folder: Folder; phone?:boolean }) {
                             : entry().legacy?t("与已导入的单文件内容相同","Identical to an imported note"): entry().reason==="插图更新" ? tr("插图更新") : entry().change === "changed" ? countsText(counts())
                             : nativeMessage(entry().reason ?? "") || counts().added + tr(" 张卡片")}
                         </Text>
+                        {warning(entry())?<Text style={{fontSize:12,color:palette().danger}}>{warning(entry())}</Text>:null}
                       </View>
                     </View>
                     <Text style={{ fontSize: 12, color: locked() ? palette().muted : palette().accent }}>{f.links().has(i()) ? tr("关联") : labels()[entry().change]}</Text>
+                    {!repair()&&entry().rules&&["added","changed","unchanged"].includes(entry().change)?
+                      <Button id={"folder-pdf-"+i()} quiet label={entry().rules!.pages||t("选页与切分","Pages & split")} press={()=>edit(i())}/>:null}
                     {entry().images ? <Button id={"folder-image-"+i()} label={f.folderCopies().has(i()) ? tr("保存副本") : tr("关联原件")} primary={f.folderCopies().has(i())} press={()=>f.folderCopy(i())} /> : null}
                     {entry().change === "changed" ? (
                       <View role="button" testID={"folder-review-" + i()} onPress={() => f.review(i())} style={button()}>

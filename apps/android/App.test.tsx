@@ -1,9 +1,36 @@
 import { registry } from "./reader";
-import { createOriginal } from "../desktop/features/reader/original";
+import { canCheckTextLink, createOriginal } from "../desktop/features/reader/original";
 import { samplePdf } from "../desktop/pdfFixture";
 import { expect,open,test } from "nsh/test";
 import { createPosition } from "../shared/position";
 import { decodeShelf } from "../shared/library";
+
+test("Android management list opens local note actions beside the trigger and back keeps the list",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:720});
+  app.onPick(()=>[{name:"example.md",data:new TextEncoder().encode("# Test\nSource details")}]);
+  await app.press("id:import");await app.press("id:import-file");
+  await app.waitFor("id:confirm");await app.press("id:confirm");await app.waitFor("Test");
+  await app.press("id:tab-library");await app.press("id:library-manage");await app.press("id:library-notes");
+  await app.waitFor("id:note-source-0");
+  await app.press("id:note-source-0");await app.waitFor("id:source-popup");
+  const popup=app.layout("id:source-popup")!;
+  expect(popup.x>=0&&popup.y>=0&&popup.x+popup.width<=361&&popup.y+popup.height<=721).toBe(true);
+  await app.waitFor("id:source-state");
+  await app.back();await app.waitFor("id:note-list");
+  expect(app.shows("id:source-popup")).toBe(false);
+  await app.press("id:note-open-0");await app.waitFor("id:source-close");
+  await app.press("id:source-close");
+  expect(app.shows("id:note-source-0")).toBe(true);
+});
+
+test("Android context reading checks file grants only for standalone text notes",()=>{
+  for(const name of ["docs [1]/a.md","docs [1]/sub/a.TXT","docs [2]/sub/b.markdown","docs\\sub\\c.md"]){
+    expect(canCheckTextLink(name,true)).toBe(false);
+    expect(canCheckTextLink(name,false)).toBe(true);
+  }
+  for(const name of ["a.md","b.MARKDOWN","笔记.txt"])expect(canCheckTextLink(name,true)).toBe(true);
+  for(const name of ["Clips/片段.md","a.pdf"])expect(canCheckTextLink(name,true)).toBe(false);
+});
 
 test("Android search jumps through literal matches and returns to the result and original card",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:390,height:820});
@@ -20,6 +47,10 @@ test("Android search jumps through literal matches and returns to the result and
   expect(app.shows("id:search-words")||app.shows("id:search-history")).toBe(false);
   await app.type("id:query","--path=a+b");
   await app.waitFor("FoundHere");
+  await app.press("id:search-range");await app.waitFor("id:scope-search-favorite");
+  await app.press("id:scope-search-favorite");await app.waitFor("id:search-widen");
+  await app.press("id:search-widen");await app.waitFor("FoundHere");
+  expect(app.value("id:query")).toBe("--path=a+b");
   await app.press("FoundHere");
   await app.waitFor("id:match-next");
   await app.wait(500);
@@ -86,6 +117,20 @@ test("Android settings filter and clear on a narrow screen",async()=>{
   await app.waitFor("id:shortcut-option-0");
 });
 
+test("Android immersive feedback is centered above the safe area and bottom controls",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:740,safeArea:{top:24,bottom:22,left:0,right:0}});
+  for(let i=0;i<2;i++){
+    await app.press("id:card-more");
+    await app.press("id:favorite");
+  }
+  await app.waitFor("id:undo-flag");
+  const bar=app.layout("id:flag-feedback")!;
+  expect(Math.abs(bar.x+bar.width/2-180)<2).toBe(true);
+  expect(Math.abs(bar.y+bar.height-(740-22-72))<2).toBe(true);
+  await app.press("id:undo-flag");
+  expect(app.shows("id:flag-feedback")).toBe(false);
+});
+
 test("Android immersive text follows scroll, restores buttons and keeps progress",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:360,height:700,storage:{"feedlearn.appearance.v1":'{"hide":1,"indent":1,"font":1}'}});
   const data=new TextEncoder().encode("# 阅读\n\n"+"散步时记得观察身边熟悉的地方。\n\n".repeat(100));
@@ -142,6 +187,9 @@ test("Android bookshelf supports long press, filters, bulk changes and goals",as
   await app.press("id:bookshelf");
   await app.waitFor("id:book-0");
   expect(app.layout("id:bookshelf")!.x).toBe(left);
+  await app.setViewport(760,380);await app.wait(140);
+  expect(app.layout("id:books")!.height>90).toBe(true);
+  await app.setViewport(360,760);await app.wait(140);
   await app.press("id:shelf-sort");await app.press("id:sort-name");
   await app.press("id:shelf-filter");await app.press("id:filter-advanced");
   await app.press("id:shelf-age-1");await app.press("id:filter-reset");await app.press("id:filter-results");
@@ -187,13 +235,23 @@ test("Android import preview, reading, marks, source and chapters",async()=>{
   await app.press("id:import");
   await app.press("id:import-file");
   await app.waitFor("id:confirm");
-  expect(app.texts()).toContain("1.  第一节");
+  expect(app.texts()).toContain("1 张卡片");
+  expect(app.texts()).toContain("1.  移动阅读");
   await app.press("id:cancel");
   await app.press("id:tab-library");
   expect(app.texts()).not.toContain("便携.md");
   await app.press("id:import");
   await app.press("id:import-file");
   await app.waitFor("id:confirm");
+  await app.press("id:advanced");
+  await app.waitFor("id:heading-2");
+  await app.press("id:heading-2");
+  // Selecting a level replaces the draft and returns to the quick preview.
+  await app.waitFor("id:confirm");
+  await app.waitFor("2 张卡片");
+  expect(app.texts()).toContain("便携.md");
+  expect(app.texts()).toContain("1.  第一节");
+  expect(app.texts()).toContain("2.  第二节");
   await app.press("id:confirm");
   await app.waitFor("第一节");
   await app.press("id:card-more");
@@ -428,9 +486,10 @@ test("Android settings keep refresh, storage, backups and diagnostics separate",
   await app.press("id:about");
   await app.press("id:care-release");
   await app.waitFor("id:release-notes");
-  await app.press("id:older-releases");
-  await app.waitFor("0.35.0   上节提示、跨页搜索、摘录筛选与批注重新定位");
-  await app.press("id:older-releases");
+  expect(app.texts().join(" ")).toContain("GNU GPL 第 3 版");
+  expect(app.shows("id:older-releases")).toBe(false);
+  await app.press("id:care-release");
+  expect(app.shows("id:release-notes")).toBe(false);
   await app.waitFor("id:event-log");
   expect(app.shows("id:dav")).toBe(false);
 });
@@ -581,7 +640,7 @@ test("Android picture pinch zooms about the fingers and hold closes without savi
   expect(app.shows("id:detail-scroll")).toBe(true);
 });
 
-test("Android PDF uses shared page preview and original page controls",async()=>{
+test("Android PDF uses shared page navigation and returns directly to the reading card",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:412,height:840});
   const data=samplePdf(["BT /F 12 Tf (First page) Tj ET","BT /F 12 Tf (Final page) Tj ET"]);
   app.onPick(()=>[{name:"mobile.pdf",data}]);
@@ -594,8 +653,21 @@ test("Android PDF uses shared page preview and original page controls",async()=>
   await app.press("id:detail");
   await app.waitFor("id:pdf-original");
   await app.press("id:pdf-original");
-  await app.waitFor("id:book-image-1");await app.press("id:book-back");
-  await app.waitFor("id:pdf-image");
+  await app.waitFor("id:book-image-1");
+  const pageWidth=()=>app.layout("id:book-image-1")!.width;
+  const start=pageWidth();
+  await app.touch([{id:1,actions:[{type:"down",target:"id:book-list",position:{x:130,y:190}},{type:"move",position:{x:50,y:190}},{type:"pause",duration:480},{type:"up"}]},
+    {id:2,actions:[{type:"down",target:"id:book-list",position:{x:215,y:190}},{type:"move",position:{x:295,y:190}},{type:"pause",duration:480},{type:"up"}]}]);
+  await app.waitUntil(()=>pageWidth()>start*1.5);
+  await app.press("id:book-fit");await app.waitUntil(()=>pageWidth()<=start+1);
+  await app.press("id:book-number");
+  await app.waitFor("id:jump-key-2");await app.press("id:jump-key-2");await app.press("id:book-jump");
+  await app.waitFor("id:book-image-2");await app.press("id:book-section");
+  await app.waitFor("Final page");await app.back();await app.waitFor("First page");
+  await app.press("id:detail");await app.waitFor("id:pdf-original");await app.press("id:pdf-original");
+  await app.waitFor("id:book-image-1");await app.press("id:book-back");await app.waitFor("First page");
+  expect(app.shows("id:detail-scroll")).toBe(false);
+  expect(app.shows("id:book-list")).toBe(false);
 });
 
 test("Android PDF reopens through a document grant and forgets an unlinked grant",async()=>{
@@ -633,6 +705,13 @@ test("Android PDF reopens through a document grant and forgets an unlinked grant
   await next.checkLink();
   expect(next.linked()).toBe(false);
   expect(lookups).toBe(3);
+  await next.open();
+  expect(next.error()).toContain("未找到 PDF 原件");
+  expect(next.busy()).toBe(false);
+  expect(reads).toBe(1);
+  await next.open(false,0,true);
+  expect(next.error()).toBe("");
+  expect(reads).toBe(1);
 });
 
 test("Android narrow screen tags are shared across summary and detail",async()=>{
@@ -908,6 +987,34 @@ test("Android reading edges turn only after scrolling the block",async()=>{
   }
 });
 
+test("Android horizontal content keeps wide Markdown formulas local and exposes formula actions",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:740});
+  const tex="a_0"+Array.from({length:22},(_,i)=>"+a_{"+(i+1)+"}").join("");
+  const data=new TextEncoder().encode("# Algebra\n\n$$\n"+tex+"\n$$\n\n# NextCard\nOther text");
+  app.onPick(()=>[{name:"formula.md",data}]);
+  await app.waitFor("id:import");
+  await app.press("id:import");
+  await app.press("id:import-file");
+  await app.waitFor("id:confirm");
+  await app.press("id:confirm");
+  await app.waitFor("id:horizontal-block-0");
+  const x=()=>app.layout("id:horizontal-content-0")!.x;
+  const original=x();
+  await app.drag("id:horizontal-block-0",{x:-90,y:0});
+  expect(x()<original).toBe(true);
+  expect(app.shows("Algebra")).toBe(true);
+  expect(app.shows("id:zoom-stage")).toBe(false);
+  await app.press("id:formula-0");
+  await app.waitFor("id:zoom-formula");
+  expect(app.shows("id:formula-copy")).toBe(true);
+  expect(app.shows("id:photo-save")).toBe(false);
+  await app.press("id:formula-cover");
+  await app.waitFor("取消遮挡");
+  await app.press("id:formula-memo");
+  await app.waitFor("id:memo-input");
+  await app.waitFor("id:formula-quote");
+});
+
 test("Android horizontal content keeps the swipe and the title still changes cards",async()=>{
   const app=await open("./App.tsx",{platform:"android",width:320,height:640});
   const data=new TextEncoder().encode("# Table\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n# Text\nOther text");
@@ -1063,6 +1170,10 @@ test("finished review resumes the exact reading card on android",async()=>{
   await app.press("id:tab-review");
   for(let n=0;n<6;n++){
     await app.waitFor("id:reveal");
+    if(n){
+      const feedback=app.layout("id:flag-feedback")!;
+      expect(feedback.y+feedback.height<app.layout("id:reveal")!.y).toBe(true);
+    }
     await app.press("id:reveal");
     await app.waitFor("id:rate-1");
     await app.press("id:rate-1");
@@ -1095,6 +1206,11 @@ test("Android context reading leaves the shuffle and card intact after a chapter
   await app.press("id:import");await app.press("id:import-file");await app.waitFor("id:confirm");
   await app.press("id:confirm");await app.waitFor("id:detail");await app.press("id:detail");
   await app.waitFor("id:section-title");
+  expect(app.shows("id:section-context")).toBe(false);
+  await app.press("id:reading-source");await app.waitFor("id:note-facts");
+  await app.press("id:note-facts");await app.waitFor("id:source-facts");
+  await app.press("id:dismiss-note-panel");await app.waitUntil(()=>!app.shows("id:note-panel"));
+  await app.press("id:reading-source");await app.waitUntil(()=>!app.shows("id:note-facts"));
   const single=app.layout("id:section-body")!,heading=app.layout("id:section-title")!;
   await app.waitFor("id:continuous");await app.press("id:continuous");await app.waitFor("id:book-list");
   const back=app.layout("id:book-back")!;
@@ -1115,7 +1231,11 @@ test("Android context reading leaves the shuffle and card intact after a chapter
   await app.waitFor("id:detail-scroll");
   expect(app.shows("id:prev-chapter")||app.shows("id:next-chapter")).toBe(false);
   await app.drag("id:detail-scroll",{x:-118,y:2});await app.waitFor("id:book-focus-1");
-  await app.drag("id:book-list",{x:-118,y:2});expect(app.shows("id:book-focus-1")).toBe(true);
+  await app.drag("id:book-list",{x:-118,y:2});await app.waitFor("id:source-section-1");
+  expect(app.shows("id:book-focus-1")).toBe(false);
+  expect(app.shows("id:source-search")).toBe(true);
+  await app.drag("id:book-list",{x:118,y:2});await app.waitFor("id:book-focus-1");
+  expect(app.shows("id:source-section-1")).toBe(false);
   await app.drag("id:book-list",{x:118,y:2});await app.waitUntil(()=>!app.shows("id:book-list"));
   await app.waitFor("S1");
   expect(app.shows("id:full")&&!app.shows("id:book-list")).toBe(true);
@@ -1204,6 +1324,38 @@ test("Android answer covers keep the normal review controls and save no grades b
   expect(app.shows("id:rate-1")).toBe(false);
   await app.press("id:reveal");await app.waitFor("季节是春天，下一季是夏天");
   await app.waitFor("本轮已完成 0 / 1");await app.press("id:rate-1");await app.waitFor("本轮已完成 1 / 1");
+});
+
+test("Android context reading jumps between a superscript and the end of a long section",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:720});
+  const text="# 示例\n\n这里有一个注释[^long]。\n\n> [!NOTE]\n> 请注意 **格式**。\n\n"+
+    "一段用来隔开正文与脚注的文字。\n\n".repeat(22)+"[^long]: 脚注内容很长，在窄屏上应该能换行，第二行应从正文开始。";
+  app.onPick(()=>[{name:"Footnotes.md",data:new TextEncoder().encode(text)}]);
+  await app.press("id:import");await app.press("id:import-file");await app.waitFor("id:confirm");await app.press("id:confirm");
+  await app.waitFor("id:footnote-long");await app.press("id:detail");
+  await app.waitFor("id:detail-scroll");
+  await app.waitFor("id:alert-icon-Note");
+  const ref="id:section-body >> id:footnote-long",back="id:section-body >> id:footnote-back-1";
+  expect(app.layout(back)!.y>720).toBe(true);
+  await app.press(ref);await app.wait(220);
+  expect(app.layout(back)!.y<710&&app.layout(back)!.y>0).toBe(true);
+  expect(app.layout(back)!.x+app.layout(back)!.width<=360).toBe(true);
+  await app.press(back);await app.wait(220);
+  expect(app.layout(ref)!.y>0&&app.layout(ref)!.y<710).toBe(true);
+  expect(app.shows("id:dismiss-note-panel")).toBe(false);
+});
+
+test("Android context reading previews a wiki link and a footnote without leaving the original card",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:390,height:812});
+  const data=new TextEncoder().encode("---\nversion: 3.12\n---\n# 起点\n先看 [[示例#终点|下一节]] 和说明[^1]。\n# 终点\n读完后返回。\n\n[^1]: 跨章节注释");
+  await app.waitFor("id:import");app.onPick(()=>[{name:"示例.md",data}]);
+  await app.press("id:import");await app.press("id:import-file");await app.waitFor("id:confirm");await app.press("id:confirm");
+  const link="id:note-link-示例#终点";
+  await app.waitFor(link);await app.longPress(link);await app.waitFor("id:linked-note-0");
+  await app.press("id:dismiss-note-panel");await app.waitFor(link);
+  await app.press("id:footnote-1");await app.waitFor("跨章节注释");await app.press("id:dismiss-note-panel");
+  await app.press(link);await app.waitFor("读完后返回。");await app.press("id:back");await app.waitFor(link);
+  await app.press("id:source");await app.waitFor("3.12");
 });
 
 test("Android related reading opens imported links and returns to the first document",async()=>{
@@ -1378,3 +1530,31 @@ test("returning to an unfinished wide block preserves its horizontal position",a
   await app.press("id:code-wrap");await app.waitFor("id:code-extent");
   expect(app.shows("id:code-continuation")).toBe(false);
 });
+
+test("Android archive manager folds many sources and filters interrupted searches",async()=>{
+  const app=await open("./App.tsx",{platform:"android",width:360,height:780});
+  for(let i=1;i<=3;i++){
+    const keep="# Keep "+i+"\nFirst section";
+    let body=keep+"\n# Old "+i+"\nSaved text "+i;
+    app.onPick(()=>[{name:"source-"+i+".md",data:new TextEncoder().encode(body)}]);
+    await app.waitFor("id:import");await app.press("id:import");await app.press("id:import-file");
+    await app.waitFor("id:confirm");await app.press("id:confirm");await app.waitFor("Keep "+i);
+    body=keep;
+    await app.press("id:import");await app.press("id:import-file");
+    await app.waitFor("id:advanced");await app.press("id:advanced");
+    await app.waitFor("id:save");await app.press("id:save");await app.waitFor("id:tab-library");
+  }
+  await app.press("id:tab-library");await app.press("id:library-manage");await app.press("id:library-archive");
+  await app.waitFor("3 张归档卡片");
+  expect(app.shows("id:archive-source-0")).toBe(false);
+  await app.press("id:archive-source-picker");await app.waitFor("id:archive-source-search");
+  await app.type("id:archive-source-search","source-2");
+  await app.press("id:archive-source-0");
+  await app.waitFor("1 张归档卡片");expect(app.texts()).toContain("Old 2");
+  await app.press("id:archive-source-all");
+  await app.type("id:archive-query","text 3");await app.clear("id:archive-query");
+  await app.wait(280);
+  expect(app.texts()).toContain("3 张归档卡片");
+  await app.type("id:archive-query","text 1");
+  await app.waitFor("1 张归档卡片");expect(app.texts()).toContain("Old 1");
+},60000);

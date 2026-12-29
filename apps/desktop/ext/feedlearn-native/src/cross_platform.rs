@@ -9,6 +9,74 @@ fn value(raw: String) -> Value {
 }
 
 #[test]
+fn folder_copies_respect_grants_revisions_and_removal_boundaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("notes");
+    let mut app = Notebook::new(dir.path().join("library").to_string_lossy().into_owned());
+    for leaf in ["a", "ab"] {
+        let child = root.join(leaf);
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::write(child.join("book.md"), "# Title\n![image](test.png)").unwrap();
+        image::RgbImage::new(3, 2)
+            .save(child.join("test.png"))
+            .unwrap();
+    }
+    let db = app.db.as_mut().unwrap();
+    let scan = db
+        .scan_folder(&root, &std::sync::atomic::AtomicBool::new(false))
+        .unwrap();
+    let choices = (0..scan.items.len())
+        .filter(|&index| scan.items[index].relative.ends_with(".md"))
+        .map(|index| feedlearn_core::FolderChoice {
+            index,
+            link: false,
+            retained: vec![],
+            decisions: vec![],
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(choices.len(), 2);
+    db.apply_folder(&scan, &choices).unwrap();
+    let notes = db.notes().unwrap();
+    let first = notes
+        .iter()
+        .find(|n| n.relative.as_deref() == Some("a/book.md"))
+        .unwrap();
+    let request = |revision| json!([first.id, revision, first.root, first.relative]).to_string();
+    assert!(media::start_copy(&mut app, first.name.clone(), request(first.revision)).is_err());
+    app.policy.note_roots.insert(scan.root.clone());
+    assert!(media::start_copy(&mut app, first.name.clone(), request(first.revision + 1)).is_err());
+    assert!(
+        value(app.note_source(
+            "folderCopy".into(),
+            first.name.clone(),
+            request(first.revision)
+        ))
+        .as_bool()
+        .unwrap()
+    );
+    for _ in 0..500 {
+        if !value(app.note_source("pollFolderCopy".into(), String::new(), String::new())).is_null()
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let db = app.db.as_ref().unwrap();
+    assert!(db.saves_images(&first.name).unwrap());
+    let remaining = notes.iter().find(|n| n.id != first.id).unwrap();
+    assert!(!db.saves_images(&remaining.name).unwrap());
+    value(app.remove_notes(json!([first]).to_string()));
+    assert!(app.policy.note_roots.contains(&scan.root));
+    assert_eq!(
+        app.db.as_ref().unwrap().notes().unwrap(),
+        std::slice::from_ref(remaining)
+    );
+    value(app.remove_notes(json!([remaining]).to_string()));
+    assert!(!app.policy.note_roots.contains(&scan.root));
+    assert!(root.join("a/book.md").is_file() && root.join("ab/test.png").is_file());
+}
+
+#[test]
 fn desktop_to_mobile_and_back_with_active_wal() {
     let first = tempfile::tempdir().unwrap();
     let phone = tempfile::tempdir().unwrap();

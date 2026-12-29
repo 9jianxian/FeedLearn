@@ -1,13 +1,14 @@
+import {Pending} from "../desktop/features/reader/NotePanel";
 import {PassageBar} from "../desktop/features/study/PassageBar";
 import {PlainText} from "../desktop/features/reader/AnnotatedText";
 import {Answers} from "../desktop/features/study/Answers";
 import { contextLabel,displayExcerpt } from "../desktop/features/reader/rounds";
-import { cleanup,signal,linkedSignal,effect,reduceMotion,Scroll,Text,View,windowSize } from "nsh";
+import { cleanup,signal,linkedSignal,effect,reduceMotion,Scroll,Text,View,safeArea,windowSize } from "nsh";
 import { Popover,TextView } from "nsh/base";
 import { MarkdownBody } from "../desktop/features/reader/MarkdownBody";
 import { NoteText,noteDocument } from "../desktop/features/reader/NoteText";
 import { PdfText } from "../desktop/features/reader/PdfText";
-import {Modes,headerModes} from "../desktop/features/reader/Modes";
+import {Modes} from "../desktop/features/reader/Modes";
 import { DetailPanel } from "../desktop/features/reader/DetailPanel";
 import {notePage} from "../desktop/features/reader/BookLayout";
 import { CardTags } from "../desktop/features/study/Tags";
@@ -24,7 +25,7 @@ import {Chapters} from "../desktop/features/reader/Chapters";
 import {FontChoices} from "./Typography";
 
 const regular=()=>false;
-const short=()=>windowSize().height<520;
+const short=()=>windowSize().height-safeArea().top-safeArea().bottom<520;
 const filters=[
   ["feed","全部","stream"],["favorite","收藏","bookmark"],["later","稍后再看","clock"],
   ["notes","本地笔记","book"],["articles","订阅文章","rss"],["mixed","混合阅读","shuffle"],
@@ -123,6 +124,7 @@ function MenuItems(props:Props){
       <Line id="order-tools" icon="settings" label={t("更多阅读操作","More reading tools")} press={()=>order.set(true)}/>
     </View>:<View>
       <Line id="copy-card" choice icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
+      <Line id="cite-card" choice icon="book" label={t("复制并附带出处","Copy with source")} press={pick(()=>r.study.context.chooseCopy(r.study.readingId()))}/>
       <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>
     </View>}
     </View>:<View>
@@ -130,6 +132,7 @@ function MenuItems(props:Props){
     {r.localRanges().map(v=><Line id={"range-"+v.kind} icon={v.kind==="chapter"?"book":"folder"} label={v.label} press={pick(v.run)}/>)}
     {!r.current()?.rss&&r.chapterList().length>1?<Line id="context" choice icon="file" label={r.contextual()?t("收起上下文","Hide context"):t("查看上下文","Show context")} press={pick(r.context)}/>:null}
       <Line id="copy-card" choice icon="book" label={t("复制卡片正文","Copy card text")} press={pick(()=>void r.copyCard())}/>
+      <Line id="cite-card" choice icon="book" label={t("复制并附带出处","Copy with source")} press={pick(()=>r.study.context.chooseCopy(r.study.readingId()))}/>
       <Line id="card-font" icon="settings" label={t("阅读排版","Typography")} press={()=>p.sheet.set("font")}/>
       <View style={{height:1,marginHorizontal:16,backgroundColor:c().line}}/>
       <Line id="organize-card" icon="stream" label={tr("整理此卡")} press={pick(s.organize)}/>
@@ -161,7 +164,7 @@ function Dots(props:{rail?:boolean}){
 function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
   const p=props.p,r=p.r,d=props.drag;
   const shortcut=()=>r.appearance.value().shortcut;
-  const title=()=>[tr("阅读全文"),tr("收藏"),tr("稍后再看")][shortcut()];
+  const title=()=>[r.pdfReading()&&r.chapterList().length>1?t("查看本节","Read section"):tr("阅读全文"),tr("收藏"),tr("稍后再看")][shortcut()];
   let held=false;
   function hold(){
     if(!d.canPress())return;
@@ -202,7 +205,7 @@ function FloatingTools(props:Props & {drag:ReturnType<typeof draggable>}){
           <Text style={{...small(),fontVariant:"tabular-nums"}}>{r.index()+1+" / "+r.visible().length}</Text>
           <Action id="next" icon="arrow" label={tr("下一张")} press={r.actions.down}/>
         </View>}
-        {[p.moreActions()].map(()=> <Scroll style={{maxHeight:Math.max(86,windowSize().height-238)}}><MenuItems p={p}/></Scroll>)}
+        {[p.moreActions()].map(()=> <Scroll style={{maxHeight:Math.max(86,windowSize().height-safeArea().top-safeArea().bottom-(short()?174:238))}}><MenuItems p={p}/></Scroll>)}
       </View>
     </Popover>
   </View>;
@@ -216,7 +219,7 @@ function CardBody(props:Props){
   const recalling=r.recalling;
   const displayName=()=>r.masked(contextLabel(r.current(),true));
   const padding=()=>inset()+r.appearance.margin();
-  const width=()=>windowSize().width-2*padding();
+  const width=()=>windowSize().width-safeArea().left-safeArea().right-2*padding();
   const cjk=()=>/^[\u3000-\u9fff，。、？！]+$/.test(r.readingTitle());
   const font=()=>{
     if(short())return 20;
@@ -242,6 +245,7 @@ function CardBody(props:Props){
         style={{...row,flex:1,gap:8,minHeight:44}} onPress={()=>p.page.set("source")}>
         <Marker/>
         <Text style={{fontSize:13,color:c().muted,numberOfLines:1,flexShrink:1}}>{displayName()}</Text>
+        {!recalling()?<Pending s={r.study} id={r.study.readingId()}/>:null}
         <Icon name="right" size={14} color={c().muted}/>
       </View>
       {!recalling()?<CardTags s={r.study}/>:null}
@@ -267,7 +271,7 @@ function CardBody(props:Props){
   </View>;
 }
 
-export function Reading(props:Props){
+export function Reading(props:Props&{onReviewHeight:(height:number)=>void}){
   const p=props.p;
   const r=p.r,l=r.study.learning;
   const review=()=>p.tab()==="review";
@@ -282,7 +286,7 @@ export function Reading(props:Props){
       </View>
       <ReadingProgress position={done()} total={total()}/>
     </View>:null}
-    {!r.current()||complete()?<View style={{flex:1,...center,gap:16,padding:24}}>
+    {!r.current()||complete()?<View onLayout={()=>props.onReviewHeight(0)} style={{flex:1,...center,gap:16,padding:24}}>
       <Icon name={review()?"review":"book"} color={c().accent} size={32}/>
       <Text style={{color:c().ink,fontSize:22,fontWeight:"600"}}>{review()&&r.current()?tr("本轮已完成"):tr("这里还没有卡片")}</Text>
       {review()?<View style={{gap:8}}><Action id="review-resume" primary label={t("继续阅读","Resume reading")} press={()=>p.navigate("read")}/><Action id="again" label={t("再来一轮综合回顾","Review all again")} press={()=>p.review("all")}/></View>:
@@ -290,12 +294,13 @@ export function Reading(props:Props){
         <Action id="return" label={tr("返回全部卡片")} press={()=>p.choose("feed")}/>}
     </View>:<View style={{flex:1}}>
       <CardBody p={p}/>
-      {review()?<View style={{gap:10,paddingHorizontal:16,paddingTop:short()?4:8,paddingBottom:short()?4:12,width:"100%",maxWidth:640,alignSelf:"center"}}>
-        {!r.recalling()?<View testID="detail" role="button" accessibilityLabel={tr("阅读全文")} onPress={r.openDetail}
+      {review()?<View onLayout={e=>props.onReviewHeight(e.bounds.size.height)}
+        style={{gap:10,paddingHorizontal:16,paddingTop:short()?4:8,paddingBottom:short()?4:12,width:"100%",maxWidth:640,alignSelf:"center"}}>
+        {!r.recalling()?<View testID="detail" role="button" accessibilityLabel={r.pdfReading()&&r.chapterList().length>1?t("查看本节","Read section"):tr("阅读全文")} onPress={r.openDetail}
           focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.7}}
           style={{...row,...center,gap:8,minHeight:48,paddingHorizontal:12,borderRadius:8,backgroundColor:c().tint}}>
           <Icon name="book" color={c().accent} size={19}/>
-          <Text style={{fontSize:16,fontWeight:"600",color:c().ink}}>{tr("阅读全文")}</Text>
+          <Text style={{fontSize:16,fontWeight:"600",color:c().ink}}>{r.pdfReading()&&r.chapterList().length>1?t("查看本节","Read section"):tr("阅读全文")}</Text>
         </View>:null}
         <View style={{...row,gap:8}}>
         {!r.recalling()?(["忘记了","有印象","已掌握"] as const).map((label,n)=>
@@ -324,13 +329,15 @@ export function Full(props:Props){
       </View>:null}
       <DetailPanel r={r} compact={regular} bottomInset={s.drawer()?sheetHeight()+12:0}/>
     </View>
-    {!r.barsHidden()&&!r.controls.focus()&&!s.drawer()&&!headerModes(r)?<Modes r={r}/>:null}
     {s.binding()?<RelinkBar s={s}/>:!r.barsHidden()&&!s.drawer()?<View style={{...row,justifyContent:"space-between",borderTopWidth:1,borderColor:c().line,paddingHorizontal:12,paddingVertical:4}}>
+      <View style={{flex:1,alignItems:"flex-start"}}>{chapters()?<Chapters r={r}/>:null}</View>
+      {!r.controls.focus()?<Modes r={r}/>:null}
+      <View style={{...row,flex:1,justifyContent:"flex-end",gap:0}}>
       <Action id="add-memo" icon="memo" label={tr("批注")+(s.marks().length?" "+s.marks().length:"")} active={!!(s.marks().length||s.covers().length)} press={()=>{s.dismissPassage();s.showDrawer();}}/>
-      {chapters()?<Chapters r={r}/>:null}
       <Action id="focus" icon="focus" active={r.controls.focus()} label={r.controls.focus()?tr("退出专注"):tr("专注")} press={()=>r.controls.focus.set(!r.controls.focus())}/>
+      </View>
     </View>:null}
-    {!r.continuous()?<PassageBar s={s}/>:null}
+    {!r.continuous()?<PassageBar s={s} reader={r}/>:null}
     <FontChoices p={p}/>
     {!r.continuous()&&s.drawer()?<CardNotes r={r} s={s} phone height={sheetHeight()}/>:null}
   </View>;

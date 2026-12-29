@@ -85,13 +85,22 @@ fn offline_audit_distinguishes_missing_and_purges_only_invalid_cache() {
 
 impl Catalog {
     pub fn start(&mut self, db: &Library) -> Result<bool, String> {
+        self.scan(db, None)
+    }
+    pub fn scan(&mut self, db: &Library, folder: Option<(String, String)>) -> Result<bool, String> {
         *self = Self::default();
         let reader = db.scan_reader().map_err(|e| e.to_string())?;
         let stop = self.stop.clone();
         self.pending = Some(
             thread::Builder::new()
                 .name("image-catalog".into())
-                .spawn(move || reader.cache_targets(&stop).map_err(|e| e.to_string()))
+                .spawn(move || {
+                    match folder {
+                        Some((root, prefix)) => reader.folder_cache_targets(&stop, &root, &prefix),
+                        None => reader.cache_targets(&stop),
+                    }
+                    .map_err(|e| e.to_string())
+                })
                 .map_err(|e| e.to_string())?,
         );
         Ok(true)

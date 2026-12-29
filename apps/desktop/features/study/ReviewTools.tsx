@@ -1,7 +1,7 @@
 import { Text,View,windowSize } from "nsh";
 import { showMenu } from "../ActionMenu";
 import { tr,local as t } from "../i18n";
-import { Button,box,feedback,focusRing,row,palette,Tip } from "../../Ui";
+import { clickable, Button,box,feedback,focusRing,row,palette,HintView } from "../../Ui";
 import { Icon } from "../../Art";
 import { scopes,type ReviewScope } from "./learning";
 import type { createReader } from "../../reader";
@@ -15,11 +15,11 @@ export function ReviewScopePicker(p:{r:Reader}){
       group:key==="all"?"all":key==="favorites"||key==="covers"?"saved":"schedule",label:tr(scopes[key]),checked:key===l.scope(),onSelect:()=>p.r.startReview(key),
     })));
   }
-  return <View role="button" testID="review-scope" onPress={menu} tooltip={<Tip label={tr("选择回顾范围")}/>}
-    style={{...row,cursor:"pointer",gap:4,borderRadius:6,paddingVertical:4,paddingHorizontal:4}} hoverStyle={{backgroundColor:palette().hover}}>
+  return <HintView role="button" testID="review-scope" onPress={menu} hint={tr("选择回顾范围")}
+    style={{...row,...clickable,gap:4,borderRadius:6,paddingVertical:4,paddingHorizontal:4}} hoverStyle={{backgroundColor:palette().hover}}>
     <Text style={{fontSize:13,fontWeight:"600",color:palette().accent}}>{tr(scopes[l.scope()])}</Text>
     <Icon name="down" size={13} color={palette().accent}/>
-  </View>;
+  </HintView>;
 }
 export function ReviewButtons(p:{r:Reader}){
   const r=p.r,l=r.study.learning;
@@ -28,10 +28,10 @@ export function ReviewButtons(p:{r:Reader}){
   const tight=()=>windowSize().width<800;
   return <View style={{...row,flex:1,gap:tight()?4:8}}>
     {(["忘记了","有印象","已掌握"] as const).map((label,i)=>
-      <View role="button" testID={"rate-"+i} accessibilityLabel={tr(label)} onPress={()=>r.rate(i)}
+      <HintView role="button" testID={"rate-"+i} accessibilityLabel={tr(label)} onPress={()=>r.rate(i)}
         focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.76}} accessibilityState={{selected:chosen()===i}}
-        tooltip={<Tip label={key(i)+" · "+r.reviewInterval(i)}/>}
-        style={{...box,...feedback,flex:1,...row,gap:8,borderWidth:1,borderColor:chosen()===i?palette().accent:"transparent",
+        hint={key(i)+" · "+r.reviewInterval(i)}
+        style={{...box,userSelect:"none",...feedback,flex:1,...row,gap:8,borderWidth:1,borderColor:chosen()===i?palette().accent:"transparent",
           backgroundColor:chosen()===i?palette().fill:palette().raised,height:tight()?42:48,borderRadius:8}}
         hoverStyle={{backgroundColor:chosen()===i?palette().fillHover:palette().control}}>
         {key(i).length<=2?<View style={{...box,width:20,height:20,borderRadius:4,backgroundColor:chosen()===i?palette().fill:palette().surface,borderWidth:1,borderColor:chosen()===i?"#ffffff":palette().border}}>
@@ -39,7 +39,7 @@ export function ReviewButtons(p:{r:Reader}){
         </View>:null}
         <View style={{alignItems:"center",gap:1}}><Text style={{color:chosen()===i?"#fff":i===0?palette().warning:i===1?palette().blue:palette().accent,fontWeight:"600",fontSize:tight()?13:14}}>{tr(label)}</Text>
         <Text style={{fontSize:12,color:chosen()===i?"#fff":palette().muted,numberOfLines:1}}>{r.reviewInterval(i)}</Text></View>
-      </View>)}
+      </HintView>)}
   </View>;
 }
 export function EmptyReview(p:{r:Reader}){

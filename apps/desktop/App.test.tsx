@@ -7,9 +7,174 @@ import { calendar } from "./features/study/learning";
 import { cacheSummary,summaryLimit } from "./features/reader/queue";
 import { samplePdf } from "./pdfFixture";
 import { noteDocument, webTarget } from "./features/reader/NoteText";
+import {TextView} from "nsh/base";
+import {mathMarkdown,type FormulaSpan} from "./features/reader/formulas";
+import {questions} from "./features/study/Practice";
 import { sourceTree } from "./features/notes/outline";
+import { createNotes } from "./features/notes/notes";
 import { expect, open, test } from "nsh/test";
 import { quoteRange } from "./features/reader/AnnotatedText";
+import {belongs,folderCopies} from "./features/notes/directories";
+
+test("management list expands a directory without opening its actions, on wide and compact screens",async()=>{
+  for(const width of [960,360]){
+    const app=await open("./bench/LocalSources.tsx",{platform:"windows",width,height:720});
+    await app.press("id:directory-open-0");
+    await app.waitFor("id:directory-open-1");
+    await app.press("id:directory-open-1");
+    expect(app.texts()).toContain("first.md");
+    expect(app.shows("id:directory-popup")).toBe(false);
+    await app.press("id:directory-more-1");
+    await app.waitFor("id:directory-popup");
+    expect(app.shows("id:directory-scan")).toBe(false);
+    expect(app.shows("id:directory-copy")).toBe(true);
+    const box=app.layout("id:directory-popup")!;
+    expect(box.x>=0&&box.y>=0&&box.x+box.width<=width+1&&box.y+box.height<=721).toBe(true);
+    await app.press("id:directory-cache");
+    await app.waitFor("id:directory-confirm");
+    await app.press("id:directory-close");
+    await app.press("id:directory-open-1");
+    expect(app.shows("first.md")).toBe(false);
+    await app.press("id:directory-more-0");
+    await app.waitFor("id:directory-scan");
+    await app.press("id:directory-copy");
+    await app.waitFor("id:directory-confirm");
+    await app.press("id:directory-close");
+    await app.press("id:directory-open-0");
+    expect(app.shows("id:directory-open-1")).toBe(false);
+  }
+});
+
+test("context reading renders pointer hints and centered feedback",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1120,height:800});
+  await app.hover("id:search");
+  await app.wait(440);
+  const search=app.layout("id:search")!,top=app.layout("id:pointer-hint")!;
+  expect(Math.abs(top.y-search.y-search.height/2-16)<2).toBe(true);
+  expect(top.x+top.width<=1120).toBe(true);
+  await app.hover("id:favorite");
+  await app.wait(440);
+  const button=app.layout("id:favorite")!,hint=app.layout("id:pointer-hint")!;
+  expect(Math.abs(hint.x-button.x-button.width/2)<2).toBe(true);
+  expect(Math.abs(hint.y+hint.height+16-button.y-button.height/2)<2).toBe(true);
+  const label="id:favorite >> text:收藏";
+  await app.hover(label);
+  const moved=app.layout("id:pointer-hint")!,text=app.layout(label)!;
+  expect(moved.x>hint.x+5&&Math.abs(moved.x-text.x-text.width/2)<2).toBe(true);
+  await app.press("id:favorite");
+  expect(app.shows("id:pointer-hint")).toBe(false);
+  await app.press("id:favorite");
+  await app.waitFor("id:undo-flag");
+  const bar=app.layout("id:flag-feedback")!;
+  expect(Math.abs(bar.x+bar.width/2-560)<2).toBe(true);
+  expect(Math.abs(bar.y+bar.height-728)<2).toBe(true);
+  await app.press("id:undo-flag");
+  expect(app.shows("id:flag-feedback")).toBe(false);
+});
+
+test("tall image hover stays inside the window and scrolling dismisses it",async()=>{
+  for(const [mode,id] of [["rss","zoom-0"],["image","zoom-0"],["book","book-art-1/0"],
+    ["original","source-image--1/0"],["preview","zoom-0"]]){
+    const app=await open("./bench/LocalSources.tsx",{platform:"windows",width:660,height:720});
+    await app.press("id:"+mode+"-mode");
+    const target="id:"+id;
+    await app.waitFor(target);
+    await app.hover(target);
+    await app.waitFor("id:zoom-hint");
+    const hint=app.layout("id:zoom-hint")!;
+    expect(hint.y>(mode==="preview"?160:300)&&hint.y+hint.height<=720).toBe(true);
+    const y=app.layout(target)!.y;
+    await app.wheel(target,{y:1});
+    await app.wait(200);
+    expect(app.layout(target)!.y<y).toBe(true);
+    expect(app.shows("id:zoom-hint")).toBe(false);
+    await app.scroll("id:image-scroll",mode==="preview"?100:420);
+    await app.wait(150);
+    expect(app.layout(target)!.y<y-(mode==="preview"?75:300)).toBe(true);
+    await app.hover(target);
+    await app.waitFor("id:zoom-hint");
+    const moved=app.layout("id:zoom-hint")!;
+    expect(moved.y>=0&&moved.y+moved.height<=720).toBe(true);
+  }
+});
+
+test("management list copies only matching descendants and continues past a missing file",async()=>{
+  const dir={root:"root",prefix:"a/",label:"a"};
+  const items=["a/1.md","ab/1.md","a/b/2.pdf","a/skip.txt","a/3.md"].map((relative,id)=>({
+    id,revision:2,root:"root",relative,name:relative
+  }));
+  expect(belongs({...items[0],root:"other"},dir)).toBe(false);
+  const seen:string[]=[];
+  const job=folderCopies({noteSource:(op:string,name:string)=>{
+    if(op==="folderCopy"){
+      seen.push(name);
+      if(name==="a/1.md")throw Error("missing");
+      if(name==="a/3.md")return '{"value":false}';
+    }
+    return '{"value":true}';
+  }} as unknown as Parameters<typeof folderCopies>[0],()=>{});
+  job.start(dir,items);
+  await new Promise<void>(done=>setTimeout(done,120));
+  expect(seen).toEqual(["a/1.md","a/b/2.pdf","a/3.md"]);
+  expect(job.report()?.failed).toBe(1);
+  expect(job.report()?.saved).toBe(1);
+  expect(job.report()?.skipped).toBe(1);
+  job.start(dir,items);job.stop();
+  expect(job.report()?.stopped).toBe(true);
+  expect(job.report()?.done).toBe(0);
+});
+
+test("management list defers counts and rejects stale source selections",()=>{
+  type Args=Parameters<typeof createNotes>;
+  const entries=[
+    {id:2,name:"Clips/example.md",revision:1,root:null,relative:null},
+    {id:1,name:"docs [1]/a.md",revision:1,root:"docs",relative:"a.md"},
+  ];
+  const rows=entries.map(n=>({...n,active:2,archived:1,favorites:1}));
+  const calls:string[]=[];
+  const db={
+    noteSource:(op:string,id:string)=>{
+      calls.push(op);
+      if(op==="noteSelection"){
+        const ids=new Set<number>(JSON.parse(id));
+        return JSON.stringify({value:rows.filter(n=>ids.has(n.id))});
+      }
+      return JSON.stringify({value:op==="noteCatalog"?entries:rows.find(n=>String(n.id)===id)});
+    },
+    notes:()=>{calls.push("counts");return JSON.stringify({value:rows});},
+  } as unknown as Args[0];
+  let failed=false;
+  const host={overlay:()=>"",show:()=>calls.push("show"),guard:(f:()=>void)=>{
+    try{f();}catch{failed=true;}
+  }} as unknown as Args[1];
+  const notes=createNotes(db,host);
+  notes.open();
+  notes.openRoot("docs");
+  expect(notes.filtered().length).toBe(1);
+  notes.openRoot("");
+  expect(calls.join(",")).toBe("noteCatalog,show");
+  notes.inspect(notes.imports()[0]);
+  expect(notes.detail()?.archived).toBe(1);
+  expect(calls.join(",")).toBe("noteCatalog,show,noteInfo");
+  notes.stepBack();
+  const directory=notes.rows()[0].folder!;
+  notes.confirmDirectory(directory);
+  expect(notes.deleting().map(n=>n.id)).toEqual([1]);
+  notes.cancelRemoval();
+  expect(notes.deleting().length).toBe(0);
+  notes.toggleAll();
+  notes.confirm();
+  expect(failed).toBe(false);
+  expect(notes.deleting().length).toBe(2);
+  expect(notes.deleting()[1].favorites).toBe(1);
+  expect(calls.includes("noteSelection")).toBe(true);
+  expect(calls.includes("counts")).toBe(false);
+  notes.deleting.set([]);
+  rows[1].revision++;
+  notes.confirm();
+  expect(failed).toBe(true);
+  expect(notes.deleting().length).toBe(0);
+});
 
 test("incoming local files keep Unicode, reject non-local drops and sanitize shared subjects",()=>{
   expect(droppedPath("file:///V:/docs/%E4%B9%A6%20A.md")).toBe("V:\\docs\\书 A.md");
@@ -706,44 +871,44 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   await app.waitFor("id:detail-scroll");
   await app.press("id:chapters");await app.press("id:toc-1");
   await app.waitFor("Second page");
-  await app.press("id:chapters");await app.waitFor("id:toc-1");
+  await app.waitFor("id:section-sidebar");await app.waitFor("id:toc-1");
   expect(app.shows("id:toc-2")).toBe(false);
-  await app.press("id:toc-1");expect(app.texts()).toContain("Second page");
+  expect(app.texts()).toContain("Second page");await app.press("id:chapters");
   await app.wait(350);
   expect(app.shows("id:detail-scroll")).toBe(true);
-  expect(app.shows("id:pdf-image")).toBe(false);
+  expect(app.shows("id:book-list")).toBe(false);
   await app.press("id:pdf-original");
-  await app.waitFor("id:book-list");await app.press("id:book-back");
-  await app.waitFor("id:pdf-image");
-  expect(app.shows("id:pdf-text")).toBe(true);
-  const page = app.layout("id:pdf-image")!;
+  await app.waitFor("id:book-image-2");
+  expect(app.shows("id:book-section")).toBe(true);
+  const page = app.layout("id:book-image-2")!;
   expect(Math.abs(page.width / page.height - 0.75) < 0.01).toBe(true);
   expect(app.shows("id:toggle-sidebar")).toBe(false);
   expect(app.shows("id:sidebar")).toBe(false);
   await app.setViewport(1380,800);
-  const wide = app.layout("id:pdf-image")!;
+  const wide = app.layout("id:book-image-2")!;
   expect(wide.width > page.width).toBe(true);
   expect(Math.abs(wide.width / wide.height - 0.75) < 0.01).toBe(true);
-  await app.press("id:pdf-zoom");
-  await app.waitFor("id:picture-viewer");
-  await app.press("id:zoom-in");
-  await app.press("id:zoom-close");
-  await app.waitFor("id:pdf-image");
+  await app.hover("id:book-list");await app.press("id:paper-plus");
+  await app.waitFor("125%");
+  expect(app.layout("id:book-image-2")!.width>wide.width).toBe(true);
+  expect(app.shows("id:picture-viewer")).toBe(false);
+  await app.press("id:paper-scale");await app.waitFor("100%");
   await app.setViewport(1120,800);
   expect(app.shows("id:sidebar")).toBe(false);
-  await app.press("id:pdf-text");
+  await app.press("id:book-section");
   await app.waitFor("id:detail-scroll");
   expect(app.texts()).toContain("Second page");
   await app.press("id:pdf-original");
-  await app.waitFor("id:book-list");await app.press("id:book-back");
-  await app.waitFor("id:pdf-image");
-  await app.press("id:close");await app.waitFor("id:shelf-query");
+  await app.waitFor("id:book-image-2");await app.press("id:book-back");
+  await app.waitFor("id:shelf-query");
+  expect(app.shows("id:detail-scroll")).toBe(false);
   await app.press("id:close");
   await app.wait(350);
   await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认更新");
-  expect(app.texts().some(t => t.includes("选取第 1-2 页") && t.includes("固定字数"))).toBe(true);
+  expect(app.texts()).toContain("选取第 1-2 页");
+  expect(app.texts().join(" ")).toContain("固定字数");
   await app.press("id:pdf-options");
   await app.press("id:pdf-all");
   await app.press("id:pdf-chapter-1");
@@ -768,7 +933,12 @@ test("PDF chapters, original page, saved range and sequential navigation", async
   expect(source).toContain("Guide.pdf");
   expect(source).toContain("PDF · Page 3");
   await app.press("id:detail");
-  expect(app.texts().some(t => t.includes("Guide.pdf") && t.includes("PDF · Page 3"))).toBe(true);
+  await app.waitFor("id:section-context");
+  expect(app.texts()).toContain("Guide.pdf");
+  expect(app.texts()).toContain("Page 3");
+  const detailSource=app.accessibility("id:reading-source")?.label??"";
+  expect(detailSource).toContain("Guide.pdf");
+  expect(detailSource).toContain("PDF · Page 3");
 });
 
 test("mixed article quota saves only on confirmation", async () => {
@@ -1086,6 +1256,11 @@ test("import previews Markdown before confirming the first import",async()=>{
   app.onPick(()=>[{name:"sample.md",data:new TextEncoder().encode("# 文档\n## 一\n首段\n## 二\n章节正文")}]);
   await app.press("id:import-menu");
   await app.press("id:import");
+  await app.waitFor("sample.md  ·  1 张卡片");
+  expect(app.texts()).toContain("1.  文档");
+  await app.press("id:split-options");
+  await app.press("id:heading-2");
+  await app.waitFor("sample.md  ·  2 张卡片");
   await app.waitFor("id:draft-item-1");
   await app.press("id:draft-item-1");
   await app.waitFor("id:draft-preview");
@@ -1238,6 +1413,41 @@ test("HTML notes render native typography and keep web images opt-in", async()=>
   expect(app.texts().some(s=>s.includes("<kbd>")||s.includes("hiddenScript"))).toBe(false);
 });
 
+test("Markdown path targets stay local and retain headings",()=>{
+  for(const path of ["D:\\笔记\\数据结构.md#查找","D:/笔记/数据结构.md#查找","file:///D:/笔记/数据结构.md#查找","/storage/emulated/0/笔记/数据结构.md#查找","../笔记/数据结构.md#查找"]){
+    const block=noteDocument("[参考]("+path+")").blocks[0];
+    if(block.type!=="paragraph")throw new Error(path);
+    const node=block.content[0];
+    if(node.type!=="custom"||node.name!=="library-link")throw new Error(path+" "+JSON.stringify(node));
+    expect(decodeURIComponent((node.data as {target:string}).target).replace(/\\/g,"/")).toBe(path.replace(/\\/g,"/"));
+  }
+  for(const path of ["file://server/share/数据结构.md","javascript:note.md","//server/share/数据结构.md"]){
+    expect(JSON.stringify(noteDocument("[参考]("+path+")")).includes("library-link")).toBe(false);
+  }
+});
+
+test("Markdown formulas retain distinct offsets, display environments and recall prompts",()=>{
+  const example="~~~tex\n$$x^2$$\n\\begin{matrix}1\\end{matrix}\n~~~";
+  const aligned="\\begin{aligned}\ny&=x+x\\\\\n&=2x\n\\end{aligned}";
+  const source="😀 x^2 和 $x^2$，再看 $x^2$。\n\n求平方\n\n$$x^2$$\n\n"+aligned+"\n\n"+example;
+  const spans:FormulaSpan[]=[];
+  const plain=TextView.plainText(noteDocument(source,spans));
+  expect(plain).toBe(TextView.plainText(noteDocument(source)));
+  expect(mathMarkdown(example)).toBe(example);
+  expect(spans.length).toBe(4);
+  expect(spans[0].start).toBe(plain.indexOf("x^2",plain.indexOf("和")));
+  expect(spans[1].start).toBe(plain.indexOf("x^2",plain.indexOf("再看")));
+  expect(spans[2].display).toBe(true);
+  expect(spans[3].tex).toBe(aligned);
+  for(const f of spans)expect(plain.slice(f.start,f.start+f.tex.length)).toBe(f.tex);
+  const mask={id:8,card:4,memo:"",start:spans[2].start,anchor:"cover:1:md-0",quote:spans[2].tex};
+  const quiz=questions([mask],()=>plain,new Map([["md-0",spans]]));
+  expect(quiz.rows[0][0].text).toBe("求平方");
+  expect(quiz.rows[0][1].formula?.start).toBe(spans[2].start);
+  expect(quiz.rows[0][1].answer).toBe(0);
+  expect(questions([{...mask,start:0}],()=>plain).missing.has(8)).toBe(true);
+});
+
 test("HTML and Typora text styles do not turn code into live markup",async()=>{
   const doc=noteDocument("x^2^ ==重点== <u>text</u> H<sub>2</sub>O <kbd>Ctrl</kbd> <span style='color:red'>红</span> `==code==`");
   const json=JSON.stringify(doc);
@@ -1364,7 +1574,9 @@ test("image settings discover individual articles and notes without going online
   await app.press("id:settings-images");
   await app.press("id:images-auto");
   await app.press("id:settings-space");
-  await app.press("id:clear-images");
+  await app.waitFor("暂无缓存");
+  await expect(app.press("id:clear-images")).rejects.toMatchObject({code:"ERR_NSH_TEST_DISABLED"});
+  expect(app.shows("id:cache-confirm")).toBe(false);
   await app.press("id:close");
   await app.press("id:detail");
   await app.waitFor("加载网络图片");
@@ -1457,6 +1669,65 @@ test("PDF crops appear between paragraphs and open in the image viewer",async()=
   await app.waitFor("id:detail-scroll");
 });
 
+test("Markdown footnotes and GitHub alerts retain rich content in section, full text and original",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1050,height:920});
+  const content=["# 脚注","先读正文[^one]，再读第二处[^two]。重复[^one]。","",
+    "> [!TIP]","> 这是 **提示**。",">","> - 列表项","",
+    "> [!WARNING]","> | 风险 | 影响 |","> | --- | --- |","> | 示例 | 测试 |","",
+    "# 第二节","又见[^two]。","","> [!IMPORTANT]","> ```sh","> echo test","> ```","",
+    "[^one]: 第一个脚注。","[^two]: 第二个脚注，包含 [链接](https://example.org)。"].join("\n");
+  app.onPick(()=>[{name:"Notes.md",data:new TextEncoder().encode(content)}]);
+  await app.press("id:import-menu");await app.press("id:import");
+  await app.waitFor("确认导入");await app.press("id:save");
+  await app.waitFor("id:footnote-one");
+  await app.hover("id:footnote-one >> nth=0");
+  await app.waitFor("id:note-peek");
+  const marker=app.layout("id:footnote-one >> nth=0")!,peek=app.layout("id:note-peek")!;
+  expect(Math.abs(peek.y-marker.y-marker.height/2-16)<2).toBe(true);
+  await app.hover("id:detail");
+  expect(app.shows("id:note-peek")).toBe(false);
+  await app.press("id:detail");
+  await app.waitFor("id:footnote-row-1");
+  for(const mode of ["section","continuous","source-original"]){
+    if(mode!=="section"){await app.press("id:"+mode+" >> nth=0");await app.waitFor(mode==="continuous"?"id:book-title-1":"id:source-section-1");}
+    const pane=mode==="section"?"id:section-body >> ":"id:book-list >> ";
+    await app.waitFor(pane+"id:alert-icon-Tip");
+    await app.waitFor(pane+"id:alert-icon-Warning");
+    expect(app.texts()).toContain("Tip");
+    expect(app.texts()).toContain("Warning");
+    await app.press(pane+"id:footnote-one >> nth=1");
+    await app.waitFor(pane+"id:footnote-back-1");
+    expect(app.texts().some(t=>t.includes("第一个脚注。"))).toBe(true);
+    expect(app.count(pane+"id:footnote-row-1")).toBe(1);
+    expect(app.count(pane+"id:footnote-row-2")).toBe(1);
+    expect(app.texts().some(t=>t.includes("第二个脚注，包含 链接。"))).toBe(true);
+    await app.press(pane+"id:footnote-back-1");
+    await app.waitFor(pane+"id:footnote-one");
+    if(mode!=="section")expect(app.shows(pane+"id:alert-icon-Important")).toBe(true);
+  }
+  expect(app.openedUrls()).toEqual([]);
+});
+
+test("Markdown footnotes return to the chosen chapter after virtual rows are recycled",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:940,height:650});
+  const parts=Array.from({length:24},(_,i)=>"# 章节 "+(i+1)+"\n\n"+(i<2?"引用[^same]。":"示例正文。".repeat(38)));
+  const content=parts.join("\n\n")+"\n\n[^same]: 一份共享的脚注。";
+  app.onPick(()=>[{name:"Long.md",data:new TextEncoder().encode(content)}]);
+  await app.press("id:import-menu");await app.press("id:import");
+  await app.waitFor("确认导入");await app.press("id:save");await app.waitFor("id:footnote-same");
+  await app.press("id:detail");await app.waitFor("id:continuous");await app.press("id:continuous");
+  for(const pane of ["book","source"]){
+    if(pane==="source"){await app.press("id:source-original >> nth=0");await app.waitFor("id:source-section-1");}
+    const marker="id:"+pane+"-section-2 >> id:footnote-same",back="id:book-list >> id:footnote-back-1";
+    await app.waitFor(marker);await app.press(marker);await app.waitFor(back);
+    await app.wait(250);
+    expect(app.layout(back)!.y>0&&app.layout(back)!.y<650).toBe(true);
+    await app.press(back);await app.waitFor(marker);await app.wait(250);
+    expect(app.layout(marker)!.y>0&&app.layout(marker)!.y<650).toBe(true);
+    expect(app.shows("id:dismiss-note-panel")).toBe(false);
+  }
+});
+
 test("Markdown disclosure keeps linked images, math and alert icons in one card",async()=>{
   const app=await open("./App.tsx",{ width:1120,height:800 });
   const content=["# Formula","> [!NOTE]","> $E=mc^2$","","<details>","<summary>推导</summary>","",
@@ -1517,7 +1788,7 @@ test("Markdown renders offline Mermaid diagrams and GitHub alerts with source fa
   await app.waitFor("确认导入");
   await app.press("id:save");
   await app.waitFor("id:alert-0");
-  expect(app.texts()).toContain("警告");
+  expect(app.texts()).toContain("Warning");
   expect(app.shows("id:alert-icon-Warning")).toBe(true);
   expect(app.texts()).toContain("请先备份");
   expect(app.texts()).toContain("修改知识库目录前先备份。");
@@ -1613,11 +1884,13 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.waitFor("id:picture-0");
   await app.press("id:detail");
   await app.waitFor("id:zoom-0");
-  expect(app.shows("id:pdf-copy-status")).toBe(true);
+  await app.press("id:reading-source");await app.waitFor("id:pdf-source-state");
+  expect(app.texts()).toContain("已保存完整 PDF 副本");
+  await app.press("id:dismiss-note-panel");
   expect(app.shows("id:pdf-locate")).toBe(false);
   await app.press("id:pdf-original");
-  await app.waitFor("id:pdf-image");
-  await app.press("id:pdf-text");
+  await app.waitFor("id:book-image-1");
+  await app.press("id:book-document");
   await app.press("id:close");
   await app.press("id:library");await app.waitFor("id:shelf-query");await app.press("id:library-notes");
   await app.waitFor("id:note-source-0");
@@ -1632,8 +1905,11 @@ test("Saving an illustrated PDF works without an associated original", async () 
   await app.press("id:images-back");
   await app.press("id:close");
   await app.press("id:detail");
-  await app.waitFor("id:pdf-locate");
-  expect(app.shows("id:pdf-locate")).toBe(true);
+  await app.waitFor("id:reading-source");await app.press("id:reading-source");
+  await app.waitFor("id:pdf-source-state");
+  expect(app.texts()).not.toContain("已保存完整 PDF 副本");
+  await app.press("id:dismiss-note-panel");
+  expect(app.shows("id:pdf-locate")).toBe(false);
   await app.press("id:close");
   await app.press("id:library");await app.waitFor("id:shelf-query");await app.press("id:library-notes");
   await app.waitFor("id:note-source-0");
@@ -1666,9 +1942,12 @@ test("layout preview and offline pages work even without figures",async()=>{
   await app.press("id:save");
   await app.waitFor("Only text");
   await app.press("id:detail");
-  await app.waitFor("id:pdf-copy-status");
+  await app.press("id:reading-source");await app.waitFor("id:pdf-source-state");
+  expect(app.texts()).toContain("已保存完整 PDF 副本");
+  await app.press("id:dismiss-note-panel");
+  expect(app.shows("id:pdf-locate")).toBe(false);
   await app.press("id:pdf-original");
-  await app.waitFor("id:pdf-image");
+  await app.waitFor("id:book-image-1");
 });
 
 test("PDF link preferences are isolated and forget removed files", async () => {
@@ -1684,10 +1963,10 @@ test("PDF link preferences are isolated and forget removed files", async () => {
   await app.wait(400);
   await app.press("id:detail");
   await app.waitFor("id:detail-scroll");
-  expect(app.shows("id:pdf-image")).toBe(false);
+  expect(app.shows("id:book-list")).toBe(false);
   await app.press("id:pdf-original");
-  await app.waitFor("id:pdf-image");
-  expect(app.shows("id:pdf-locate")).toBe(true);
+  await app.waitFor("id:book-image-1");
+  expect(app.shows("id:pdf-locate")).toBe(false);
   expect(app.storage()["feedlearn.pdfLinks.v1:"]).toBe(undefined);
 });
 
@@ -1701,7 +1980,7 @@ test("PDF section continues across pages without including the next heading", as
   await app.press("id:import-menu");
   await app.press("id:import");
   await app.waitFor("确认导入");
-  // Explicit page mode keeps the legacy single-card / continuation controls.
+  // Fixed-size imports join an unfinished passage without a manual toggle.
   await app.press("id:pdf-options");
   await app.waitFor("id:pdf-fixed");
   await app.press("id:pdf-fixed");
@@ -1711,15 +1990,16 @@ test("PDF section continues across pages without including the next heading", as
   await app.wait(350);
   await app.press("id:detail");
   await app.wait(450);
-  expect(app.shows("id:pdf-image")).toBe(false);
+  expect(app.shows("id:book-list")).toBe(false);
   expect(app.texts().some(s => s.includes("The first part") && s.includes("continues here."))).toBe(true);
   expect(app.texts().some(s => s.includes("5.2 Another section") || s.includes("Separate text"))).toBe(false);
-  expect(app.texts().some(s => s.includes("PDF · 第 1–2 页"))).toBe(true);
+  expect(app.texts().some(s => s.includes("第 1–2 页"))).toBe(true);
   expect(app.shows("id:pdf-code-0")).toBe(true);
   const detailColor = app.viewStyle("id:pdf-code-0")?.backgroundColor;
-  await app.press("仅看本卡");
-  expect(app.texts().some(t => t.includes("continues here."))).toBe(false);
-  await app.press("显示续文");
+  expect(app.shows("仅看本卡")).toBe(false);
+  expect(app.shows("显示续文")).toBe(false);
+  await app.press("id:continuous");await app.waitFor("id:book-title-1");await app.waitFor("id:book-title-2");
+  await app.press("id:book-section");await app.waitFor("id:detail-scroll");
   expect(app.texts().some(t => t.includes("continues here."))).toBe(true);
   await app.press("id:close");
   expect(app.shows("id:pdf-code-0")).toBe(true);
@@ -1762,15 +2042,18 @@ test("PDF chapter cards really span pages, verify originals and stop at the next
   expect(app.texts().some(s => s.includes("Page one ends.") && s.includes("Page two continues."))).toBe(true);
   expect(app.texts().some(s => s.includes("5.2 Another section"))).toBe(false);
   await app.press("id:pdf-original");
-  await app.waitFor("id:book-list");await app.press("id:book-back");
-  await app.waitFor("id:pdf-image");
-  await app.press("id:pdf-next-page");
-  await app.waitFor("id:pdf-image");
-  expect(app.texts().some(t => t.includes("PDF · 第 2 页"))).toBe(true);
-  await app.press("id:pdf-prev-page");
-  await app.waitFor("id:pdf-image");
-  expect(app.texts().some(t => t.includes("PDF · 第 1 页"))).toBe(true);
-  await app.press("id:close");
+  await app.waitFor("id:book-image-1");
+  await app.type("id:book-number","2");await app.press("id:book-jump");
+  await app.waitFor("id:book-image-2");
+  await app.waitUntil(()=>Math.abs(app.layout("id:book-image-2")!.y-app.layout("id:book-list")!.y)<3);
+  await app.press("id:book-section");await app.waitFor("id:detail-scroll");
+  expect(app.texts()).toContain("5.1 Layout");
+  await app.press("id:pdf-original");await app.waitFor("id:book-image-2");
+  await app.waitUntil(()=>Math.abs(app.layout("id:book-image-2")!.y-app.layout("id:book-list")!.y)<3);
+  await app.type("id:book-number","1");await app.press("id:book-jump");
+  await app.waitFor("id:book-image-1");
+  await app.waitUntil(()=>Math.abs(app.layout("id:book-image-1")!.y-app.layout("id:book-list")!.y)<3);
+  await app.press("id:book-back");await app.waitFor("id:reading-card");
   await app.press("id:next");
   expect(app.texts()).toContain("5.2 Another section");
   expect(app.texts()).toContain("Separate text");
@@ -1852,15 +2135,14 @@ test("outline opens nested PDF bookmarks and targets the right card by id", asyn
   await app.press("id:detail");
   await app.waitFor("id:pdf-original");
   await app.press("id:pdf-original");
-  await app.waitFor("id:book-list");await app.press("id:book-back");
-  await app.waitFor("id:pdf-image");
-  await app.press("id:pdf-next-page");
-  await app.waitFor("id:pdf-image");
-  expect(app.texts().some(t => t.includes("PDF · 第 2 页"))).toBe(true);
+  await app.waitFor("id:book-image-1");
+  await app.type("id:book-number","2");await app.press("id:book-jump");
+  await app.waitFor("id:book-image-2");
+  await app.waitUntil(()=>Math.abs(app.layout("id:book-image-2")!.y-app.layout("id:book-list")!.y)<3);
+  await app.press("id:book-section");await app.waitFor("id:detail-scroll");
   await app.press("id:chapters");await app.waitFor("id:toc-1");
-  await app.press("id:toc-1");
-  await app.waitFor("Beta");
-  expect(app.shows("id:pdf-image")).toBe(false);
+  await app.press("id:toc-1");await app.waitFor("Beta");
+  expect(app.shows("id:book-list")).toBe(false);
   await app.press("id:close");await app.waitFor("id:sidebar");
   await app.press("id:toc-collapse");
   await app.waitUntil(() => !app.shows("id:toc-1"));

@@ -3,9 +3,9 @@ import { BookAction,BookNavigation,OriginalNoteAction } from "./BookBar";
 import { type BookLayout,barStyle,ColumnButton } from "./BookLayout";
 import { Modes } from "./Modes";
 import { effect,PanResponder,signal,Text,View,windowSize } from "nsh";
-import { Button,row,hint,palette,Tip } from "../../Ui";
+import { clickable, Button,row,hint,palette,HintView } from "../../Ui";
 import type { createReader } from "../../reader";
-import { tr } from "../i18n";
+import { displayTrail,tr } from "../i18n";
 import { captureKey,commands,labels,type Command,type Controls } from "./controls";
 type Reader=ReturnType<typeof createReader>;
 
@@ -50,7 +50,7 @@ export function KeyOptions(p:{controls:Controls;phone?:boolean}){
           onPress={()=>select(recording()===k?null:k)}
           hoverStyle={{backgroundColor:palette().tint}}
           style={{minWidth:122,alignItems:"center",paddingVertical:7,paddingHorizontal:12,borderWidth:1,
-            borderColor:recording()===k?palette().accent:palette().border,backgroundColor:recording()===k?palette().tint:palette().raised,borderRadius:7,cursor:"pointer"}}>
+            borderColor:recording()===k?palette().accent:palette().border,backgroundColor:recording()===k?palette().tint:palette().raised,borderRadius:7,...clickable}}>
           <Text style={{fontSize:13,color:recording()===k?palette().accent:palette().ink}}>{recording()===k?tr("请按新快捷键"):c.label(k)}</Text>
         </View>
       </View>
@@ -82,15 +82,17 @@ function AnnotationTools(p:{r:Reader}){
 export function SectionBar(p:{r:Reader;layout:BookLayout;tight:()=>boolean;pinned:()=>boolean;toggle:()=>void;canPin:()=>boolean}){
   const r=p.r;
   const file=()=>r.current()?.name.split(/[\\/]/).pop()??"";
-  const source=()=>[r.current()?.name,r.current()?.trail].filter(Boolean).join("   /   ");
+  const source=()=>[r.current()?.name,displayTrail(r.current())].filter(Boolean).join("   /   ");
   const jump=(i:number)=>{if(i!==r.chapterIndex())r.chapter(i-r.chapterIndex());};
   return <View style={barStyle(false)}>
     <View style={{...row,flex:1,gap:p.tight()?2:12}}>
       {!r.fromSearch()?<BookAction id="close" icon="back" label={r.backLabel()} compact={p.tight()} press={r.close}/>:null}
       {!p.tight()&&!r.fromSearch()?<View style={{width:1,height:16,backgroundColor:palette().border}}/>:null}
-      <View testID="reading-source" tooltip={<Tip label={source()}/>} accessibilityLabel={source()} style={{flexShrink:1}}>
+      <HintView testID="reading-source" role="button" onPress={()=>r.study.context.source(r.study.readingId())}
+        hint={source()} accessibilityLabel={source()} style={{flexShrink:1,...clickable}}
+        hoverStyle={{opacity:0.78}}>
         <Text style={{color:palette().body,fontSize:14,fontWeight:"500",numberOfLines:1}}>{file()}</Text>
-      </View>
+      </HintView>
       {!r.controls.focus()?<OriginalNoteAction r={r}/>:null}
     </View>
     {r.chapterIndex()>=0&&r.chapterList().length>1?<View style={{...row,gap:4}}>
@@ -100,7 +102,7 @@ export function SectionBar(p:{r:Reader;layout:BookLayout;tight:()=>boolean;pinne
     <View style={{...row,flex:p.tight()?undefined:1,justifyContent:"flex-end",gap:p.tight()?0:6}}>
       <AnnotationTools r={r}/>
       <BookAction id="detail-actions" compact icon="more" label={tr("阅读操作")} press={()=>r.readingMenu()}/>
-      {!p.tight()&&windowSize().width>900?<ColumnButton section layout={p.layout}/>:null}
+      {!r.pdfReading()&&!p.tight()&&windowSize().width>900?<ColumnButton section layout={p.layout}/>:null}
       <Modes r={r}/>
     </View>
   </View>;

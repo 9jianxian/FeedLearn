@@ -94,18 +94,25 @@ static SAVED_FOLDER: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::M
 
 #[cfg(windows)]
 pub fn reveal() -> Result<(), String> {
-    use windows::{
-        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
-        core::{HSTRING, w},
-    };
     let folder = SAVED_FOLDER
         .lock()
         .ok()
         .and_then(|last| last.clone())
-        .filter(|p| p.is_absolute() && p.is_dir())
         .ok_or("找不到保存目录")?;
+    open_folder(&folder)
+}
+
+// A native save location only. No paths are accepted from the view.
+#[cfg(windows)]
+pub(super) fn open_folder(folder: &std::path::Path) -> Result<(), String> {
+    use windows::{
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        core::{HSTRING, w},
+    };
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("找不到保存目录".into());
+    }
     let path = HSTRING::from(folder.as_os_str());
-    // Only the last successful save destination can be opened, no caller-supplied paths.
     let result = unsafe { ShellExecuteW(None, w!("open"), &path, None, None, SW_SHOWNORMAL) };
     if result.0 as isize <= 32 {
         return Err("无法打开保存目录".into());

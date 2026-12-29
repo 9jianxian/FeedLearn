@@ -1,11 +1,13 @@
 import { PdfText } from "./PdfText";
+import { ZoomTarget } from "./ZoomTarget";
 import { Icon } from "../../Art";
-import { Image, Text, View, colorScheme } from "nsh";
+import { Image, Text, View } from "nsh";
+import {Callout} from "./Callout";
 import { displayExcerpt } from "./rounds";
 import {TextView} from "nsh/base";
 import { NoteText,noteStyles,noteDocument } from "./NoteText";
 import { tr } from "../i18n";
-import { Button, IconButton, Tip, inlineRow as row, small, palette } from "../../Ui";
+import { clickable, Button, IconButton, HintView, inlineRow as row, small, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 type BodyProps = { r: ReturnType<typeof createReader>; compact: () => boolean; preview?: boolean };
@@ -44,11 +46,18 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
           return index===0&&!pdf()?displayExcerpt(excerpt,p.r.readingTitle()):excerpt;
         };
         const image = () => photos.images().get(index);
+        const size=()=>image()??photos.dimensions(p.r.current()?.id+"/"+index);
+        const frame=()=>{
+          const s=size();
+          const max=p.preview?(photos.blocks().some(v=>v.text?.trim())?280:460):8192;
+          return {alignSelf:"center",borderRadius:6,overflow:"hidden",width:block.percent?`${block.percent}%` as const:"100%",
+            maxWidth:s?Math.min(max*s.width/s.height,block.width||(block.percent?8192:s.width*(block.zoom??100)/100)):block.width} as const;
+        };
         const failed = () => photos.error()?.index === index;
         if (block.until) {
           return <View testID={"fold-frame-"+index} style={{borderRadius:8,borderWidth:1,borderColor:palette().border,overflow:"hidden"}}>
             <View testID={"fold-"+index} role="button" onPress={()=>photos.toggle(index)}
-              style={{...row,gap:8,padding:11,cursor:"pointer",backgroundColor:palette().control}} hoverStyle={{backgroundColor:palette().hover}}>
+              style={{...row,gap:8,padding:11,...clickable,backgroundColor:palette().control}} hoverStyle={{backgroundColor:palette().hover}}>
               <Icon name={photos.closed().has(index)?"right":"down"} size={16} color={palette().muted}/>
               <Text style={{flex:1,color:palette().ink,fontSize:16,fontWeight:"600"}}>{block.details || tr("详细内容")}</Text>
             </View>
@@ -63,14 +72,14 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
             const url = diagram()!.url;
             return (
               <View testID={"mermaid-block-" + index} style={{ gap: 6 }}>
-                <View role="button" testID={"mermaid-" + index} accessibilityLabel={tr("Mermaid 图表")}
-                  onPress={() => photos.openDiagram(index)}
+                <ZoomTarget pictures={photos} id={"mermaid-" + index} label={tr("Mermaid 图表")}
+                  open={() => photos.openDiagram(index)}
                   style={{ alignSelf: "center", width: "100%", maxWidth: p.preview ? 440 : Math.max(320, diagram()!.width),
                     overflow: "hidden", borderRadius: 6, backgroundColor: "#ffffff",
                     borderWidth: 1, borderColor: palette().line, padding: p.preview ? 5 : 12 }}>
                   <Image src={url} onError={() => photos.rejectDiagram(index, url)}
                     style={{ width: "100%", aspectRatio: diagram()!.width / diagram()!.height }} />
-                </View>
+                </ZoomTarget>
               </View>
             );
           }
@@ -83,27 +92,10 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
           );
         }
         if (block.alert) {
-          const icon=block.alert;
-          const tone={Note:["#0969da","#58a6ff"], Tip:["#1a7f37","#3fb950"], Important:["#8250df","#bc8cff"],
-            Warning:["#916100","#e3b341"], Caution:["#cf222e","#ff7b72"]}[icon];
-          const color=()=>tone[colorScheme()==="dark"?1:0];
-          const label=({Note:"说明",Tip:"提示",Important:"重要",Warning:"警告",Caution:"注意"} as const)[icon];
-          return (
-            <View testID={"alert-" + index} style={{ gap: 9, paddingVertical: 8, paddingHorizontal: 16,
-              borderLeftWidth: 4, borderColor: color() }}>
-              <View testID={"alert-icon-"+icon} style={{...row,gap:8}}>
-                <Icon name={icon} color={color()} size={19}/>
-                <Text style={{ color: color(), fontSize: 16, fontWeight: "600" }}>{tr(label)}</Text>
-              </View>
-              <NoteText horizontal={p.r.horizontal} openWeb={p.r.openWeb} sourceOffset={excerptOffset()} study={p.r.study} block={(p.r.current()?.rss?"rss-":"md-")+index} selectable markdown={text()}
-                styles={{
-                  root: { ...p.r.appearance.type(p.compact()), color: palette().ink },
-                  paragraph:p.r.appearance.paragraph(5),
-                  codeBlock: { backgroundColor: palette().raised, borderRadius: 8 },
-                  codeBlockCode: { color: palette().body, ...p.r.appearance.type(p.compact(), true) },
-                }} />
-            </View>
-          );
+          return <Callout id={"alert-"+index} kind={block.alert}>
+            <NoteText horizontal={p.r.horizontal} openWeb={p.r.openWeb} sourceOffset={excerptOffset()} study={p.r.study} block={(p.r.current()?.rss?"rss-":"md-")+index} selectable markdown={text()}
+              styles={{...noteStyles(p.r,p.compact()),paragraph:p.r.appearance.paragraph(5)}}/>
+          </Callout>;
         }
         return block.text !== undefined ? (
           pdf() ? <PdfText r={p.r} compact={p.compact} text={text} block={"pdf-"+index}/> :
@@ -112,26 +104,26 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
         ) : (
           <View testID={"picture-block-" + index} style={{ gap: 8, paddingVertical: 8 }}>
             {image() ? (
-              <View role="button" testID={"zoom-"+index}
-                accessibilityLabel={tr("放大")}
-                tooltip={<Tip label={tr("放大")}/>}
-                onPress={() => photos.openPicture(index)}
-                style={{ alignSelf: "center",cursor:"pointer",borderRadius:6,overflow:"hidden", width: block.percent ? `${block.percent}%` as const : "100%",
-                  maxWidth: Math.min(p.preview ? (photos.blocks().filter(v=>v.text?.trim()).length?280:460)*image()!.width/image()!.height : 8192,
-                    block.width || (block.percent ? 8192 : image()!.width*(block.zoom??100)/100)) }}>
+              <ZoomTarget pictures={photos} id={"zoom-"+index} open={() => photos.openPicture(index)}
+                style={{...frame(),cursor:"pointer"}}>
                 <Image testID={"picture-" + index} src={image()!.url}
                   style={{ width:"100%", aspectRatio: image()!.width / image()!.height }}
                   onError={() => photos.failed(index, tr("图片格式不支持、尺寸过大或已损坏"))} />
+              </ZoomTarget>
+            ) : photos.pending(index)&&!failed()?(
+              <View testID={"loading-image-"+index} accessibilityLabel={tr("加载中…")} style={{...frame(),backgroundColor:palette().raised,
+                aspectRatio:size()?size()!.width/size()!.height:undefined,height:size()?undefined:p.preview?86:136,justifyContent:"center",alignItems:"center"}}>
+                {block.alt?<Text style={{...small(),numberOfLines:1}}>{block.alt}</Text>:null}
               </View>
             ) : p.preview ? (
-              <Text testID={"preview-image-"+index} style={small()}>{failed()?photos.error()?.text:photos.busy()===index?tr("加载中…"):block.pdf ? block.alt : block.host || block.alt || tr("显示图片")}</Text>
+              <Text testID={"preview-image-"+index} style={small()}>{failed()?photos.error()?.text:block.pdf ? block.alt : block.host || block.alt || tr("显示图片")}</Text>
             ) : (
               <View style={{ backgroundColor: palette().raised, padding: 12, borderRadius: 8, gap: 8 }}>
                 <Text style={{ ...small(), numberOfLines: 2 }}>{block.pdf ? block.alt : block.host || (block.local || !/^https?:/i.test(block.src ?? "") ? block.src : tr("仅按需加载 HTTPS 图片"))}</Text>
                 <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
                   {block.host || block.local || block.pdf ? (
                     <Button id={"load-picture-" + index} primary disabled={photos.busy() !== -1}
-                      label={photos.busy() === index ? tr("加载中…") : block.host ? tr("加载网络图片") : tr("显示图片")}
+                      label={block.host ? tr("加载网络图片") : tr("显示图片")}
                       press={() => void photos.load(index, "load")} />
                   ) : null}
                   {block.local && failed() ? <Button id={"picture-folder-" + index} disabled={photos.busy() !== -1}
@@ -143,14 +135,14 @@ function BlockGroup(p: BodyProps & { start:number;end:number }) {
               </View>
             )}
             <View style={{...row,alignSelf:"center",maxWidth:"100%",gap:5}}>
-              {block.alt && (!block.pdf || image()) ? <Text style={{ ...small(), flexShrink:1,numberOfLines:2 }}>{block.alt}</Text> : null}
-              {block.link ? <View role="button" testID={"picture-link-"+index}
-                tooltip={<Tip label={block.link}/>} accessibilityLabel={tr("打开图片链接")} onPress={()=>void photos.follow(index)}
+              {block.alt && (!block.pdf || image()) && (image()||!photos.pending(index)) ? <Text style={{ ...small(), flexShrink:1,numberOfLines:2 }}>{block.alt}</Text> : null}
+              {block.link ? <HintView role="button" testID={"picture-link-"+index}
+                hint={block.link} accessibilityLabel={tr("打开图片链接")} onPress={()=>void photos.follow(index)}
                 hoverStyle={{backgroundColor:palette().hover}}
-                style={{...row,gap:6,flexShrink:1,cursor:"pointer",paddingVertical:8,paddingHorizontal:8,borderRadius:6,backgroundColor:palette().raised}}>
+                style={{...row,gap:6,flexShrink:1,...clickable,paddingVertical:8,paddingHorizontal:8,borderRadius:6,backgroundColor:palette().raised}}>
                 <Icon name="external" color={palette().accent} size={15}/>
                 <Text style={{color:palette().accent,fontSize:13,flexShrink:1,numberOfLines:1}}>{image()?new URL(block.link).hostname:block.link}</Text>
-              </View> : null}
+              </HintView> : null}
               {!p.preview && image() && block.host && !block.saved ? <IconButton id={"pin-"+index} label={tr("保存到知识库")} icon="bookmark" press={()=>photos.pin(index)} /> : null}
             </View>
           </View>

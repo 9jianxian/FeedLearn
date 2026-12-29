@@ -137,19 +137,20 @@ impl Library {
             return Ok(hits);
         }
         if let Some(raw) = scope.strip_prefix("set:") {
-            let selected: Vec<i64> = serde_json::from_str(raw).map_err(|_| Error::InvalidQuery)?;
-            let selected: std::collections::HashSet<_> = selected.into_iter().collect();
-            let mut hits = self.match_query(q, "")?;
-            hits.ids.retain(|id| selected.contains(id));
-            return Ok(hits);
+            // Validate IDs before passing the same JSON array to SQLite.
+            serde_json::from_str::<Vec<i64>>(raw).map_err(|_| Error::InvalidQuery)?;
         }
         if scope == "code" {
             let mut hits = self.match_query(q, "")?;
-            let mut stmt = self.0.prepare("SELECT body FROM card WHERE id=?1")?;
-            let mut ids = Vec::new();
+            let candidates = serde_json::to_string(&hits.ids).map_err(|_| Error::InvalidQuery)?;
+            let mut stmt = self.0.prepare(
+                "SELECT c.id,c.body FROM json_each(?1) j CROSS JOIN card c ON c.id=j.value WHERE c.archived=0"
+            )?;
+            let mut rows = stmt.query([candidates])?;
             let term = q.to_lowercase();
-            for id in hits.ids {
-                let body: String = stmt.query_row([id], |r| r.get(0))?;
+            while let Some(row) = rows.next()? {
+                let id: i64 = row.get(0)?;
+                let body: String = row.get(1)?;
                 let mut block = false;
                 // Store only a character range. Re-searching the whole card on pagination
                 // could return prose with the same term, or clip the opening fence.
@@ -166,44 +167,73 @@ impl Library {
                             let start = body[..range.start].chars().count() + skip + 1;
                             let len = code.chars().skip(skip).take(192).count();
                             hits.code_windows.insert(id, (start, len));
-                            ids.push(id);
                             break;
                         }
                         _ => {}
                     }
                 }
             }
-            hits.ids = ids;
+            hits.ids.retain(|id| hits.code_windows.contains_key(id));
             return Ok(hits);
         }
+        // Keep indexed hits in one id set so SQLite can seek matching cards.
+        // Match names once per document before expanding its active positions.
+        let marks = "SELECT card_id FROM annotation WHERE instr(lower(memo),lower(?2)) OR instr(lower(quote),lower(?2))
+              UNION ALL SELECT card_id FROM study_member JOIN study_label ON label_id=id WHERE instr(lower(name),lower(?2))";
+        let scoped = scope.starts_with("file:") || scope.starts_with("set:");
+        let local_marks = "EXISTS(SELECT 1 FROM annotation WHERE card_id=c.id AND
+                    (instr(lower(memo),lower(?2)) OR instr(lower(quote),lower(?2)))
+                  UNION ALL SELECT 1 FROM study_member JOIN study_label ON label_id=id
+                    WHERE card_id=c.id AND instr(lower(name),lower(?2)))";
         let (filter, term) = if q.is_empty() {
-            ("?1=''", String::new())
+            ("?1=''".to_owned(), String::new())
         } else if q.chars().count() < 3 {
+            let annotations = if scoped {
+                local_marks.to_owned()
+            } else {
+                format!("c.id IN ({marks})")
+            };
             (
-                "(instr(lower(d.name),lower(?1)) OR instr(lower(c.title),lower(?1))
-              OR instr(lower(c.trail),lower(?1)) OR instr(lower(c.body),lower(?1)))",
+                format!("instr(lower(d.name),lower(?1)) OR instr(lower(c.title),lower(?1))
+              OR instr(lower(c.trail),lower(?1)) OR instr(lower(c.body),lower(?1)) OR {annotations}"),
                 q.to_owned(),
+            )
+        } else if scoped {
+            (
+                format!(
+                    "c.id IN (SELECT rowid FROM card_search WHERE card_search MATCH ?1)
+                     OR instr(lower(d.name),lower(?2)) OR {local_marks}"
+                ),
+                format!("\"{}\"", q.replace('"', "\"\"")),
             )
         } else {
             (
-                "c.id IN (SELECT rowid FROM card_search WHERE card_search MATCH ?1
-               UNION ALL SELECT a.id FROM card a JOIN document b ON a.document_id=b.id
-               WHERE a.archived=0 AND instr(lower(b.name),lower(?2)))",
+                format!(
+                    "c.id IN (SELECT rowid FROM card_search WHERE card_search MATCH ?1
+               UNION ALL SELECT a.id FROM document b CROSS JOIN card a ON a.document_id=b.id
+               WHERE a.archived=0 AND instr(lower(b.name),lower(?2))
+               UNION ALL {marks})"
+                ),
                 format!("\"{}\"", q.replace('"', "\"\"")),
             )
         };
-        let sql = format!(
-            "SELECT c.id,d.id FROM card c JOIN document d ON d.id=c.document_id
-            WHERE c.archived=0 AND ({filter}
-              OR c.id IN (SELECT card_id FROM annotation WHERE instr(lower(memo),lower(?2)) OR instr(lower(quote),lower(?2)))
-              OR c.id IN (SELECT card_id FROM study_member JOIN study_label ON label_id=id WHERE instr(lower(name),lower(?2)))) AND (
-              ?3='' OR (?3='rss' AND EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id))
+        // Narrow the candidate rows before comparing short terms or sorting.
+        // A long scope value is bound once, never interpolated into SQL.
+        let constraint = if scope.starts_with("set:") {
+            "c.id IN (SELECT value FROM json_each(substr(?3,5)))"
+        } else if scope.starts_with("file:") {
+            "c.document_id=(SELECT id FROM document WHERE name=substr(?3,6))"
+        } else {
+            "(?3='' OR (?3='rss' AND EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id))
               OR (?3='notes' AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id))
               OR (?3='favorite' AND EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND favorite=1))
               OR (?3='later' AND EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND later=1))
               OR (?3='history' AND EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND last_read IS NOT NULL))
-              OR (?3='marks' AND (EXISTS(SELECT 1 FROM annotation WHERE card_id=c.id AND (instr(lower(memo),lower(?2)) OR instr(lower(quote),lower(?2)))) OR EXISTS(SELECT 1 FROM study_member JOIN study_label ON label_id=id WHERE card_id=c.id AND instr(lower(name),lower(?2)))))
-              OR (substr(?3,1,5)='file:' AND d.name=substr(?3,6)))
+              OR (?3='marks' AND (EXISTS(SELECT 1 FROM annotation WHERE card_id=c.id AND (instr(lower(memo),lower(?2)) OR instr(lower(quote),lower(?2)))) OR EXISTS(SELECT 1 FROM study_member JOIN study_label ON label_id=id WHERE card_id=c.id AND instr(lower(name),lower(?2))))))"
+        };
+        let sql = format!(
+            "SELECT c.id,d.id FROM card c JOIN document d ON d.id=c.document_id
+            WHERE c.archived=0 AND {constraint} AND ({filter})
             ORDER BY d.sample,
               CASE WHEN ?2='' OR instr(lower(c.title),lower(?2)) THEN 0 ELSE 1 END,
               CASE WHEN ?2<>'' AND (EXISTS(SELECT 1 FROM card_state WHERE card_id=c.id AND favorite=1)
@@ -557,6 +587,19 @@ fn scoped_search_keeps_code_and_annotation_context() {
         [id[0]],
     )
     .unwrap();
+    let set = format!("set:[{0},{0}]", id[0]);
+    for q in ["", "a", "a-b.c", "port:8080"] {
+        let filtered = db.search_in(q, &set).unwrap();
+        assert_eq!(filtered.ids, id);
+        assert_eq!(filtered.documents.len(), 1);
+    }
+    assert_eq!(
+        db.search_in("a-b.c", "file:SCOPED.md").unwrap().ids.len(),
+        2
+    );
+    assert!(db.search_in("", "file:missing.md").unwrap().ids.is_empty());
+    assert!(db.search_in("a", "set:[]").unwrap().ids.is_empty());
+    assert!(db.search_in("a", "set:[false]").is_err());
     let hits = db.search_in("port:8080", "marks").unwrap();
     assert_eq!(hits.ids, id);
     assert!(

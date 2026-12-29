@@ -1,7 +1,7 @@
 import { tr } from "../i18n";
 import { List, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Button, hint, row, palette } from "../../Ui";
+import { clickable, Button, hint, row, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 const field = () => ({ height: 36, borderRadius: 6, borderWidth: 1, borderColor: palette().border,
@@ -46,11 +46,13 @@ export function PdfOptions(p: { r: ReturnType<typeof createReader> }) {
           <List each={info.chapters} style={{ flex: 1 }} estimatedItemSize={42}>
             {(chapter, i) => (
               <View role="button" testID={"pdf-chapter-" + i()} onPress={() => f.toggle(chapter()[0], chapter()[1])}
-                style={{ ...row, height: 42, borderBottomWidth: 1, borderColor: palette().line, cursor: "pointer" }}
-                hoverStyle={{ backgroundColor: palette().raised }}>
+                accessibilityState={{selected:checked(chapter()[0], chapter()[1])}}
+                style={{ ...row, height: 42, borderRadius: 7, paddingHorizontal: 8, ...clickable,
+                  backgroundColor: checked(chapter()[0], chapter()[1]) ? palette().tint : "transparent" }}
+                hoverStyle={{ backgroundColor: palette().hover }}>
                 <Text style={{ color: palette().accent }}>{checked(chapter()[0], chapter()[1]) ? "☑" : "☐"}</Text>
                 <Text style={{ color: palette().ink, flex: 1, numberOfLines: 1 }}>{chapter()[2]}</Text>
-                <Text style={hint()}>{chapter()[0] + "–" + chapter()[1] + tr(" 页")}</Text>
+                <Text style={hint()}>{(chapter()[0]===chapter()[1] ? chapter()[0] : chapter()[0] + "–" + chapter()[1]) + tr(" 页")}</Text>
               </View>
             )}
           </List>

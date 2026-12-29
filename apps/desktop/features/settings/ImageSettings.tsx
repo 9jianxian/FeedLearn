@@ -1,6 +1,6 @@
 import { Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Button, Tip, hint, palette, row } from "../../Ui";
+import { clickable, Button, HintView, hint, palette, row } from "../../Ui";
 import { local as t,tr } from "../i18n";
 import type { createReader } from "../../reader";
 import { size } from "./CacheStorage";
@@ -14,7 +14,7 @@ export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
     const value=card?c.preview:c.automatic;
     const title=()=>card?tr("卡片自动加载在线图片"):tr("全文自动加载在线图片");
     return <View role="switch" testID={card?"row-images-preview":"row-images-auto"} accessibilityLabel={title()} accessibilityState={{checked:value()}} onPress={()=>c.change(!value(),card)}
-      style={{...row,minHeight:52,paddingVertical:8,cursor:"pointer"}}>
+      style={{...row,minHeight:52,paddingVertical:8,...clickable}}>
       <Text style={{flex:1,fontSize:15,color:palette().ink}}>{title()}</Text>
       <View testID={card?"images-preview":"images-auto"}
         style={{width:44,height:25,borderRadius:13,padding:3,cursor:"pointer",alignItems:value()?"flex-end":"flex-start",backgroundColor:value()?palette().fill:palette().faint}}>
@@ -74,9 +74,9 @@ export function ImageSettings(p:{r:ReturnType<typeof createReader>}) {
         {c.scanning()?<Text style={hint()}>{tr("正在查找图片…")}</Text>:!c.shown().length?
           <Text testID="cache-empty" style={hint()}>{tr("未找到可缓存的网络图片")}</Text>:null}
         {c.shown().map(item=><View style={row}>
-          {item.label?<View tooltip={<Tip label={item.label}/>} style={{flex:1}}>
+          {item.label?<HintView hint={item.label} style={{flex:1}}>
             <Text style={{color:palette().ink,fontSize:14,numberOfLines:2}}>{item.label}</Text>
-          </View>:null}
+          </HintView>:null}
           <Button id={"run-cache-"+item.index} primary disabled={c.busy()} label={item.kind==="all"?tr("缓存全部图片 ({0})",item.count):tr("缓存 ({0})",item.count)} press={()=>c.start(item.index)}/>
         </View>)}
         {c.pages()>1?<View style={row}>

@@ -1,6 +1,6 @@
 import {tr,local as t} from "../i18n";
 import {listPosition} from "../selection";
-import { computed, signal } from "nsh";
+import { computed, effect, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import type { Card,createReader } from "../../reader";
 import { read } from "../native";
@@ -79,6 +79,14 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
     poll: () => read(db.pollSearch()),
     done: result => page.set(result),
   });
+  const waiting=signal(false);
+  effect(()=>{
+    if(!task.busy()){waiting.set(false);return;}
+    const timer=setTimeout(()=>waiting.set(true),220);
+    return ()=>clearTimeout(timer);
+  });
+  const emptySearchHint=()=>!query().trim()?t("这个范围内还没有卡片","No cards in this scope"):
+    scope()?"":t("换个关键词，或试试更短的词","Try a different or shorter keyword");
   function clear() {
     task.cancel();
     query.set("");
@@ -93,11 +101,12 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
     query.set(text);
     page.set(null);
     if(!text.trim()&&!scope())return;
-    task.run(() => read(db.beginSearch(text,(grouped()?"group:":"")+(allWords()?"all:":"")+resolve(scope()))), text ? 120 : 0);
+    const delay=!text?0:text.trim().length>=3?75:120;
+    task.run(() => read(db.beginSearch(text,(grouped()?"group:":"")+(allWords()?"all:":"")+resolve(scope()))),delay);
   }
-  function resetSearchOptions(clearQuery=false){
+  function resetSearchOptions(){
     scope.set("");grouped.set(false);allWords.set(false);
-    setQuery(clearQuery?"":query());
+    setQuery(query());
   }
   function turnPage(delta: number) {
     const data = page();
@@ -105,6 +114,6 @@ export function createSearch(db: Notebook,prefs:PreferencesStore, active: () => 
     searchScroll.reset();
     task.run(() => read(db.searchPage(data.page + delta)));
   }
-  return { clear, view: { grouped,canGroup,toggleGroup,groupSize,searchScroll,allWords,toggleWords,resetSearchOptions,historySearch,forgetQuery,recentQueries,query, page, searching: task.busy, results, setQuery, turnPage,scope,
+  return { clear, view: { grouped,canGroup,toggleGroup,groupSize,searchScroll,allWords,toggleWords,resetSearchOptions,historySearch,forgetQuery,recentQueries,query, page, waiting,emptySearchHint,searching: task.busy, results, setQuery, turnPage,scope,
     filterSource:(value:string)=>{scope.set(value);setQuery(query());} } };
 }

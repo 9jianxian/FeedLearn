@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Icon } from "../../Art";
-import { palette, hint, row } from "../../Ui";
+import { clickable, palette, hint, row } from "../../Ui";
 import { tr } from "../i18n";
 import type { createStorage } from "./storage";
 
@@ -12,7 +12,7 @@ export function NearbyLibraries(p:{storage:ReturnType<typeof createStorage>;disa
       <Text style={{...hint(),fontWeight:"600",color:palette().ink}}>{tr("发现的知识库 · 选择后核对")}</Text>
       {s.nearby().map((path,index)=><View testID={"nearby-"+index} role="button"
         onPress={()=>{if(!p.disabled)s.inspect(index);}}
-        style={{...row,backgroundColor:palette().control,padding:10,borderRadius:7,cursor:"pointer"}}
+        style={{...row,backgroundColor:palette().control,padding:10,borderRadius:7,...clickable}}
         hoverStyle={{backgroundColor:palette().hover}}>
         <Icon name="folder" size={16} color={palette().accent}/>
         <Text style={{...hint(),flex:1,color:palette().ink}}>{path}</Text>

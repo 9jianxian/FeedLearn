@@ -8,6 +8,85 @@ use std::{
     },
 };
 
+pub(super) fn approved_path(app: &super::Notebook, name: &str) -> Option<PathBuf> {
+    let note = app.db.as_ref().ok()?.note_origin(name).ok()??;
+    let root = note.root?;
+    let relative = note.relative?;
+    if !std::path::Path::new(&relative)
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    #[cfg(not(target_os = "android"))]
+    if !app.policy.note_roots.contains(&root) && !app.policy.watched.contains(&root) {
+        return None;
+    }
+    #[cfg(target_os = "android")]
+    if !super::android::tree_granted(&root) {
+        return None;
+    }
+    let path = std::path::Path::new(&root).join(relative);
+    if !path.is_file() {
+        return None;
+    }
+    for parent in path.ancestors() {
+        let meta = std::fs::symlink_metadata(parent).ok()?;
+        if meta.is_symlink() {
+            return None;
+        }
+        #[cfg(windows)]
+        if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+            return None;
+        }
+    }
+    Some(path)
+}
+
+pub(super) fn pdf_adapter() -> feedlearn_core::PdfAdapter {
+    feedlearn_core::PdfAdapter {
+        read: |path| {
+            #[cfg(target_os = "android")]
+            let token = format!(
+                "saf:tree:{}",
+                path.to_str().ok_or(feedlearn_core::Error::Folder)?
+            );
+            #[cfg(target_os = "android")]
+            let path = std::path::Path::new(&token);
+            super::page::read_local(path).map_err(feedlearn_core::Error::FolderPdf)
+        },
+        extract: |bytes, rules, flag| {
+            use feedlearn_core::{
+                Error, FolderPdf,
+                media::{Figure, digest},
+            };
+            let error = |message: &'static str| Error::FolderPdf(message.into());
+            let data = feedlearn_pdf::Source::load(bytes)
+                .map_err(error)?
+                .extract(rules, flag, |_, _| {})
+                .map_err(error)?;
+            let partial = data.incomplete();
+            let mut figures = std::collections::HashMap::<usize, Vec<Figure>>::new();
+            let hash = digest(bytes);
+            for pic in data.regions {
+                figures.entry(pic.section).or_default().push(Figure {
+                    anchor: pic.anchor,
+                    src: format!("pdf:{}:{}:{}", hash, pic.page, serde_json::json!(pic.rect)),
+                    alt: format!("PDF · 第 {} 页", pic.page),
+                });
+            }
+            Ok(FolderPdf {
+                sections: data.sections,
+                figures,
+                partial,
+                empty: data.empty,
+                failed: data.failed,
+                pages: data.pages,
+            })
+        },
+    }
+}
+
 type ScanResult = Result<Option<FolderScan>, String>;
 
 #[derive(Default)]
@@ -46,6 +125,7 @@ impl Worker {
         let (send, receive) = mpsc::channel();
         std::thread::Builder::new()
             .name("folder-scan".into())
+            .stack_size(8 * 1024 * 1024)
             .spawn(move || {
                 let result = (|| {
                     let root = if path.is_empty() {
@@ -60,10 +140,15 @@ impl Worker {
                             return Err("请选择搬迁后的新文件夹，原目录可直接重新扫描".into());
                         }
                         let scan = reader
-                            .scan_folder_with_progress(&root, &flag, |completed, total| {
-                                progress.total.store(total, Ordering::Relaxed);
-                                progress.completed.store(completed, Ordering::Release);
-                            })
+                            .scan_documents(
+                                &root,
+                                &flag,
+                                Some(pdf_adapter()),
+                                |completed, total| {
+                                    progress.total.store(total, Ordering::Relaxed);
+                                    progress.completed.store(completed, Ordering::Release);
+                                },
+                            )
                             .map_err(|e| e.to_string())?;
                         if let Some(old) = repair {
                             reader
@@ -78,6 +163,35 @@ impl Worker {
                 let _ = send.send(result);
             })
             .map_err(|e| e.to_string())?;
+        self.running = Some((cancel, receive));
+        Ok(true)
+    }
+
+    pub fn configure(
+        &mut self,
+        reader: Library,
+        index: usize,
+        rules: feedlearn_core::pdf::PdfRules,
+    ) -> Result<bool, String> {
+        let mut scan = self.ready.as_ref().ok_or("请重新扫描")?.clone();
+        if self.running.is_some() {
+            return Err("请等待当前扫描结束".into());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let (send, receive) = mpsc::channel();
+        self.progress = Arc::default();
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .name("folder-pdf".into())
+            .spawn(move || {
+                let result = reader
+                    .configure_folder_pdf(&mut scan, index, rules, &flag)
+                    .map(|_| Some(scan))
+                    .map_err(|e| e.to_string());
+                let _ = send.send(result);
+            })
+            .map_err(|_| "无法开始解析")?;
         self.running = Some((cancel, receive));
         Ok(true)
     }

@@ -1,6 +1,6 @@
 import { tr } from "../i18n";
 import { Scroll, Text, View } from "nsh";
-import { Button, box, focusRing, hint, palette, row } from "../../Ui";
+import { clickable, Button, box, focusRing, hint, palette, row } from "../../Ui";
 import type { CloseAction, DeviceSettings, Scheme } from "./device";
 
 const themes = (): { id: Scheme; name: string }[] => [
@@ -45,7 +45,7 @@ export function GeneralOptions(p: { device: DeviceSettings }) {
           {themes().map(t => (
             <View role="button" accessibilityLabel={t.name} testID={"theme-" + t.id}
               focusVisibleStyle={focusRing()} accessibilityState={{selected:d.value().scheme===t.id}}
-              onPress={() => void d.save({ scheme: t.id })} style={{ flex: 1, gap: 8, cursor: "pointer" }}>
+              onPress={() => void d.save({ scheme: t.id })} style={{ flex: 1, gap: 8, ...clickable }}>
               <View style={{ height: 72, padding: 4, borderRadius: 12, borderWidth: 2,
                 borderColor: d.value().scheme === t.id ? palette().accent : palette().line }}>
                 <View style={{ flex: 1, flexDirection: "row", overflow: "hidden", borderRadius: 6, borderWidth: 1, borderColor: palette().border }}>
@@ -65,7 +65,7 @@ export function GeneralOptions(p: { device: DeviceSettings }) {
             <View role="button" accessibilityLabel={a.name} testID={"behavior-" + a.id}
               focusVisibleStyle={focusRing()} accessibilityState={{selected:d.value().close===a.id}}
               onPress={() => void d.save({ close: a.id })} hoverStyle={{ backgroundColor: palette().hover }}
-              style={{ ...row, gap: 12, cursor: "pointer", paddingHorizontal: 12, paddingVertical: 12, borderRadius: 8,
+              style={{ ...row, gap: 12, ...clickable, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 8,
                 backgroundColor: d.value().close === a.id ? palette().raised : palette().surface }}>
               <View style={{ ...box, width: 16, height: 16, borderRadius: 8, borderWidth: 1,
                 borderColor: d.value().close === a.id ? palette().accent : palette().faint }}>

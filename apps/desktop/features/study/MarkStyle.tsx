@@ -1,6 +1,6 @@
 import {Text,View,windowSize} from "nsh";
 import {Icon,type Glyph} from "../../Art";
-import {focusRing,inlineRow,palette} from "../../Ui";
+import {clickable,focusRing,inlineRow,palette} from "../../Ui";
 import {local as t,tr} from "../i18n";
 import type {MarkKind,MarkFilter} from "./Practice";
 
@@ -22,7 +22,7 @@ export function MarkFilters(p:{prefix:string;value:MarkFilter;change:(kind:MarkF
       return <View testID={p.prefix+"-"+kind}
         role="button" accessibilityState={{selected:active()}} onPress={()=>p.change(kind)}
         focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:palette().hover}} pressedStyle={{backgroundColor:palette().control}}
-        style={{...inlineRow,height:42,borderTopLeftRadius:7,borderTopRightRadius:7,flexShrink:1,gap:5,paddingHorizontal:compact()?7:11,cursor:"pointer",
+        style={{...inlineRow,height:42,borderTopLeftRadius:7,borderTopRightRadius:7,flexShrink:1,gap:5,paddingHorizontal:compact()?7:11,...clickable,
           borderBottomWidth:2,borderColor:active()?color():"transparent"}}>
         {kind!=="all"&&!compact()?<Icon name={markStyle(kind).icon} size={15} color={color()}/>:null}
         <Text style={{fontSize:14,fontWeight:active()?"600":"400",color:active()?color():palette().body,numberOfLines:1}}>

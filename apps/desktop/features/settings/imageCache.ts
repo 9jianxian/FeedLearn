@@ -2,6 +2,7 @@ import { computed, signal } from "nsh";
 import type { Notebook } from "feedlearn-native";
 import type {EventLog} from "../backup/log";
 import { read, reason } from "../native";
+import {local as t} from "../i18n";
 
 export type Scope = "all" | "folder" | "note" | "article";
 type Target = {kind:Scope;label:string;count:number};
@@ -13,6 +14,30 @@ export function createImageCache(db:Notebook,inspect:()=>void,log:EventLog) {
   const targets=signal<Target[]>([]), scope=signal<Scope>("all"), page=signal(0), query=signal("");
   const progress=signal<Progress|null>(null), active=signal("");
   const busy=signal(false);
+  const folder=signal("");
+  function cacheFolder(root:string,prefix:string,title:string){
+    if(busy()||scanning())return;
+    folder.set(title);error.set("");progress.set(null);scanning.set(true);
+    function finish(){scanning.set(false);db.releaseTargets();targets.set([]);}
+    function poll(){
+      try{
+        const list=read<Target[]|null>(db.cacheTargets());
+        if(!list){scanTimer=setTimeout(poll,80);return;}
+        if(!list.length){error.set(t("没有需要缓存的网络图片","No remote images to cache"));finish();return;}
+        if(list.length!==1||list[0].kind!=="folder")throw Error(t("请重新选择文件夹","Choose the folder again"));
+        targets.set([{...list[0],label:title}]);
+        start(0);
+      }catch(e){error.set(reason(e));}
+      finish();
+    }
+    try{read(db.noteSource("folderCache",root,prefix));poll();}
+    catch(e){error.set(reason(e));finish();}
+  }
+  function dismissFolder(){
+    if(!folder())return;
+    if(scanning())close();
+    folder.set("");
+  }
   const matches=computed(()=>{
     const search=query().trim().toLowerCase(), kind=scope();
     return targets().map((t,index)=>({...t,index})).filter(t=>t.kind===kind && t.label.toLowerCase().includes(search));
@@ -38,6 +63,7 @@ export function createImageCache(db:Notebook,inspect:()=>void,log:EventLog) {
     scanning.set(false);
   }
   function open(){
+    dismissFolder();
     opened=true;
     inspect();
     error.set("");
@@ -84,6 +110,6 @@ export function createImageCache(db:Notebook,inspect:()=>void,log:EventLog) {
     const index=targets().findIndex(t=>t.kind==="all");
     if(index>=0)start(index,action);
   }
-  return {preview,automatic,change,open,close,dispose,scanning,error,scope,mode,query,page,pages,shown,manage,available:()=>targets().length>0,
+  return {folder,cacheFolder,dismissFolder,preview,automatic,change,open,close,dispose,scanning,error,scope,mode,query,page,pages,shown,manage,available:()=>targets().length>0,
     progress,active,busy,start,cancel,reset:()=>progress.set(null)};
 }

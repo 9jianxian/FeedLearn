@@ -87,6 +87,8 @@ export function phone(libraries:Libraries){
   }
   function back(){
     const s=r.study;
+    if(r.pictures.viewer.photo()){r.pictures.viewer.close();return true;}
+    if(tasks.opened()){tasks.close();return true;}
     if(s.tools.popup()){s.dismissPassage();return true;}
     if(r.continuous()&&s.drawer()){s.hideDrawer();return true;}
     if(s.manage.panel()||s.opened()&&s.tab()==="cards"&&s.manage.picking())return s.manage.back();
@@ -95,10 +97,8 @@ export function phone(libraries:Libraries){
     else if(sheet()==="actions"&&moreActions())moreActions.set(false);
     else if(sheet())closeSheet();
     else if(r.contextual()&&!r.overlay())r.context();
-    else if(r.pictures.viewer.photo())r.pictures.viewer.close();
     else if(r.continuous())r.closeBook();
     else if(r.overlay()==="notes"&&r.notes.stepBack())return true;
-    else if(tasks.opened())tasks.close();
     else if(s.tagging())s.closeTags();
     else if(s.editing())s.editing.set(null);
     else if(s.opened())r.leaveManagement();

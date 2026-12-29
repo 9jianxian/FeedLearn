@@ -177,21 +177,23 @@ export function BackupActions(p:{transfer:Transfer;disabled:boolean}){
         <Text style={title()}>{t("手动备份","Manual backups")}</Text>
         <Text style={hint()}>{compact()?t("含记录与附件，不含外部原件。","No external files."):t("含笔记、学习记录、附件和已保存的 PDF 副本，不含外部原件或缓存。请把副本另存到库外。","Includes notes, progress, assets and saved PDFs. Excludes external originals and cache. Copy it outside this library.")}</Text>
       </View>
-      <Button id="backup-images" label={t("完整备份","Full backup")} disabled={p.disabled} press={()=>save("complete")}/>
+      <Button id="backup-images" label={t("完整备份","Full backup")} disabled={p.disabled||store.saving()==="complete"} press={()=>save("complete")}/>
       <Button id="backup-advanced" selected={advanced()} label={advanced()?t("收起高级选项","Hide advanced"):t("高级选项","Advanced")} press={()=>advanced.set(!advanced())}/>
     </View>
     {advanced()?<View style={row}>
       <Text style={{...hint(),flex:1}}>{t("快照只包含数据库，不含图片等附件。","Snapshots contain only the database, without attachments.")}</Text>
-      <Button id="snapshot" label={tr("数据库快照")} disabled={p.disabled} press={()=>save("snapshot")}/>
+      <Button id="snapshot" label={tr("数据库快照")} disabled={p.disabled||store.saving()==="snapshot"} press={()=>save("snapshot")}/>
     </View>:null}
     {result()?<View style={{padding:12,gap:8,borderRadius:8,backgroundColor:result()?.error?palette().warningBg:palette().tint}}>
       <View style={row}>
         <Text style={{...title(),flex:1,color:result()?.error?palette().danger:palette().accent}}>
           {result()?.error?t("备份失败","Backup failed"):result()?.kind==="complete"?t("完整备份已创建","Full backup created"):t("数据库快照已创建","Snapshot created")}
         </Text>
+        {result()?.path&&!store.dav.phone?<Button id="local-backup-folder" quiet label={t("打开文件夹","Open folder")} press={store.showLocalFolder}/>:null}
         {result()?.path?<Button id="local-backup-copy" label={copied()||t("复制路径","Copy path")} press={()=>void copy()}/>:null}
         <Button id="local-backup-dismiss" label={t("收起","Dismiss")} press={()=>result.set(null)}/>
       </View>
+      {store.folderError()?<Text style={{...hint(),color:palette().warning}}>{store.folderError()}</Text>:null}
       {result()?.error?<Text testID="local-backup-error" style={{...hint(),color:palette().danger,userSelect:"text"}}>{result()?.error}</Text>:
         <Text testID="local-backup-path" style={{...hint(),color:palette().ink,userSelect:"text"}}>{result()?.path}</Text>}
     </View>:null}

@@ -1,4 +1,5 @@
 import type {Card} from "../../reader";
+import {noteAddress} from "./noteContext";
 import {neighbors} from "../study/Practice";
 import type {Mark} from "../study/study";
 
@@ -69,7 +70,7 @@ export function related(from:Card,body:string,all:Map<number,Card>,marks:Mark[],
     const links=new Set<string>();
     for(const match of body.matchAll(/(?<!!)\[[^\]\n]*\]\(([^)\n]+)\)/g)){
       const url=match[1].trim();
-      if(url.includes(":")||url.startsWith("/")||links.has(url))continue;
+      if(!noteAddress(url)||links.has(url))continue;
       links.add(url);
       const target=resolve(url);
       if(target)add(target.id,65);

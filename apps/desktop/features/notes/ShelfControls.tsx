@@ -1,7 +1,7 @@
 import {computed,keyboardFrame,List,safeArea,Scroll,signal,Text,View,windowSize} from "nsh";
 import {Input} from "nsh/base";
 import {Icon,type Glyph} from "../../Art";
-import {Button,IconButton,focusRing,palette as c,row,small} from "../../Ui";
+import {clickable,Button,IconButton,focusRing,palette as c,row,small} from "../../Ui";
 import type {createReader} from "../../reader";
 import {local as t} from "../i18n";
 import {ReaderPopup} from "../reader/ReaderPopup";
@@ -29,12 +29,12 @@ export function ShelfDialog(p:{r:Reader;title:string;height:number;menuWidth?:nu
   </ReaderPopup>;
 }
 
-export function Choice(p:{id:string;title:string;icon?:Glyph;hint?:string;active?:boolean;press:()=>void}){
+export function Choice(p:{id:string;title:string;icon?:Glyph;hint?:string;danger?:boolean;active?:boolean;press:()=>void}){
   return <View testID={p.id} role="button" accessibilityLabel={p.title} accessibilityState={{selected:p.active}} onPress={p.press}
     hoverStyle={{backgroundColor:c().hover}} pressedStyle={{backgroundColor:c().control}} focusVisibleStyle={focusRing()}
-    style={{...row,cursor:"pointer",height:46,borderRadius:8,gap:12,paddingHorizontal:10,backgroundColor:p.active?c().tint:"transparent"}}>
-    {p.icon?<Icon name={p.icon} color={p.active?c().accent:c().muted} size={17}/>:null}
-    <Text style={{flex:1,color:p.active?c().accent:c().ink,fontSize:15,numberOfLines:1}}>{p.title}</Text>
+    style={{...row,...clickable,height:46,borderRadius:8,gap:12,paddingHorizontal:10,backgroundColor:p.active?c().tint:"transparent"}}>
+    {p.icon?<Icon name={p.icon} color={p.danger?c().danger:p.active?c().accent:c().muted} size={17}/>:null}
+    <Text style={{flex:1,color:p.danger?c().danger:p.active?c().accent:c().ink,fontSize:15,numberOfLines:1}}>{p.title}</Text>
     {p.hint?<Text style={small()}>{p.hint}</Text>:null}
     {p.active?<Icon name="tick" size={16} color={c().accent}/>:null}
   </View>;
@@ -58,7 +58,7 @@ export function ShelfFilters(p:{r:Reader;count:()=>number;dirs:string[];reset:()
     <View style={{...row,flexWrap:"wrap",gap:4}}>
       {values.map((label,i)=><View role="button" testID={"shelf-"+id+"-"+i} accessibilityLabel={label} accessibilityState={{selected:value()===i}}
         onPress={()=>{value.set(i);p.reset();}} focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}}
-        style={{borderRadius:8,backgroundColor:value()===i?c().tint:"transparent",cursor:"pointer",paddingHorizontal:10,justifyContent:"center",height:p.r.phone?40:34}}>
+        style={{borderRadius:8,backgroundColor:value()===i?c().tint:"transparent",...clickable,paddingHorizontal:10,justifyContent:"center",height:p.r.phone?40:34}}>
         <Text style={{fontSize:14,color:value()===i?c().accent:c().body,fontWeight:value()===i?"600":"400"}}>{label}</Text>
       </View>)}
     </View>

@@ -1,5 +1,5 @@
 //! Explicit, device-local checks. Never use an unapproved restored path or launch a picker.
-use feedlearn_core::{Library, NoteInfo};
+use feedlearn_core::{Library, NoteEntry};
 use serde_json::{Value, json};
 use std::{
     path::{Component, Path, PathBuf},
@@ -43,10 +43,12 @@ struct Device {
     policy: super::policy::Policy,
     #[cfg(target_os = "android")]
     roots: std::collections::HashMap<String, bool>,
+    #[cfg(target_os = "android")]
+    single: bool,
 }
 
 impl Device {
-    fn locate(&mut self, n: &NoteInfo) -> Result<PathBuf, &'static str> {
+    fn locate(&mut self, n: &NoteEntry) -> Result<PathBuf, &'static str> {
         #[cfg(windows)]
         {
             let key = format!("{}:{}", n.id, n.name);
@@ -65,6 +67,17 @@ impl Device {
                 return Err("unlinked");
             }
             #[cfg(target_os = "android")]
+            if self.single {
+                // Inspect only the selected child. A full mirror belongs to
+                // a directory scan, not to opening an individual source.
+                if !super::android::tree_granted(root) {
+                    return Err("denied");
+                }
+                let token = format!("saf:child:{}", Path::new(root).join(rel).display());
+                super::android::document_status(&token)?;
+                return Ok(token.into());
+            }
+            #[cfg(target_os = "android")]
             if !*self
                 .roots
                 .entry(root.clone())
@@ -75,6 +88,12 @@ impl Device {
             #[cfg(not(target_os = "android"))]
             if !self.policy.note_roots.contains(root) && !self.policy.watched.contains(root) {
                 return Err("unlinked");
+            }
+            #[cfg(target_os = "android")]
+            if rel.to_ascii_lowercase().ends_with(".pdf") {
+                let token = format!("saf:tree:{}", Path::new(root).join(rel).display());
+                super::android::document_status(&token)?;
+                return Ok(token.into());
             }
             return Ok(Path::new(root).join(rel));
         }
@@ -139,7 +158,7 @@ fn bytes(path: &Path, _name: &str, pdf: bool) -> Result<Vec<u8>, &'static str> {
 
 fn inspect(
     db: &Library,
-    n: &NoteInfo,
+    n: &NoteEntry,
     path: &Path,
     first: Option<i64>,
     pdf: bool,
@@ -182,12 +201,14 @@ pub(super) fn start(app: &super::Notebook, id: i32) -> Result<Job, String> {
         policy: app.policy.clone(),
         #[cfg(target_os = "android")]
         roots: Default::default(),
+        #[cfg(target_os = "android")]
+        single: id != 0,
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = cancel.clone();
     let work=std::thread::Builder::new().name("original-check".into()).stack_size(8*1024*1024).spawn(move||{
         let mut result=Vec::new();
-        for n in db.notes().map_err(|e|e.to_string())?{
+        for n in db.note_catalog().map_err(|e|e.to_string())?{
             if stop.load(Ordering::Acquire){break}
             if id!=0 && n.id!=id as i64{continue}
             let first=db.first_active(n.id).map_err(|e|e.to_string())?;

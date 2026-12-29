@@ -26,10 +26,22 @@ foreach($module in $moduleTests.Keys) {
     Assert-Workflow ($jobs.Count -ge 1 -and $jobs[0] -eq 'quick') $module
 }
 Assert-Selection 'docs/README.md' 'quick' '^(?!quick$)'
+Assert-Selection 'LICENSE' @('quick','workflow') 'desktop|android|core|windows'
+Assert-Selection 'THIRD-PARTY-NOTICES.txt' @('quick','workflow') 'desktop|android|core|windows'
 Assert-Selection 'apps/android/Gestures.ts' @('types-android','android/Android reading edges','android/Android library swipes','android/returning to an unfinished') 'desktop|core|windows|native|visual|mixed'
 Assert-Selection 'apps/android/Library.tsx' 'android/Android library swipes' 'desktop|core|windows|native'
 Assert-Selection 'apps/desktop/features/reader/BookLayout.tsx' @('desktop/context reading jumps','android/Android context reading') 'core|windows|native'
 Assert-Selection 'apps/desktop/features/reader/readingSwipe.ts' @('desktop/context reading jumps','android/Android reading edges','android/Android context reading') 'core|windows|native'
+Assert-Selection 'apps/desktop/features/presentation.ts' @('desktop/readable search','android/Android search','android/Android bookshelf','desktop/answer covers') 'core|windows|native'
+Assert-Selection 'apps/desktop/features/reader/sourceView.ts' @('desktop/Markdown','android/Android picture','android/Android context reading') 'core|windows|native'
+Assert-Selection 'apps/desktop/features/reader/bookMedia.ts' @('desktop/Markdown','android/Android picture','android/Android context reading') 'core|windows|native'
+foreach($name in 'noteContext.ts','NotePanel.tsx','ReadingTable.tsx','FootnoteList.tsx','Footnotes.tsx','Callout.tsx'){
+    Assert-Selection "apps/desktop/features/reader/$name" @('desktop/Markdown','android/Android horizontal content','android/Android context reading','desktop/answer covers') 'core|windows|native'
+}
+foreach($name in 'Formula.tsx','formulas.ts'){
+    Assert-Selection "apps/desktop/features/reader/$name" @('desktop/Markdown','android/Android horizontal content','android/Android picture','desktop/answer covers') 'core|windows|native'
+}
+Assert-Selection 'apps/desktop/features/notes/archiveBrowser.ts' @('desktop/archive manager','android/Android archive manager','android/Android confirms a chapter removal') 'core|windows|native'
 Assert-Selection 'apps/desktop/features/study/CardNotes.tsx' @('desktop/drafts survive navigation','android/Android note editor') 'core|windows|native'
 Assert-Selection 'apps/desktop/features/settings/SettingsPanel.tsx' 'desktop/@Settings' 'android|mixed|windows|native'
 Assert-Selection 'apps/desktop/Review.test.tsx' @('types-desktop','desktop/@Review') 'android|desktop/\*'
@@ -37,13 +49,20 @@ Assert-Selection 'apps/desktop/features/settings/ClosePrompt.tsx' @('windows/win
 Assert-Selection 'apps/desktop/features/backup/transfer.ts' @('core','native','android/Android data controls') 'visual'
 Assert-Selection 'apps/desktop/reader.ts' @('android/*','desktop/*') 'mixed|windows'
 Assert-Selection 'apps/desktop/features/reader/rounds.ts' @('desktop/@ReadingRound','android/Android snooze','mixed') 'windows|100k'
-Assert-Selection 'apps/desktop/features/reader/pdfFlow.ts' @('desktop/@PdfFlow','android/Android PDF') 'backup|windows|100k'
+foreach($name in 'pdfFlow.ts','PdfTools.tsx','original.ts','PagePicker.tsx'){
+    Assert-Selection "apps/desktop/features/reader/$name" @('desktop/@PdfFlow','desktop/PDF chapter','desktop/context reading renders','desktop/offline pages work','android/Android PDF') 'backup|windows|100k'
+}
 Assert-Selection 'apps/desktop/features/backup/dav.ts' @('core','native','desktop/WebDAV','android/Android data controls') 'visual|mixed'
 Assert-Selection 'crates/feedlearn-core/migrations/0020.sql' @('core','windows/winflow','android/*','desktop/*') '^native$'
 Assert-Selection 'fixtures/case.md' @('core','desktop/*','android/*') 'visual'
 Assert-Selection @('apps/android/Gestures.ts','apps/desktop/features/settings/SettingsPanel.tsx') @('types-android','types-desktop') 'visual|mixed'
 Assert-Selection 'scripts/cleanup.ps1' @('cleanup','workflow') 'windows|android|core'
 Assert-Selection 'scripts/artifacts.ps1' @('cleanup','workflow') 'windows|android|core'
+Assert-Selection 'scripts/perf.ps1' @('mixed','workflow') 'windows|100k'
+Assert-Selection 'apps/desktop/features/reader/resources.ts' @('mixed','types-desktop','types-android') 'visual|100k'
+Assert-Selection 'apps/desktop/features/reader/ZoomTarget.tsx' @('desktop/image','android/Android picture') 'visual|100k'
+Assert-Selection 'apps/desktop/features/notes/directories.ts' @('desktop/management list','android/Android management','desktop/image') 'visual|100k'
+Assert-Selection 'apps/desktop/bench/LocalSources.tsx' @('desktop/management list','desktop/image') 'android|visual|100k'
 Assert-Selection 'apps/android/tsconfig.json' @('types-android','android/*') 'desktop|core'
 Assert-Selection 'apps/desktop/tsconfig.json' @('types-desktop','desktop/*') 'android|core'
 Assert-Selection 'apps/desktop/features/study/Tags.tsx' @('desktop/creates and toggles a colored tag','android/Android narrow screen tags') 'windows|100k'

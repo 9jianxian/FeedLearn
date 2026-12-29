@@ -59,3 +59,42 @@ impl Drop for Search {
         (self.interrupt)();
     }
 }
+
+/// A separate read-only connection keeps literal archive search off the UI
+/// thread. Dropping a search disconnects its result and interrupts SQLite.
+pub(super) struct Archived {
+    result: Receiver<Result<Vec<i64>, String>>,
+    interrupt: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Archived {
+    pub fn start(reader: Library, source: String, text: String) -> Result<Self, String> {
+        let interrupt = Box::new(reader.interrupt_handle());
+        let (send, result) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("archive-search".into())
+            .spawn(move || {
+                let _ = send.send(
+                    reader
+                        .archive_ids(&source, &text)
+                        .map_err(|e| e.to_string()),
+                );
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self { result, interrupt })
+    }
+
+    pub fn poll(&self) -> Result<Option<Vec<i64>>, String> {
+        match self.result.try_recv() {
+            Ok(v) => v.map(Some),
+            Err(TryRecvError::Empty) => Ok(None),
+            Err(TryRecvError::Disconnected) => Err("搜索意外停止".into()),
+        }
+    }
+}
+
+impl Drop for Archived {
+    fn drop(&mut self) {
+        (self.interrupt)();
+    }
+}

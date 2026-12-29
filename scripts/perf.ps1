@@ -5,6 +5,7 @@ param(
     [switch] $Visual,
     [ValidateSet('reader','settings','backup','about','storage','images')][string]$Page,
     [switch] $Windows,
+    [switch] $Phone,
     [switch] $Update,
     [switch] $Folder,
     [ValidateRange(1,3600)][int] $TimeoutSeconds = 600
@@ -17,6 +18,7 @@ if ($Windows -and $Dataset -notin 'mixed','long') { throw 'Use -Windows only for
 if ($Update -and $Dataset -ne 'mixed') { throw 'Use -Update only with the mixed dataset.' }
 if (@($Visual,$Windows,$Update,$Folder | Where-Object { $_ }).Count -gt 1) { throw 'Choose one benchmark scenario.' }
 $scenario = if ($Folder) { 'Folder' } elseif ($Dataset -eq 'visual') { 'Visual' } elseif ($Windows) { 'Windows' } elseif ($Update) { 'Update' } else { 'Walk' }
+if ($Phone -and $scenario -ne 'Walk') {throw 'Use -Phone with a reader walk only.'}
 . "$PSScriptRoot/artifacts.ps1"
 $stage = New-TestRunDirectory bench
 $run = ".tools/runs/$($stage.Name)"
@@ -169,7 +171,7 @@ $fixtureImport
 import { createReader as create } from './implementation';
 export type { Mode, Review, ReviewItem, Card } from './implementation';
 export const createReader = () => {
-  const reader = create($location);
+  const reader = create($location$(if($Phone){', {scope:"bench",selected:()=>{},restored:async()=>{}}'}));
   $picker
   return reader;
 };
@@ -244,8 +246,18 @@ if ($Page) {
         throw "Missing benchmark checkpoints. See $run"
     }
     $rows | ConvertTo-Json | Set-Content "$dir/metrics.json" -Encoding utf8
-    $history = ".tools/perf-$Dataset.jsonl"
+    $history = if ($Phone) {".tools/perf-phone-$Dataset.jsonl"} else {".tools/perf-$Dataset.jsonl"}
     $sample = [ordered]@{ time=(Get-Date -Format o); startup=[double]$rows[0].startupMs; turn=[double]$rows[-2].avgMs; search=[double]$rows[-1].searchMs }
+    $actions=@(foreach($line in $log){if($line -match 'ACTIONS (\{.*\})'){ $Matches[1] | ConvertFrom-Json }})
+    if ($actions.Count -ne 1) { throw "Missing reader action timings. See $run" }
+    $budget=if($Phone){@{sourcesMs=200;sectionMs=150;flagMs=100;search=300;turnP95=100}}else{@{sourcesMs=100;sectionMs=100;flagMs=50;search=150;turnP95=50}}
+    foreach($k in 'sourcesMs','sectionMs','flagMs'){
+        if ($null -eq $actions[0].$k -or $actions[0].$k -lt 0) {throw "Missing $k"}
+        $sample[$k]=[double]$actions[0].$k
+    }
+    $sample.turnP95=($rows[1..12].p95Ms | Measure-Object -Maximum).Maximum
+    foreach($k in $budget.Keys){if($sample[$k] -gt $budget[$k]){Write-Warning "$k exceeded target $($budget[$k]) ms"}}
+    Write-Host ('Reader logic (phone={0}) sources {1:N2}, section {2:N2}, flag {3:N2}, worst batch turn P95 {4:N2} ms' -f $Phone,$sample.sourcesMs,$sample.sectionMs,$sample.flagMs,$sample.turnP95)
     if ($documents -gt 2) {
         $rounds=@(foreach($line in $log){if($line -match 'ROUND (\{.*\})'){ $Matches[1] | ConvertFrom-Json }})
         if ($rounds.Count -ne 1 -or $rounds[0].count -ne ($documents*5000+6) -or

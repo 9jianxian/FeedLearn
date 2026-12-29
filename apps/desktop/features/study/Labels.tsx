@@ -1,7 +1,7 @@
 import {computed,List,signal,Text,View} from "nsh";
 import {Input} from "nsh/base";
 import {Icon,type Glyph} from "../../Art";
-import {Button,IconButton,focusRing,row,palette as c,small} from "../../Ui";
+import {clickable,Button,IconButton,focusRing,row,palette as c,small} from "../../Ui";
 import {BarAction,BarTab} from "../BarControls";
 import {SidePanel} from "../SidePanel";
 import {showMenu} from "../ActionMenu";
@@ -25,7 +25,7 @@ function LabelRow(p:Props&{item:Item;menu:(l:Label,point?:{x:number;y:number})=>
       press={()=>s.toggle(s.folded,key())}/>:folder()&&!s.query()?<View style={{width:p.phone?44:34}}/>:null}
     <View testID={"label-open-"+key()} role="button" accessibilityLabel={l()[2]} focusVisibleStyle={focusRing()}
       onPress={()=>s.selectLabel(key())} onLongPress={()=>{if(p.phone)p.menu(l());}}
-      pressedStyle={{backgroundColor:c().tint}} style={{...row,flex:1,gap:12,height:"100%",cursor:"pointer",borderRadius:9,paddingHorizontal:8}}>
+      pressedStyle={{backgroundColor:c().tint}} style={{...row,flex:1,gap:12,height:"100%",...clickable,borderRadius:9,paddingHorizontal:8}}>
       {folder()?<Icon name="folder" color={colors[l()[3]]} size={19}/>:<View style={{width:11,height:11,borderRadius:6,backgroundColor:colors[l()[3]]}}/>}
       <Text style={{fontSize:15,color:c().ink,flex:1,numberOfLines:1}}>{p.item.title}</Text>
       <Text style={{...small(),fontVariant:"tabular-nums"}}>{s.tree().members.get(key())?.size??0}</Text>

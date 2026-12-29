@@ -4,6 +4,16 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// A source row. Browsing and checking origins need no card aggregates.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct NoteEntry {
+    pub id: i64,
+    pub revision: i64,
+    pub name: String,
+    pub root: Option<String>,
+    pub relative: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct NoteInfo {
@@ -17,22 +27,40 @@ pub struct NoteInfo {
     pub favorites: u32,
 }
 
-fn inventory(db: &Connection) -> Result<Vec<NoteInfo>> {
-    let mut stmt = db.prepare(
+fn inventory(db: &Connection, only: Option<&[i64]>) -> Result<Vec<NoteInfo>> {
+    // An optional "? IS NULL OR ..." forces a scan even in single-note mode.
+    use rusqlite::types::Value;
+    let (card_filter, doc_filter, parameter) = match only {
+        Some([]) => return Ok(Vec::new()),
+        Some([id]) => ("WHERE c.document_id=?1", "d.id=?1", Value::Integer(*id)),
+        Some(ids) => (
+            "WHERE c.document_id IN (SELECT value FROM json_each(?1))",
+            "d.id IN (SELECT value FROM json_each(?1))",
+            Value::Text(serde_json::to_string(ids).map_err(|_| Error::InvalidDecision)?),
+        ),
+        None => ("", "?1 IS NULL", Value::Null),
+    };
+    let mut stmt = db.prepare_cached(&format!(
         "SELECT d.id,d.revision,d.name,r.path,f.relative,
-            count(c.id) FILTER (WHERE c.archived=0),
-            count(c.id) FILTER (WHERE c.archived=1),
-            count(c.id) FILTER (WHERE s.favorite=1)
+            coalesce(t.active,0),coalesce(t.archived,0),coalesce(t.favorites,0)
          FROM document d
          LEFT JOIN folder_source f ON f.document_id=d.id
          LEFT JOIN folder_root r ON r.id=f.root_id
-         LEFT JOIN card c ON c.document_id=d.id
-         LEFT JOIN card_state s ON s.card_id=c.id
-         WHERE d.sample=0 AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id)
-         GROUP BY d.id ORDER BY d.id DESC",
-    )?;
+         LEFT JOIN (
+            SELECT c.document_id,
+                count(*) FILTER (WHERE c.archived=0) AS active,
+                count(*) FILTER (WHERE c.archived=1) AS archived,
+                count(*) FILTER (WHERE s.favorite=1) AS favorites
+            FROM card c LEFT JOIN card_state s ON s.card_id=c.id
+            {card_filter}
+            GROUP BY c.document_id
+         ) t ON t.document_id=d.id
+         WHERE {doc_filter} AND d.sample=0
+           AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id)
+         ORDER BY d.id DESC",
+    ))?;
     Ok(stmt
-        .query_map([], |r| {
+        .query_map([parameter], |r| {
             Ok(NoteInfo {
                 id: r.get(0)?,
                 revision: r.get(1)?,
@@ -54,6 +82,36 @@ pub struct NoteOrigin {
 }
 
 impl Library {
+    pub fn note_catalog(&self) -> Result<Vec<NoteEntry>> {
+        let mut stmt = self.0.prepare(
+            "SELECT d.id,d.revision,d.name,r.path,f.relative
+             FROM document d
+             LEFT JOIN folder_source f ON f.document_id=d.id
+             LEFT JOIN folder_root r ON r.id=f.root_id
+             WHERE d.sample=0 AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=d.id)
+             ORDER BY d.id DESC",
+        )?;
+        Ok(stmt
+            .query_map([], |r| {
+                Ok(NoteEntry {
+                    id: r.get(0)?,
+                    revision: r.get(1)?,
+                    name: r.get(2)?,
+                    root: r.get(3)?,
+                    relative: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn note_info(&self, id: i64) -> Result<Option<NoteInfo>> {
+        Ok(self.note_selection(&[id])?.pop())
+    }
+
+    pub fn note_selection(&self, ids: &[i64]) -> Result<Vec<NoteInfo>> {
+        inventory(&self.0, Some(ids))
+    }
+
     /// Resolve one local document without aggregating the whole inventory.
     pub fn note_origin(&self, name: &str) -> Result<Option<NoteOrigin>> {
         Ok(self
@@ -76,7 +134,7 @@ impl Library {
             .optional()?)
     }
     pub fn notes(&self) -> Result<Vec<NoteInfo>> {
-        inventory(&self.0)
+        inventory(&self.0, None)
     }
 
     /// Revalidate the entire confirmation before deleting any rows.
@@ -87,7 +145,11 @@ impl Library {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut live: HashMap<_, _> = inventory(&tx)?.into_iter().map(|n| (n.id, n)).collect();
+        let ids: Vec<_> = selection.iter().map(|n| n.id).collect();
+        let mut live: HashMap<_, _> = inventory(&tx, Some(&ids))?
+            .into_iter()
+            .map(|n| (n.id, n))
+            .collect();
         for note in selection {
             if live.remove(&note.id).as_ref() != Some(note) {
                 return Err(Error::Stale);
@@ -132,8 +194,9 @@ impl Library {
     /// Compare actual sections, independent of the current import preference.
     pub fn matches_text(&self, document: i64, name: &str, text: &str) -> Result<bool> {
         let cards = super::old_cards(&self.0, document)?;
+        let whole = self.whole_note_layout(document)?;
         for level in 0..=6 {
-            let parts = crate::parse::with_level(name, text, level)?;
+            let parts = crate::parse::import_sections(name, text, level, whole)?;
             let mut active = cards.iter().filter(|c| !c.archived);
             if parts.iter().all(|s| {
                 active
@@ -221,12 +284,7 @@ fn duplicate_advice_checks_the_full_draft_and_changes_nothing() {
 impl Library {
     /// Only accept a checked backup. Never overwrite a surviving note or import source permissions.
     pub fn restore_missing(&mut self, source: &Library, note: i64) -> Result<()> {
-        let name = source
-            .notes()?
-            .into_iter()
-            .find(|n| n.id == note)
-            .ok_or(Error::Stale)?
-            .name;
+        let name = source.note_info(note)?.ok_or(Error::Stale)?.name;
         if self.0.query_row(
             "SELECT EXISTS(SELECT 1 FROM document WHERE name=?)",
             [&name],
@@ -257,6 +315,13 @@ impl Library {
             let new_id = tx.last_insert_rowid();
             let params = rusqlite::params![note, new_id];
             tx.execute("INSERT INTO main.folder_source SELECT ?2,r.id,f.relative,f.digest FROM rescued.folder_source f JOIN rescued.folder_root old ON old.id=f.root_id JOIN main.folder_root r ON r.path=old.path WHERE f.document_id=?1",params)?;
+            tx.execute(
+                "DELETE FROM main.document_arrival WHERE document_id=?",
+                [new_id],
+            )?;
+            tx.execute("INSERT INTO main.document_arrival SELECT ?2,arrived FROM rescued.document_arrival WHERE document_id=?1", params)?;
+            tx.execute("INSERT INTO main.note_context SELECT ?2,content,modified,updated FROM rescued.note_context WHERE document_id=?1", params)?;
+            tx.execute("INSERT INTO main.document_snapshot SELECT ?2,content FROM rescued.document_snapshot WHERE document_id=?1", params)?;
             tx.execute("INSERT INTO main.pdf_rules SELECT ?2,pages,length,sentences FROM rescued.pdf_rules WHERE document_id=?1",params)?;
             tx.execute("INSERT INTO main.picture_mode SELECT ?2 FROM rescued.picture_mode WHERE document_id=?1",params)?;
             tx.execute_batch(
@@ -268,6 +333,7 @@ impl Library {
           INSERT INTO main.study_member SELECT fresh,l.id FROM rescued.study_member m JOIN remap ON old=m.card_id JOIN rescued.study_label t ON t.id=m.label_id JOIN main.study_label l ON t.kind=l.kind AND l.name=t.name;
           INSERT INTO main.annotation(card_id,quote,memo,anchor,start) SELECT fresh,quote,memo,anchor,start FROM rescued.annotation JOIN remap ON old=card_id;")?;
             for (table, fields) in [
+                ("passage_check", "block,offset,quote,revision"),
                 ("card_state", "favorite,mastered,dismissed,last_read,later"),
                 ("recall", "rating"),
                 ("review_plan", "due,streak"),

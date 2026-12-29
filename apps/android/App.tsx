@@ -1,5 +1,4 @@
 import {CardOverlays} from "../desktop/features/study/CardActions";
-import {Modes,headerModes} from "../desktop/features/reader/Modes";
 import {notePage} from "../desktop/features/reader/BookLayout";
 import {ActivityBar,Feedback} from "../desktop/features/reader/ActivityBar";
 import {catalog} from "../desktop/features/settings/catalog";
@@ -15,7 +14,7 @@ import {dialogLayout} from "../desktop/features/dialogs";
 import {palette as c,feedback,focusRing} from "../desktop/Ui";
 import {Icon,type Glyph} from "../shared/Art";
 import {createLibraries,phone,t,type Props,type Tab,type Libraries} from "./reader";
-import {Action,center,compact,row,inset,Line,Tray} from "./MobileUi";
+import {Action,center,compact,row,inset,Line,Tray,lowWindow} from "./MobileUi";
 import {Full,Reading,RangePicker} from "./Reading";
 import {Library,Chapters,Source} from "./Library";
 import {Panel,Settings} from "./Panels";
@@ -29,8 +28,8 @@ function Bottom(props:Props){
   return <View style={{...row,paddingVertical:2,backgroundColor:c().surface,borderTopWidth:1,borderColor:c().line}}>
     {tabs().map(([id,icon,label])=><View testID={"tab-"+id} role="button" accessibilityLabel={label}
       accessibilityState={{selected:p.tab()===id}} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.64}}
-      onPress={()=>p.navigate(id)} style={{...center,...feedback,flex:1,minHeight:52,gap:2}}>
-      <View style={{...center,...feedback,width:48,height:28}}>
+      onPress={()=>p.navigate(id)} style={{...center,...feedback,flexDirection:lowWindow()?"row":"column",flex:1,minHeight:lowWindow()?44:52,gap:2}}>
+      <View style={{...center,...feedback,width:lowWindow()?32:48,height:28}}>
         {p.tab()===id?<View style={{position:"absolute",top:-4,width:20,height:2,backgroundColor:c().accent,borderRadius:1}}/>:null}
         <Icon name={icon} size={21} color={p.tab()===id?c().accent:c().muted}/>
       </View>
@@ -62,6 +61,7 @@ function Shell(props:Props){
   const canImport=()=>main()&&(p.tab()==="read"||p.tab()==="library");
   const searchSaved=()=>p.tab()==="read"&&r.mode()==="favorite";
   const reading=()=>main()&&(p.tab()==="read"||p.tab()==="review");
+  const reviewHeight=signal(0);
   BackHandler.on("press",p.back);
   useTaskNotifications(p);
   cleanup(UrlScheme.on("open",e=>{
@@ -113,26 +113,25 @@ function Shell(props:Props){
     },{when:"notEditing"});
   });
   return <View style={{flex:1,paddingBottom:r.study.editing()?Math.max(0,keyboardFrame().height-Math.max(12,safeArea().bottom)):0}}>
-    {!full()||!r.study.drawer()&&!r.controls.focus()&&!r.barsHidden()?<View style={{...row,minHeight:section()?52:full()?48:56,paddingLeft:main()?inset():4,paddingRight:section()?12:8,gap:0,
+    {!full()||!r.study.drawer()&&!r.controls.focus()&&!r.barsHidden()?<View style={{...row,minHeight:lowWindow()?44:section()?52:full()?48:56,paddingLeft:main()?inset():4,paddingRight:section()?12:8,gap:0,
       borderBottomWidth:section()?1:0,borderColor:c().line,backgroundColor:section()?c().surface:reading()||full()?r.appearance.background():main()&&p.tab()==="settings"?c().side:c().surface}}>
       {!main()?<Action id="back" icon="back" label={full()?r.backLabel():t("返回","Back")} press={p.back}/>:reading()?
         <Image src={logo} style={{width:24,height:24,marginRight:8}}/>:null}
       {reading()?<RangePicker p={p}/>:section()?
-        <View testID="reading-source" role="button" accessibilityLabel={r.current()?.name} onPress={()=>expandedFile.set(expanded()?null:r.current()?.id??null)}
+        <View testID="reading-source" role="button" accessibilityLabel={r.current()?.name} onPress={()=>r.pdfReading()?r.study.context.source(r.study.readingId()):expandedFile.set(expanded()?null:r.current()?.id??null)}
           style={{...row,flex:1,minHeight:44,gap:4,paddingRight:4}}>
           <Text style={{flexShrink:1,fontSize:14,fontWeight:"500",numberOfLines:1,color:c().body}}>{file()}</Text>
-          <Icon name={expanded()?"up":"down"} color={c().muted} size={14}/>
-        </View>:full()&&headerModes(r)?
-        <View style={{flex:1,alignItems:"center"}}><Modes r={r}/></View>:<Text style={{flex:1,fontSize:main()?24:18,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}
+          {!r.pdfReading()?<Icon name={expanded()?"up":"down"} color={c().muted} size={14}/>:null}
+        </View>:<Text style={{flex:1,fontSize:main()&&!lowWindow()?24:18,fontWeight:"600",color:c().ink,numberOfLines:1}}>{title()}</Text>}
       {main()&&p.tab()==="review"?<Action id="stats" icon="chart" label={t("阅读统计","Statistics")} press={()=>r.study.open("stats")}/>:null}
       {canImport()?<Action id="search" icon="search" label={searchSaved()?t("搜索收藏","Search favorites"):t("搜索","Search")}
         press={()=>searchSaved()?r.collectionOptions("search"):r.search()}/>:null}
       {canImport()?<Action id="import" icon="import" label={t("导入笔记","Import")} press={()=>p.sheet.set("import")}/>:null}
       {full()?<Action id="font" label={"Aa "+size()} press={()=>p.sheet.set("font")}/>:null}
-      {section()&&headerModes(r)?<Modes r={r}/>:null}
     </View>:null}
-    {section()&&expanded()&&!r.study.drawer()&&!r.controls.focus()&&!r.barsHidden()?<View style={{gap:6,paddingHorizontal:16,paddingVertical:8,backgroundColor:c().surface}}>
+    {section()&&!r.pdfReading()&&expanded()&&!r.study.drawer()&&!r.controls.focus()&&!r.barsHidden()?<View style={{gap:6,paddingHorizontal:16,paddingVertical:8,backgroundColor:c().surface}}>
       <Text style={{color:c().body,fontSize:14,lineHeight:22,userSelect:"text"}}>{[r.current()?.name,r.current()?.trail].filter(Boolean).join("   /   ")}</Text>
+      <Action id="note-facts" label={t("来源详情","Source details")} press={()=>r.study.context.source(r.study.readingId())}/>
       {r.missingPhoneNote()?<Action id="phone-relink" label={t("关联原件","Link file")} disabled={r.launching()} press={()=>void r.repairPhoneNote()}/>:null}
       {r.phoneOriginal()?<Action id="external-note" label={t("外部打开","Open file")} press={()=>r.viewOriginal(r.current()!.name)}/>:null}
     </View>:null}
@@ -146,17 +145,18 @@ function Shell(props:Props){
       <Action id="shared-dismiss" icon="close" label={t("忽略","Dismiss")} press={()=>receive(false)}/>
     </View>:null}
     {reading()?<ActivityBar r={r}/>:null}
-    {r.notice()&&(main()||full())?<Feedback r={r}/>:null}
+    {r.notice()&&!r.study.manage.undo()&&(main()||full()||!r.reversal())?
+      <Feedback r={r} controlsHeight={main()&&p.tab()==="review"?reviewHeight():0}/>:null}
     {full()?<Full p={p}/>:r.study.opened()||r.overlay()?<Panel p={p}/>:
       p.page()==="chapters"?<Chapters p={p}/>:p.page()==="source"?<Source p={p}/>:
-      p.tab()==="library"?<Library p={p}/>:p.tab()==="settings"?<Settings p={p}/>:<Reading p={p}/>}
+      p.tab()==="library"?<Library p={p}/>:p.tab()==="settings"?<Settings p={p}/>:<Reading p={p} onReviewHeight={h=>reviewHeight.set(h)}/>}
     {main()?<Bottom p={p}/>:null}
     <ImportSheet p={p}/>
     <Sheet open={p.tasks.opened()} onOpenChange={e=>{if(!e.open)p.tasks.close();}}
       closeOnSwipe popupStyle={{backgroundColor:c().surface,borderTopLeftRadius:20,borderTopRightRadius:20,alignItems:"center",paddingBottom:16+safeArea().bottom}}>
       <TaskCenter tasks={p.tasks}/>
     </Sheet>
-    <PictureViewer viewer={r.pictures.viewer} phone/>
+    <PictureViewer viewer={r.pictures.viewer} study={r.study} phone prepareNote={()=>{if(!r.overlay())r.openDetail();}}/>
     <CardOverlays r={r}/>
     <ReadingPaths r={r}/>
   </View>;

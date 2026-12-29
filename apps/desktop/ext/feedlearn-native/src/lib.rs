@@ -37,6 +37,8 @@ fn native(registry: &mut Registry) {
     registry.class::<Notebook>();
 }
 
+type OriginalRead = std::thread::JoinHandle<Result<serde_json::Value, String>>;
+
 /// One local FeedLearn database, owned by the current window.
 #[class]
 pub struct Notebook {
@@ -46,6 +48,7 @@ pub struct Notebook {
     catalog: cache::Catalog,
     image_job: Option<cache::Job>,
     media: media::Import,
+    folder_copies: media::Import,
     recent: std::sync::Arc<Vec<u8>>,
     directory: PathBuf,
     recovery: storage::Recovery,
@@ -64,10 +67,12 @@ pub struct Notebook {
     image: Vec<u8>,
     pictures: pictures::Pictures,
     book_pictures: pictures::Pictures,
+    original_job: Option<(i64, OriginalRead)>,
     book_diagram: Option<std::thread::JoinHandle<Option<feedlearn_diagrams::Diagram>>>,
     saving_picture: Option<std::thread::JoinHandle<Result<bool, String>>>,
     diagram: Option<std::thread::JoinHandle<Option<feedlearn_diagrams::Diagram>>>,
     search: Option<search::Search>,
+    archive_search: Option<search::Archived>,
     refresh: Option<refresh::Refresh>,
     download: Option<tempfile::TempDir>,
     dav: Option<dav::Job>,
@@ -175,6 +180,7 @@ impl Notebook {
             image_job: None,
             _lock: lock,
             media: Default::default(),
+            folder_copies: Default::default(),
             recent: Default::default(),
             directory,
             recovery,
@@ -191,10 +197,12 @@ impl Notebook {
             image: vec![],
             pictures: Default::default(),
             book_pictures: Default::default(),
+            original_job: None,
             book_diagram: None,
             saving_picture: None,
             diagram: None,
             search: None,
+            archive_search: None,
             refresh: None,
             download: None,
             dav: None,
@@ -287,6 +295,212 @@ impl Notebook {
     }
     /// Import and launch grants are device-only. Never accept paths from a backup.
     pub fn note_source(&mut self, action: String, input: String, text: String) -> String {
+        if action == "folderCache" {
+            return reply(
+                self.db
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|db| self.catalog.scan(db, Some((input, text)))),
+            );
+        }
+        if action == "folderCopy" {
+            return reply(media::start_copy(self, input, text));
+        }
+        if action == "pollFolderCopy" {
+            return reply(media::poll_copy(self));
+        }
+        if action == "finishFolderCopies" {
+            self.folder_copies = Default::default();
+            if let Ok(db) = &self.db {
+                let _ = db.collect_assets();
+            }
+            return reply(Ok(true));
+        }
+        if action == "noteCatalog" {
+            return self.read(Library::note_catalog);
+        }
+        if action == "noteSelection" {
+            return self.read(|db| {
+                let ids: Vec<i64> = serde_json::from_str(&input)
+                    .map_err(|_| feedlearn_core::Error::InvalidDecision)?;
+                db.note_selection(&ids)
+            });
+        }
+        if action == "noteInfo" {
+            return reply((|| -> Result<_, String> {
+                let id = input.parse::<i64>().map_err(|_| "资料无效")?;
+                self.db
+                    .as_ref()
+                    .map_err(Clone::clone)?
+                    .note_info(id)
+                    .map_err(|e| e.to_string())
+            })());
+        }
+        if action == "originalView" {
+            return reply((|| -> Result<serde_json::Value, String> {
+                let id = input.parse::<i64>().map_err(|_| "卡片无效")?;
+                let db = self.db.as_ref().map_err(Clone::clone)?;
+                let name = db.source_name(id).map_err(|e| e.to_string())?;
+                if name != text
+                    || !["md", "markdown", "txt"].contains(
+                        &name
+                            .rsplit('.')
+                            .next()
+                            .unwrap_or("")
+                            .to_ascii_lowercase()
+                            .as_str(),
+                    )
+                {
+                    return Err("原件无效".into());
+                }
+                let reader = db.scan_reader().map_err(|e| e.to_string())?;
+                #[cfg(windows)]
+                let path = local_note::text_path(self, &name)
+                    .or_else(|| folders::approved_path(self, &name));
+                #[cfg(target_os = "android")]
+                let token = android::text_token(self, &name);
+                let task = std::thread::Builder::new()
+                    .name("original-read".into())
+                    .spawn(move || {
+                        #[cfg(windows)]
+                        let data = path.and_then(local_note::approved_text);
+                        #[cfg(target_os = "android")]
+                        let data = token.and_then(|k| android::document_bytes(&k, false).ok());
+                        #[cfg(not(any(windows, target_os = "android")))]
+                        let data: Option<Vec<u8>> = None;
+                        let live = data.and_then(|v| String::from_utf8(v).ok()).filter(|s| {
+                            s.len() <= feedlearn_core::MAX_TEXT_BYTES && !s.contains('\0')
+                        });
+                        let value = reader
+                            .document_view(id, live.as_deref())
+                            .map_err(|e| e.to_string())?;
+                        Ok(if value.is_null() { json!(false) } else { value })
+                    })
+                    .map_err(|e| e.to_string())?;
+                self.original_job = Some((id, task));
+                Ok(serde_json::Value::Null)
+            })());
+        }
+        if action == "pollOriginal" {
+            let Some((id, task)) = &self.original_job else {
+                return reply(Ok(false));
+            };
+            if input != id.to_string() {
+                return reply(Ok(false));
+            }
+            if !task.is_finished() {
+                return reply(Ok(serde_json::Value::Null));
+            }
+            return reply(
+                self.original_job
+                    .take()
+                    .unwrap()
+                    .1
+                    .join()
+                    .unwrap_or_else(|_| Err("读取原件失败".into())),
+            );
+        }
+        if action == "folderPdf" {
+            return reply((|| -> Result<bool, String> {
+                let reader = self
+                    .db
+                    .as_ref()
+                    .map_err(Clone::clone)?
+                    .scan_reader()
+                    .map_err(|e| e.to_string())?;
+                self.folder.configure(
+                    reader,
+                    input.parse().map_err(|_| "文件无效")?,
+                    serde_json::from_str(&text).map_err(|_| "请检查页码和字数")?,
+                )
+            })());
+        }
+        if action == "sourceDiagram" {
+            return reply((|| -> Result<(), String> {
+                self.book_diagram = Some(
+                    std::thread::Builder::new()
+                        .stack_size(8 * 1024 * 1024)
+                        .spawn(move || feedlearn_diagrams::render(&text))
+                        .map_err(|e| e.to_string())?,
+                );
+                Ok(())
+            })());
+        }
+        if action == "sourcePicture" {
+            return reply((|| -> Result<(), String> {
+                let id = input.parse().map_err(|_| "卡片无效")?;
+                let (src, online, choose): (String, bool, bool) =
+                    serde_json::from_str(&text).map_err(|_| "插图无效")?;
+                let db = self.db.as_ref().map_err(Clone::clone)?;
+                let root = db
+                    .picture_root(id)
+                    .map_err(|e| e.to_string())?
+                    .filter(|(folder, _)| {
+                        let path = folder.to_string_lossy();
+                        #[cfg(target_os = "android")]
+                        return android::tree_granted(&path);
+                        #[cfg(not(target_os = "android"))]
+                        return self.policy.note_roots.contains(path.as_ref())
+                            || self.policy.watched.contains(path.as_ref());
+                    });
+                self.book_pictures.source(
+                    db,
+                    pictures::SourceRequest {
+                        id,
+                        src,
+                        online,
+                        limit: self.policy.bytes(),
+                        root,
+                        choose,
+                    },
+                )
+            })());
+        }
+        if action == "bookPicture" {
+            return reply((|| -> Result<(), String> {
+                let (index, link, offline): (usize, Option<String>, bool) =
+                    serde_json::from_str(&text).map_err(|_| "插图无效")?;
+                let db = self.db.as_ref().map_err(Clone::clone)?;
+                self.book_pictures.start(
+                    db,
+                    pictures::Request {
+                        id: input.parse().map_err(|_| "卡片无效")?,
+                        index,
+                        pdf: self.recent.clone(),
+                        limit: self.policy.bytes(),
+                        choose: false,
+                        link,
+                        offline,
+                    },
+                )
+            })());
+        }
+        if (action == "pdfPath" || action == "pdfRemember")
+            && input.contains('/')
+            && input.to_ascii_lowercase().ends_with(".pdf")
+        {
+            let path = folders::approved_path(self, &input);
+            #[cfg(target_os = "android")]
+            let path = path
+                .map(|p| format!("saf:tree:{}", p.display()))
+                .filter(|token| android::known(token).unwrap_or(false));
+            #[cfg(not(target_os = "android"))]
+            let path = path.map(|p| p.to_string_lossy().into_owned());
+            if action == "pdfPath" {
+                #[cfg(windows)]
+                let explicit = local_note::source(self, &action, input, text).ok();
+                #[cfg(target_os = "android")]
+                let explicit = android::source(self, &action, input, text).ok();
+                #[cfg(not(any(windows, target_os = "android")))]
+                let explicit: Option<serde_json::Value> = None;
+                return reply(Ok(explicit
+                    .filter(|v| v.is_string())
+                    .unwrap_or_else(|| json!(path))));
+            }
+            if path.as_deref() == Some(text.as_str()) {
+                return reply(Ok(true));
+            }
+        }
         #[cfg(windows)]
         return reply(local_note::source(self, &action, input, text));
         #[cfg(target_os = "android")]
@@ -410,9 +624,13 @@ impl Notebook {
                     .db
                     .as_ref()
                     .map_err(Clone::clone)?
-                    .notes()
+                    .note_selection(&notes.iter().map(|n| n.id).collect::<Vec<_>>())
                     .map_err(|e| e.to_string())?;
-                if notes.is_empty() || notes.iter().any(|n| !current.contains(n)) {
+                let by_id = current
+                    .iter()
+                    .map(|n| (n.id, n))
+                    .collect::<std::collections::HashMap<_, _>>();
+                if notes.is_empty() || notes.iter().any(|n| by_id.get(&n.id).copied() != Some(n)) {
                     return Err("资料已变化，请重新选择".into());
                 }
                 maintenance::run(&self.directory, "trash", "")?;
@@ -427,11 +645,30 @@ impl Notebook {
             #[cfg(target_os = "android")]
             android::forget(self, &notes);
             if let Ok(db) = &self.db {
+                if let Ok(remaining) = db.folders() {
+                    let roots: std::collections::BTreeSet<_> = notes
+                        .iter()
+                        .filter_map(|n| n.root.as_ref())
+                        .filter(|root| !remaining.contains(root))
+                        .collect();
+                    if !roots.is_empty() {
+                        self.watcher = None;
+                        let _ = self.policy.change(|policy| {
+                            for root in roots {
+                                policy
+                                    .watched
+                                    .remove(&feedlearn_core::media::digest(root.as_bytes()));
+                                policy.note_roots.remove(root);
+                            }
+                        });
+                    }
+                }
                 let _ = db.collect_assets();
                 let _ = db.collect_cache();
             }
             self.folder.clear();
             self.search = None;
+            self.archive_search = None;
             Ok(())
         })())
     }
@@ -1096,11 +1333,25 @@ impl Notebook {
     pub fn linked_page(&mut self, id: i32, path: String, offset: i32, phrase: String) -> String {
         self.cancel_page();
         reply((|| -> Result<(), String> {
+            let name = self
+                .db
+                .as_ref()
+                .map_err(Clone::clone)?
+                .source_name(id.into())
+                .map_err(|e| e.to_string())?;
+            let trusted = !path.is_empty()
+                && serde_json::from_str::<serde_json::Value>(&self.note_source(
+                    "pdfPath".into(),
+                    name,
+                    String::new(),
+                ))
+                .ok()
+                .is_some_and(|v| v["value"].as_str() == Some(path.as_str()));
             let db = self.db.as_ref().map_err(Clone::clone)?;
             let (trail, body) = db.pdf_card(id.into()).map_err(|e| e.to_string())?;
             self.page = Some(page::start(
                 vec![],
-                Some(path),
+                Some((path, trusted)),
                 trail,
                 body,
                 offset,
@@ -1135,7 +1386,7 @@ impl Notebook {
                 self.sources.verified = android::Grant(link.clone().unwrap_or_default());
             }
             self.image = image;
-            let result = json!({"path":link,"pages":book.as_ref().map(|b|b.pages),"page":book.as_ref().map(|b|b.page)});
+            let result = json!({"path":link,"changed":book.as_ref().is_some_and(|b|b.changed),"pages":book.as_ref().map(|b|b.pages),"page":book.as_ref().map(|b|b.page),"chapters":book.as_ref().map(|b|b.chapters.as_ref())});
             self.book = book;
             Ok(result)
         })())
@@ -1288,6 +1539,21 @@ impl Notebook {
                 serde_json::from_str(&terms).map_err(|_| feedlearn_core::Error::InvalidDecision)?;
             db.related_cards(i64::from(card), &terms)
         })
+    }
+
+    /// Read label assignments and optionally the IDs of marked cards, without any note text.
+    pub fn management_index(&self, include_marked: bool) -> String {
+        self.read(|db| db.management_index(include_marked))
+    }
+
+    /// List only the currently favorited card IDs that have written notes.
+    pub fn favorites_with_memos(&self) -> String {
+        self.read(Library::favorites_with_memos)
+    }
+
+    /// Read excerpts and labels without aggregating reading history.
+    pub fn excerpt_index(&self) -> String {
+        self.read(Library::excerpt_index)
     }
 
     /// Read card annotations and tags, or the complete study index if card is zero.
@@ -1500,6 +1766,45 @@ impl Notebook {
     pub fn reading_hints(&self, after: i32, limit: i32) -> String {
         self.read(|db| db.reading_hints(after.into(), limit))
     }
+    /// Read document metadata and manual checks without recording a visit.
+    pub fn note_context(&self, id: i32) -> String {
+        self.read(|db| db.note_context(id.into()))
+    }
+
+    /// Query only a previously authorized source, on demand.
+    pub fn source_modified(&self, name: String) -> String {
+        #[cfg(windows)]
+        let time = local_note::modified(self, &name);
+        #[cfg(not(windows))]
+        let time = {
+            let _ = name;
+            None::<u64>
+        };
+        reply(Ok(time))
+    }
+
+    /// Mark a selected passage or clear its pending verification.
+    pub fn check_passage(
+        &self,
+        id: i32,
+        revision: i32,
+        block: String,
+        offset: i32,
+        quote: String,
+        remove: bool,
+    ) -> String {
+        self.read(|db| {
+            db.check_passage(
+                id.into(),
+                revision.into(),
+                &block,
+                offset.into(),
+                &quote,
+                remove,
+            )
+        })
+    }
+
     /// Fetch the display summary for one active card.
     pub fn summary(&self, id: i32) -> String {
         self.read(|db| db.summary(id.into()))
@@ -1627,14 +1932,18 @@ impl Notebook {
             self.media.publish(db).inspect_err(|_| {
                 let _ = db.collect_assets();
             })?;
+            #[cfg(any(windows, target_os = "android"))]
+            let modified = self.sources.selected_modified(&name);
+            #[cfg(not(any(windows, target_os = "android")))]
+            let modified = None;
             let current = db
-                .import_media(
+                .import_source(
                     &name,
                     &text,
                     revision.into(),
                     &choices,
                     &retained,
-                    &self.media.plan,
+                    (&self.media.plan, modified),
                 )
                 .map_err(|e| {
                     let _ = db.collect_assets();
@@ -1666,9 +1975,65 @@ impl Notebook {
         )
     }
 
-    /// List archived cards and counts without loading full bodies.
-    pub fn archives(&self) -> String {
-        self.read(Library::archives)
+    /// Return at most five source counts unless the source picker is open.
+    pub fn archive_sources(&self, all: bool) -> String {
+        self.read(|db| db.archive_sources(all))
+    }
+
+    /// Count archived versions for a single named source.
+    pub fn archive_count_in(&self, source: String) -> String {
+        self.read(|db| db.archive_count_in(&source))
+    }
+
+    /// Load the requested zero-based page of 50 archived card headers.
+    pub fn archive_page(&self, source: String, page: i32) -> String {
+        self.read(|db| db.archive_page(&source, page.max(0) as usize))
+    }
+
+    /// Read up to 50 archived headers in the order of the supplied search hits.
+    pub fn archive_rows(&self, ids: String) -> String {
+        self.read(|db| {
+            let ids: Vec<i64> =
+                serde_json::from_str(&ids).map_err(|_| feedlearn_core::Error::InvalidDecision)?;
+            db.archive_rows(&ids)
+        })
+    }
+
+    /// Select all archived IDs for the current source, including off-page results.
+    pub fn archive_ids(&self, source: String) -> String {
+        self.read(|db| db.archive_ids(&source, ""))
+    }
+
+    /// Replace the current background excerpt search. Empty text cancels it.
+    pub fn search_archives(&mut self, source: String, query: String) -> String {
+        self.archive_search = None;
+        if query.trim().is_empty() {
+            return reply(Ok(true));
+        }
+        reply(
+            self.db
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|db| db.scan_reader().map_err(|e| e.to_string()))
+                .and_then(|reader| search::Archived::start(reader, source, query))
+                .map(|job| {
+                    self.archive_search = Some(job);
+                    true
+                }),
+        )
+    }
+
+    /// Return matching archived IDs or null while the background search runs.
+    pub fn poll_archives(&mut self) -> String {
+        let result = self
+            .archive_search
+            .as_ref()
+            .ok_or_else(|| "请重新搜索".to_owned())
+            .and_then(search::Archived::poll);
+        if !matches!(result, Ok(None)) {
+            self.archive_search = None;
+        }
+        reply(result)
     }
 
     /// Return the number of archived cards, including hidden-by-archive history.
@@ -1745,6 +2110,18 @@ impl Notebook {
     /// Distribution channel is independent of the selected data directory.
     pub fn update_channel(&self) -> String {
         updates::name().into()
+    }
+
+    /// Open the same library directory that output() uses for manual backups.
+    pub fn show_backup_folder(&self) -> String {
+        #[cfg(windows)]
+        {
+            reply(updates::open_folder(&self.directory))
+        }
+        #[cfg(not(windows))]
+        {
+            reply::<()>(Err("请在系统文件管理器中查看备份".into()))
+        }
     }
 
     /// Show the last verified portable download in its chosen folder.
@@ -1888,7 +2265,7 @@ impl Notebook {
                 .db
                 .as_ref()
                 .map_err(Clone::clone)?
-                .notes()
+                .note_catalog()
                 .map_err(|e| e.to_string())?
                 .into_iter()
                 .map(|n| n.name.to_ascii_lowercase())

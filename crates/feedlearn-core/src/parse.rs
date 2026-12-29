@@ -3,7 +3,7 @@ use serde::Serialize;
 
 use crate::{Error, Result};
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Section {
     pub title: String,
     pub trail: String,
@@ -39,14 +39,23 @@ pub struct ParsedDocument {
 /// Text formats share validation and normalization. Binary extractors can
 /// produce the same section model without decoding the source file as UTF-8.
 pub fn parse_document(name: &str, text: &str) -> Result<ParsedDocument> {
-    document_at(name, text, 1)
+    document_at(name, text, 1, false)
 }
 
 pub(crate) fn with_level(name: &str, text: &str, level: u8) -> Result<Vec<Section>> {
-    Ok(document_at(name, text, level)?.sections)
+    import_sections(name, text, level, true)
 }
 
-fn document_at(name: &str, text: &str, level: u8) -> Result<ParsedDocument> {
+pub(crate) fn import_sections(
+    name: &str,
+    text: &str,
+    level: u8,
+    allow_whole: bool,
+) -> Result<Vec<Section>> {
+    Ok(document_at(name, text, level, allow_whole)?.sections)
+}
+
+fn document_at(name: &str, text: &str, level: u8, allow_whole: bool) -> Result<ParsedDocument> {
     if name.trim().is_empty() || name.chars().count() > 240 || name.contains(['/', '\\', '\0']) {
         return Err(Error::Name);
     }
@@ -58,7 +67,7 @@ fn document_at(name: &str, text: &str, level: u8) -> Result<ParsedDocument> {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     let mut sections = Vec::new();
     match format {
-        DocumentFormat::Markdown => markdown(stem, &text, &mut sections, level)?,
+        DocumentFormat::Markdown => markdown(stem, &text, &mut sections, level, allow_whole)?,
         DocumentFormat::PlainText => plain_text(&text, &mut sections)?,
     }
     if sections.is_empty() {
@@ -139,12 +148,85 @@ fn separate_html(text: &str) -> std::borrow::Cow<'_, str> {
     fixed.into()
 }
 
-fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -> Result<()> {
-    let separated = separate_html(text);
+// Heading-based cards never contain a document-level heading in their body.
+// Ignore the same nested constructs here as in the import pass.
+pub(crate) fn retains_headings(body: &str) -> bool {
+    let folds = crate::folds::outer(body);
+    let mut depth = 0;
+    for (event, span) in
+        Parser::new_ext(body, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS).into_offset_iter()
+    {
+        match event {
+            Event::Start(Tag::Heading { .. })
+                if depth == 0 && !folds.iter().any(|fold| fold.span.contains(&span.start)) =>
+            {
+                return true;
+            }
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth -= 1,
+            _ => {}
+        }
+    }
+    false
+}
+
+// A single topic with a short sequence of steps reads best as one note.
+// Count authored body characters before merging introductions or adding definitions.
+fn one_topic(cards: &[Section], levels: &[u8], h1: usize) -> bool {
+    if cards.is_empty() || h1 > 1 || (cards.len() == 1 && (h1 != 1 || levels[0] <= 1)) {
+        return false;
+    }
+    // A directory of terse entries needs independently addressable chapters,
+    // even when the combined body is short. Do not count the introduction.
+    const MAX_SUBSECTIONS: usize = 6;
+    if levels.iter().filter(|&&level| level > 1).count() > MAX_SUBSECTIONS {
+        return false;
+    }
+    let mut total = 0;
+    let mut substantial = 0;
+    let mut developed = 0;
+    let mut questions = 0;
+    let mut branch = None;
+    for (card, &level) in cards.iter().zip(levels) {
+        let len = card.body.trim().chars().take(1501).count();
+        total += len;
+        if total > 1500 {
+            return false;
+        }
+        if level > 1 {
+            let current = (level, &card.trail);
+            if branch.replace(current).is_some_and(|prev| prev != current) {
+                return false;
+            }
+            let title = card.title.trim_end();
+            questions += usize::from(
+                title.ends_with(['?', '？', '吗'])
+                    || title.starts_with("如何")
+                    || title.starts_with("为什么")
+                    || title.starts_with("什么")
+                    || title.contains("怎么"),
+            );
+            developed += usize::from(len >= 100);
+            substantial += usize::from(len >= 180);
+        }
+    }
+    questions < 2 && (total <= 500 || (substantial < 2 && developed < 3))
+}
+
+fn markdown(
+    stem: &str,
+    text: &str,
+    cards: &mut Vec<Section>,
+    mut minimum: u8,
+    allow_whole: bool,
+) -> Result<()> {
+    let (body, metadata) = crate::context::extract(text);
+    let separated = separate_html(&body);
     let text = separated.as_ref();
     let mut path: Vec<(u8, String)> = Vec::new();
     let mut levels = Vec::new();
     let mut h1 = 0;
+    let mut main_title = None;
     let mut start = 0;
     let mut events = Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS)
         .into_offset_iter();
@@ -181,6 +263,9 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -
                 }
                 path.retain(|(old, _)| *old < level as u8);
                 let heading = heading.trim();
+                if level as u8 == 1 && h1 == 1 && text[..range.start].trim().is_empty() {
+                    main_title = Some((heading.to_owned(), start));
+                }
                 path.push((
                     level as u8,
                     if heading.is_empty() { stem } else { heading }.to_owned(),
@@ -196,6 +281,15 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -
         levels.push(path.last().map_or(0, |p| p.0));
     }
     let auto = minimum == 0;
+    if auto && allow_whole && one_topic(cards, &levels, h1) {
+        // Slice the Markdown itself. Rejoining card bodies would lose headings,
+        // inline formatting, blank lines and the indentation of code blocks.
+        let (title, offset) = main_title.as_ref().map_or((stem, 0), |(s, offset)| {
+            (if s.is_empty() { stem } else { s.as_str() }, *offset)
+        });
+        cards.clear();
+        add(cards, title, &[], &text[offset..])?;
+    }
     if auto {
         minimum = if h1 == 1 { 2 } else { 1 };
     }
@@ -245,22 +339,18 @@ fn markdown(stem: &str, text: &str, cards: &mut Vec<Section>, mut minimum: u8) -
         split_long(cards)?;
     }
     // Preserve document-wide reference definitions when headings separate them.
-    if text.contains("![") && text.contains("]:") {
-        let parser = Parser::new(text);
+    if !metadata.refs.is_empty() {
+        let parser = Parser::new(&metadata.refs);
         let defs = parser.reference_definitions();
         let mut remaining = MAX_TEXT_BYTES;
-        for card in cards.iter_mut().filter(|s| s.body.contains("![")) {
+        for card in cards.iter_mut().filter(|s| s.body.contains('[')) {
             let mut extra = String::new();
             let mut used = std::collections::HashSet::new();
             let mut resolve = |link: pulldown_cmark::BrokenLink<'_>| {
                 if let Some(def) = defs.get(&link.reference)
-                    && card
-                        .body
-                        .get(link.span.start..)
-                        .is_some_and(|s| s.starts_with("![") || s.starts_with("[!["))
                     && used.insert(link.reference.to_string())
                 {
-                    let d = &text[def.span.clone()];
+                    let d = &metadata.refs[def.span.clone()];
                     if d.len() + 2 <= remaining {
                         remaining -= d.len() + 2;
                         extra.push_str("\n\n");

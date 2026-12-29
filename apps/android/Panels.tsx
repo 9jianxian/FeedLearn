@@ -104,8 +104,9 @@ function Data(props:Props){
           <View style={{flex:1,gap:4}}>
             <Text style={{fontSize:18,fontWeight:"600",color:c().ink}}>{t("本机恢复点","Local recovery")}</Text>
             <Text style={sub()}>{latest()?t("最近 ","Last ")+date(latest()).slice(5,16):t("暂无恢复点","No backups yet")}</Text>
+            {d.backupFailed()&&!d.error()?<Text style={{...sub(),color:c().warning}}>{date(d.backupFailed()).slice(5,16)+t(" 备份失败，可重试"," · Backup failed. Try again.")}</Text>:null}
           </View>
-          <Action id="backup-now" primary label={t("立即备份","Back up")} disabled={busy()} press={()=>d.maintain("backup")}/>
+          <Action id="backup-now" primary label={t("立即备份","Back up")} disabled={busy()||d.backupCooldown()} press={()=>d.maintain("backup")}/>
         </View>
         <View role="switch" testID="auto-backup" accessibilityState={{checked:d.enabled()}} accessibilityLabel={t("自动备份","Auto backup")}
           style={{...row,minHeight:64,paddingHorizontal:12,gap:12,borderRadius:8}} pressedStyle={{backgroundColor:c().hover}}

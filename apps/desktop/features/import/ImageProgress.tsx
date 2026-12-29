@@ -1,5 +1,5 @@
 import { List, Text, View } from "nsh";
-import { Button, Tip, hint, palette, row } from "../../Ui";
+import { Button, HintView, hint, palette, row } from "../../Ui";
 import { tr } from "../i18n";
 import type { imageImport } from "./images";
 
@@ -34,10 +34,10 @@ export function ImageProgress(p:{images:Images}) {
     </View>:null}
     {m.failures().length?<List testID="image-failures" each={m.failures()} estimatedItemSize={64}
       style={{height:Math.min(192,64*m.failures().length)}}>
-      {(f)=> <View tooltip={<Tip label={f().location}/>} style={{height:64,justifyContent:"center",borderBottomWidth:1,borderColor:palette().line}}>
+      {(f)=> <HintView hint={f().location} style={{height:64,justifyContent:"center",borderBottomWidth:1,borderColor:palette().line}}>
         <Text style={{...hint(),color:palette().ink,numberOfLines:2,userSelect:"text"}}>{f().number+". "+f().location}</Text>
         <Text style={{...hint(),color:palette().warning}}>{reason(f().reason)}</Text>
-      </View>}
+      </HintView>}
     </List>:null}
   </View>;
 }

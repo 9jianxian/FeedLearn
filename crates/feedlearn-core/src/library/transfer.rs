@@ -65,6 +65,12 @@ struct Data {
     progress: Vec<Progress>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     changes: Vec<ImportChange>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    contexts: Vec<ContextRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    snapshots: Vec<SnapshotRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    checks: Vec<PassageCheck>,
 }
 
 // Column names and SQL are fixed at compile time. Bind values only, never package identifiers.
@@ -96,6 +102,9 @@ rows!(FlagDate,flag_dates,card_id:i32,favorite:i64,later:i64);
 rows!(ImportChange,import_change,card_id:i64,added:bool);
 rows!(Progress,document_progress,document_id:i64,card_id:i64,fingerprint:i32,percent:i32,page:i32,updated:i64);
 rows!(Anchor,reading_anchor,slot:i32,card_id:i32,fingerprint:i32,percent:u8,updated:i64);
+rows!(SnapshotRow,document_snapshot,document_id:i64,content:Vec<u8>);
+rows!(ContextRow,note_context,document_id:i64,content:String,modified:Option<i64>,updated:i64);
+rows!(PassageCheck,passage_check,id:i64,card_id:i64,block:String,offset:i64,quote:String,revision:i64);
 rows!(Arrival,document_arrival,document_id:i32,arrived:i64);
 rows!(Document,document,id:i32,name:String,sample:bool,revision:i32);
 rows!(Root,folder_root,id:i32,path:String);
@@ -140,6 +149,9 @@ impl Data {
             anchor: Anchor::collect(db)?,
             progress: Progress::collect(db)?,
             changes: ImportChange::collect(db)?,
+            contexts: ContextRow::collect(db)?,
+            snapshots: SnapshotRow::collect(db)?,
+            checks: PassageCheck::collect(db)?,
             roots: Root::collect(db)?,
             files: FileSource::collect(db)?,
             subscriptions: Subscription::collect(db)?,
@@ -229,6 +241,29 @@ impl Data {
         Anchor::write(&tx, &self.anchor)?;
         Progress::write(&tx, &self.progress)?;
         ImportChange::write(&tx, &self.changes)?;
+        if self
+            .contexts
+            .iter()
+            .any(|row| serde_json::from_str::<crate::context::Metadata>(&row.content).is_err())
+            || self.checks.iter().any(|m| {
+                m.offset < 0
+                    || m.offset > i32::MAX as i64
+                    || m.revision <= 0
+                    || m.quote.trim().is_empty()
+                    || m.quote.chars().count() > 4096
+                    || m.block.len() > 512
+                    || m.quote.contains('\0')
+                    || m.block.contains('\0')
+            })
+        {
+            return Err(Error::Transfer);
+        }
+        ContextRow::write(&tx, &self.contexts)?;
+        for row in &self.snapshots {
+            super::context::decode_snapshot(&row.content)?;
+        }
+        SnapshotRow::write(&tx, &self.snapshots)?;
+        PassageCheck::write(&tx, &self.checks)?;
         Label::write(&tx, &self.labels)?;
         Member::write(&tx, &self.members)?;
         Annotation::write(&tx, &self.annotations)?;
@@ -246,8 +281,8 @@ impl Data {
               WHERE (s.document_id IS NOT NULL AND (f.document_id IS NOT NULL OR d.sample=1 OR d.name<>'RSS/'||d.id||' · '||s.title))
                  OR (d.sample=1 AND f.document_id IS NOT NULL))
              OR EXISTS (SELECT 1 FROM pdf_rules p JOIN document d ON p.document_id=d.id
-                WHERE d.sample OR lower(substr(d.name,-4))<>'.pdf' OR instr(d.name,'/')>0 OR instr(d.name,char(92))>0
-                OR EXISTS(SELECT 1 FROM folder_source f WHERE f.document_id=d.id))
+                WHERE d.sample OR lower(substr(d.name,-4))<>'.pdf' OR instr(d.name,char(92))>0
+                OR (instr(d.name,'/')>0) <> EXISTS(SELECT 1 FROM folder_source f WHERE f.document_id=d.id))
              OR EXISTS (SELECT 1 FROM card c LEFT JOIN rss_source s ON s.document_id=c.document_id
               LEFT JOIN rss_item i ON c.id=i.card_id
               WHERE i.source_id IS NOT s.document_id OR (i.card_id IS NOT NULL AND c.archived=1))

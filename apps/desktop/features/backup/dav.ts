@@ -13,7 +13,7 @@ type DavResult = {repaired?:number;cleaned?:number;diff?:number[];affected?:[num
 type DavAccount = "save" | "load" | "forget";
 type DavTask = "cleanDelta" | "delta" | "test" | "sync" | "list" | "download" | "upload";
 
-export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,report: (text: string) => void, restored?:(path:string,open:boolean)=>Promise<void>,recovered?:()=>void) {
+export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,report: (text: string,warning?:boolean) => void, restored?:(path:string,open:boolean)=>Promise<void>,recovered?:()=>void) {
   const visible = signal(false), busy = signal(false), saved = signal(false);
   const address = signal(""), user = signal(""), password = signal("");
   const status = signal(""), error = signal("");
@@ -64,6 +64,22 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     unsent.set(value);
     writes=writes.then(()=>value?prefs.setItem(dirtyKey,"1"):prefs.removeItem(dirtyKey))
       .catch(e=>{log.error("delta",e);error.set(reason(e));});
+  }
+  // A failure survives reopening settings, without persisting raw paths or errors.
+  const failureKey=policyKey+".backupFailed";
+  const backupFailed=signal(0),backupCooldown=signal(false);
+  let backupChanged=false;
+  if(persistent)void prefs.getItem(failureKey).then(raw=>{
+    const time=Number(raw);
+    if(!backupChanged&&Number.isSafeInteger(time)&&time>(points()[0]??0))backupFailed.set(time);
+  }).catch(e=>log.error("backup",e));
+  function backupOutcome(ok:boolean){
+    backupChanged=true;
+    const time=ok?0:Date.now();
+    backupFailed.set(time);
+    if(ok){backupCooldown.set(true);setTimeout(()=>backupCooldown.set(false),900);}
+    if(persistent)writes=writes.then(()=>ok?prefs.removeItem(failureKey):prefs.setItem(failureKey,String(time)))
+      .catch(e=>log.error("backup",e));
   }
   function checkpoint(){return writes;}
 
@@ -143,7 +159,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
             attempts++;
             next=Date.now()+Math.min(3600000,60000*2**Math.min(6,attempts-1));
             retry.set("delta");log.error("delta",e);error.set(reason(e));
-            if(attempts===1)report(reason(e));
+            if(attempts===1)report(reason(e),true);
           }
         }
       }
@@ -154,6 +170,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
   }
   function maintain(op:Maintenance,id=0){
     if(busy()||preview())return;
+    if((op==="backup"||op==="backupVault")&&backupCooldown())return;
     if(op==="backup"&&plan().vault)op="backupVault";
     const value=op==="backup"||op==="backupVault"?String(plan().keep):op==="recover"||op==="recoverTrash"?String(id):op==="exportLog"?log.dump():JSON.stringify([current,update()?.version??"",update()?.digest??""]);
     start(op,value);
@@ -255,18 +272,18 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     status.set(value||action==="delta"?task+" · "+tr("处理中…"):action==="export"||action==="restore"?tr("处理中…"):action==="sync"?tr("正在比较本地与远端…"):action==="test"?tr("正在测试连接…"):action === "list" ? tr("正在读取版本列表…") : action === "upload" ? tr("正在上传并回读校验…") : tr("正在下载并校验…"));
     function failed(e: unknown) {
       log.error(action,e,started);
+      if(action==="backup"||action==="backupVault")backupOutcome(false);
       if(action==="delta"&&tracked){
         retry.set("delta");pending.set(true);if(plan().sync)setUnsent(true);attempts++;
         next=Date.now()+Math.min(3600000,60000*2**Math.min(6,attempts-1));
       }else if(action==="installUpdate"||action==="checkUpdate"||action==="backup"||action==="backupVault")retry.set(action);
       outcome.set("failed");
       busy.set(false); status.set("");
-      if(action==="exportMarks")report(reason(e));
       const raw=reason(e);
       const info=action!=="delta"?raw:/401|403|授权|认证/.test(raw)?t("连接被拒绝，请检查账号和应用密码","Check the account and app password"):
         /超时|连接失败|timeout/i.test(raw)?t("暂时连不上服务器，稍后重试","Server unavailable. Try again later."):raw;
       if (token === generation) error.set(info);
-      else if(!automatic)report(info);
+      if(action==="exportMarks"||token!==generation&&!automatic)report(info,true);
     }
     function poll() {
       try {
@@ -275,7 +292,7 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
         outcome.set(result.cancelled?"cancel":result.deltaState==="conflict"?"conflict":"ok");
         busy.set(false); status.set("");
         log.add(action,result.cancelled?"cancel":result.deltaState==="conflict"?"conflict":result.deltaState==="merged"?"merged":"ok",result.delta??result.received??0,started);
-        if(result.point)points.set(readPoints());
+        if(result.point){points.set(readPoints());backupOutcome(true);}
         if(result.delta!==undefined&&!result.deltaState&&tracked&&!result.cancelled){
           configure({last:Date.now()});attempts=0;
           const changedWhileSending=revision!==initial;
@@ -341,5 +358,5 @@ export function createDav(db: Notebook, prefs:PreferencesStore, log:EventLog,rep
     if(busy()||preview()){report(t("请先完成数据任务","Finish pending tasks first"));return;}
     start("exportMarks",markdown);
   }
-  return { unsent,checkpoint,channel,savedZip,updateLibrary,showUpdateFolder,missing,recoverOne,recovering,plan,configure,pending,review,percent,retry,trash,bytes,diff,affected,inspectFiles,focus,changed,exportMarks,log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
+  return { backupFailed,backupCooldown,unsent,checkpoint,channel,savedZip,updateLibrary,showUpdateFolder,missing,recoverOne,recovering,plan,configure,pending,review,percent,retry,trash,bytes,diff,affected,inspectFiles,focus,changed,exportMarks,log,schedule,activity,outcome,summary,maintain,enabled,auto,current,update,points,phone:!!restored, local:(restore:boolean)=>start(restore?"restore":"export"),visible, busy, saved, address, user, password, error, status, confirm, ids, clear, edit, account, http, preview, request, proceed, discard, accept };
 }

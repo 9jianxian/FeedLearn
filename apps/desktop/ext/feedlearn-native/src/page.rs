@@ -4,6 +4,8 @@ use std::thread::JoinHandle;
 pub(super) struct Book {
     bytes: std::sync::Arc<Vec<u8>>,
     pub pages: usize,
+    pub changed: bool,
+    pub chapters: std::sync::Arc<Vec<(usize, usize, String)>>,
     pub page: usize,
 }
 pub(super) type Render = JoinHandle<Result<(Vec<u8>, Option<String>, Option<Book>), String>>;
@@ -147,6 +149,7 @@ pub(super) fn stored(
                 .as_ref()
                 .and_then(|s| s.locate_text(first, last, &phrase))
                 .unwrap_or(page);
+            let chapters = source.as_ref().map(|s| s.chapters()).unwrap_or_default();
             drop(source);
             render(&bytes, (page - 1) as u32, None)
                 .map(|png| {
@@ -154,8 +157,10 @@ pub(super) fn stored(
                         png,
                         None,
                         Some(Book {
+                            changed: false,
                             bytes: bytes.into(),
                             pages,
+                            chapters: chapters.into(),
                             page,
                         }),
                     )
@@ -167,7 +172,7 @@ pub(super) fn stored(
 
 pub(super) fn start(
     bytes: Vec<u8>,
-    link: Option<String>,
+    link: Option<(String, bool)>,
     trail: String,
     body: String,
     offset: i32,
@@ -188,7 +193,8 @@ pub(super) fn start(
         .spawn(move || {
             #[cfg(target_os = "android")]
             let mut pending = super::android::Grant::default();
-            let (bytes, linked) = if let Some(path) = link {
+            let trusted = link.as_ref().is_some_and(|(_, trusted)| *trusted);
+            let (bytes, linked) = if let Some((path, _)) = link {
                 let file = if path.is_empty() {
                     let Some(file) = super::folders::pick_path(false)? else {
                         return Ok((vec![], None, None));
@@ -209,14 +215,22 @@ pub(super) fn start(
                 (bytes, None)
             };
             let source = feedlearn_pdf::Source::load(&bytes).map_err(str::to_owned)?;
-            if !fingerprint.as_ref().map_or_else(
+            let changed = !fingerprint.as_ref().map_or_else(
                 || source.contains_span(first, last, &body),
                 |v| *v == feedlearn_core::media::digest(&bytes),
-            ) {
+            );
+            if changed && !trusted {
                 return Err("所选文件的对应页与卡片内容不符，请重新选择原件".into());
             }
-            let page = source.locate_text(first, last, &phrase).unwrap_or(page);
             let pages = source.pages();
+            if pages == 0 {
+                return Err("没有可读页面".into());
+            }
+            let page = source
+                .locate_text(first.min(pages), last.min(pages), &phrase)
+                .unwrap_or(page)
+                .min(pages);
+            let chapters = source.chapters();
             drop(source);
             render(&bytes, (page - 1) as u32, None)
                 .map(|png| {
@@ -228,6 +242,8 @@ pub(super) fn start(
                         Some(Book {
                             bytes: bytes.into(),
                             pages,
+                            chapters: chapters.into(),
+                            changed,
                             page,
                         }),
                     )

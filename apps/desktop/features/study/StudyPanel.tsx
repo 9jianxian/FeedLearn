@@ -5,14 +5,16 @@ import { Dashboard } from "./Dashboard";
 import { cleanup,keymap,List,Scroll,Text,View,signal } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "../../Art";
-import { Button,hint,row,palette } from "../../Ui";
+import { clickable, Button,hint,row,palette } from "../../Ui";
 import {MarkFilters,markStyle} from "./MarkStyle";
 import {displayMemo,markdown,markKind} from "./Practice";
 import { local as t,tr } from "../i18n";
 import type { Study } from "./study";
 import type { createReader } from "../../reader";
+import {FormulaQuote} from "../reader/Formula";
+import type {FormulaSpan} from "../reader/formulas";
 
-export function Editor(p:{s:Study;dismissOnFinish?:boolean;phone?:boolean;floating?:boolean;compact?:boolean}){
+export function Editor(p:{s:Study;formula?:FormulaSpan;dismissOnFinish?:boolean;phone?:boolean;floating?:boolean;compact?:boolean}){
   const s=p.s,mark=s.editing()!,draft=()=>s.draftText(mark);
   const discard=signal(false);
   const disabled=()=>!draft().trim()||draft().length>4096;
@@ -24,7 +26,8 @@ export function Editor(p:{s:Study;dismissOnFinish?:boolean;phone?:boolean;floati
   return <View style={{flex:1,gap:p.compact?6:p.phone?8:12}}>
     {!p.floating?<Text style={{...hint(),numberOfLines:1}}>{s.byId().get(mark.card)?.title??""}</Text>:null}
     {mark.quote?<Scroll style={{maxHeight:p.compact?24:p.phone?56:p.floating?88:112}}>
-      <Text style={{color:palette().body,borderLeftWidth:3,borderColor:palette().note,paddingLeft:12,lineHeight:22,userSelect:"text"}}>{mark.quote}</Text>
+      {p.formula?<View style={{borderLeftWidth:3,borderColor:palette().note,paddingLeft:10}}><FormulaQuote span={p.formula}/></View>:
+        <Text style={{color:palette().body,borderLeftWidth:3,borderColor:palette().note,paddingLeft:12,lineHeight:22,userSelect:"text"}}>{mark.quote}</Text>}
     </Scroll>:null}
     <Input testID="memo-input" autoFocus multiline placeholder={t("写下你的想法…","Write a note…")} value={draft()}
       onChange={e=>{discard.set(false);s.writeDraft(mark,e.value);}} style={{flex:1,padding:p.compact?8:12,fontSize:p.phone?16:15,borderRadius:8,
@@ -43,7 +46,7 @@ export function Editor(p:{s:Study;dismissOnFinish?:boolean;phone?:boolean;floati
       </View>
       <View testID="memo-save" role="button" accessibilityLabel={tr("保存")} disabled={disabled()} accessibilityState={{disabled:disabled()}}
         onPress={save} pressedStyle={{opacity:0.8}}
-        style={{flex:p.floating&&!p.phone?undefined:1,minWidth:p.floating&&!p.phone?84:64,alignItems:"center",justifyContent:"center",height:p.phone?48:38,cursor:"pointer",borderRadius:8,backgroundColor:disabled()?palette().control:palette().fill}}>
+        style={{flex:p.floating&&!p.phone?undefined:1,minWidth:p.floating&&!p.phone?84:64,alignItems:"center",justifyContent:"center",height:p.phone?48:38,userSelect:"none",cursor:disabled()?"default":"pointer",borderRadius:8,backgroundColor:disabled()?palette().control:palette().fill}}>
         <Text style={{fontSize:p.phone?16:15,fontWeight:"600",color:disabled()?palette().muted:"#ffffff"}}>{tr("保存")}</Text>
       </View>
       {p.phone||!p.floating?<View style={{width:p.phone?76:undefined}}>
@@ -57,7 +60,7 @@ export function Drafts(p:{s:Study;card?:number}){
   return <View style={{gap:4}}>
     {s.newDrafts().filter(d=>!p.card||p.card===d.mark.card).map((d,i)=>
       <View role="button" testID={"draft-"+i} onPress={()=>s.editing.set(d.mark)}
-        style={{...row,padding:9,backgroundColor:palette().tint,borderRadius:6,cursor:"pointer"}}>
+        style={{...row,padding:9,backgroundColor:palette().tint,borderRadius:6,...clickable}}>
         <Text style={{...hint(),color:palette().accent}}>{tr("继续草稿")}</Text>
         <Text style={{...hint(),flex:1,numberOfLines:1}}>{d.text}</Text>
       </View>)}
@@ -80,7 +83,7 @@ function Marks(p:{s:Study;r:ReturnType<typeof createReader>}){
     {!s.results().length?<Text style={hint()}>{s.query()||s.excerptKind()!=="all"||s.excerptSource()?t("没有匹配的摘录","No matching excerpts"):tr("在全文中选中文字即可高亮或批注。")}</Text>:null}
     <List contentOffset={s.scroll.marks.start()} onScroll={s.scroll.marks.scroll} each={s.results()} estimatedItemSize={102} style={{flex:1}}>
       {m=><View style={{...row,height:102,borderBottomWidth:1,borderColor:palette().line}}>
-        <View role="button" testID={"memo-jump-"+m().id} hoverStyle={{backgroundColor:palette().hover}} style={{flex:1,cursor:"pointer",gap:5,borderRadius:8,paddingHorizontal:8,paddingVertical:6}} onPress={()=>s.locate(m().card,m())}>
+        <View role="button" testID={"memo-jump-"+m().id} hoverStyle={{backgroundColor:palette().hover}} style={{flex:1,...clickable,gap:5,borderRadius:8,paddingHorizontal:8,paddingVertical:6}} onPress={()=>s.locate(m().card,m())}>
           <View style={{...row,gap:7}}>
             <Icon name={markStyle(markKind(m())).icon} size={15} color={markStyle(markKind(m())).ink}/>
             <Text style={{...hint(),flex:1,numberOfLines:1}}>{s.byId().get(m().card)?.title+" · "+s.byId().get(m().card)?.name}</Text>
@@ -97,7 +100,7 @@ function Marks(p:{s:Study;r:ReturnType<typeof createReader>}){
         <View role="button" testID={"memo-actions-"+m().id} accessibilityLabel={t("摘录操作","Excerpt actions")}
           accessibilityState={{expanded:actions()===m().id}} hoverStyle={{backgroundColor:palette().hover}}
           onPress={()=>{s.remove.set("");actions.set(actions()===m().id?0:m().id);}}
-          style={{width:44,height:44,borderRadius:8,cursor:"pointer",justifyContent:"center",alignItems:"center"}}>
+          style={{width:44,height:44,borderRadius:8,...clickable,justifyContent:"center",alignItems:"center"}}>
           <Icon name={actions()===m().id?"close":"more"} size={20} color={palette().body}/>
         </View>
       </View>}

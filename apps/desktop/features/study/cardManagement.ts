@@ -1,3 +1,4 @@
+import {actionTimer} from "../presentation";
 import {computed,signal} from "nsh";
 import type {Card} from "../../reader";
 import {local as t} from "../i18n";
@@ -47,7 +48,8 @@ function summaryLine(text:string,card:Card){
 export function cardManagement(p:Inputs){
   const picking=signal(false),panel=signal<Panel>(""),one=signal(0);
   const undo=signal<{label:string;restore:()=>void}|null>(null);
-  let anchor=0,timer:number|undefined;
+  let anchor=0;
+  const timer=actionTimer(()=>undo.set(null));
   const previews=new Map<number,{card:Card;text:string}>();
   function preview(card:Card){
     const old=previews.get(card.id);
@@ -61,7 +63,7 @@ export function cardManagement(p:Inputs){
   }
   function dismiss(){panel.set("");one.set(0);}
   function cancel(){dismiss();anchor=0;picking.set(false);p.select(new Set());}
-  function forget(){clearTimeout(timer);undo.set(null);}
+  function forget(){timer.stop();undo.set(null);}
   function reset(){cancel();forget();previews.clear();}
   function back(){
     if(panel()){dismiss();return true;}
@@ -108,7 +110,7 @@ export function cardManagement(p:Inputs){
         if(local)p.setExcluded(ids,!value);
         else{p.command({op:"undoManagement",token});p.refresh();}
       }});
-      timer=setTimeout(forget,5000);
+      timer.start();
       if(!local)p.refresh();
     });
   }
@@ -116,5 +118,5 @@ export function cardManagement(p:Inputs){
     const action=undo();
     if(action){forget();p.run(action.restore);}
   }
-  return {picking,panel,one,undo,revert,reset,forget,dismiss,cancel,back,pick,selectAll,targets,has,apply,preview};
+  return {picking,panel,one,undo,timer,revert,reset,forget,dismiss,cancel,back,pick,selectAll,targets,has,apply,preview};
 }

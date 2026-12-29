@@ -65,6 +65,9 @@ impl Library {
             "study_member",
             "annotation",
             "document_arrival",
+            "note_context",
+            "document_snapshot",
+            "passage_check",
         ] {
             h.update(table);
             let mut stmt = db.prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))?;

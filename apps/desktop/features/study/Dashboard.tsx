@@ -1,6 +1,6 @@
 import {Insights} from "../notes/Insights";
 import { computed,Scroll,signal,Text,View,windowSize } from "nsh";
-import { Button,feedback,focusRing,hint,row,palette,Tip } from "../../Ui";
+import { clickable, Button,feedback,focusRing,hint,row,palette,HintView } from "../../Ui";
 import { tr, local as t } from "../i18n";
 import type { createReader } from "../../reader";
 
@@ -85,15 +85,15 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
       <View style={{...row,gap:narrow()?2:4,height:chartHeight(),alignItems:"flex-end"}}>
         {(["0%","50%","100%"] as const).map(bottom=>
           <View style={{position:"absolute",bottom,left:0,right:0,height:1,backgroundColor:palette().line}}/> )}
-        {l.history().map(d=><View role="button" testID={"day-"+d.day}
-          tooltip={<Tip label={describe(d)}/>}
+        {l.history().map(d=><HintView role="button" testID={"day-"+d.day}
+          hint={describe(d)}
           onPress={()=>focus.set(d.day)} focusVisibleStyle={focusRing()} accessibilityState={{selected:selected().day===d.day}}
           accessibilityLabel={describe(d)}
-          style={{...feedback,flex:1,height:chartHeight(),alignItems:"center",justifyContent:"flex-end",cursor:"pointer",borderRadius:4,backgroundColor:selected().day===d.day?palette().tint:"transparent"}}
+          style={{...feedback,flex:1,height:chartHeight(),alignItems:"center",justifyContent:"flex-end",...clickable,borderRadius:4,backgroundColor:selected().day===d.day?palette().tint:"transparent"}}
           hoverStyle={{backgroundColor:palette().hover}}>
           <View style={{width:"64%",maxWidth:40,borderRadius:3,height:Math.max(2,(chartHeight()-8)*(reading()?d.seconds:d.reviews)/peak()),
             backgroundColor:!(reading()?d.seconds:d.reviews)?palette().border:selected().day===d.day?palette().accent:palette().progress}}/>
-        </View>)}
+        </HintView>)}
       </View>
       <View style={{...row,justifyContent:"space-between",flexWrap:"wrap"}}>
         <Text style={hint()}>{l.history()[0].day.slice(5)}</Text>
@@ -121,7 +121,7 @@ export function Dashboard(p:{r:ReturnType<typeof createReader>}){
           {l.month().slice(start,start+6).map(d=><View role="button" testID={"heat-"+d.day}
             accessibilityLabel={describe(d)} accessibilityState={{selected:selected().day===d.day}}
             onPress={()=>focus.set(d.day)} focusVisibleStyle={focusRing()}
-            style={{flex:1,height:40,alignItems:"center",justifyContent:"center",cursor:"pointer",borderRadius:5,
+            style={{flex:1,height:40,alignItems:"center",justifyContent:"center",...clickable,borderRadius:5,
               borderWidth:2,borderColor:selected().day===d.day?palette().accent:"transparent",
               backgroundColor:d.cards+d.reviews>=10?palette().fill:d.cards+d.reviews>=4?palette().progress:d.cards+d.reviews?palette().tint:palette().control}}>
             <Text style={{fontSize:13,color:d.cards+d.reviews>=10?"#fff":d.cards+d.reviews>=4?"#102b21":d.cards+d.reviews?palette().ink:palette().muted}}>{d.day.slice(-2)}</Text>

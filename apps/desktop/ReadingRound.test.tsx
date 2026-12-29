@@ -1,10 +1,16 @@
+import {bookMedia} from "./features/reader/bookMedia";
+import {readerIndex,countsFor} from "./features/reader/queue";
+import {readerResources,readingBudget} from "./features/reader/resources";
+import {sourceView,sourceMatches} from "./features/reader/sourceView";
 import {createDav} from "./features/backup/dav";
 import {createPosition,fingerprint} from "./features/reader/position";
 import {relocate} from "./features/reader/passages";
 import {changedLines,unmatchedQuotes} from "./features/import/changes";
 import {chapterTitles} from "./features/reader/Chapters";
 import {noteTree,outlineRows} from "./features/notes/outline";
+import {actionTimer,distinguishingParents,readDate,shortPath} from "./features/presentation";
 import {readableSnippet} from "./features/search/search";
+import {linkTargets,citation} from "./features/reader/noteContext";
 import {matchingSources,paths} from "./features/reader/paths";
 import {signal} from "nsh";
 import {samplePdf} from "./pdfFixture";
@@ -20,6 +26,50 @@ function fixture(id:number):Card{
   return {id,name:(id%3)+".md",title:"配置",trail:"Linux / Nginx",summary:"x",sample:false,rss:false,
     favorite:false,mastered:false,later:false,dismissed:false,lastRead:null};
 }
+
+test("reader index updates counts and folder progress without reordering unaffected cards",()=>{
+  const rows=[fixture(1),fixture(2),fixture(3)];
+  rows[0].name="root/sub/b.md";
+  const data=readerIndex(rows);
+  expect(data.progress().get("root")).toEqual([0,1]);
+  expect(data.counts().history).toBe(0);
+  data.update(1,"lastRead",20,rows[0]);
+  data.update(1,"lastRead",40,rows[0]);
+  data.update(1,"favorite",true);
+  data.update(2,"later",true);
+  data.update(2,"mastered",true);
+  expect(data.structure()===rows).toBe(true);
+  expect(data.progress().get("root/sub")).toEqual([1,1]);
+  expect(data.counts()).toEqual(countsFor(data.cards()));
+  data.update(1,"dismissed",true);
+  expect(data.structure()===rows).toBe(false);
+  expect(data.progress().get("root/sub/b.md")).toEqual([0,0]);
+  expect(data.counts()).toEqual(countsFor(data.cards()));
+  data.update(1,"dismissed",false);
+  expect(data.progress().get("root")).toEqual([1,1]);
+  data.replace([fixture(1)]);
+  expect(data.byId().get(1)?.favorite).toBe(false);
+  expect(data.progress().has("root")).toBe(false);
+  expect(data.counts().history).toBe(0);
+});
+
+test("reader resources bound text memory, evict cold sections and discard replaced content",()=>{
+  let reads=0;
+  const db={detail:(id:number)=>JSON.stringify({value:id===100?"x".repeat(200000):String(++reads)}),
+    noteSource:()=>JSON.stringify({value:128})} as unknown as Parameters<typeof readerResources>[0];
+  const r=readerResources(db,true);
+  expect(r.budget().pages<readingBudget(true,400).pages).toBe(true);
+  expect(r.budget().pixels<readingBudget(false).pixels).toBe(true);
+  const first=r.text(1);
+  for(let id=2;id<=6;id++)r.text(id);
+  expect(r.text(1)).toBe(first);
+  r.text(7);
+  expect(r.text(2)).toBe("8");
+  r.text(100);
+  expect(r.text(1)).toBe(first);
+  r.clear();
+  expect(r.text(1)).toBe("9");
+});
 
 test("storage recovery survives an unavailable library at startup",()=>{
   // The native bridge rejects relative profiles before touching the filesystem.
@@ -189,6 +239,9 @@ test("context reading jumps without changing the original card and checks its so
   await app.press("id:save");await app.wait(400);
   await app.press("id:detail");await app.waitFor("id:section-title");
   expect(app.shows("id:toggle-sidebar")).toBe(false);
+  expect(app.shows("id:section-context")).toBe(false);
+  await app.press("id:reading-source");await app.waitFor("id:source-facts");
+  await app.press("id:dismiss-note-panel");await app.waitUntil(()=>!app.shows("id:note-panel"));
   const single=app.layout("id:section-body")!,heading=app.layout("id:section-title")!;
   await app.waitFor("id:continuous");await app.press("id:continuous");
   await app.waitFor("id:book-list");await app.waitFor("id:book-title-1");
@@ -229,8 +282,8 @@ test("context reading jumps without changing the original card and checks its so
   await app.press("id:source-close");await app.waitFor("id:note-list");
 });
 
-test("context reading renders adjacent physical pages and keeps the original preview",async()=>{
-  const app=await open("./App.tsx",{width:1100,height:820});
+test("context reading renders adjacent physical pages and returns to the original card",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:1100,height:820});
   const data=samplePdf(["BT /F 12 Tf 50 730 Td (First) Tj ET","BT /F 12 Tf 50 730 Td (Second) Tj ET"]);
   app.onPick(()=>[{name:"Two.pdf",data}]);
   await app.press("id:import-menu");await app.press("id:import");await app.waitFor("确认导入");
@@ -238,11 +291,15 @@ test("context reading renders adjacent physical pages and keeps the original pre
   await app.press("id:detail");await app.waitFor("id:pdf-original");await app.press("id:pdf-original");
   await app.waitFor("id:book-list");await app.waitFor("id:book-image-1");
   await app.press("id:book-dual");await app.waitFor("id:book-image-2");
-  await app.press("id:book-dual");await app.press("id:book-back");await app.waitFor("id:pdf-image");
-  await app.press("id:pdf-original");await app.waitFor("id:book-list");
+  expect(app.layout("id:book-image-2")!.x>app.layout("id:book-image-1")!.x).toBe(true);
+  await app.press("id:book-single");
   await app.type("id:book-number","2");await app.press("id:book-jump");
-  await app.waitFor("id:book-image-2");await app.press("id:book-fit");await app.press("id:book-back");
-  await app.waitFor("id:pdf-image");
+  await app.waitFor("id:book-image-2");await app.hover("id:book-list");await app.press("id:book-fit");
+  await app.press("id:book-section");await app.waitFor("Second");
+  await app.press("id:pdf-original");await app.waitFor("id:book-image-2");
+  await app.press("id:book-back");await app.waitFor("id:reading-card");await app.waitFor("First");
+  await app.press("id:detail");await app.waitFor("id:pdf-original");
+  expect(app.shows("id:book-list")).toBe(false);
 });
 
 test("context reading limits fast skips to a session and scales recent history",()=>{
@@ -258,6 +315,38 @@ test("context reading limits fast skips to a session and scales recent history",
   expect([...s.active(5000)]).toEqual([4]);
   expect(s.active(904000).size).toBe(0);
   expect(quickPasses().active(5000).size).toBe(0);
+});
+
+test("context reading renders the entire source before laying out repeated headings",()=>{
+  const make=(text:string)=>({text,revision:"a",offline:false,changed:false,anchors:[[1,"首段内容甲"],[2,"后段内容乙"]] as [number,string][]});
+  const md=sourceView(make("---\nauthor: Ada\n---\n\n开篇\n\n# 配置\n首段内容甲 [出处][ref] [^2]\n\n# 配置\n后段内容乙 配置 配置\n\n![图例][pic]\n\n[ref]: https://example.org/a\n[pic]: ../img/a.png\n[^2]: 文末注释"),[fixture(1),fixture(2)],1);
+  const blocks=md.parts.map(p=>JSON.stringify(p.document)).join("");
+  for(const item of ["author: Ada","开篇","https://example.org/a","../img/a.png","文末注释"])expect(blocks.includes(item)).toBe(true);
+  expect(md.parts[md.initial].text.includes("后段内容乙")).toBe(true);
+  expect(sourceMatches(md.parts,"配置").rows.length).toBe(4);
+  const txt="  # raw\n\n  **abc**    \t\n".repeat(400)+"\n  ";
+  const plain=sourceView(make(txt),[{...fixture(1),name:"file.txt"}],0);
+  expect(plain.parts.map(p=>p.text).join("")).toBe(txt);
+  expect(sourceMatches(plain.parts,"abc").rows.length).toBe(400);
+});
+
+test("context reading renders an evicted illustration again without flagging a load error",async()=>{
+  const app=await open("./App.tsx",{platform:"windows",width:960,height:700});
+  const db={autoImages:()=>'{"value":false}',noteSource:()=>'{"value":true}',
+    pollBookMedia:()=>JSON.stringify({value:{width:30,height:30,svg:"<svg/>"}}),closeBookMedia:()=>{}};
+  let count=0;
+  const media=bookMedia(db as unknown as Parameters<typeof bookMedia>[0],()=>{count++;},async()=>undefined,"notes.md");
+  try{
+    media.show([1]);
+    for(let i=0;i<21;i++)media.add(1,1,i,{src:"pic"+i+".png"});
+    await app.waitUntil(()=>count===21);
+    expect(media.assets().size).toBe(18);
+    expect(media.assets().has("1/0")).toBe(false);
+    expect(media.failed().size).toBe(0);
+    media.show([]);media.show([1]);
+    await app.waitUntil(()=>media.assets().has("1/0"));
+    expect(media.failed().size).toBe(0);
+  }finally{media.close();}
 });
 
 test("context reading renders diagrams in full text and recognizes a renamed import",async()=>{
@@ -304,6 +393,66 @@ test("context reading follows a document and restores the starting card",async()
   await app.press("id:start-reading");await app.press("id:books-read");await app.waitFor("id:exit-selection");await app.waitFor("1 / 6");
   await app.press("id:next");await app.waitFor("2 / 6");await app.press("id:next");
   await app.waitFor("3 / 6");await app.press("id:exit-selection");await app.waitFor("2 / 6");
+});
+
+test("Markdown paths use the original location and prefer a sibling over namesakes",()=>{
+  const from={...fixture(20),rss:false,dismissed:false,name:"笔记 [1]/学习手记.md",title:"开篇"};
+  const other={...from,id:21,name:"读书 [2]/学习手记.md",title:"另一篇"};
+  const local={...from,id:22,name:"笔记 [1]/配置.md",title:"运行环境"};
+  const twin={...other,id:23,name:"读书 [2]/配置.md",title:"远程版本"};
+  const outside={...from,id:24,name:"导读.md",title:"导读"};
+  const rows=[other,twin,from,local,outside];
+  for(const root of ["D:/资料库","/storage/emulated/0/资料库"]){
+    const addresses=new Map([[from.name,root+"/本地/学习手记.md"],[local.name,root+"/本地/配置.md"],
+      [other.name,root+"/读书/学习手记.md"],[twin.name,root+"/读书/配置.md"],[outside.name,root+"/导读.md"]]);
+    const find=(raw:string,wiki=false)=>linkTargets(from,raw,rows,wiki,name=>addresses.get(name)).map(c=>c.id).join(",");
+    expect(find("学习手记",true)).toBe("20");
+    expect(find("配置",true)).toBe("22");
+    expect(find("配置#远程版本",true)).toBe("");
+    expect(find("./配置.md#运行环境")).toBe("22");
+    expect(find("../读书/配置.md#远程版本")).toBe("23");
+    expect(find("..\\读书\\配置.md#远程版本")).toBe("23");
+    expect(find("../导读.md")).toBe("24");
+    expect(find(root+"/读书/配置.md")).toBe("23");
+    expect(find(root+"/读书/配置#远程版本",true)).toBe("23");
+    expect(find("file://"+(root.startsWith("/")?"":"/")+root+"/%E8%AF%BB%E4%B9%A6/配置.md")).toBe("23");
+    expect(find(root+"/不存在/配置.md")).toBe("");
+    expect(find("./不存在/配置.md")).toBe("");
+    expect(find("file://server/share/配置.md")).toBe("");
+    expect(find("\\\\server\\share\\配置.md")).toBe("");
+    expect(find("https://example.org/配置.md")).toBe("");
+    expect(find("D:\\资料库\\本地\\配置.md")).toBe(root.startsWith("/")?"":"22");
+    expect(find("/sdcard/资料库/读书/学习手记.md")).toBe(root.startsWith("/")?"21":"");
+  }
+  expect(linkTargets(from,"配置",rows,true).map(v=>v.id).join(",")).toBe("22");
+  expect(linkTargets(outside,"配置",rows,true).length).toBe(2);
+  expect(linkTargets(outside,"配置",[local,twin].map(c=>({...c,dismissed:c===local})),true)[0]?.id).toBe(23);
+});
+
+test("Markdown local links disambiguate notes and preserve the scope of citations",()=>{
+  const from={...fixture(1),name:"notes/学习手记.md",rss:false,dismissed:false};
+  const a={...from,id:2,name:"A/配置.md",title:"基本配置"};
+  const b={...a,id:3,name:"B/配置.md",title:"安装步骤"};
+  const rows=[from,a,b,{...a,id:4,title:"补充"}];
+  expect(linkTargets(from,"配置",rows,true).length).toBe(2);
+  expect(linkTargets(from,"配置#安装步骤",rows,true)[0]?.id).toBe(3);
+  expect(linkTargets(from,"A/配置#补充",rows,true)[0]?.id).toBe(4);
+  expect(linkTargets(from,"../B/配置.md",rows)[0]?.id).toBe(3);
+  const whole={...b,trail:"",title:"配置"};
+  const content=()=>"## **启动**\nstart\n\n停止\n----\nstop\n\n```sh\n# 伪标题\n```\n\n> ## 引用标题";
+  const anchor=(raw:string,wiki=false)=>linkTargets(from,raw,[from,whole],wiki,undefined,content);
+  expect(anchor("../B/配置.md#启动")[0]?.id).toBe(3);
+  expect(anchor("配置#停止",true)[0]?.id).toBe(3);
+  expect(anchor("配置#伪标题",true).length).toBe(0);
+  expect(anchor("配置#引用标题",true).length).toBe(0);
+  expect(anchor("../A/配置.md#启动").length).toBe(0);
+  for(const path of ["https://example.org","file:///A/配置.md","%2F配置","C:%5C配置","../../配置.md"])
+    expect(linkTargets(from,path,rows,true).length).toBe(0);
+  const info={checks:[],revision:1};
+  expect(citation(a,info,"引文",false)).toBe("引文\n\n——《配置》 · 基本配置");
+  expect(citation({...a,name:"C:\\private\\Note.pdf"},{...info,pages:[3,4]},"引文",true)).toBe("> 引文\n>\n> ——《Note》 · 基本配置 · 第 3–4 页");
+  expect(citation({...a,rss:true,name:"订阅"},{...info,link:"https://example.org/read"},"引文",false).endsWith("https://example.org/read")).toBe(true);
+  expect(citation({...a,rss:true,name:"订阅"},{...info,link:"file:///private"},"引文",false).includes("private")).toBe(false);
 });
 
 test("internal reading links stay in imported notes and avoid ambiguous headings",()=>{
@@ -456,6 +605,30 @@ test("reference only cards leave the random feed without leaving search or order
   await app.press("id:exit-selection");await app.waitUntil(()=>app.texts().some(x=>x.endsWith(" / 6")));
 });
 
+test("readable search and shelf preserve distinct paths and relative dates",()=>{
+  const parents=distinguishingParents(["notes.md","a/book/notes.md","b/book/notes.md","intro.md"]);
+  expect(parents.get("a/book/notes.md")).toBe("a/book");
+  expect(parents.get("b/book/notes.md")).toBe("b/book");
+  expect(parents.has("intro.md")).toBe(false);
+  expect(shortPath("A📚_123456789.md",10)).toBe("A📚_…789.md");
+  const day=new Date(2026,0,1,11);
+  expect(readDate(new Date(2025,11,31,23,5).getTime()/1000,day)).toBe("昨天 23:05");
+  expect(readDate(new Date(2025,11,30,23,5).getTime()/1000,day)).toBe("2025/12/30");
+});
+
+test("readable search feedback timer keeps pointer and focus independent",async()=>{
+  let hits=0;
+  const timer=actionTimer(()=>hits++);
+  const wait=(ms:number)=>new Promise<void>(done=>setTimeout(done,ms));
+  timer.start(50);timer.enter();timer.focus();timer.leave();
+  await wait(90);
+  expect(hits).toBe(0);
+  timer.blur();await wait(90);
+  expect(hits).toBe(1);
+  timer.start(40);timer.enter();timer.stop();timer.leave();
+  await wait(80);expect(hits).toBe(1);
+});
+
 test("readable search leaves literal URLs, command syntax and code intact",()=>{
   expect(readableSnippet("> **用途** [连接](https://example.org)\n| 键 | 值 |\n| --- | --- |","a.md","body","连接")).toBe("用途 连接 键 · 值");
   expect(readableSnippet("a || b && x_y","a.md","code","b")).toBe("a || b && x_y");
@@ -526,6 +699,33 @@ test("preview keeps code lines, removes isolated page and RSS controls and label
   const next={...fixture(1),title:"缓存策略"};
   expect(adjacentNote("缓存","如下所示：",next,"按最近使用时间清理")).toBe("缓存策略 · 按最近使用时间清理");
   expect(adjacentNote("缓存","如下所示：",next,"命令\n~~~\nsecret\n~~~")).toBe("");
+});
+
+test("backup policy retains failure time by library and clears it only after a verified point",async()=>{
+  const store=new Map<string,string>();
+  const prefs={restricted:false,getItem:async(k:string)=>store.get(k)??null,
+    setItem:async(k:string,v:string)=>{store.set(k,v);},removeItem:async(k:string)=>{store.delete(k);}};
+  let fail=true,attempts=0;
+  const points:number[]=[];
+  function make(key:string){
+    const db={storagePath:()=>key,updateChannel:()=>"standard",restorePoints:()=>JSON.stringify({value:points}),trashPoints:()=>'{"value":[]}',
+      startMaintenance:()=>{attempts++;if(fail)throw Error("example-private-path");return '{"value":true}';},
+      pollDav:()=>{points.unshift(Date.now());return JSON.stringify({value:{point:points[0]}});}};
+    const log={opened:signal(false),add:()=>{},error:()=>{}};
+    return createDav(db as unknown as Parameters<typeof createDav>[0],prefs,log as unknown as Parameters<typeof createDav>[2],()=>{});
+  }
+  const first=make("one");
+  first.maintain("backup");first.clear();await first.checkpoint();
+  expect(first.backupFailed()>0).toBe(true);
+  expect([...store.values()].join("").includes("example-private-path")).toBe(false);
+  const again=make("one"),other=make("two");await Promise.resolve();await Promise.resolve();
+  expect(again.backupFailed()).toBe(first.backupFailed());expect(other.backupFailed()).toBe(0);
+  fail=false;
+  again.maintain("backup");again.maintain("backup");
+  await new Promise<void>(done=>setTimeout(done,230));await again.checkpoint();
+  expect(again.backupFailed()).toBe(0);expect(again.points().length).toBe(1);
+  again.maintain("backup");expect(attempts).toBe(2);
+  expect(store.has("feedlearn.maintenance.v2:one.backupFailed")).toBe(false);
 });
 
 test("auto sync coalesces edits and keeps a durable pending bit after an interrupted handoff",async()=>{

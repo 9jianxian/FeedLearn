@@ -3,7 +3,7 @@ import {ReaderPopup} from "./ReaderPopup";
 import {Input} from "nsh/base";
 import {Icon} from "../../Art";
 import type {Card,createReader} from "../../reader";
-import {Button,IconButton,Tip,feedback,focusRing,palette as c,row,small} from "../../Ui";
+import {clickable,Button,IconButton,HintView,feedback,focusRing,palette as c,row,small} from "../../Ui";
 import {local as t} from "../i18n";
 
 export function chapterContext(file:string,title:string,trail:string){
@@ -18,12 +18,12 @@ export function chapterTitles(cards:Pick<Card,"title"|"name">[]){
   return (i:number)=>cards[i]?(addIndex?(i+1)+t("、",". "):"")+cards[i].title:"";
 }
 
-export function Chapters(p:{r:ReturnType<typeof createReader>;shelf?:{cards:Card[];close:()=>void};selected?:()=>number;jump?:(index:number)=>void}){
+export function Chapters(p:{outline?:Card[];r:ReturnType<typeof createReader>;shelf?:{cards:Card[];close:()=>void};selected?:()=>number;jump?:(index:number)=>void}){
   const r=p.r,open=signal(!!p.shelf),q=signal("");
-  const cards=()=>p.shelf?.cards??r.chapterList();
+  const cards=()=>p.outline??p.shelf?.cards??r.chapterList();
   const dismiss=()=>{open.set(false);p.shelf?.close();};
   const index=p.selected??r.chapterIndex;
-  const heading=computed(()=>chapterTitles(cards()));
+  const heading=computed(()=>p.outline?(i:number)=>cards()[i]?.title??"":chapterTitles(cards()));
   const rows=computed(()=>open()?cards().map((card,i)=>({card,i})).filter(x=>
     (heading()(x.i)+" "+x.card.trail).toLowerCase().includes(q().trim().toLowerCase())):[]);
   const file=()=>(p.shelf?.cards[0]??r.current())?.name.split(/[\\/]/).pop()??"";
@@ -39,12 +39,12 @@ export function Chapters(p:{r:ReturnType<typeof createReader>;shelf?:{cards:Card
     list?.scrollToIndex({index:Math.max(0,index()-2),animated:false});
   }
   return <View>
-      {!p.shelf?<View testID={p.jump?"book-chapters":"chapters"} focusVisibleStyle={focusRing()} tooltip={<Tip label={title()+" · "+current()}/>} role="button" accessibilityLabel={title()+" "+current()} onPress={show}
-        style={{...row,...feedback,justifyContent:"center",height:r.phone?46:34,minWidth:r.phone?46:36,cursor:"pointer",borderRadius:6,gap:7,paddingHorizontal:p.jump&&!r.phone?11:6}}
+      {!p.shelf?<HintView testID={p.jump?"book-chapters":"chapters"} focusVisibleStyle={focusRing()} hint={title()+" · "+current()} role="button" accessibilityLabel={title()+" "+current()} onPress={show}
+        style={{...row,...feedback,justifyContent:"center",height:r.phone?46:34,minWidth:r.phone?46:36,...clickable,borderRadius:6,gap:7,paddingHorizontal:p.jump&&!r.phone?11:6}}
         pressedStyle={{backgroundColor:c().control}} hoverStyle={{backgroundColor:c().hover}}>
         {r.phone||p.jump?<Icon name="contents" size={17} color={c().body}/>:null}
         {!r.phone||p.jump&&windowSize().width>=360?<Text style={{fontSize:14,color:c().body}}>{title()}</Text>:null}
-      </View>:null}
+      </HintView>:null}
 
     {open()?<ReaderPopup phone={r.phone} label={title()} panelHeight={height()} close={dismiss}>
       <View style={{width:"100%",maxWidth:560,height:height(),backgroundColor:c().surface,borderRadius:16,padding:16,paddingBottom:r.phone?safeArea().bottom+12:16,gap:12}}>
@@ -60,7 +60,7 @@ export function Chapters(p:{r:ReturnType<typeof createReader>;shelf?:{cards:Card
             const path=computed(()=>chapterContext(file(),x().card.title,x().card.trail));
             return <View role="button" testID={(p.shelf?"shelf-chapter-":"toc-")+x().i} onPress={()=>{dismiss();if(p.jump)p.jump(x().i);else if(x().i!==index())r.chapter(x().i-index());}}
             accessibilityState={{selected:x().i===index()}} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.78}} hoverStyle={{backgroundColor:c().hover}}
-            style={{...row,...feedback,height:58,marginVertical:1,cursor:"pointer",gap:4,backgroundColor:x().i===index()?c().tint:c().surface,
+            style={{...row,...feedback,height:58,marginVertical:1,...clickable,gap:4,backgroundColor:x().i===index()?c().tint:c().surface,
               borderBottomWidth:r.phone?0:1,borderColor:c().line,borderRadius:x().i===index()?6:0}}>
             <View style={{width:3,height:22,borderRadius:2,backgroundColor:x().i===index()?c().accent:"transparent"}}/>
 

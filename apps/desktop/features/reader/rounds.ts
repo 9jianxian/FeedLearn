@@ -165,6 +165,7 @@ export function orderedCards(list:Card[],order:Map<number,number>){
     const i=order.get(c.id);
     if(i===undefined)extra.push(c);else ranked[i]=c;
   }
+  if(!extra.length&&order.size===list.length)return ranked;
   return ranked.filter(Boolean).concat(extra);
 }
 

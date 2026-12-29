@@ -1,10 +1,10 @@
 import {Input} from "nsh/base";
 import {appInfo,Image,Clipboard,computed,Scroll,signal,Text,View,windowSize} from "nsh";
 import {Icon,type Glyph} from "../../Art";
-import {Button,focusRing,hint,palette,row} from "../../Ui";
+import {clickable,Button,focusRing,hint,palette,row} from "../../Ui";
 import {local as t,tr} from "../i18n";
 import type {createReader} from "../../reader";
-import {CacheStorage,size} from "../settings/CacheStorage";
+import {CacheStorage,size,type CacheRequest} from "../settings/CacheStorage";
 import {BackupActions,DavPanel} from "./TransferPanel";
 
 type Transfer=ReturnType<typeof createReader>["transfer"];
@@ -30,7 +30,7 @@ const title=()=>({fontSize:15,fontWeight:"600",color:palette().ink} as const);
 function Disclosure(p:{id:string;label:string;detail?:string;icon:Glyph;phone:boolean;open:boolean;press:()=>void}){
   return <View testID={p.id} role="button" accessibilityLabel={p.label} accessibilityState={{expanded:p.open}}
     focusVisibleStyle={focusRing()} onPress={p.press} pressedStyle={{opacity:0.7}} hoverStyle={{backgroundColor:palette().hover}}
-    style={{...row,gap:12,paddingHorizontal:p.phone?12:8,minHeight:p.phone?56:44,cursor:"pointer",borderRadius:8,
+    style={{...row,gap:12,paddingHorizontal:p.phone?12:8,minHeight:p.phone?56:44,...clickable,borderRadius:8,
       backgroundColor:p.open&&!p.phone?palette().tint:"transparent"}}>
     <View style={{width:p.phone?32:20,alignItems:"center"}}><Icon name={p.icon} size={18} color={palette().muted}/></View>
     <Text style={{flex:1,color:palette().ink,fontSize:p.phone?16:15}}>{p.label}</Text>
@@ -59,7 +59,9 @@ export function BackupPlan(p:{transfer:Transfer}){
 }
 
 export function StoragePanel(p:{transfer:Transfer}){
-  const d=p.transfer.dav,selection=signal<number[]>([]);
+  const d=p.transfer.dav,request=signal<CacheRequest|number[]>(null);
+  const selection=()=>{const value=request();return Array.isArray(value)?value:[];};
+  const cache=()=>{const value=request();return Array.isArray(value)?null:value;};
   const colors=()=>[palette().accent,palette().blue,palette().progress,palette().archive,palette().muted,palette().border,palette().warning];
   const labels=()=>[t("笔记与索引","Database"),t("附件","Assets"),t("备份","Backups"),t("回收站","Trash"),t("日志","Logs"),t("其他","Other"),t("图片缓存","Image cache")];
   const amounts=computed(()=>{
@@ -73,38 +75,38 @@ export function StoragePanel(p:{transfer:Transfer}){
       <View style={{gap:12}}>
         <View style={row}>
           <Text style={{flex:1,fontSize:d.phone?20:22,fontWeight:"600",color:palette().ink,fontVariant:"tabular-nums"}}>{t("已用空间 ","Used ")+size(total())}</Text>
-          <Button id="refresh-storage" label={t("刷新","Refresh")} disabled={p.transfer.locked()} press={()=>{selection.set([]);p.transfer.inspectStorage();}}/>
+          <Button id="refresh-storage" label={t("刷新","Refresh")} disabled={p.transfer.locked()} press={()=>{request.set(null);p.transfer.inspectStorage();}}/>
         </View>
         <View style={{flexDirection:"row",height:10,borderRadius:5,overflow:"hidden",backgroundColor:palette().line}}>
           {amounts().map((v,i)=>v?<View style={{width:`${100*v/Math.max(1,total())}%`,backgroundColor:colors()[i]}}/>:null)}
         </View>
         <View style={{flexDirection:"row",flexWrap:"wrap"}}>
-          {amounts().map((v,i)=><View style={{...row,gap:8,width:d.phone||windowSize().width<960?"100%":"50%",minHeight:d.phone?32:29,paddingRight:d.phone?0:24}}>
+          {amounts().map((v,i)=>v?<View style={{...row,gap:8,width:d.phone||windowSize().width<960?"100%":"50%",minHeight:d.phone?32:29,paddingRight:d.phone?0:24}}>
             <View style={{width:8,height:8,borderRadius:4,backgroundColor:colors()[i]}}/>
             <Text style={{...hint(),flex:1,color:palette().body}}>{labels()[i]}</Text>
             <Text style={{...hint(),fontVariant:"tabular-nums"}}>{size(v)}</Text>
-          </View>)}
+          </View>:null)}
         </View>
         {d.error()||d.status()?<Text style={{...hint(),color:d.error()?palette().danger:palette().accent}}>{d.error()||d.status()}</Text>:null}
       </View>
-      <View style={divider()}><CacheStorage transfer={p.transfer}/></View>
+      <View style={divider()}><CacheStorage transfer={p.transfer} confirm={cache} request={value=>request.set(value)}/></View>
       <View style={divider()}>
         <View style={row}>
           <Text style={{flex:1,fontSize:15,fontWeight:"600",color:palette().ink}}>{t("回收站","Trash")+" · "+d.trash().length}</Text>
-          {d.trash().length&&!selection().length?<Button id="empty-trash" label={t("清空回收站","Empty trash")} disabled={p.transfer.locked()} press={()=>selection.set(d.trash().slice())}/>:null}
+          {d.trash().length&&!selection().length?<Button id="empty-trash" label={t("清空回收站","Empty trash")} disabled={p.transfer.locked()} press={()=>request.set(d.trash().slice())}/>:null}
         </View>
         {selection().length?<View style={{gap:9}}>
-          <Text style={{...hint(),color:palette().warning}}>{t("永久删除 ","Permanently delete ")+(selection().length===1?date(selection()[0]):selection().length+t(" 份副本"," copies"))+t("？无法撤销。当前知识库和自动备份会保留。","? This cannot be undone. The live library and automatic backups are kept.")}</Text>
+          <Text style={{...hint(),color:palette().warning}}>{t("永久删除 ","Permanently delete ")+(selection().length===1?date(selection()[0]):selection().length+t(" 份副本"," copies"))+(selection().length===d.trash().length&&d.bytes()[3]?t("，约可释放 "," · About ")+size(d.bytes()[3]):"")+t("？无法撤销。当前知识库和自动备份会保留。","? This cannot be undone. The live library and automatic backups are kept.")}</Text>
           <View style={wrap}>
-            <Button id="cancel-trash" label={tr("取消")} press={()=>selection.set([])}/>
-            <Button id="confirm-trash" danger disabled={p.transfer.locked()} label={t("永久删除","Delete forever")} press={()=>{p.transfer.discardTrash(selection());selection.set([]);}}/>
+            <Button id="cancel-trash" label={tr("取消")} press={()=>request.set(null)}/>
+            <Button id="confirm-trash" danger disabled={p.transfer.locked()} label={t("永久删除","Delete forever")} press={()=>{p.transfer.discardTrash(selection());request.set(null);}}/>
           </View>
         </View>:d.trash().length?<View style={{gap:8}}>
           <Text style={hint()}>{t("删除前的整库副本保留 30 天，可恢复到新库。","Pre-deletion snapshots are kept for 30 days. Restore into a new library.")}</Text>
           {d.trash().map((id,i)=><View style={wrap}>
             <Text style={{...hint(),fontVariant:"tabular-nums"}}>{date(id)}</Text>
-            <Button id={"trash-"+i} label={t("预览恢复","Preview")} disabled={p.transfer.locked()} press={()=>d.maintain("recoverTrash",id)}/>
-            <Button id={"discard-trash-"+i} label={t("删除","Delete")} disabled={p.transfer.locked()} press={()=>selection.set([id])}/>
+            <Button id={"trash-"+i} label={t("预览恢复","Preview")} disabled={p.transfer.locked()} press={()=>{request.set(null);d.maintain("recoverTrash",id);}}/>
+            <Button id={"discard-trash-"+i} label={t("删除","Delete")} disabled={p.transfer.locked()} press={()=>request.set([id])}/>
           </View>)}
         </View>:<Text style={hint()}>{t("回收站为空","Trash is empty")}</Text>}
       </View>
@@ -112,38 +114,13 @@ export function StoragePanel(p:{transfer:Transfer}){
   </Scroll>;
 }
 
-function Versions(p:{transfer:Transfer}){
-  const d=p.transfer.dav,open=signal(false),older=signal(false);
+function VersionNotes(p:{transfer:Transfer}){
+  const open=signal(false);
   return <View>
-    <Disclosure id="care-release" phone={d.phone} icon="history" label={t("版本记录","Version history")} open={open()} press={()=>open.set(!open())}/>
+    <Disclosure id="care-release" phone={p.transfer.dav.phone} icon="history" label={t("本版说明","Release notes")} open={open()} press={()=>open.set(!open())}/>
     {open()?<View style={{gap:8,paddingVertical:8}}>
-      <Text testID="release-notes" style={{...title(),fontSize:15}}>{d.current.replace(/-rc\.(\d+)$/," RC$1")}</Text>
-      <Text style={hint()}>{t("切换应用时及时保存进度，短卡片补充上下文。","Saves reading progress on app switch and adds context for short cards.")}</Text>
-      <Text style={hint()}>{d.phone?t("升级前请先导出完整备份，并保留原始文件。","Export a full backup before upgrading. Keep the original files."):t("窗口记住上次的位置、大小和最大化状态。","The window remembers its position, size and maximized state.")}</Text>
-      <Text style={hint()}>{"0.37.0   "+t("定位批注与 PDF 原页，支持撤销评分","Locate notes and PDF pages, undo a grade")}</Text>
-      <Text style={hint()}>{"0.36.0   "+t("筛选收藏和摘录，调整随机阅读范围","Filter favorites and excerpts, customize shuffle")}</Text>
-      <Disclosure id="older-releases" phone={d.phone} icon="history" label={t("早期版本","Earlier versions")} open={older()} press={()=>older.set(!older())}/>
-      {older()?<View style={{gap:8}}>
-      <Text style={hint()}>{"0.35.0   "+t("上节提示、跨页搜索、摘录筛选与批注重新定位","Section context, grouped results, excerpt filters and passage repair")}</Text>
-      <Text style={hint()}>{"0.34.0   "+t("书架、阅读历史、遮挡回顾与备份说明","Shelf, history, answer review and backup details")}</Text>
-      <Text style={hint()}>{"0.33.0   "+t("选字遮挡与相关内容","Hide answers and explore related notes")}</Text>
-      <Text style={hint()}>{"0.31.0   "+t("顺着读、分篇续读和单篇恢复","Reading paths, document positions and note recovery")}</Text>
-      <Text style={hint()}>{"0.30.0   "+t("切换阅读模式、文件夹混读和更新预览","Reading modes, mixed folders and change previews")}</Text>
-      <Text style={hint()}>{"0.29.0   "+t("原文连读、稍后再遇和原件检查","Continuous reading, snooze and source checks")}</Text>
-      <Text style={hint()}>{"0.28.1   "+t("记住单文件 PDF 的原件位置，重启后可直接查看原页","Keep original PDF locations across restarts")}</Text>
-      <Text style={hint()}>{"0.28.0   "+t("分卡上下文、随机续读和文件夹迁移","Card context, shuffle resume and folder relocation")}</Text>
-      {!d.phone?<Text style={hint()}>{"0.27.1   "+t("修复普通用户安装和切换权限后的原件定位","Per-user setup and original note locations")}</Text>:null}
-      <Text style={hint()}>{"0.27.0   "+t("阅读范围、原件联动与跨端续读","Reading scope, original files and resume")}</Text>
-      <Text style={hint()}>{"0.26.0   "+t("搜索定位、最近浏览与打开原笔记","Search navigation, recent cards and original notes")}</Text>
-      <Text style={hint()}>{"0.24.0   "+t("重整设置，将存储、备份与诊断分开","Separate settings for storage, backup and diagnostics")}</Text>
-      {d.phone?<Text style={hint()}>{"0.23.3   "+t("记住随机阅读，表格和代码滑到边缘后可切卡","Remember shuffle and turn cards at table and code edges")}</Text>:null}
-      <Text style={hint()}>{"0.23.2   "+t("优化批注编辑与备份、缓存管理","Simpler notes, backups and image settings")}</Text>
-      <Text style={hint()}>{"0.23.1   "+t("自定义图片缓存上限与回收站管理","Custom cache limits and trash management")}</Text>
-      <Text style={hint()}>{"0.23.0   "+t("书架、回顾、搜索与设置改版","Updated shelves, review, search and settings")}</Text>
-      <Text style={hint()}>{"0.22.0   "+t("章节目录、书架分组、批注练习和备份策略","Chapters, shelves, recall and backup settings")}</Text>
-      <Text style={hint()}>{"0.18.1   "+t("图片手势、按日日志","Image gestures and daily logs")}</Text>
-      <Text style={hint()}>{"0.18.0   "+t("增量同步、恢复点、应用更新","Delta sync, recovery and updates")}</Text>
-      </View>:null}
+      <Text testID="release-notes" style={hint()}>{t("从阅读卡片回到全文或原页，选中文字即可高亮、批注或遮住答案。","Open the full text or original page from a card. Select text to highlight it, add a note or hide an answer.")}</Text>
+      <Text style={hint()}>{t("自有代码采用 GNU GPL 第 3 版。第三方组件保留各自的许可。","FeedLearn code is licensed under GNU GPL version 3 only. Third-party components retain their own licenses.")}</Text>
     </View>:null}
   </View>;
 }
@@ -171,8 +148,9 @@ export function DataTools(p:{transfer:Transfer;disabled:boolean;recovery?:boolea
             <Text style={{...title(),fontSize:17}}>{t("本机恢复点","Local recovery")}</Text>
             {d.bytes().length?<Text style={{...hint(),fontVariant:"tabular-nums"}}>{t("已用空间 ","Used ")+size(d.bytes().reduce((n,v)=>n+v,0))}</Text>:null}
             <Text style={hint()}>{latest()?t("最近恢复点 ","Last restore point ")+date(latest()):t("备份后可从这里恢复到新库。","Back up here to restore into a new library.")}</Text>
+            {d.backupFailed()&&!d.error()?<Text style={{...hint(),color:palette().warning}}>{date(d.backupFailed())+t(" 备份失败，可重试"," · Backup failed. Try again.")}</Text>:null}
           </View>
-          <Button id="backup-now" primary label={t("立即备份","Back up now")} disabled={p.disabled} press={()=>d.maintain("backup")}/>
+          <Button id="backup-now" primary label={t("立即备份","Back up now")} disabled={p.disabled||d.backupCooldown()} press={()=>d.maintain("backup")}/>
         </View>
         <BackupPlan transfer={p.transfer}/>
         {latest()?<Disclosure id="recovery-list" label={t("恢复备份","Restore backup")} phone={false} icon="history" detail={d.points().length+t(" 份"," copies")}
@@ -232,7 +210,7 @@ export function AboutPanel(p:{transfer:Transfer;disabled:boolean;logo:Parameters
         <Text style={hint()}>{t("完全退出后再解压。保留 library 和 .local 文件，换目录后请打开原库。","Quit before extracting. Keep library and .local files. Reopen your library if you move the app.")}</Text>
         {d.savedZip()?<Button id="update-folder" label={t("打开保存目录","Open download folder")} press={d.showUpdateFolder}/>:null}
       </View>:null}
-      <Versions transfer={p.transfer}/>
+      <VersionNotes transfer={p.transfer}/>
       <LogEntry transfer={p.transfer}/>
     </View>
   </Scroll>;

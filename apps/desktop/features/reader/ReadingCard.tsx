@@ -1,5 +1,6 @@
 import { contextLabel,displayExcerpt } from "./rounds";
 import {Answers} from "../study/Answers";
+import {Pending} from "./NotePanel";
 import { CardTags } from "../study/Tags";
 import { ReviewButtons,ReviewScopePicker } from "../study/ReviewTools";
 import { MarkdownBody } from "./MarkdownBody";
@@ -11,20 +12,20 @@ import {PlainText} from "./AnnotatedText";
 import {TextView} from "nsh/base";
 import { NoteText,noteDocument } from "./NoteText";
 import { Icon, type Glyph } from "../../Art";
-import { Button,IconButton,Tag, ReadingProgress, feedback, focusRing, inlineRow as row, small, box, palette, Tip } from "../../Ui";
+import { clickable, Button,IconButton,Tag, ReadingProgress, feedback, focusRing, inlineRow as row, small, box, palette, HintView } from "../../Ui";
 import type { createReader } from "../../reader";
 
 function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () => void; id: string;keyHint:string;hint?:string }) {
   return (
-    <View
+    <HintView
       testID={p.id}
       role="button"
       accessibilityLabel={p.hint??p.label}
-      tooltip={<Tip label={(p.hint??p.label)+"  ·  "+p.keyHint}/>}
+      hint={(p.hint??p.label)+"  ·  "+p.keyHint}
       onPress={p.onPress} accessibilityState={{selected:p.active}} focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.72}}
       style={{
         ...row,
-        cursor: "pointer",
+        ...clickable,
         ...feedback, gap: 8,
         borderRadius: 8,
         paddingHorizontal: windowSize().width < 850 ? 6 : 8,
@@ -35,7 +36,7 @@ function Action(p: { label: string; icon: Glyph; active: boolean; onPress: () =>
     >
       <Icon name={p.icon} color={p.active ? palette().accent : palette().muted} size={18} />
       {fontScale()<=1 && (windowSize().width>=880 && p.active || windowSize().width>=1030 && (p.id==="favorite"||p.id==="later"))?<Text style={{ fontSize: 14, color: p.active ? palette().accent : palette().body, fontWeight: "500" }}>{p.label}</Text>:null}
-    </View>
+    </HintView>
   );
 }
 
@@ -93,15 +94,15 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           {r.scoped()?<Button id="exit-selection" label={t("退出选读","Leave selection")} press={r.exitSelection}/>:null}
           <View style={{flex:1}}/>
           {r.mode() === "mixed" ? (
-            <View testID="edit-quota" role="button" onPress={r.editQuota} style={{ cursor: "pointer", paddingVertical: 4 }}>
+            <View testID="edit-quota" role="button" onPress={r.editQuota} style={{ ...clickable, paddingVertical: 4 }}>
               <Text style={{ ...small(), color: palette().accent }}>{tr("来源配额")}</Text>
             </View>
           ) : null}
-          {r.mode()==="smart"?<View testID="review-stats" role="button" onPress={()=>r.study.open("stats")}
-            tooltip={<Tip label={tr("阅读统计")}/>} style={{...row,cursor:"pointer",gap:5,paddingVertical:4}}>
+          {r.mode()==="smart"?<HintView testID="review-stats" role="button" onPress={()=>r.study.open("stats")}
+            hint={tr("阅读统计")} style={{...row,...clickable,gap:5,paddingVertical:4}}>
             <Icon name="chart" color={palette().muted} size={16}/>
             {!compact()?<Text style={small()}>{tr("阅读统计")}</Text>:null}
-          </View>:null}
+          </HintView>:null}
           {review()?<Button quiet id="shuffle" label={tr("换一轮")} press={r.shuffle}/>:null}
         </View>:<View style={{height:compact()?12:20}}/>}
         <View
@@ -124,20 +125,21 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
           >
             <View style={{ flex: 1, gap: compact() ? 8 : 12 }}>
               <View style={{ ...row, gap: 8 }}>
-                <View testID="card-source" tooltip={<Tip label={r.masked(source())}/>} accessibilityLabel={r.masked(source())}
-                  style={{...row,flexShrink:1,gap:8}}>
+                <HintView testID="card-source" role="button" onPress={()=>{if(!r.recalling())r.study.context.source(r.study.readingId());}} hint={r.masked(source())} accessibilityLabel={r.masked(source())}
+                  style={{...row,flexShrink:1,gap:8,cursor:r.recalling()?"default":"pointer",userSelect:"none"}}>
                   <View style={{width:3,height:16,borderRadius:2,backgroundColor:palette().accent}}/>
                   {r.current()?.rss?<Icon name="rss" color={palette().muted} size={16}/>:null}
                   <Text style={{fontSize:13,fontWeight:"500",flexShrink:1,numberOfLines:1,color:palette().muted}}>{file()}</Text>
-                </View>
+                </HintView>
                 <View style={{flex:1}}/>
+                {!r.recalling()?<Pending s={r.study} id={r.study.readingId()}/>:null}
                 {!r.recalling()?<CardTags s={r.study}/>:null}
                 {r.current()?.rss ? <Tag label="RSS" color={palette().muted} background={palette().control} /> : null}
                 {r.mode() === "smart" ? (
                   <Text style={{...small(),flexShrink:1,numberOfLines:1}}>{r.recommendation()}</Text>
                 ) : null}
               </View>
-              <Text
+              <HintView hint={r.questionTitle(!r.recalling())}><Text
                 style={{
                   fontSize: compact() ? 21 : 28,
                   lineHeight: compact() ? 30 : 40,
@@ -147,7 +149,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
                 }}
               >
                 {r.questionTitle(!r.recalling())}
-              </Text>
+              </Text></HintView>
             </View>
           </View>
           <View
@@ -198,7 +200,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             {!shortText()&&!r.prompts().count?<View style={{pointerEvents:"none",position:"absolute",bottom:compact()?36:48,left:0,right:0,height:20,
               backgroundImage:"linear-gradient(to bottom, "+r.appearance.background()+"00, "+r.appearance.background()+")"}}/>:null}
             <View style={{width:"100%",maxWidth:excerptWidth(),alignItems:"flex-end"}}>
-              <View style={{...row,gap:8,height:compact()?36:48,cursor:"pointer",paddingLeft:12,borderRadius:6}}
+              <View style={{...row,gap:8,height:compact()?36:48,...clickable,paddingLeft:12,borderRadius:6}}
                 onPress={r.openDetail} testID="detail" role="button" focusVisibleStyle={focusRing()} hoverStyle={{opacity:0.76}}>
                 <Text style={{color:shortText()?palette().muted:palette().accent,fontSize:compact()?13:14,fontWeight:shortText()?"400":"600"}}>{r.current()?.rss ? tr("查看详情与出处") : r.chapterList().length>1?t("查看本节","Read section"):tr("阅读全文")}</Text>
                 <Icon name="arrow" color={shortText()?palette().muted:palette().accent} size={compact()?14:16}/>
@@ -237,12 +239,12 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
               label={r.current()?.dismissed ? tr("恢复显示") : tr("不感兴趣")}
               onPress={() => r.toggle("dismissed")}
             />
-            <View testID="card-memo" role="button" focusVisibleStyle={focusRing()} accessibilityLabel={tr("本卡批注")}
-              tooltip={<Tip label={tr("本卡批注")}/>} onPress={()=>{r.openDetail();r.study.showDrawer();}}
-              hoverStyle={{backgroundColor:palette().hover}} style={{...row,cursor:"pointer",gap:4,padding:8,borderRadius:8}}>
+            <HintView testID="card-memo" role="button" focusVisibleStyle={focusRing()} accessibilityLabel={tr("本卡批注")}
+              hint={tr("本卡批注")} onPress={()=>{r.openDetail();r.study.showDrawer();}}
+              hoverStyle={{backgroundColor:palette().hover}} style={{...row,...clickable,gap:4,padding:8,borderRadius:8}}>
               <Icon name="memo" size={18} color={r.study.count()?palette().accent:palette().body}/>
               <Text style={{fontSize:13,color:palette().body}}>{tr("批注")+(r.study.count()?" "+r.study.count():"")}</Text>
-            </View>
+            </HintView>
             <View style={{flex:1}}/>
             {!review()&&r.mode()!=="history"?<IconButton id="shuffle" icon="shuffle" active={!!r.shuffled()}
               label={r.sequential()?tr("从头阅读"):r.shuffled()?t("恢复顺序阅读","Read in order"):t("开启随机阅读","Shuffle cards")} press={r.shuffle}/>:null}
@@ -253,7 +255,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             accessibilityLabel={tr("上一张")}
             hoverStyle={{ backgroundColor: palette().control }}
             style={{
-              ...box,
+              ...box,userSelect:"none",
               width: compact() ? 36 : 40,
               height: compact() ? 36 : 40,
               borderWidth: 1,
@@ -271,7 +273,7 @@ export function ReadingCard(p: { r: ReturnType<typeof createReader>; compact: ()
             hoverStyle={{ backgroundColor: review()?palette().hover:palette().fillHover }}
             style={{
               ...row,
-              ...box,
+              ...box,userSelect:"none",
               ...feedback, gap: 8,
               height: compact() ? 36 : 40,
               width: compact() ? 56 : 104,

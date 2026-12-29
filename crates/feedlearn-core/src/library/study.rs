@@ -79,8 +79,10 @@ pub enum Change {
         opened: bool,
     },
 }
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 pub struct Index {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marked: Option<Vec<i64>>,
     pub labels: Vec<(i64, String, String, u8)>,
     pub arrivals: Vec<(String, i64)>,
     pub members: Vec<(i64, i64)>,
@@ -196,7 +198,68 @@ impl Library {
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    fn fill_labels(&self, index: &mut Index) -> Result<()> {
+        let db = &self.0;
+        index.labels = db
+            .prepare("SELECT id,kind,name,color FROM study_label ORDER BY kind,name")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        index.members=db.prepare("SELECT m.card_id,m.label_id FROM study_member m JOIN card c ON c.id=m.card_id WHERE c.archived=0")?
+            .query_map([],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok(())
+    }
+
+    /// The card list displays one indicator, not the text of every annotation.
+    /// Match the reader's cover:1: rule, including written memos on a cover.
+    pub fn management_index(&self, include_marked: bool) -> Result<Index> {
+        let mut index = Index::default();
+        self.fill_labels(&mut index)?;
+        if include_marked {
+            index.marked = Some(
+                self.0
+                    .prepare_cached(
+                        "SELECT DISTINCT a.card_id FROM annotation a JOIN card c ON c.id=a.card_id
+                 WHERE c.archived=0 AND (a.memo<>'' OR a.anchor NOT GLOB 'cover:1:*')",
+                    )?
+                    .query_map([], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?,
+            );
+        }
+        Ok(index)
+    }
+
+    /// A favorites filter needs neither quoted text nor the full annotation index.
+    pub fn favorites_with_memos(&self) -> Result<Vec<i64>> {
+        let mut stmt = self.0.prepare_cached(
+            "SELECT a.card_id,a.memo FROM annotation a
+             JOIN card c ON c.id=a.card_id JOIN card_state s ON s.card_id=a.card_id
+             WHERE c.archived=0 AND s.favorite=1 AND a.memo<>'' ORDER BY a.card_id",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id = row.get::<_, i64>(0)?;
+            if result.last() != Some(&id)
+                && !row
+                    .get::<_, String>(1)?
+                    .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+                    .is_empty()
+            {
+                result.push(id);
+            }
+        }
+        Ok(result)
+    }
+
+    pub fn excerpt_index(&self) -> Result<Index> {
+        self.read_study_index(None, 0)
+    }
+
     pub fn study_index(&self, day: &str, card: i64) -> Result<Index> {
+        self.read_study_index(Some(day), card)
+    }
+
+    fn read_study_index(&self, day: Option<&str>, card: i64) -> Result<Index> {
         let db = &self.0;
         // A card read uses the card_id index even in a large library.
         let mut marks = db.prepare_cached(if card==0 {
@@ -205,6 +268,7 @@ impl Library {
             "SELECT a.id,a.card_id,a.quote,a.memo,a.anchor,a.start FROM annotation a JOIN card c ON c.id=a.card_id WHERE c.archived=0 AND a.card_id=?1 ORDER BY a.id DESC"
         })?;
         let mut index = Index {
+            marked: None,
             marks: marks
                 .query_map([card], |r| {
                     Ok(Mark {
@@ -246,16 +310,15 @@ impl Library {
                 .collect::<rusqlite::Result<_>>()?;
             return Ok(index);
         }
+        let Some(day) = day else {
+            self.fill_labels(&mut index)?;
+            return Ok(index);
+        };
         index.arrivals = db
             .prepare("SELECT d.name,a.arrived FROM document_arrival a JOIN document d ON d.id=a.document_id")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        index.labels = db
-            .prepare("SELECT id,kind,name,color FROM study_label ORDER BY kind,name")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-        index.members=db.prepare("SELECT m.card_id,m.label_id FROM study_member m JOIN card c ON c.id=m.card_id WHERE c.archived=0")?
-            .query_map([],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        self.fill_labels(&mut index)?;
         // The bookshelf needs labels and arrival times, but no annotation text or history totals.
         if card < 0 {
             return Ok(index);

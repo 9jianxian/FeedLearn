@@ -63,7 +63,7 @@ export function Collections(p:{r:Reader;library:string[];add:string[];directorie
             }}/>:<View testID={"group-note-"+i()} role="button" accessibilityLabel={item().name}
               accessibilityState={{selected:chosen().has(item().name)||dynamic(item().name),disabled:dynamic(item().name)}}
               focusVisibleStyle={focusRing()} onPress={()=>toggle(item().name)} hoverStyle={{backgroundColor:c().hover}} pressedStyle={{backgroundColor:c().control}}
-              style={{...row,minHeight:52,gap:12,paddingHorizontal:8,borderRadius:8,cursor:"pointer"}}>
+              style={{...row,minHeight:52,gap:12,paddingHorizontal:8,borderRadius:8,userSelect:"none",cursor:dynamic(item().name)?"default":"pointer"}}>
               <View style={{flex:1,gap:3}}>
                 <Text style={{fontSize:15,color:c().ink,numberOfLines:1}}>{item().name.split("/").pop()}</Text>
                 {item().name.includes("/")?<Text style={{...small(),numberOfLines:1}}>{item().name.slice(0,item().name.lastIndexOf("/"))}</Text>:null}

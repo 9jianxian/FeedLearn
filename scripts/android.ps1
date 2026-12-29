@@ -110,7 +110,22 @@ try {
     if ($Signing -eq 'Release') {
         $signed = Join-Path $out 'signed/FeedLearn.apk'
         $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $signed))
-        Invoke-FeedLearnSigning $signer $apk[0].FullName $signed
+        # Prepare a separate input before release signing. Re-align the native
+        # libraries after adding the license texts and never edit a signed delivery.
+        $prepared=Join-Path $java 'with-notices.apk'
+        $aligned=Join-Path $java 'aligned.apk'
+        Copy-Item -LiteralPath $apk[0].FullName -Destination $prepared
+        $archive=[IO.Compression.ZipFile]::Open($prepared,'Update')
+        try {
+            foreach($name in 'LICENSE','THIRD-PARTY-NOTICES.txt') {
+                $entry="assets/licenses/$name"
+                $archive.GetEntry($entry)?.Delete()
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Get-Item -LiteralPath $name).FullName,$entry)
+            }
+        } finally { $archive.Dispose() }
+        & "$buildTools/zipalign.exe" -P 16 4 $prepared $aligned
+        if ($LASTEXITCODE) { throw 'Android release alignment failed' }
+        Invoke-FeedLearnSigning $signer $aligned $signed
         $apk = @(Get-Item -LiteralPath $signed)
     }
     $certificate = Get-FeedLearnSigner $signer $apk[0].FullName

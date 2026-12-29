@@ -164,7 +164,84 @@ pub struct Request {
     pub limit: u64,
     pub offline: bool,
 }
+pub(super) struct SourceRequest {
+    pub id: i64,
+    pub src: String,
+    pub online: bool,
+    pub limit: u64,
+    pub root: Option<Folder>,
+    pub choose: bool,
+}
 impl Pictures {
+    // The current file may contain pictures that were never on an imported card.
+    pub fn source(&mut self, db: &Library, request: SourceRequest) -> Result<(), String> {
+        let SourceRequest {
+            id,
+            src,
+            online,
+            limit,
+            root,
+            choose,
+        } = request;
+        let name = db.picture_document(id).map_err(|_| LOCAL)?;
+        let root = self
+            .choice
+            .as_ref()
+            .filter(|(doc, _)| doc == &name)
+            .map(|(_, dir)| dir.clone())
+            .or(root);
+        self.name = name;
+        let store = db.store().ok();
+        let saved = db.document_image_copy(id, &src).map_err(|_| LOCAL)?;
+        let remote = src.to_ascii_lowercase().starts_with("https://");
+        self.bytes.clear();
+        self.worker = Some(
+            std::thread::Builder::new()
+                .name("original-image".into())
+                .spawn(move || {
+                    if !remote {
+                        let dir = if choose {
+                            super::folders::pick_folder()?.map(|r| (r, PathBuf::new()))
+                        } else {
+                            root
+                        };
+                        if let Some((root, parent)) = dir {
+                            #[cfg(target_os = "android")]
+                            let bytes = pictures::relative_path(&root, &parent, &src)
+                                .ok()
+                                .and_then(|p| super::android::child_image(&p).ok());
+                            #[cfg(not(target_os = "android"))]
+                            let bytes = pictures::local_bytes(&root, &parent, &src).ok();
+                            if let Some(bytes) = bytes.filter(|b| metadata(b).is_ok()) {
+                                return Ok((bytes, choose.then_some((root, parent))));
+                            }
+                        }
+                    }
+                    if let (Some(s), Some(hash)) = (&store, saved)
+                        && let Ok(bytes) = s.read(&hash)
+                    {
+                        return Ok((bytes, None));
+                    }
+                    if !remote {
+                        return Err(LOCAL.into());
+                    }
+                    if let Some(b) = store.as_ref().and_then(|s| super::media::cached(s, &src)) {
+                        return Ok((b, None));
+                    }
+                    if !online {
+                        return Err("请手动加载网络图片".into());
+                    }
+                    let bytes = super::media::download(&src)?;
+                    if let Some(s) = store {
+                        let _ = s.cache(&src, &bytes, limit);
+                    }
+                    Ok((bytes, None))
+                })
+                .map_err(|_| LOCAL)?,
+        );
+        Ok(())
+    }
+
     pub fn start(&mut self, db: &Library, request: Request) -> Result<(), String> {
         let Request {
             id,

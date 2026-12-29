@@ -293,7 +293,7 @@ impl Library {
 }
 
 /// The selected/imported root is the upper bound, including for ../assets.
-pub fn local_bytes(root: &Path, parent: &Path, src: &str) -> Result<Vec<u8>> {
+pub fn relative_path(root: &Path, parent: &Path, src: &str) -> Result<PathBuf> {
     let src = relative(src).ok_or(Error::Folder)?;
     let mut path = root.to_owned();
     for component in parent.components().chain(Path::new(&src).components()) {
@@ -307,6 +307,11 @@ pub fn local_bytes(root: &Path, parent: &Path, src: &str) -> Result<Vec<u8>> {
             _ => return Err(Error::Folder),
         }
     }
+    Ok(path)
+}
+
+pub fn local_bytes(root: &Path, parent: &Path, src: &str) -> Result<Vec<u8>> {
+    let path = relative_path(root, parent, src)?;
     check_path(&path)?;
     if !path.is_file()
         || path.metadata()?.len() > MAX_BYTES as u64

@@ -98,6 +98,65 @@ pub enum Original {
     Linked(std::path::PathBuf),
 }
 
+// Keep batch work separate from import previews. Every document is staged
+// independently, using only its existing grant and locally available bytes.
+pub(super) fn start_copy(
+    app: &mut super::Notebook,
+    name: String,
+    request: String,
+) -> Result<bool, String> {
+    let (id, revision, root, relative): (i64, i64, String, String) =
+        serde_json::from_str(&request).map_err(|_| "无效的笔记")?;
+    app.folder_copies = Import::default();
+    let db = app.db.as_ref().map_err(Clone::clone)?;
+    let entry = db
+        .note_origin(&name)
+        .map_err(|e| e.to_string())?
+        .ok_or("未找到笔记")?;
+    if entry.id != id
+        || entry.root.as_ref() != Some(&root)
+        || entry.relative.as_ref() != Some(&relative)
+    {
+        return Err("资料已变化，请重新选择".into());
+    }
+    let mut job = Import::default();
+    job.manage(db, id)?;
+    let note = job.managed.as_ref().ok_or("未找到笔记")?;
+    if !note.matches_document(id, revision) || note.name != name {
+        return Err("资料已变化，请重新选择".into());
+    }
+    if note.entries.is_empty() || (job.pdf && note.originals.len() == note.entries.len()) {
+        return Ok(false);
+    }
+    let path = super::folders::approved_path(app, &name).ok_or("请检查文件夹授权或原件")?;
+    if job.pdf {
+        #[cfg(target_os = "android")]
+        let path = std::path::PathBuf::from(format!("saf:child:{}", path.display()));
+        job.original = Some(Original::Linked(path));
+    }
+    job.start(db, &app.pdf, false)?;
+    app.folder_copies = job;
+    Ok(true)
+}
+
+pub(super) fn poll_copy(app: &mut super::Notebook) -> Result<Value, String> {
+    let job = &mut app.folder_copies;
+    let state = job.poll()?;
+    if state["running"] == true {
+        return Ok(Value::Null);
+    }
+    let job = std::mem::take(job);
+    if state["missing"] != 0 {
+        return Err("有插图无法读取，请检查原件或先缓存网络图片".into());
+    }
+    let db = app.db.as_mut().map_err(|e| e.clone())?;
+    let note = job.managed.as_ref().ok_or("请重新选择笔记")?;
+    job.publish(db)?;
+    db.switch_note_images(note, true, &job.plan.copies)
+        .map_err(|e| e.to_string())?;
+    Ok(json!(true))
+}
+
 impl Import {
     pub fn manage(&mut self, db: &Library, id: i64) -> Result<Value, String> {
         *self = Self::default();
@@ -183,10 +242,17 @@ impl Import {
         let mut expected = BTreeSet::new();
         let mut checks = Vec::new();
         let original = if let Some(note) = &self.managed {
+            // Folder imports store a digest even for a text-only PDF.
+            // A page match alone cannot identify a revised whole document.
+            if let Some((id, _)) = note.entries.first()
+                && let Some(hash) = db.fingerprint(*id).map_err(|e| e.to_string())?
+            {
+                expected.insert(hash);
+            }
             for (id, keys) in &note.entries {
                 if let Some(hash) = note.originals.get(id) {
                     expected.insert(hash.clone());
-                } else if keys.is_empty() {
+                } else if keys.is_empty() && expected.is_empty() {
                     checks.push(db.pdf_card(*id).map_err(|e| e.to_string())?);
                 }
                 for key in keys {

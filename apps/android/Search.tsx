@@ -48,7 +48,7 @@ export function Search(props:Props){
       <Text style={{fontSize:14,color:selected()?c().accent:c().body,fontWeight:selected()?"600":"400"}}>{label}</Text>
     </View>;
   return <View style={{flex:1,gap:8}}>
-    <View style={{...row,backgroundColor:c().raised,borderRadius:12,paddingLeft:14,paddingRight:3}}>
+    <View focusWithinStyle={{borderColor:c().accent}} style={{...row,borderWidth:1,borderColor:c().line,backgroundColor:c().raised,borderRadius:12,paddingLeft:14,paddingRight:3}}>
       <Icon name="search" size={18} color={c().muted}/>
       <Input testID="query" ref={v=>{field=v;}} autoFocus={!r.returnedSearch()} value={r.query()} onChange={e=>r.setQuery(e.value)}
         placeholder={t("输入关键词","Enter keywords")} accessibilityLabel={tr("搜索卡片")} onSubmit={()=>field?.blur()}
@@ -82,16 +82,18 @@ export function Search(props:Props){
         </View>
       </View>
     </Tray>
-    {showResults()?<Text style={{...small(),fontVariant:"tabular-nums",marginTop:4}}>{r.searching()?tr("正在搜索…"):(r.page()?.total??0)+tr(" 张匹配的卡片")}</Text>:null}
+    {showResults()&&(r.searching()||r.results().length)?<Text style={{...small(),fontVariant:"tabular-nums",marginTop:4}}>{r.searching()?r.waiting()?tr("正在搜索…"):"":(r.page()?.total??0)+tr(" 张匹配的卡片")}</Text>:null}
     {!showResults()?<Recent p={p}/>:!r.searching()&&!r.results().length?<View style={{flex:1,...center,gap:12}}>
-      <Text style={small()}>{tr("试试更短的关键词，或到归档中查找")}</Text>
+      <Text style={{color:c().ink,fontSize:16,fontWeight:"500"}}>{0+tr(" 张匹配的卡片")}</Text>
+      {r.emptySearchHint()?<Text style={small()}>{r.emptySearchHint()}</Text>:null}
+      {r.scope()&&r.query().trim()?<Action id="search-widen" primary label={t("在全部资料中搜索","Search all sources")} press={()=>r.filterSource("")}/>:null}
       {r.archiveCount()?<Action id="search-archives" label={tr("查看归档")} press={()=>{
-        const q=r.query();r.close();r.openArchives();r.archiveQuery.set(q);
+        const q=r.query();r.close();r.openArchives("",q);
       }}/>:null}
     </View>:<List contentOffset={r.searchScroll.start()} onScroll={r.searchScroll.scroll} style={{flex:1}} each={r.searching()?[]:r.results()} estimatedItemSize={110}>
       {item=><View testID={"hit-"+item().id} role="button" onPress={()=>r.openHit(item())}
         pressedStyle={{backgroundColor:c().hover}}
-        style={{minHeight:110,paddingVertical:12,gap:6,justifyContent:"center",borderBottomWidth:1,borderColor:c().line}}>
+        style={{minHeight:110,paddingVertical:12,borderRadius:9,paddingHorizontal:6,backgroundColor:r.recentlyOpened()===item().id?c().tint:"transparent",gap:6,justifyContent:"center",borderBottomWidth:1,borderColor:c().line}}>
         <Match text={item().title} term={r.query().trim()} multi={r.allWords()} titleSize={16}/>
         <Match text={item().summary} term={r.query().trim()} multi={r.allWords()}/>
         <HitSource item={item()} r={r}/>

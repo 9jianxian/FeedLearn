@@ -3,11 +3,11 @@ import type {HorizontalEdges} from "./HorizontalBlock";
 
 // A drag belongs either to the block under the finger or to the current
 // surface. Reaching a block's edge mid-drag must never start navigation.
-export function readingSwipe(mode:"cards"|"section"|"book",edges:HorizontalEdges,
+export function readingSwipe(mode:"cards"|"section"|"book"|"middle",edges:HorizontalEdges,
   allowed:()=>boolean,turn:(step:number)=>void,phone=true){
   const offset=signal(0);
   let cancelled=false,started=false,scrolling=false,x=0,y=0;
-  const direction=(dx:number)=>mode==="cards"||(mode==="section"?dx<0:dx>0);
+  const direction=(dx:number)=>mode==="cards"||mode==="middle"||(mode==="section"?dx<0:dx>0);
   const outward=(dx:number)=>!edges.touch||(dx<0?edges.touch.right:edges.touch.left);
   const handlers=PanResponder.create({
     onMoveShouldSetPanResponderCapture:(_,g)=>{

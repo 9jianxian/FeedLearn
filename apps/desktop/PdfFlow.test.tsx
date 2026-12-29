@@ -1,6 +1,6 @@
 import { noteTree } from "./features/notes/outline";
 import { test, expect } from "nsh/test";
-import { pdfCodeSpans, pdfReadingTitle, pdfRuns, pdfSection } from "./features/reader/pdfFlow";
+import { pdfCardAt, pdfPages, pdfCodeSpans, pdfReadingTitle, pdfRuns, pdfSection } from "./features/reader/pdfFlow";
 
 test("PDF indentation, wraps, blank lines and quoted code survive styling",async()=>{
   const input="    ’’’\n        示例\n    续行\n                下一段\n    ’’’\n\n    ## 说明";
@@ -15,6 +15,18 @@ test("PDF indentation, wraps, blank lines and quoted code survive styling",async
 function page(id: number, part = "") {
   return { id, name: "example.pdf", trail: "PDF · 第 " + id + " 页" + part, dismissed: false, rss: false };
 }
+
+test("PDF page mapping respects split selections, shared pages and unimported gaps",()=>{
+  const ranges=[page(1," · 1/2"),page(1," · 2/2"),{trail:"PDF · 第 3–6 页 · 章节"}, {trail:"PDF · 第 6-8 页"}];
+  expect(pdfPages(ranges[2].trail)?.last).toBe(6);
+  expect(pdfPages("PDF · 第 8–2 页")).toBe(undefined);
+  expect(pdfCardAt(ranges,1,1)).toBe(1);
+  expect(pdfCardAt(ranges,2,1)).toBe(-1);
+  expect(pdfCardAt(ranges,4)).toBe(2);
+  expect(pdfCardAt(ranges,6,3)).toBe(3);
+  expect(pdfCardAt(ranges,7,2)).toBe(3);
+  expect(pdfCardAt(ranges,9)).toBe(-1);
+});
 
 test("PDF keeps Chinese fallback lines and continued prose inside one block", async () => {
   const start = ["## 5.1 示例 ##", "    '''", "    设备驱动", "程序的", "    运行需要相关配"].join("\n");

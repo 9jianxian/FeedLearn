@@ -15,7 +15,7 @@ export function catalog(phone=false):Item[]{
     {id:"data",label:t("备份与同步","Backup & sync"),icon:"backup",
       keywords:["数据管理 本机恢复点 自动备份 策略 同步 迁移 目录 知识库 切换 导出 WebDAV ZIP sync backup restore library",phone?"":"快照 位置 snapshot folder"]},
     {id:"keys",label:tr("快捷键"),icon:"keys",keywords:["键盘 按键 快速打开 keyboard shortcut"]},
-    {id:"about",label:t("关于与诊断","About & diagnostics"),icon:"memo",keywords:["运行日志 版本记录 检查更新 问题 log update version FeedLearn"]},
+    {id:"about",label:t("关于与诊断","About & diagnostics"),icon:"memo",keywords:["运行日志 本版说明 版本记录 许可 检查更新 问题 log update version license GPL FeedLearn"]},
   ];
   return pages.filter(page=>!phone||page.id!=="keys");
 }

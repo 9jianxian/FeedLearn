@@ -1,46 +1,78 @@
 # FeedLearn
 
-**把写过、存过、订阅过的内容，变成随手能再读几段的卡片。**
+**让写过的笔记重新被读到。**
 
-有些笔记只在解决问题的那天打开过一次。FeedLearn 让它们重新出现在眼前。等车时翻几张，遇到熟悉的例子就划过，遇到忘了来龙去脉的结论就打开全文。下次仍能从原来的位置接着读。
+把读书笔记、技术手册或收藏的长文交给 FeedLearn。它会按内容拆成适合几分钟阅读的卡片。想起前因后果时，点回全文或原页。下次打开，接着上次的位置读。
 
-适用于 **Windows x64** 和 **Android ARM64**。当前源码沿用 **1.0.0 RC3**，包含候选版之后的双端改动，尚未正式发布。本地导入、阅读、搜索和批注无需注册或联网。订阅和跨设备同步按需使用。
+Windows x64 和 Android ARM64 均可使用。无需注册。导入、阅读、搜索和批注都能在本地完成。
 
-## 用自己的笔记试一次
+<table>
+<tr>
+<td width="75%" valign="top"><img src="docs/images/desktop-toc.png" alt="Windows 全文中左侧目录与代码段同步定位，下一节的表格紧随其后"><br>Windows · 在目录里找到上下文</td>
+<td width="25%" valign="top"><img src="docs/images/android-home.png" alt="Android 深色首页上的《学习手记》和本节浮窗"><br>Android · 单手翻卡</td>
+</tr>
+</table>
 
-1. **选一份资料。** 打开「导入」，选择 Markdown、TXT 或有文字层的 PDF。也可以把一段文字放进「随手收集」。手边没有文件时，先翻几张内置的《学习手记》。
-2. **看一眼预览。** 检查小标题和正文有没有分开，表格、代码和说明是否还在一起。确认后写入本机知识库，源文件保持原样。
-3. **读一会儿。** 在首页用翻页键或左右滑动换卡。选「查看本节」读原文，多节笔记能在「本节」与「全文」之间切换。电脑用方向键，手机左滑看全文、右滑回当前小节。点全文里的小节标题能单独阅读这一节。
-4. **留下想再看的部分。** 可以收藏整张卡，选一句话做批注，或选「遮住答案」留到回顾时再想一想。没有必须完成的题量。
+[查看双端操作图解](docs/使用指南.md#从首页读到全文) · [手机手势与批注](apps/android/README.md#一只手怎么读)
 
-想看看切分效果，可以下载这份 [Markdown 排版示例](docs/Markdown排版示例.md) 的原始文件导入。把其中一节改一行，再次导入，看看更新预览如何保留收藏。
+## 选择安装包
 
-## 按需要找说明
+当前版本为 [**1.0.0**](https://github.com/9jianxian/FeedLearn/releases/tag/v1.0.0)，构建号 **78**。
 
-| 我想做什么 | 去哪里看 |
-| --- | --- |
-| 首次安装、从旧版升级、在电脑上打开原笔记 | [使用指南](docs/使用指南.md) |
-| 手机单手阅读、切换卡片、放大图片、找回文件授权 | [Android 使用说明](apps/android/README.md) |
-| 找回上次看的内容、只读新章节、试用遮挡回顾 | [阅读、搜索和回顾](docs/使用指南.md#找回一段内容) |
-| 换设备、恢复备份、清理占用或排查同步问题 | [数据管理与恢复](docs/数据管理与恢复.md) |
-| 看这版有什么变化、哪些情况还没验证 | [变更记录](CHANGELOG.md) · [当前进度](PROGRESS.md) |
+| 使用场景 | 下载 | 怎么打开 |
+| --- | --- | --- |
+| Windows 日常使用 | [FeedLearn-1.0.0-windows-setup.exe](https://github.com/9jianxian/FeedLearn/releases/download/v1.0.0/FeedLearn-1.0.0-windows-setup.exe) | 使用普通账户安装 |
+| Windows 便携使用 | [FeedLearn-1.0.0-windows.zip](https://github.com/9jianxian/FeedLearn/releases/download/v1.0.0/FeedLearn-1.0.0-windows.zip) | 完整解压，运行文件夹里的 `FeedLearn.exe` |
+| Windows 希望减小体积 | [FeedLearn-1.0.0-windows-compact.zip](https://github.com/9jianxian/FeedLearn/releases/download/v1.0.0/FeedLearn-1.0.0-windows-compact.zip) | 完整解压，保留 `nsh` 目录 |
+| Android 8.0 及以上 ARM64 | [FeedLearn-1.0.0-android-arm64.apk](https://github.com/9jianxian/FeedLearn/releases/download/v1.0.0/FeedLearn-1.0.0-android-arm64.apk) | 安装使用长期签名的 FeedLearn |
 
-Android 体验建议选 **FeedLearnQA**，可与常用版并存。0.37.0 常用版用户请先看[换签与迁移](apps/android/README.md#从旧签名迁移)，新签名 APK 无法直接覆盖旧版。
+Windows 安装器未做 Authenticode 签名，可能显示未知发布者。请从本仓库下载，对照 [SHA256.txt](https://github.com/9jianxian/FeedLearn/releases/download/v1.0.0/SHA256.txt) 核对摘要。Android 正式版与 FeedLearnQA 可以并存，分别保存资料。旧签名用户请先阅读[迁移说明](apps/android/README.md#从旧签名迁移)。
 
-**换机、卸载或清理应用数据前，请先在知识库以外保留一份能打开的完整备份。** Windows 复制完整备份文件夹，Android 导出完整 ZIP。原件授权只在本机生效。没有存入知识库的原文件还要另外保管。备份和同步数据含私人内容，请只放入可信位置。
+## 用三分钟读一篇笔记
+
+1. **先读一张。** 打开内置的《学习手记》。电脑按左右方向键，手机左右滑动，找到想读的章节。
+2. **回到原文。** 选择「查看本节」或「本节」，切换到「全文」看上下文。有关联原件时，还能打开「原页」。
+3. **留下一个问题。** 选中文字做批注，或选「遮住答案」。以后打开「回顾」，先想一想再揭开。
+4. **换成自己的笔记。** 导入单个文件或目录，先看分卡预览再确认。可以从[入门笔记](fixtures/入门笔记.md)或 [Markdown 排版示例](docs/Markdown排版示例.md)开始。
+
+截图来自 1.0.0 的《学习手记》示例。手机画面由 Android 界面在桌面测试宿主中按手机尺寸渲染。
+
+## 阅读与整理
+
+- **原文可追溯。** 支持 Markdown、TXT 和有文字层的 PDF。可查看脚注、公式、表格、代码块、提示块和笔记间链接。
+- **内容按需出现。** 在书架按笔记、目录或组合选读，按顺序读或随机翻。RSS 订阅与本地笔记可以分开看。
+- **读过的内容能找回。** 搜索卡片，按标签、收藏夹或历史记录定位。再次导入时先核对变化，旧版本可以从归档查看和恢复。
+- **资料留在自己手里。** 学习记录保存在知识库中，应用不改写原笔记。可选用完整备份、单篇恢复和 WebDAV 增量同步。
+
+## 数据与隐私
+
+本地阅读无需账户。订阅、远程图片、检查更新和已配置的 WebDAV 同步按相应操作或设置访问网络。同步与备份可能包含笔记、批注和附件，请使用可信的存储位置。
+
+换机或卸载前，先在知识库之外保留一份能打开的完整备份。外部原件和没有缓存的附件需要另外保存。文件授权只在本机生效。详见[数据管理与恢复](docs/数据管理与恢复.md)。
+
+## 常见问题
+
+**为什么有些 PDF 无法分卡？** 扫描件可能没有可提取的文字层。当前版本未提供 OCR。
+
+**为什么换设备后需要重新选择原文件？** 新设备可能没有原路径或目录授权。在 Windows 打开「知识库 → 本地来源」，在 Android 打开「知识库 → 管理 → 本地来源」检查原件，按提示重新关联。
+
+**如何检查更新？** 在「设置 → 关于与诊断」点「检查更新」。应用会从 GitHub 获取最新正式版，下载后核对文件大小和 SHA-256。[各版本更新方式](docs/使用指南.md#更新应用)
+
+**能否继续用原来的编辑器？** 可以。用原编辑器修改文件，更新时在 FeedLearn 里确认变化。
+
+[使用指南](docs/使用指南.md) · [Android 使用说明](apps/android/README.md) · [变更记录](CHANGELOG.md) · [文档索引](docs/README.md)
 
 ## 从源码开始
 
-在 Windows 上准备 Git、Rust stable、C++ 编译工具与 Windows SDK、Native Shell 0.10.1、TypeScript 和 PowerShell 7。下面的命令从仓库根目录执行。
+在 Windows 上准备 PowerShell 7、Git、Rust stable、C++ 编译工具、Windows SDK、Native Shell 0.10.1 和 TypeScript。Android 构建还需要 JDK、Android SDK 和 NDK。
 
 ```powershell
 .\scripts\verify.ps1 plan
-.\scripts\verify.ps1 auto
 .\scripts\desktop.ps1 run
 ```
 
-先查看受影响的检查，再按计划验证。只改说明文档可直接运行 `.\scripts\verify.ps1 quick`。定向复验和缓存规则见[测试规范](docs/09-测试规范.md)。
+[构建与发布](docs/10-构建与发布.md) · [测试规范](docs/09-测试规范.md) · [功能逻辑思维导图](docs/13-功能逻辑思维导图.md) · [整体架构](docs/14-整体架构.md) · [协作约定](AGENTS.md)
 
-双端完整回归依次运行 `.\scripts\verify.ps1 full` 和 `.\scripts\android.ps1 test`。生成本地体验包用 `.\scripts\build.ps1 preview`，在 `release/preview/` 下找包含 `SHA256.txt` 的目录。手机端打包需要 Android 工具链。安装包、工具缓存和本地知识库不随源码分发。详见 [构建与发布](docs/10-构建与发布.md)。
+## 许可证
 
-[项目初衷](docs/01-产品需求文档.md) · [文档索引](docs/README.md) · [开发约定](AGENTS.md) · [路线图](ROADMAP.md)
+FeedLearn 自有代码使用 [GNU GPL 第 3 版](LICENSE)（`GPL-3.0-only`）。第三方组件保留各自的许可和著作权声明，详见[第三方声明](THIRD-PARTY-NOTICES.txt)。

@@ -1,3 +1,5 @@
+mod archived_cards;
+mod context;
 pub mod discovery;
 mod excerpt;
 pub mod feeds;
@@ -11,7 +13,7 @@ pub mod pdf;
 pub mod pictures;
 mod profile;
 pub mod study;
-pub use notes::{NoteInfo, NoteOrigin};
+pub use notes::{NoteEntry, NoteInfo, NoteOrigin};
 pub mod archive;
 mod reconcile;
 #[cfg(feature = "legacy-transfer-tests")]
@@ -206,6 +208,14 @@ pub struct Decision {
     pub old_id: Option<i64>,
 }
 
+// Stream notes in descending ID order and seek each note's active cards in
+// position order. Two passes put the built-in sample last without sorting
+// large bodies in a temporary B-tree or issuing one statement per document.
+const ACTIVE_ROWS: &str = "FROM document d
+    CROSS JOIN card c INDEXED BY active_position ON c.document_id=d.id
+    CROSS JOIN card_state s ON s.card_id=c.id
+    WHERE (d.sample<>0)=?1 AND c.archived=0 ORDER BY d.id DESC,c.position";
+
 impl Library {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Self::initialize(path.as_ref(), Connection::open(path.as_ref())?, true)
@@ -227,14 +237,14 @@ impl Library {
         if version == 0 && !allow_new {
             return Err(Error::Incomplete);
         }
-        if matches!(version, 1..=13) {
+        if matches!(version, 1..=16) {
             // Use SQLite's backup API so the snapshot includes committed WAL pages.
             let mut copy = path.as_os_str().to_owned();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            copy.push(format!(".pre-v14-{stamp}.db"));
+            copy.push(format!(".pre-v17-{stamp}.db"));
             std::fs::File::create_new(&copy)?;
             db.backup(rusqlite::MAIN_DB, Path::new(&copy), None)?;
         }
@@ -251,7 +261,7 @@ impl Library {
                 let document_id = tx.last_insert_rowid();
                 insert_sections(&tx, document_id, &parse(name, include_str!("sample.md"))?)?;
             }
-            1..=14 => {}
+            1..=17 => {}
             _ => return Err(Error::Version),
         }
         if current < 2 {
@@ -293,6 +303,15 @@ impl Library {
         if current < 14 {
             tx.execute_batch(include_str!("../migrations/014.sql"))?;
         }
+        if current < 15 {
+            tx.execute_batch(include_str!("../migrations/015.sql"))?;
+        }
+        if current < 16 {
+            tx.execute_batch(include_str!("../migrations/016.sql"))?;
+        }
+        if current < 17 {
+            tx.execute_batch(include_str!("../migrations/017.sql"))?;
+        }
         tx.commit()?;
         Ok(Self(db, Default::default(), Default::default(), 1))
     }
@@ -308,9 +327,38 @@ impl Library {
         Ok(())
     }
 
+    // Recover the layout from the saved cards, not from a device preference.
+    // Only the new whole-note layout keeps chapter headings inside a single
+    // body. Never coalesce a pre-existing set of cards on a refresh.
+    fn whole_note_layout(&self, doc: i64) -> Result<bool> {
+        let mut stmt = self.0.prepare_cached(
+            "SELECT trail,body FROM card WHERE document_id=? AND archived=0 ORDER BY position LIMIT 2",
+        )?;
+        let mut rows = stmt.query([doc])?;
+        let Some(row) = rows.next()? else {
+            return Ok(false);
+        };
+        if !row.get::<_, String>(0)?.is_empty() {
+            return Ok(false);
+        }
+        let body: String = row.get(1)?;
+        Ok(rows.next()?.is_none() && crate::parse::retains_headings(&body))
+    }
+
+    fn note_sections(&self, name: &str, text: &str) -> Result<Vec<Section>> {
+        let allow_whole = if self.3 == 0
+            && let Some((id, _)) = document(&self.0, name)?
+        {
+            self.whole_note_layout(id)?
+        } else {
+            true
+        };
+        crate::parse::import_sections(name, text, self.3, allow_whole)
+    }
+
     pub fn preview(&self, name: &str, content: &str) -> Result<Preview> {
         self.discard_preview();
-        let sections = crate::parse::with_level(name, content, self.3)?;
+        let sections = self.note_sections(name, content)?;
         *self.1.borrow_mut() = Some(Draft {
             name: name.into(),
             text: content.into(),
@@ -418,7 +466,7 @@ impl Library {
         {
             return Ok(draft.sections.clone());
         }
-        Ok(crate::parse::with_level(name, text, self.3)?.into())
+        Ok(self.note_sections(name, text)?.into())
     }
 
     pub fn discard_preview(&self) {
@@ -546,6 +594,20 @@ impl Library {
         retained: &[i64],
         media: &media::Plan,
     ) -> Result<i64> {
+        self.import_source(name, content, revision, decisions, retained, (media, None))
+    }
+
+    /// The time belongs to the selected source, never a downloaded or mirrored copy.
+    pub fn import_source(
+        &mut self,
+        name: &str,
+        content: &str,
+        revision: i64,
+        decisions: &[Decision],
+        retained: &[i64],
+        source: (&media::Plan, Option<i64>),
+    ) -> Result<i64> {
+        let (media, modified) = source;
         let draft = self.1.get_mut().take();
         let (parts, partial_pdf, rules): (std::sync::Arc<[Section]>, bool, _) =
             if name.to_ascii_lowercase().ends_with(".pdf") {
@@ -559,11 +621,7 @@ impl Library {
             {
                 (selected.sections, false, None)
             } else {
-                (
-                    crate::parse::with_level(name, content, self.3)?.into(),
-                    false,
-                    None,
-                )
+                (self.note_sections(name, content)?.into(), false, None)
             };
         let tx = self.0.transaction()?;
         let (doc_id, existing) = match document(&tx, name)? {
@@ -584,6 +642,7 @@ impl Library {
             rules.as_ref().map(|_| partial_pdf),
             retained,
         )?;
+        context::save(&tx, doc_id, name, content, modified)?;
         media.apply(&tx, doc_id, &parts, rules.as_ref())?;
         if let Some(rules) = rules {
             rules.write(&tx, doc_id)?;
@@ -603,36 +662,17 @@ impl Library {
     }
 
     pub fn shelf(&self) -> Result<Shelf> {
-        // Ordering a single joined result makes SQLite build a temporary B-tree
-        // for every card. Documents are few, and each document's card query can
-        // walk the existing (document_id, position) active index in order.
-        let documents = {
-            let mut stmt = self
-                .0
-                .prepare("SELECT id,name,sample FROM document ORDER BY sample,id DESC")?;
-            let rows = stmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, bool>(2)?,
-                ))
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        let mut stmt = self.0.prepare(
-            "SELECT c.id,c.title,c.trail,
-                    substr(c.body,1,800),
-                    s.favorite,s.mastered,s.dismissed,s.last_read
-             FROM card c JOIN card_state s ON c.id=s.card_id
-             WHERE c.document_id=?1 AND c.archived=0 ORDER BY c.position",
-        )?;
+        let mut stmt = self.0.prepare_cached(&format!(
+            "SELECT c.id,c.title,c.trail,substr(c.body,1,800),
+                    s.favorite,s.mastered,s.dismissed,s.last_read,d.name,d.sample {ACTIVE_ROWS}"
+        ))?;
         let mut cards = Vec::new();
-        for (document_id, name, sample) in documents {
-            let rows = stmt.query_map([document_id], |r| {
+        for sample in [false, true] {
+            let rows = stmt.query_map([sample], |r| {
                 Ok(Card {
                     id: r.get(0)?,
-                    name: name.clone(),
-                    sample,
+                    name: r.get(8)?,
+                    sample: r.get(9)?,
                     title: r.get(1)?,
                     trail: r.get(2)?,
                     summary: r.get(3)?,
@@ -664,15 +704,13 @@ impl Library {
                 stmt.query_map([], |r| Ok(IndexDocument(r.get(0)?, r.get(1)?, r.get(2)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        let mut stmt = self.0.prepare(
+        let mut stmt = self.0.prepare_cached(&format!(
             "SELECT c.id,c.document_id,c.title,c.trail,
-                    s.favorite,s.mastered,s.dismissed,s.last_read,s.later
-             FROM card c JOIN card_state s ON c.id=s.card_id
-             WHERE c.document_id=?1 AND c.archived=0 ORDER BY c.position",
-        )?;
+                    s.favorite,s.mastered,s.dismissed,s.last_read,s.later {ACTIVE_ROWS}"
+        ))?;
         let mut cards = Vec::new();
-        for document in &documents {
-            let rows = stmt.query_map([document.0], |r| {
+        for sample in [false, true] {
+            let rows = stmt.query_map([sample], |r| {
                 let favorite: bool = r.get(4)?;
                 let mastered: bool = r.get(5)?;
                 let dismissed: bool = r.get(6)?;
@@ -850,56 +888,12 @@ impl Library {
         Ok(())
     }
 
-    /// List archived cards with their summaries. Bodies stay out of this list.
-    pub fn archives(&self) -> Result<Vec<Card>> {
-        let documents = {
-            let mut stmt = self
-                .0
-                .prepare("SELECT id,name,sample FROM document ORDER BY sample,id DESC")?;
-            let rows = stmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, bool>(2)?,
-                ))
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        let mut stmt = self.0.prepare(
-            "SELECT c.id,c.title,c.trail,substr(c.body,1,800),
-                    s.favorite,s.mastered,s.dismissed,s.last_read
-             FROM card c JOIN card_state s ON c.id=s.card_id
-             WHERE c.document_id=?1 AND c.archived=1 ORDER BY c.id DESC",
-        )?;
-        let mut cards = Vec::new();
-        for (document_id, name, sample) in documents {
-            let rows = stmt.query_map([document_id], |r| {
-                Ok(Card {
-                    id: r.get(0)?,
-                    name: name.clone(),
-                    sample,
-                    title: r.get(1)?,
-                    trail: r.get(2)?,
-                    summary: r.get(3)?,
-                    favorite: r.get(4)?,
-                    mastered: r.get(5)?,
-                    dismissed: r.get(6)?,
-                    last_read: r.get(7)?,
-                })
-            })?;
-            for card in rows {
-                cards.push(card?);
-            }
-        }
-        Ok(cards)
-    }
-
     pub fn archive_count(&self) -> Result<i64> {
-        Ok(self
-            .0
-            .query_row("SELECT COUNT(*) FROM card WHERE archived=1", [], |r| {
-                r.get(0)
-            })?)
+        Ok(self.0.query_row(
+            "SELECT COUNT(*) FROM card INDEXED BY archived_by_document WHERE archived=1",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn archive_detail(&self, id: i64) -> Result<String> {
@@ -921,19 +915,6 @@ impl Library {
         Self::restore_in(&tx, id)?;
         tx.commit()?;
         Ok(id)
-    }
-
-    /// Validate each title in the same transaction, including earlier selections.
-    pub fn restore_many(&mut self, ids: &[i64]) -> Result<usize> {
-        if ids.is_empty() {
-            return Err(Error::InvalidDecision);
-        }
-        let tx = self.0.transaction()?;
-        for &id in ids {
-            Self::restore_in(&tx, id)?;
-        }
-        tx.commit()?;
-        Ok(ids.len())
     }
 
     fn restore_in(tx: &Connection, id: i64) -> Result<()> {

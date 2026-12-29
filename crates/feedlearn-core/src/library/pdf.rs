@@ -82,7 +82,7 @@ pub fn page_number(trail: &str) -> Option<usize> {
 
 // A stored chapter is indivisible. Replacing just a subset of its pages
 // would either discard an unselected suffix or duplicate overlapping content.
-fn selected_span(trail: &str, selection: &[usize]) -> Result<bool> {
+pub(super) fn selected_span(trail: &str, selection: &[usize]) -> Result<bool> {
     let (first, last) = page_span(trail).ok_or(Error::PdfRules)?;
     let count = selection.partition_point(|&page| page <= last)
         - selection.partition_point(|&page| page < first);
@@ -94,7 +94,7 @@ fn selected_span(trail: &str, selection: &[usize]) -> Result<bool> {
 
 impl Library {
     pub fn pdf_card(&self, id: i64) -> Result<(String, String)> {
-        self.0.query_row("SELECT c.trail,c.body FROM card c JOIN document d ON c.document_id=d.id WHERE c.id=?1 AND c.archived=0 AND lower(substr(d.name,-4))='.pdf' AND instr(d.name,'/')=0",
+        self.0.query_row("SELECT c.trail,c.body FROM card c JOIN document d ON c.document_id=d.id WHERE c.id=?1 AND c.archived=0 AND lower(substr(d.name,-4))='.pdf' AND (instr(d.name,'/')=0 OR EXISTS(SELECT 1 FROM folder_source f WHERE f.document_id=d.id))",
             [id],|row|Ok((row.get(0)?,row.get(1)?))).optional()?.ok_or(Error::Stale)
     }
 

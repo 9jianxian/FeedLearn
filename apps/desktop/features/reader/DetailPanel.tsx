@@ -1,5 +1,8 @@
+import {Pending} from "./NotePanel";
+import {Footnotes} from "./Footnotes";
+import {FootnoteList,splitFootnotes} from "./FootnoteList";
 import {Related} from "./Related";
-import {Modes} from "./Modes";
+import {PdfNotice} from "./Modes";
 import {Continuous} from "./Continuous";
 import {chapterTitles} from "./Chapters";
 import {readingSwipe} from "./readingSwipe";
@@ -7,12 +10,12 @@ import {type BookLayout,notePage,columnStyle,bodyStyle,SectionHeading,FocusLine}
 import {CardTags} from "../study/Tags";
 import {passages} from "./passages";
 import { displayTrail, tr,local as t } from "../i18n";
-import { computed,signal,Image, Text, View, Scroll } from "nsh";
+import { computed,signal, Text, View, Scroll } from "nsh";
 import { MarkdownBody } from "./MarkdownBody";
 import { PdfText } from "./PdfText";
 import { PlainText } from "./AnnotatedText";
 import { Icon } from "../../Art";
-import { Button, Tip,focusRing, inlineRow as row, small, box, palette } from "../../Ui";
+import { Button, HintView,focusRing, inlineRow as row, small, box, palette } from "../../Ui";
 import type { createReader } from "../../reader";
 
 // Keep the nearest context on screen. Full source identity stays available on
@@ -36,9 +39,7 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
   const compact=()=>!note()&&p.compact();
   const heading=computed(()=>chapterTitles(note()?r.chapterList():[]));
   const file=()=>r.current()?.name.split(/[\\/]/).pop()??"";
-  const percent=signal(0),scrollable=signal(false),expandedSource=signal<number|null>(null);
-  const linked=()=>!!r.current()&&/\.pdf$/i.test(r.current()!.name)&&r.original.linked()&&!r.original.stored();
-  const expanded=()=>linked()&&expandedSource()===r.current()?.id;
+  const percent=signal(0),scrollable=signal(false);
   const find=r.study.find;
   const meta=()=>["memo","quote","tag"].includes(r.hit()?.field??"");
   function findLabel(){
@@ -53,6 +54,22 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
   let passage:ReturnType<typeof passages>|undefined,active=0;
   const initial=()=>r.fromSearch()||r.activity.target()!==null?0:r.position.y();
   let height=0,body=0,previous=r.position.y();
+  let measured=0,width=0,layout="",lastHeight=0;
+  function measureBody(w:number,h:number){
+    const id=r.current()?.id??0;
+    const type=r.appearance.type(compact());
+    const key=[type.fontSize,type.lineHeight,type.fontFamily,r.appearance.margin(),r.appearance.value().paragraph].join("/");
+    const extent=body-(lastHeight||height);
+    const reflow=measured===id&&width>0&&(Math.abs(width-w)>1||key!==layout);
+    const fraction=extent>0?Math.min(1,r.position.y()/extent):0;
+    body=h;width=w;measured=id;layout=key;lastHeight=height;
+    // Only reflow the current text. Search, explicit jumps and loaded images keep their own anchors.
+    if(reflow&&height&&fraction>0&&!r.fromSearch()&&r.activity.target()===null&&!r.continuous()){
+      previous=Math.round(Math.max(0,h-height)*fraction);
+      r.position.scroll(previous);offset.set({y:previous});
+    }
+    progress(r.position.y());
+  }
   function progress(y:number){
     if(!height||!body)return;
     scrollable.set(body>height);
@@ -67,40 +84,36 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
     percent.set(body<=height?100:Math.min(100,Math.max(0,Math.round(100*y/(body-height)))));
   }
   const offset=signal({y:initial()});
-  const showJoined = () => !r.original.url() && r.showContinuation() ? r.pdfDetail() : null;
-  const sourceLabel = () => {
-    if (r.current()?.rss) return tr("订阅内容");
-    const span = r.original.span();
-    if (span && r.original.url()) return tr("PDF · 第 {0} 页", span.first + r.original.offset());
-    return r.pdfRange(showJoined()) || displayTrail(r.current()) || tr("正文");
-  };
+  const showJoined = r.pdfDetail;
+  const sourceLabel = () => r.current()?.rss?tr("订阅内容"):displayTrail(r.current())||tr("正文");
   const expandedPath=signal<number|null>(null);
   const fullSource=()=>[r.current()?.name,sourceLabel()===tr("正文")?"":sourceLabel()].filter(Boolean).join("   /   ");
   const briefSource=()=>r.current()?.rss?fullSource():readingTrail(r.current()?.name??"",sourceLabel()===tr("正文")?"":sourceLabel(),r.readingTitle(),r.phone);
   const pathOpen=()=>expandedPath()===r.current()?.id;
-  const interactive=()=>linked()||r.phone&&briefSource()!==fullSource();
+  const interactive=()=>r.phone&&briefSource()!==fullSource();
   function togglePath(){
-    if(linked())expandedSource.set(expanded()?null:r.current()!.id);
-    else expandedPath.set(pathOpen()?null:r.current()!.id);
+    expandedPath.set(pathOpen()?null:r.current()!.id);
   }
   const quiet=()=>!r.fromSearch()&&!r.original.url()&&(r.barsHidden()||r.controls.focus());
   const pdfText = () => showJoined()?.text ?? r.body();
+  const notes=splitFootnotes(r);
   return (
     <View {...touch?.handlers} style={{ flex: 1, gap: note()?0:compact() ? 8 : 12, overflow: "hidden" }}>
-      {r.continuous()?<Continuous r={r} layout={p.layout}/>:null}
+      {r.continuous()?r.sourceDoc()?<Continuous r={r} layout={p.layout} source={r.sourceDoc()!}/>:r.original.url()?<Continuous r={r} layout={p.layout} paper/>:<Continuous r={r} layout={p.layout}/>:null}
+      {r.pdfReading()&&!r.continuous()?<PdfNotice r={r}/>:null}
       {!quiet()&&!note()?<View style={{...row,gap:r.phone?6:12}}>
-      <View style={{...row,flex:1,gap:6,minHeight:r.phone&&interactive()?44:32,cursor:interactive()?"pointer":"default"}}
+      <HintView style={{...row,flex:1,gap:6,minHeight:r.phone&&interactive()?44:32,userSelect:"none",cursor:interactive()?"pointer":"default"}}
         role={interactive()?"button":undefined} testID="reading-source" focusVisibleStyle={focusRing()}
-        tooltip={r.phone?undefined:<Tip label={fullSource()}/>}
-        accessibilityLabel={linked()?t("原件关联选项","Original file options")+" · "+fullSource():fullSource()}
+        hint={r.phone?undefined:(fullSource())}
+        accessibilityLabel={fullSource()}
         onPress={interactive()?togglePath:undefined}>
         {!r.phone?<Icon name={r.current()?.rss?"rss":"file"} size={15} color={palette().faint}/>:null}
-        <Text style={{...small(),lineHeight:20,flexShrink:1,numberOfLines:pathOpen()||expanded()?undefined:r.phone?2:1}}>
-          {expanded()||pathOpen()?fullSource():briefSource()}
+        <Text style={{...small(),lineHeight:20,flexShrink:1,numberOfLines:pathOpen()?undefined:r.phone?2:1}}>
+          {pathOpen()?fullSource():briefSource()}
         </Text>
-        {interactive()?<Icon name={expanded()||pathOpen()?"up":"down"} size={14} color={palette().muted}/>:null}
-      </View>
-      {!r.phone?<Modes r={r}/>:null}
+        <Pending s={r.study} id={r.study.readingId()}/>
+        {interactive()?<Icon name={pathOpen()?"up":"down"} size={14} color={palette().muted}/>:null}
+      </HintView>
       {r.missingPhoneNote()?<Button id="phone-relink" label={t("关联原件","Link file")} disabled={r.launching()} press={()=>void r.repairPhoneNote()}/>:null}
       {r.phoneOriginal()?<Button quiet id="external-note" label={t("外部打开","Open file")} press={()=>r.viewOriginal(r.current()!.name)}/>:null}
       {r.canOpenNote()?r.changedNote()===r.current()?.name?
@@ -120,58 +133,20 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         <Text style={{...small(),color:palette().warning,flex:1}}>{r.accessIssue().message}</Text>
         <Button id="retry-note" label={t("重新检查","Check again")} press={()=>r.checkLinkState(r.current()!.name)}/>
       </View>:null}
-      {!r.current()?.rss && /\.pdf$/i.test(r.current()?.name ?? "") ? (
-        <View style={{ gap: 6 }}>
-          {!linked()||expanded()||(!r.original.url()&&r.pdfDetail())?<View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 8 }}>
-            {!r.original.url()&&r.pdfDetail()?<Button id="pdf-continue" label={r.showContinuation()?tr("仅看本卡"):tr("显示续文")}
-              press={()=>r.showContinuation.set(!r.showContinuation())}/>:null}
-            {r.original.stored() ? <Text testID="pdf-copy-status" style={small()}>{tr("使用知识库中的 PDF 副本")}</Text> : r.original.linked()
-              ? expanded()?<Button id="pdf-unlink" label={tr("取消关联")} press={() => {expandedSource.set(null);void r.original.unlink();}} disabled={r.original.busy()} />:null
-              : <Button id="pdf-locate" label={tr("关联原件")} press={() => void r.original.open(true)} disabled={r.original.busy()} />}
-            {!r.original.stored()&&(!linked()||expanded()) ? <Text style={{ ...small(), flex: 1 }}>{r.original.linked() ? (r.original.url() ? tr("正在显示原版排版") : tr("已关联原件")) : r.original.error()?"":t("选择本机 PDF，保留当前进度","Choose the PDF on this device. Progress is kept.")}</Text> : null}
-          </View>:null}
-          {r.original.url() && r.original.span() ? (
-            <View style={{ ...row, flexWrap:r.phone?"wrap":"nowrap", gap: 10,backgroundColor:palette().raised,borderRadius:9,padding:4 }}>
-              <Button id="pdf-prev-page" label={tr("上一页")} disabled={r.original.offset() === 0}
-                press={() => void r.original.open(false, r.original.offset() - 1)} />
-              <Text style={{...small(),fontVariant:"tabular-nums",color:palette().ink}}>{r.original.span()!.first+r.original.offset()+" / "+r.original.span()!.last}</Text>
-              <Button id="pdf-next-page" label={tr("下一页")}
-                disabled={r.original.offset() >= r.original.span()!.last - r.original.span()!.first}
-                press={() => void r.original.open(false, r.original.offset() + 1)} />
-              <Text style={{ ...small(), flex: 1, numberOfLines: 1, color: palette().ink }}>{r.readingTitle()}</Text>
-            </View>
-          ) : null}
-          {r.original.error() ? <View style={{...row,gap:6}}>
-            <Text style={{ ...small(), flex:1,color: palette().warning }}>{r.original.error()}</Text>
-            <Button id="pdf-retry" label={t("重试","Retry")} disabled={r.original.busy()} press={()=>void r.original.open(false,undefined,true)}/>
-            {r.original.linked()&&!r.original.stored()?<Button id="pdf-repair" label={t("重新关联…","Relink…")} disabled={r.original.busy()} press={()=>void r.original.open(true)}/>:null}
-          </View> : null}
-        </View>
-      ) : null}
       {r.feeds.article() ? (
         <View style={{ ...row, gap: 12 }}>
           <Text style={{ ...small(), flex: 1, userSelect: "text", numberOfLines: 2 }}>{r.feeds.article() ?? ""}</Text>
           <View testID="open-article" role="button" onPress={() => void r.feeds.openArticle()}
-            style={{ ...box, paddingHorizontal: 12, height: 36, borderRadius: 8, backgroundColor: palette().control }}>
+            style={{ ...box,userSelect:"none", paddingHorizontal: 12, height: 36, borderRadius: 8, backgroundColor: palette().control }}>
             <Text style={{ color: palette().accent, fontSize: 14 }}>{tr("浏览器打开原文 ↗")}</Text>
           </View>
         </View>
       ) : null}
-      {r.original.url() ? (
-        <Scroll testID="pdf-sheet" style={{ flex: 1 }} scrollbarInset={{bottom:p.bottomInset??0}}>
-          <View role="button" testID="pdf-zoom" accessibilityLabel={tr("放大")} style={{cursor:"pointer"}}
-            onPress={()=>r.pictures.viewer.open({...r.original.size(),url:r.original.url(),title:r.readingTitle()})}>
-          <Image testID="pdf-image" src={r.original.url()} style={{ width: "100%", aspectRatio: r.original.aspectRatio() }}
-            onError={() => { r.original.clear(); r.original.error.set(tr("无法显示原页，请重新选择原件")); }} />
-          </View>
-          {p.bottomInset?<View style={{height:p.bottomInset}}/>:null}
-        </Scroll>
-      ) : (
-      r.original.busy() ? <View style={{ flex: 1 }} /> :
       <Scroll testID="detail-scroll" style={{ flex: 1 }} contentOffset={offset()}
         scrollbarInset={{bottom:p.bottomInset??0}}
-        onLayout={e=>{height=e.bounds.size.height;progress(r.position.y());}}
+        onLayout={e=>{height=e.bounds.size.height;if(!lastHeight)lastHeight=height;progress(r.position.y());}}
         scrollEventThrottle={80} onScroll={e=>{
+          r.pictures.zoomTip.set(null);
           const y=Math.max(0,e.offset.y);
           if(Math.abs(y-previous)>1&&!r.continuous())r.study.dismissPassage();
           if(r.appearance.value().hide&&Math.abs(y-previous)>10)r.hidden.set(y>previous&&y>52);
@@ -186,13 +161,15 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
             if(r.activity.share())r.activity.record(card,hash,percent());
           }
         }}>
-        <View style={note()?columnStyle(r,p.layout?.measure()??800):{paddingBottom:32}} onLayout={e=>{body=e.bounds.size.height;progress(r.position.y());}}>
+        <View style={note()?columnStyle(r,p.layout?.measure()??800):{paddingBottom:32}} onLayout={e=>measureBody(e.bounds.size.width,e.bounds.size.height)}>
         <View>
         {note()?<FocusLine id="section-focus" phone={r.phone}/>:null}
-        {note()?<SectionHeading file={file()} title={r.current()?.title??""} heading={heading()(r.chapterIndex())||r.readingTitle()}
-          trail={r.current()?.trail??""} size={r.appearance.type(false).fontSize+1} origin={false} active phone={r.phone}
-          tools={()=>quiet()?null:<CardTags s={r.study} compact/>}/>:
+        {note()?<SectionHeading source={()=>r.study.context.source(r.study.readingId())} file={file()}
+          title={r.pdfReading()?r.readingTitle():r.current()?.title??""} heading={r.pdfReading()?r.readingTitle():heading()(r.chapterIndex())||r.readingTitle()}
+          trail={r.pdfRange(showJoined())||r.current()?.trail||""} size={r.appearance.type(false).fontSize+1} origin={false} active phone={r.phone}
+          tools={()=>quiet()?null:<View style={{...row,gap:6}}><Pending s={r.study} id={r.study.readingId()}/><CardTags s={r.study} compact/></View>}/>:
           r.controls.focus()||r.barsHidden()?<Text style={{fontSize:compact()?20:26,lineHeight:compact()?30:36,fontWeight:"600",color:palette().ink,marginBottom:16,userSelect:"text"}}>{r.readingTitle()}</Text>:null}
+        <Footnotes.Provider value={notes}>
         <View testID="section-body" style={note()?bodyStyle(r.phone):{}}>
         {r.pictures.active(r.current()?.id) ? (
           <View style={{gap:12}}>
@@ -207,15 +184,16 @@ export function DetailPanel(p: { r: ReturnType<typeof createReader>; compact: ()
         ) : (
           <MarkdownBody r={r} compact={compact} />
         )}
+        {r.current()&&notes.entries().size?<FootnoteList r={r} nav={notes} card={r.current()!}/>:null}
         </View>
+        </Footnotes.Provider>
         </View>
         {!r.continuous()&&!r.controls.focus()&&!r.fromSearch()?<Related r={r} card={r.current} body={r.body}/>:null}
         </View>
         {/* Let the last paragraph scroll above the editor without counting the extra space as text. */}
         {p.bottomInset?<View style={{height:p.bottomInset}}/>:null}
       </Scroll>
-      )}
-      {quiet()||note()&&scrollable()?<View style={{position:"absolute",bottom:0,right:0,paddingHorizontal:8,paddingVertical:4,borderRadius:6,backgroundColor:r.appearance.background()}}>
+      {quiet()||note()&&scrollable()&&percent()>0?<View style={{position:"absolute",bottom:0,right:0,paddingHorizontal:8,paddingVertical:4,borderRadius:6,backgroundColor:r.appearance.background()}}>
         <Text testID="read-percent" style={{...small(),fontVariant:"tabular-nums",fontSize:12}}>{percent()+"%"}</Text>
       </View>:null}
     </View>

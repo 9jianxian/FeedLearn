@@ -33,6 +33,15 @@ switch ($Action) {
             try {
                 $archive.GetEntry('FeedLearn/nsh/edition')?.Delete()
                 [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$edition,'FeedLearn/nsh/edition')
+                # The compact archive and installer also consume this same resource directory.
+                $notices=[IO.Directory]::CreateDirectory("$PWD/.nsh/out/FeedLearn/nsh/licenses")
+                foreach($name in 'LICENSE','THIRD-PARTY-NOTICES.txt') {
+                    $to=Join-Path $notices.FullName $name
+                    Copy-Item -LiteralPath $name -Destination $to -Force
+                    $entry="FeedLearn/nsh/licenses/$name"
+                    $archive.GetEntry($entry)?.Delete()
+                    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$to,$entry)
+                }
             } finally { $archive.Dispose() }
             if ($Action -eq 'package') { exit 0 }
 

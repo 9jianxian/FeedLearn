@@ -2,6 +2,20 @@ use feedlearn_core::{Action, Error, FileChange, FolderChoice, Library};
 use std::{fs, sync::atomic::AtomicBool};
 use tempfile::tempdir;
 
+fn check_catalog(db: &Library) {
+    let rows = db.note_catalog().unwrap();
+    let notes = db.notes().unwrap();
+    assert_eq!(rows.len(), notes.len());
+    for (entry, note) in rows.iter().zip(notes.iter()) {
+        assert_eq!(entry.id, note.id);
+        assert_eq!(entry.revision, note.revision);
+        assert_eq!(entry.name, note.name);
+        assert_eq!(entry.root, note.root);
+        assert_eq!(entry.relative, note.relative);
+        assert_eq!(db.note_info(entry.id).unwrap().as_ref(), Some(note));
+    }
+}
+
 #[test]
 fn batch_delete_with_unusable_temp_directory() {
     const CHILD: &str = "FEEDLEARN_TEST_UNUSABLE_TEMP";
@@ -43,6 +57,8 @@ fn removing_imports_cleans_archives_search_and_resume_but_preserves_other_source
     let mut db = Library::open(&file).unwrap();
     let feed = db.subscribe("https://example.org/feed").unwrap();
     assert!(db.notes().unwrap().is_empty());
+    assert!(db.note_catalog().unwrap().is_empty());
+    assert!(db.note_info(feed).unwrap().is_none());
     let id = db.import("one.md", "# A\nold\n# B\narchive", 0).unwrap();
     db.mark(id, Action::Favorite, true).unwrap();
     db.import("one.md", "# A\nunique text", 1).unwrap();
@@ -52,6 +68,7 @@ fn removing_imports_cleans_archives_search_and_resume_but_preserves_other_source
     db.mark(id, Action::Resume, true).unwrap();
     let notes = db.notes().unwrap();
     assert_eq!(notes.len(), 3);
+    check_catalog(&db);
     assert_eq!(
         (notes[2].active, notes[2].archived, notes[2].favorites),
         (1, 1, 1)
@@ -66,6 +83,8 @@ fn removing_imports_cleans_archives_search_and_resume_but_preserves_other_source
     drop(db);
     let db = Library::open(&file).unwrap();
     assert_eq!(db.notes().unwrap(), notes[..1]);
+    check_catalog(&db);
+    assert!(db.note_info(notes[1].id).unwrap().is_none());
     assert_eq!(db.archive_count().unwrap(), 0);
     assert_eq!(db.subscriptions().unwrap()[0].id, feed);
     assert_eq!(db.index().unwrap().cards.len(), 7);
@@ -132,12 +151,14 @@ fn removing_folder_notes_never_touches_files_and_only_drops_empty_roots() {
         decisions: vec![],
     });
     db.apply_folder(&scan, &choices).unwrap();
+    check_catalog(&db);
     let notes = db.notes().unwrap();
     let one = notes
         .iter()
         .find(|n| n.relative.as_deref() == Some("a.txt"))
         .unwrap();
     db.remove_notes(std::slice::from_ref(one)).unwrap();
+    check_catalog(&db);
     assert_eq!(db.folders().unwrap().len(), 1);
     let again = db.scan_folder(root, &cancel).unwrap();
     assert_eq!(again.items[0].change, FileChange::Added);

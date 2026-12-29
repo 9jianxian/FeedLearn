@@ -37,6 +37,12 @@ pub struct NoteImages {
     pub originals: HashMap<i64, String>,
 }
 
+impl NoteImages {
+    pub fn matches_document(&self, id: i64, revision: i64) -> bool {
+        self.doc == id && self.revision == revision
+    }
+}
+
 #[derive(Default)]
 pub struct Plan {
     pub figures: HashMap<usize, Vec<Figure>>,
@@ -165,29 +171,67 @@ pub fn update_copies(
 impl Library {
     pub fn note_images(&self, doc: i64) -> Result<NoteImages> {
         let (name,revision):(String,i64)=self.0.query_row("SELECT name,revision FROM document WHERE id=? AND sample=0 AND NOT EXISTS(SELECT 1 FROM rss_source WHERE document_id=document.id)",[doc],|r| Ok((r.get(0)?,r.get(1)?)))?;
-        let mut stmt = self
-            .0
-            .prepare("SELECT id FROM card WHERE document_id=? AND archived=0 ORDER BY position")?;
-        let mut entries = Vec::new();
-        let mut saved = HashMap::new();
-        let pdf = name.to_ascii_lowercase().ends_with(".pdf");
+        let lower = name.to_ascii_lowercase();
+        let pdf = lower.ends_with(".pdf");
+        let markdown = lower.ends_with(".md") || lower.ends_with(".markdown");
+        // Read each relation once for this document. Do not resolve the same
+        // document, re-prepare statements or parse plain text for every card.
+        let mut copies = HashMap::<i64, HashMap<String, String>>::new();
         let mut originals = HashMap::new();
-        for id in stmt.query_map([doc], |r| r.get::<_, i64>(0))? {
-            let id = id?;
-            if pdf && let Some(key) = self.copied(id, PDF_ORIGINAL)? {
-                originals.insert(id, key);
+        let mut saved = HashMap::new();
+        let mut entries = Vec::new();
+        let mut links = self.0.prepare_cached(
+            "SELECT p.card_id,p.src,p.digest FROM card c JOIN picture_copy p ON p.card_id=c.id
+             WHERE c.document_id=?1 AND c.archived=0",
+        )?;
+        let mut rows = links.query([doc])?;
+        while let Some(r) = rows.next()? {
+            let id = r.get::<_, i64>(0)?;
+            let src = r.get::<_, String>(1)?;
+            let hash = r.get::<_, String>(2)?;
+            if pdf && src == PDF_ORIGINAL {
+                originals.insert(id, hash);
+            } else {
+                copies.entry(id).or_default().insert(src, hash);
             }
+        }
+        let mut figures = HashMap::<i64, Vec<(usize, String)>>::new();
+        let mut images = self.0.prepare_cached(
+            "SELECT f.card_id,f.anchor,f.src FROM card c JOIN figure f ON f.card_id=c.id
+             WHERE c.document_id=?1 AND c.archived=0 ORDER BY f.card_id,f.ordinal",
+        )?;
+        let mut rows = images.query([doc])?;
+        while let Some(r) = rows.next()? {
+            figures
+                .entry(r.get(0)?)
+                .or_default()
+                .push((r.get::<_, u32>(1)? as usize, r.get(2)?));
+        }
+        let mut stmt = self.0.prepare_cached(
+            "SELECT id,body FROM card WHERE document_id=?1 AND archived=0 ORDER BY position",
+        )?;
+        let mut rows = stmt.query([doc])?;
+        while let Some(r) = rows.next()? {
+            let id = r.get::<_, i64>(0)?;
             let mut keys = Vec::new();
-            for block in self.media_blocks(id)? {
-                if let Block::Picture {
-                    src, local, host, ..
-                } = block
-                    && (local || host.is_some() || src.starts_with("pdf:"))
-                {
-                    if let Some(hash) = originals.get(&id).cloned().or(self.copied(id, &src)?) {
-                        saved.insert(src.clone(), hash);
+            if let Some(items) = figures.remove(&id) {
+                let body = r.get::<_, String>(1)?;
+                let mut from = 0;
+                for (at, src) in items {
+                    if !body.is_char_boundary(at) || at < from {
+                        return Err(Error::Incomplete);
                     }
-                    keys.push(src);
+                    from = at;
+                    if src.starts_with("pdf:") || super::feeds::feed_url(&src).is_ok() {
+                        keys.push(src);
+                    }
+                }
+            } else if markdown {
+                keys = sources(&r.get::<_, String>(1)?);
+            }
+            for src in &keys {
+                if let Some(hash) = originals.get(&id).or_else(|| copies.get(&id)?.get(src)) {
+                    saved.insert(src.clone(), hash.clone());
                 }
             }
             if pdf || !keys.is_empty() {
@@ -260,6 +304,14 @@ impl Library {
             .unwrap_or_default()
     }
     pub fn fingerprint(&self, id: i64) -> Result<Option<String>> {
+        // A text-only page has no figure from which to recover a file digest.
+        let folder=self.0.query_row("SELECT lower(hex(f.digest)) FROM folder_source f JOIN card c ON c.document_id=f.document_id WHERE c.id=? AND length(f.digest)=32 AND lower(f.relative) LIKE '%.pdf'",[id],|row|row.get::<_,String>(0)).optional()?;
+        if folder.is_some() {
+            return Ok(folder);
+        }
+        if let Some(hash) = self.copied(id, PDF_ORIGINAL)? {
+            return Ok(Some(hash));
+        }
         Ok(self
             .0
             .query_row(

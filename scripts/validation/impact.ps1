@@ -6,7 +6,7 @@ $moduleTests=[ordered]@{
     window=@{windows=@('winflow settings')}
     reader=@{desktop=@('full text retains','checkpoint drains','shared passage survives','context reading renders','context reading jumps','short excerpts keep','winflow reader can browse','winflow reader navigation');android=@('Android immersive','Android reading preference','Android reading edges','Android context reading','shared flags, saved position')}
     round=@{desktop=@('@ReadingRound');android=@('Android restores the stored','Android remembers shuffle','temporary reading','Android snooze','Android reading preference')}
-    pdf=@{desktop=@('@PdfFlow','PDF chapters','PDF preview','PDF link preferences');android=@('Android PDF')}
+    pdf=@{desktop=@('@PdfFlow','PDF chapter','PDF preview','PDF link preferences','PDF section continues','illustrated PDF','offline pages work','nested PDF bookmarks','context reading renders');android=@('Android PDF')}
     search=@{desktop=@('search jumps','full text search','search close','readable search');android=@('Android search')}
     settings=@{desktop=@('@Settings','settings fit minimum');android=@('Android settings','Android edits cache','Android data controls')}
     backup=@{desktop=@('backup','transfer rejects','auto sync coalesces','WebDAV');android=@('Android settings keep','Android data controls')}
@@ -14,7 +14,7 @@ $moduleTests=[ordered]@{
     import=@{desktop=@('import','folder automatic updates');android=@('Android quick import','Android import','Android rejects malformed','Android preview blocks')}
     images=@{desktop=@('image','PDF crops');android=@('Android picture','Android data controls')}
     markdown=@{desktop=@('Markdown','HTML','long code','right click on the highlighted');android=@('Android horizontal content','Android swipe from body','Android data controls')}
-    notes=@{desktop=@('outline','archive manager','nested shelves','management list');android=@('Android management','Android bookshelf','Android opens all library','Android library swipes')}
+    notes=@{desktop=@('outline','archive manager','nested shelves','management list');android=@('Android archive manager','Android confirms a chapter removal','Android management','Android bookshelf','Android opens all library','Android library swipes')}
     labels=@{desktop=@('creates and toggles a colored tag','management list');android=@('Android narrow screen tags','Android opens all library')}
     sync=@{core=$true;native=$true;desktop=@('WebDAV','auto sync coalesces','backup policy','conflicts stay pending');android=@('Android settings keep','Android data controls')}
     storage=@{core=$true;native=$true;desktop=@('transfer rejects','backup','storage','archive manager');android=@('Android settings keep','Android edits cache','Android data controls','Android PDF reopens')}
@@ -52,6 +52,7 @@ function Get-Impact([string]$Path,$Android,$Inputs) {
     $p=$Path.Replace('\','/') -replace '^\./',''
     if ($p -match '^fixtures/|(^|/)(Cargo\.(lock|toml)|nsh\.(lock|json))$|^\.cargo/|^rust-toolchain') {return 'safety'}
     if ($p -match '^(docs/|[^/]+\.md$)|\.md$|^\.git(ignore|attributes)$') {return 'docs'}
+    if ($p -in 'LICENSE','THIRD-PARTY-NOTICES.txt') {return 'docs','workflow'}
     if ($p -match '^scripts/(test-cleanup|cleanup|artifacts)\.ps1$') {return 'cleanup','workflow'}
     if ($p -match '^apps/(android|desktop)/tsconfig\.json$') {return $Matches[1]}
     if ($p -match '^scripts/') {return 'workflow'}
@@ -65,6 +66,7 @@ function Get-Impact([string]$Path,$Android,$Inputs) {
             'pdf' {'pdf';return}
             'feeds|parser|markdown|diagrams|html' {'markdown';'import';return}
             'media|picture|image' {'images';return}
+            '/(context|parse)\.rs$' {'markdown';'import';'reader';'storage';return}
             '/(learning|study|flag_edit)' {'review';return}
             '/(excerpt|discovery|index)' {'round';'search';return}
             default { 'shared' }
@@ -97,8 +99,13 @@ function Get-Impact([string]$Path,$Android,$Inputs) {
     $both=$Android.Contains($p) -or !$Inputs.Contains($p)
     $prefix=if($both){''}else{'desktop:'}
     switch -Regex ($p) {
+        '/features/presentation\.ts$' {'reader';'review';'notes';'search';return}
+        '/reader/(bookMedia\.ts|sourceView\.ts|ZoomTarget\.tsx|BookText\.tsx|MarkdownBody\.tsx)$' {'images';'reader';'markdown';return}
         '/HorizontalBlock\.tsx$' {'gestures';'desktop:markdown';return}
+        '/reader/(noteContext|NotePanel|ReadingTable|Callout|Footnotes|FootnoteList)\.tsx?$' {'markdown';'reader';'gestures';'review';return}
+        '/reader/Formulas?\.tsx?$' {'markdown';'gestures';'review';'images';return}
         '/readingSwipe\.ts$' {'gestures';'reader';return}
+        '/reader/resources\.ts$' {'round';'reader';'images';'pdf';return}
         '/(rounds|queue)\.ts$' {'round';return}
         'pdf|/original\.ts$|/PagePicker' {"$($prefix)pdf";return}
         'Markdown|NoteText|AnnotatedText|codeInk' {"$($prefix)markdown";return}
@@ -110,6 +117,8 @@ function Get-Impact([string]$Path,$Android,$Inputs) {
         '/backup/' {"$($prefix)backup";return}
         '/study/' {"$($prefix)review";return}
         '/search/|QuickOpen' {"$($prefix)search";return}
+        '/bench/LocalSources\.tsx$' {'desktop:notes';'desktop:images';return}
+        '/notes/directories\.ts$' {'notes';'images';return}
         '/notes/|NotesPanel' {"$($prefix)notes";return}
         '/import/|FolderPanel|FeedPanel' {"$($prefix)import";return}
         '/reader/' {"$($prefix)reader";return}
@@ -151,7 +160,7 @@ function Get-Checks([string[]]$Modules,$Catalog,[string[]]$Changes,[switch]$Stre
             }else{$tasks[$target]=$true}
         }
     }
-    if ($Changes -match '(/(rounds|queue|search|discovery|excerpt|index)\.((t|r)s)$|^scripts/bench/Walk\.)') {$tasks['mixed']=$true}
+    if ($Changes -match '(/(rounds|queue|resources|search|discovery|excerpt|index)\.((t|r)s)$|^scripts/bench/Walk\.|^scripts/perf\.ps1$)') {$tasks['mixed']=$true}
     if ($Changes -match '^scripts/bench/Update\.|/(matching|reconcile)\.rs$') {$tasks['update']=$true}
     if ($Stress) {$tasks['50k']=$true;$tasks['100k']=$true}
     if ($Visual) {$tasks["visual/$Visual"]=$true}

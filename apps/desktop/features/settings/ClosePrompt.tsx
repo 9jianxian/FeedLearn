@@ -2,7 +2,7 @@ import { tr } from "../i18n";
 import { Text, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { Icon } from "../../Art";
-import { box, Button, hint, palette, row } from "../../Ui";
+import { clickable, box, Button, hint, palette, row } from "../../Ui";
 import type { DeviceSettings } from "./device";
 
 export function ClosePrompt(p: { device: DeviceSettings }) {
@@ -15,7 +15,7 @@ export function ClosePrompt(p: { device: DeviceSettings }) {
         <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 19 }}>{tr("关闭 FeedLearn 窗口")}</Text>
         <Text style={{ ...hint(), fontSize: 14, lineHeight: 22 }}>{tr("最小化到系统托盘后，已开启的自动刷新会继续运行。点击托盘图标即可返回阅读。")}</Text>
         <View role="button" testID="close-remember" accessibilityLabel={tr("记住我的选择")}
-          style={{ ...row, cursor: "pointer", paddingVertical: 4 }}
+          style={{ ...row, ...clickable, paddingVertical: 4 }}
           onPress={() => { if (!d.busy()) d.remember.set(!d.remember()); }}>
           <View style={{ ...box, width: 18, height: 18, borderRadius: 5, borderWidth: 1,
             backgroundColor: d.remember() ? palette().fill : palette().surface,

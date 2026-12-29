@@ -18,7 +18,7 @@ fn main() -> rusqlite::Result<()> {
     assert_eq!(integrity, "ok");
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
     assert_eq!(
-        version, 14,
+        version, 17,
         "Reading position and shelf migrations must be installed"
     );
     let count: i64 = db.query_row(

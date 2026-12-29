@@ -1,4 +1,5 @@
 import { Answers } from "./Answers";
+import {FormulaQuote} from "../reader/Formula";
 import type {createReader} from "../../reader";
 import { PanResponder,signal,Scroll,Text,View,windowSize } from "nsh";
 import { IconButton,Button,hint,row,palette,popupSurface } from "../../Ui";
@@ -37,6 +38,8 @@ function PassageRepair(p:{s:Study;r:ReturnType<typeof createReader>;m:Mark}){
 
 export function CardNotes(p:{s:Study;r:ReturnType<typeof createReader>;phone?:boolean;passageOnly?:boolean;height?:number}){
   const s=p.s,shown=signal(false);
+  const formula=(m:Mark)=>p.r.noteBlocks()?.formula(m);
+  const editingFormula=()=>s.editing()?formula(s.editing()!):undefined;
   const width=()=>Math.min(windowSize().width-24,Math.max(326,Math.min(392,Math.round(windowSize().width*.32))));
   const height=()=>p.height??Math.min(windowSize().height-88,Math.max(282,Math.min(480,Math.round(windowSize().height*.43))));
   const compact=()=>p.phone&&height()<280;
@@ -65,7 +68,7 @@ export function CardNotes(p:{s:Study;r:ReturnType<typeof createReader>;phone?:bo
     <View style={{...row,height:compact()?44:52,paddingLeft:landscape()?4:16,paddingRight:landscape()?0:8,gap:4}}>
       {!landscape()?<View {...drag} testID="notes-header" style={{...row,flex:1,height:"100%",cursor:p.phone?"default":"move"}}>
         <Icon name="memo" size={17} color={palette().note}/>
-        <Text style={{fontSize:16,color:palette().ink,fontWeight:"600",flexShrink:1,numberOfLines:1}}>{s.editing()?.quote?t("选文批注","Passage note"):s.editing()?tr("写下批注"):s.covers().length?t("批注与遮挡","Notes and answers"):tr("本卡批注")+(s.marks().length?"  "+s.marks().length:"")}</Text>
+        <Text style={{fontSize:16,color:palette().ink,fontWeight:"600",flexShrink:1,numberOfLines:1}}>{editingFormula()?t("公式批注","Formula note"):s.editing()?.quote?t("选文批注","Passage note"):s.editing()?tr("写下批注"):s.covers().length?t("批注与遮挡","Notes and answers"):tr("本卡批注")+(s.marks().length?"  "+s.marks().length:"")}</Text>
         {s.editing()&&s.hasDraft(s.editing()!)?<Text style={{...hint(),fontSize:12,numberOfLines:1,flexShrink:1}}>{t("草稿已暂存","Draft saved")}</Text>:null}
       </View>:null}
       <IconButton id="drawer-close" label={tr("关闭")} icon="close" press={s.hideDrawer}/>
@@ -76,22 +79,23 @@ export function CardNotes(p:{s:Study;r:ReturnType<typeof createReader>;phone?:bo
         <Answers r={p.r} shown={shown} reveal={()=>shown.set(true)}/>
         <Button id="try-reveal" primary label={shown()?t("再试一次","Try again"):t("显示答案","Show answers")} press={()=>shown.set(!shown())}/>
         <Button id="try-back" label={t("返回批注","Back to notes")} press={()=>{shown.set(false);s.previewAnswer.set(false);}}/>
-      </View>:s.editing()?<Editor s={s} phone={p.phone} dismissOnFinish={p.passageOnly} floating compact={compact()}/>:<View style={{flex:1,gap:10}}>
+      </View>:s.editing()?<Editor s={s} formula={editingFormula()} phone={p.phone} dismissOnFinish={p.passageOnly} floating compact={compact()}/>:<View style={{flex:1,gap:10}}>
         <Scroll style={{flex:1}}>
           <Drafts s={s} card={s.marks()[0]?.card??s.readingId()}/>
           {s.covers().length?<Text style={{...hint(),marginVertical:8}}>{t("回顾时遮挡","Hidden in review")+"  "+s.covers().length}</Text>:null}
           {s.covers().length&&p.r.prompts().count?<Button id="preview-answer" label={t("试一试","Preview answers")} press={()=>s.previewAnswer.set(true)}/>:null}
           {s.covers().map(m=><View><View style={{...row,gap:10,paddingVertical:8,borderBottomWidth:1,borderColor:palette().line}}>
             <Icon name="hide" size={16} color={palette().cover}/>
-            <Text style={{flex:1,color:palette().ink,fontSize:15,lineHeight:23,numberOfLines:3}}>{(p.r.prompts().missing.has(m.id)?t("原文已变，请重新选字 · ","No match. Select again · "):"")+m.quote}</Text>
+            {formula(m)?<View style={{flex:1}}><FormulaQuote span={formula(m)!}/></View>:
+              <Text style={{flex:1,color:palette().ink,fontSize:15,lineHeight:23,numberOfLines:3}}>{(p.r.prompts().missing.has(m.id)?t("原文已变，请重新选字 · ","No match. Select again · "):"")+m.quote}</Text>}
             <Button id={"uncover-"+m.id} label={t("取消遮挡","Remove")} press={()=>s.removeCover(m)}/>
           </View><PassageRepair r={p.r} s={s} m={m}/></View>)}
           {s.covers().length&&s.marks().length?<Text style={{...hint(),marginTop:20,marginBottom:6}}>{tr("本卡批注")+"  "+s.marks().length}</Text>:null}
           {sorted().map(m=><View style={{paddingVertical:12,gap:8,borderBottomWidth:1,borderColor:palette().line,
             backgroundColor:s.focus()?.id===m.id?palette().tint:palette().raised}}>
             {m.quote?<View role="button" testID={"excerpt-"+m.id} onPress={()=>{if(p.phone)s.hideDrawer();s.focus.set({...m});}}
-              style={{borderLeftWidth:3,borderColor:markStyle(markKind(m)).ink,paddingLeft:10,cursor:m.anchor?"pointer":"default"}}>
-              <Text style={{fontWeight:"600",fontSize:14,lineHeight:22,color:palette().ink,numberOfLines:5}}>{m.quote}</Text>
+              style={{borderLeftWidth:3,borderColor:markStyle(markKind(m)).ink,paddingLeft:10,userSelect:"none",cursor:m.anchor?"pointer":"default"}}>
+              {formula(m)?<FormulaQuote span={formula(m)!}/>:<Text style={{fontWeight:"600",fontSize:14,lineHeight:22,color:palette().ink,numberOfLines:5}}>{m.quote}</Text>}
             </View>:null}
             <PassageRepair r={p.r} s={s} m={m}/>
             {m.memo?<Text style={{fontSize:14,lineHeight:22,color:palette().body,userSelect:"text"}}>{displayMemo(m.memo)}</Text>:null}

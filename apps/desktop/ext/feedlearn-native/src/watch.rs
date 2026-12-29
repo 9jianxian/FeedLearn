@@ -33,7 +33,12 @@ fn inspect(reader: &Library, root: String, cancel: &AtomicBool) -> Report {
             unavailable: true,
         };
     }
-    let scan = reader.scan_folder(Path::new(&root), cancel);
+    let scan = reader.scan_documents(
+        Path::new(&root),
+        cancel,
+        Some(super::folders::pdf_adapter()),
+        |_, _| {},
+    );
     let changes = scan
         .as_ref()
         .map(|s| {

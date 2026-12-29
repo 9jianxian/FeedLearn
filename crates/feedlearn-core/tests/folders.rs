@@ -293,3 +293,73 @@ fn relocation_preserves_cards_and_rechecks_every_file() {
         2
     );
 }
+
+#[test]
+fn mixed_documents_revalidate_before_commit_and_keep_pdf_rules() {
+    use feedlearn_core::{FolderPdf, PdfAdapter, Section};
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("river");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("a.md"), "# Field\nwater").unwrap();
+    fs::write(root.join("b.txt"), "  tide\n\nwind\n").unwrap();
+    let path = root.join("c.PDF");
+    fs::write(&path, b"fixture").unwrap();
+    let adapter = PdfAdapter {
+        read: |path| Ok(fs::read(path)?),
+        extract: |_, _, _| {
+            Ok(FolderPdf {
+                sections: vec![Section {
+                    title: "Page one".into(),
+                    trail: "PDF · 第 1 页".into(),
+                    body: "water".into(),
+                }],
+                figures: Default::default(),
+                empty: vec![],
+                failed: vec![],
+                partial: false,
+                pages: 1,
+            })
+        },
+    };
+    let mut db = memory();
+    let mut scan = db
+        .scan_documents(&root, &RUN, Some(adapter), |_, _| {})
+        .unwrap();
+    assert_eq!(scan.items.len(), 3);
+    assert!(scan.items.iter().all(|f| f.change == Added));
+    let index = scan.items.iter().position(|v| v.rules.is_some()).unwrap();
+    let mut rules = scan.items[index].rules.clone().unwrap();
+    rules.length = 1200;
+    db.configure_folder_pdf(&mut scan, index, rules, &RUN)
+        .unwrap();
+    let choices: Vec<_> = (0..3).map(pick).collect();
+    fs::write(&path, b"changed").unwrap();
+    assert!(matches!(
+        db.apply_folder(&scan, &choices),
+        Err(Error::Stale)
+    ));
+    assert!(db.folders().unwrap().is_empty());
+    fs::write(&path, b"fixture").unwrap();
+    db.apply_folder(&scan, &choices).unwrap();
+    let shelf = db.shelf().unwrap();
+    let card = shelf
+        .cards
+        .iter()
+        .find(|c| c.name.ends_with("/c.PDF"))
+        .unwrap();
+    assert_eq!(db.pdf_rules(&card.name).unwrap().length, 1200);
+    assert_eq!(db.pdf_card(card.id).unwrap().1, "water");
+    let txt = shelf
+        .cards
+        .iter()
+        .find(|c| c.name.ends_with("/b.txt"))
+        .unwrap();
+    assert_eq!(
+        db.original_text(txt.id).unwrap().as_deref(),
+        Some("  tide\n\nwind\n")
+    );
+    let scan = db
+        .scan_documents(&root, &RUN, Some(adapter), |_, _| {})
+        .unwrap();
+    assert!(scan.items.iter().all(|f| f.change == Unchanged));
+}

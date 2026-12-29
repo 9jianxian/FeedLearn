@@ -56,6 +56,10 @@ test("Windows search jumps through literal matches and returns to the result and
   await app.waitFor("id:query");
   await app.type("id:query","--path=a+b");
   await app.waitFor("FoundHere");
+  await app.press("id:search-more");await app.waitFor("id:scope-search-favorite");
+  await app.press("id:scope-search-favorite");await app.waitFor("id:search-widen");
+  await app.press("id:search-widen");await app.waitFor("FoundHere");
+  expect(app.value("id:query")).toBe("--path=a+b");
   await app.press("FoundHere");
   await app.waitFor("id:match-next");
   await app.wait(500);
@@ -291,7 +295,7 @@ test("custom image cache limits are validated and shared with storage management
   for(const value of ["-1","1.5","2147483648","1e3"]){
     await app.type("id:cache-limit",value);
     await app.waitFor("id:cache-invalid");
-    await app.press("id:save-cache-limit");
+    await expect(app.press("id:save-cache-limit")).rejects.toMatchObject({code:"ERR_NSH_TEST_DISABLED"});
     expect(app.shows("缓存上限 · 256 MiB")).toBe(true);
     await app.clear("id:cache-limit");
   }
@@ -308,7 +312,8 @@ test("custom image cache limits are validated and shared with storage management
   await app.press("id:save-cache-limit");
   await app.waitFor("缓存上限 · 不限制");
   await app.press("id:refresh-storage");
-  await app.press("id:clear-images");
+  await app.waitFor("暂无缓存");
+  await expect(app.press("id:clear-images")).rejects.toMatchObject({code:"ERR_NSH_TEST_DISABLED"});
   expect(app.shows("id:cache-confirm")).toBe(false);
   expect(app.shows("id:empty-trash")).toBe(false);
   await app.press("id:settings-images");

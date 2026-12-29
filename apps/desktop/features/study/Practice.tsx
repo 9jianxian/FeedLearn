@@ -1,5 +1,6 @@
 import type {Card} from "../../reader";
 import type {Mark} from "./study";
+import type {FormulaSpan} from "../reader/formulas";
 
 // The store keys marks by (card, anchor, offset, quote). Keep the original
 // block address as a suffix; unprefixed legacy marks stay readable in place.
@@ -71,11 +72,11 @@ export function markdown(marks:Mark[],cards:Map<number,Card>){
   }).join("\n\n---\n\n")+"\n";
 }
 
-export type Part={text:string;answer?:number};
+export type Part={text:string;answer?:number;formula?:FormulaSpan};
 
 // Merge close selections into one prompt so the next sentence cannot give
 // away a second answer. Never guess which occurrence to hide after an edit.
-export function questions(marks:Mark[],blockText:(block:string)=>string){
+export function questions(marks:Mark[],blockText:(block:string)=>string,math?:Map<string,FormulaSpan[]>){
   const blocks=new Map<string,Mark[]>(), rows:Part[][]=[];
   const missing=new Set<number>();
   let serial=0;
@@ -96,25 +97,55 @@ export function questions(marks:Mark[],blockText:(block:string)=>string){
   }
   for(const [key,list] of blocks){
     const text=blockText(key);
+    const formulas=math?.get(key)??[];
+    const byStart=new Map(formulas.map(f=>[f.start,f]));
+    const formulaAt=(start:number,end:number)=>{
+      const f=byStart.get(start);
+      return f&&start+f.tex.length===end?f:undefined;
+    };
+    let nextFormula=0;
     const spans=list.flatMap(m=>{const span=quoteRange(text,m);if(!span)missing.add(m.id);return span?[span]:[];}).sort((a,b)=>a.start-b.start);
     for(let i=0;i<spans.length;){
       const left=Math.max(0,spans[i].start-100);
       const prefix=text.slice(left,spans[i].start);
-      let at=left+Math.max(0,prefix.lastIndexOf("\n")+1,prefix.lastIndexOf("。")+1);
+      // A display equation often occupies the entire paragraph. Carry the
+      // preceding prompt, otherwise the blank has no clue to recall.
+      const display=formulaAt(spans[i].start,spans[i].end)?.display;
+      const lead=display?prefix.trimEnd().replace(/。$/,""):prefix;
+      let at=left+Math.max(0,lead.lastIndexOf("\n")+1,lead.lastIndexOf("。")+1);
       if(at>0&&/[\uDC00-\uDFFF]/.test(text[at]))at--;
       const row:Part[]=[];
+      function context(start:number,end:number){
+        const append=(chunk:string)=>{
+          const value=formulas.length?chunk.replace(/^\n+|\n+$/g,""):chunk;
+          if(value)row.push({text:value});
+        };
+        while(nextFormula<formulas.length&&formulas[nextFormula].start<end){
+          const f=formulas[nextFormula++];
+          if(f.start<start||f.start+f.tex.length>end)continue;
+          append(text.slice(start,f.start));
+          row.push({text:f.tex,formula:f});
+          start=f.start+f.tex.length;
+        }
+        append(text.slice(start,end));
+      }
       if(at===left&&left>0)row.push({text:"…"});
       do{
         const span=spans[i++];
         let end=span.end;
         while(i<spans.length&&spans[i].start<end)end=Math.max(end,spans[i++].end);
-        if(span.start>at)row.push({text:text.slice(at,span.start)});
-        row.push({text:text.slice(span.start,end),answer:serial++});at=end;
+        if(span.start>at)context(at,span.start);
+        const formula=formulaAt(span.start,end);
+        row.push({text:text.slice(span.start,end),answer:serial++,...(formula?{formula}:{})});at=end;
       }while(i<spans.length&&spans[i].start-at<=200);
       const tail=text.slice(at,at+100);
       const stop=tail.search(/[。！？\n]/);
-      const suffix=stop<0?tail.replace(/[\uD800-\uDBFF]$/,"")+(text.length>at+100?"…":""):tail.slice(0,stop+1);
-      if(suffix)row.push({text:suffix});
+      const suffix=stop<0?tail.replace(/[\uD800-\uDBFF]$/,""):tail.slice(0,stop+1);
+      const more=stop<0&&text.length>at+100;
+      if(formulas.length){
+        context(at,at+suffix.length);
+        if(more)row.push({text:"…"});
+      }else if(suffix)row.push({text:suffix+(more?"…":"")});
       rows.push(row);
     }
   }

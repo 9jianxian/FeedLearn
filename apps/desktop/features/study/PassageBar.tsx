@@ -1,3 +1,5 @@
+import {NotePanel} from "../reader/NotePanel";
+import {clickable,Button} from "../../Ui";
 import {computed,effect,Overlay,safeArea,signal,Text,View,windowSize} from "nsh";
 import {Icon,type Glyph} from "../../Art";
 import {feedback,focusRing,inlineRow,palette,popupSurface} from "../../Ui";
@@ -6,7 +8,7 @@ import {markStyle} from "./MarkStyle";
 import {displayMemo} from "./Practice";
 import type {Study} from "./study";
 
-export function PassageBar(p:{s:Study;book?:boolean;home?:boolean;prepareNote?:()=>void}){
+export function PassageBar(p:{s:Study;reader?:ReturnType<typeof import("../../reader").createReader>;book?:boolean;home?:boolean;prepareNote?:()=>void}){
   const s=p.s,tools=s.tools,phone=s.phone;
   effect(()=>{
     const v=tools.popup();
@@ -18,6 +20,15 @@ export function PassageBar(p:{s:Study;book?:boolean;home?:boolean;prepareNote?:(
   });
   // Desktop overlays can extend beyond the app window. Keep both the
   // pointer and the selected lines clear, even on a larger monitor.
+  const expanded=signal(false);
+  effect(()=>{target();expanded.set(false);});
+  function extra(kind:"text"|"markdown"|"verify"){
+    const m=target()?.mark;
+    if(!m)return;
+    s.dismissPassage();
+    if(kind==="verify")s.context.check(m);
+    else void s.context.copy(m.card,kind==="markdown",m.quote);
+  }
   const size=signal({width:250,height:44});
   const position=computed(()=>{
     const v=target();
@@ -44,13 +55,14 @@ export function PassageBar(p:{s:Study;book?:boolean;home?:boolean;prepareNote?:(
     const tone=()=>markStyle(action==="note"?"memo":action);
     return <View testID={id} role="button" accessibilityLabel={label} accessibilityState={{selected:active}} onPress={()=>apply(action)}
       focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:tone().bg}} pressedStyle={{backgroundColor:tone().bg,opacity:0.78}}
-      style={{...inlineRow,...feedback,gap:phone?4:6,flexShrink:phone?1:0,height:phone?44:34,paddingHorizontal:phone?6:10,borderRadius:8,cursor:"pointer"}}>
+      style={{...inlineRow,...feedback,gap:phone?4:6,flexShrink:phone?1:0,height:phone?44:34,paddingHorizontal:phone?6:10,borderRadius:8,...clickable}}>
       {!phone||windowSize().width>=375?<Icon name={glyph} color={tone().ink} size={16}/>:null}
       <Text style={{fontSize:phone?14:13,fontWeight:active?"600":"500",numberOfLines:1,flexShrink:1,color:active||phone&&windowSize().width<375?tone().ink:palette().ink}}>{label}</Text>
     </View>;
   };
   const divider=()=><View style={{width:1,height:16,marginHorizontal:2,backgroundColor:palette().border}}/>;
   return <View style={{position:"absolute",width:0,height:0}}>
+    <NotePanel s={s} reader={p.reader}/>
     {position()?<Overlay anchor={position()!.anchor} placement={position()!.side} align="end" offset={phone?28:6} onPressOutside={phone||p.home?s.dismissPassage:undefined}
       margin={10} onCancel={s.dismissPassage}>
       <View testID="passage-tools" role="toolbar"
@@ -67,9 +79,17 @@ export function PassageBar(p:{s:Study;book?:boolean;home?:boolean;prepareNote?:(
         {button("cover-answer","hide",covered()?t("取消遮挡","Remove cover"):t("遮住答案","Hide answer"),"cover",!!covered())}
         {divider()}
         {button("passage-memo","memo",note()?.memo?t("编辑批注","Edit note"):t("批注","Note"),"note",!!note()?.memo)}
+        <View role="button" testID="passage-more" accessibilityLabel={t("更多","More")} onPress={()=>expanded.set(!expanded())}
+          style={{height:phone?44:34,width:phone?34:30,borderRadius:8,alignItems:"center",justifyContent:"center",...clickable}}
+          hoverStyle={{backgroundColor:palette().control}}><Text style={{color:palette().body,fontWeight:"600"}}>···</Text></View>
         {phone?<View role="button" testID="clear-selection" accessibilityLabel={tr("取消选区")} onPress={s.dismissPassage}
-          style={{height:44,width:36,alignItems:"center",justifyContent:"center"}}><Icon name="close" size={15} color={palette().muted}/></View>:null}
+          style={{...clickable,height:44,width:36,alignItems:"center",justifyContent:"center"}}><Icon name="close" size={15} color={palette().muted}/></View>:null}
         </View>
+        {expanded()&&target()?<View style={{borderTopWidth:1,borderColor:palette().line,paddingTop:4}}>
+          <Button id="passage-cite" quiet label={t("复制并附带出处","Copy with source")} press={()=>extra("text")}/>
+          <Button id="passage-md" quiet label={t("带出处复制为 Markdown","Copy as Markdown with source")} press={()=>extra("markdown")}/>
+          {target()!.mark.quote.length<=4096?<Button id="passage-check" quiet label={s.context.find(target()!.mark)?t("已核实","Verified"):t("需要核实","Needs verification")} press={()=>extra("verify")}/>:null}
+        </View>:null}
       </View>
     </Overlay>:null}
   </View>;

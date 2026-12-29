@@ -3,7 +3,7 @@ import {computed,signal,Image,Scroll,Text,View,windowSize,fontScale} from "nsh";
 import {Input} from "nsh/base";
 import logo from "../icon.svg";
 import {Icon} from "../Art";
-import {IconButton,row,palette as c,Tip,feedback,focusRing} from "../Ui";
+import {clickable,IconButton,row,palette as c,HintView,feedback,focusRing} from "../Ui";
 import {tr,local as t} from "./i18n";
 import {catalog,matchesSetting} from "./settings/catalog";
 import type {DeviceSettings} from "./settings/device";
@@ -37,13 +37,13 @@ export function Workspace(p:{device:DeviceSettings;settings?:boolean;group:strin
             <View style={{height:1,marginHorizontal:8,marginVertical:small()?4:8,backgroundColor:c().line}}/>:null}
           {!p.settings&&(item.id==="library-notes"||item.id==="study-cards"||item.id==="study-marks")?rail()||dense()?<View style={{height:1,marginVertical:dense()?3:6,backgroundColor:c().border}}/>:
             <Text style={{color:c().muted,fontWeight:"500",fontSize:12,marginLeft:10,marginTop:shortLibrary()?4:i?16:4,marginBottom:shortLibrary()?3:8}}>{item.id==="study-marks"?t("阅读记录","Reading"):item.id==="study-cards"?t("内容整理","Organize"):t("资料来源","Sources")}</Text>:null}
-          <View testID={item.id} role="button" accessibilityLabel={item.title} tooltip={<Tip label={item.title}/>}
+          <HintView testID={item.id} role="button" accessibilityLabel={item.title} hint={item.title}
             onPress={()=>{query.set("");item.go();}} accessibilityState={{selected:item.active}} focusVisibleStyle={focusRing()} hoverStyle={{backgroundColor:c().hover}}
             style={{...row,...feedback,gap:12,paddingHorizontal:small()?8:12,justifyContent:rail()?"center":"flex-start",
-              height:dense()?27:shortLibrary()?29:36,marginBottom:shortLibrary()?1:small()?2:4,borderRadius:6,cursor:"pointer",backgroundColor:item.active?c().tint:c().side}}>
+              height:dense()?27:shortLibrary()?29:36,marginBottom:shortLibrary()?1:small()?2:4,borderRadius:6,...clickable,backgroundColor:item.active?c().tint:c().side}}>
             <Icon name={item.icon} size={small()?16:18} color={item.active?c().accent:c().muted}/>
             {!rail()?<Text style={{flex:1,numberOfLines:1,fontSize:small()?13:14,fontWeight:item.active?"600":"400",color:item.active?c().accent:c().body}}>{item.title}</Text>:null}
-          </View>
+          </HintView>
         </View>)}
         {!entries().length?<Text style={{color:c().muted,fontSize:13,padding:8}}>{t("未找到设置项","No settings found")}</Text>:null}
       </Scroll>

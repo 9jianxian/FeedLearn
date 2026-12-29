@@ -1,7 +1,7 @@
 import {computed,effect,List,signal,Text,View,windowSize,type ListRef} from "nsh";
 import {Input} from "nsh/base";
 import {Icon} from "../../Art";
-import {Button,feedback,focusRing,inlineRow as row,small,palette as c} from "../../Ui";
+import {clickable,Button,feedback,focusRing,inlineRow as row,small,palette as c} from "../../Ui";
 import type {Card} from "../../reader";
 import {local as t} from "../i18n";
 import {noteTree,outlineRows} from "../notes/outline";
@@ -34,7 +34,7 @@ export function BookSidebar(p:{section?:boolean;cards:Card[];heading:(index:numb
         <Input testID={p.section?"toc-query":"book-toc-query"} value={query()} placeholder={t("搜索章节","Find chapter")} onChange={e=>query.set(e.value)}
           style={{flex:1,height:36,color:c().ink,placeholderColor:c().muted,fontSize:13,backgroundColor:"transparent"}}/>
         {query()?<View testID="book-toc-clear" role="button" accessibilityLabel={t("清空搜索","Clear search")} onPress={clear}
-          style={{width:30,height:34,cursor:"pointer",alignItems:"center",justifyContent:"center"}} focusVisibleStyle={focusRing()}>
+          style={{width:30,height:34,...clickable,alignItems:"center",justifyContent:"center"}} focusVisibleStyle={focusRing()}>
           <Icon name="close" size={14} color={c().muted}/>
         </View>:null}
       </View>
@@ -47,12 +47,12 @@ export function BookSidebar(p:{section?:boolean;cards:Card[];heading:(index:numb
             paddingLeft:Math.min(4,item().depth)*10,backgroundColor:current()?c().tint:"transparent"}}
             hoverStyle={{backgroundColor:current()?c().tint:c().hover}}>
             {item().branch?<View role="button" testID={"fold-"+item().key} accessibilityLabel={item().folded?t("展开","Expand"):t("折叠","Collapse")}
-              style={{width:26,height:44,cursor:"pointer",justifyContent:"center",alignItems:"center"}} focusVisibleStyle={focusRing()} onPress={()=>p.fold(item().key)}>
+              style={{width:26,height:44,...clickable,justifyContent:"center",alignItems:"center"}} focusVisibleStyle={focusRing()} onPress={()=>p.fold(item().key)}>
               <Icon name={item().folded?"right":"down"} size={14} color={c().muted}/>
             </View>:<View style={{width:12}}/>}
             <View role="button" testID={p.section&&!item().branch?"toc-"+item().start:"book-toc-"+item().key} onPress={()=>p.select(item().start)}
               focusVisibleStyle={focusRing()} pressedStyle={{opacity:0.72}} accessibilityState={{selected:current()}}
-              style={{flex:1,height:46,justifyContent:"center",cursor:"pointer"}}>
+              style={{flex:1,height:46,justifyContent:"center",...clickable}}>
               <Text style={{fontSize:14,lineHeight:20,fontWeight:item().branch||current()?"600":"400",
                 color:current()?c().accent:c().body,numberOfLines:2}}>{item().title}</Text>
             </View>

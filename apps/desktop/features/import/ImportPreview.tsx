@@ -2,7 +2,7 @@ import {changedLines,unmatchedQuotes} from "./changes";
 import { NoteText } from "../reader/NoteText";
 import { tr,local as t, nativeMessage } from "../i18n";
 import { PdfCards, PdfSummary } from "./PdfPreview";
-import { HeadingLevel } from "../../Ui";
+import { clickable, HeadingLevel } from "../../Ui";
 import { ImageReview } from "./ImageProgress";
 import { signal, windowSize, computed, Text, View, List, Scroll } from "nsh";
 import { Input } from "nsh/base";
@@ -104,25 +104,22 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
           {r.draft()?.name + "  ·  " + ((r.draft()?.titles.length??0)-r.omitted().size) + tr(" 张卡片")}
         </Text>
         {canSplit()?<Button id="split-options" label={advanced()?t("收起选项","Hide options"):t("切分与图片","Sections & images")} selected={advanced()} press={()=>advanced.set(!advanced())}/>:null}
-        {r.draft()?.pdf && !r.reviewDetail() ? (
-          <Button id="pdf-options" label={tr("章节与切分")} press={r.editPdf} />
-        ) : null}
       </View>
       {!r.reviewDetail()&&!r.pendingOpen()&&(r.draft()?.revision||r.equivalent().length)?<Comparison r={r}/>:null}
-      {r.draft()?.pdf && !r.reviewDetail() ? <PdfSummary info={r.draft()!.pdf!} /> : null}
+      {r.draft()?.pdf && !r.reviewDetail()&&!r.pendingOpen() ? <PdfSummary r={r} info={r.draft()!.pdf!} /> : null}
       {(r.phone||advanced())&&r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() && /\.(md|markdown)$/i.test(r.draft()?.name ?? "") ?
         <HeadingLevel markdownLevel={r.folder.markdownLevel} selectLevel={r.folder.selectLevel}/> : null}
       {canSplit()&&!advanced()&&r.imports.info().count?<Text style={small()}>{r.imports.copy()?t("将保存插图副本","Saving image copies"):t("插图按需读取，移走原件可能影响显示","Images depend on access to the original")}</Text>:null}
-      {(!canSplit()||advanced()||!!r.imports.error())&&(r.imports.info().count || r.imports.info().pdf) && r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() ? (
+      {!r.draft()?.pdf&&(!canSplit()||advanced()||!!r.imports.error())&&!!r.imports.info().count && r.folderItem() === null && !r.reviewDetail() && !r.pendingOpen() ? (
         <View style={{gap:6}}>
           <View style={{...row, gap:8, flexWrap:"wrap"}}>
             {r.imports.info().count?<Text style={small()}>{tr("插图 {0}",r.imports.info().count)}</Text>:null}
             <Button id="image-link" label={r.imports.temporary()?t("仅导入文字","Text only"):tr("关联原件")} primary={!r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(false)} />
-            <Button id="image-copy" label={r.draft()?.pdf?tr("保存 PDF 副本")+" · "+((r.imports.info().size??0)/1048576).toFixed(1)+" MiB":tr("保存插图副本")} primary={r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(true)} />
+            <Button id="image-copy" label={tr("保存插图副本")} primary={r.imports.copy()} disabled={r.imports.busy()} press={() => r.imports.change(true)} />
             {r.imports.copy() && r.imports.info().hosts?.length ? <Button id="image-remote" label={r.imports.network() ? tr("允许联网下载") : tr("仅本地和缓存")} primary={r.imports.network()} disabled={r.imports.busy()} press={() => r.imports.change(true,!r.imports.network())} /> : null}
           </View>
           {r.imports.temporary()?<Text style={small()}>{t("此文件只有临时读取权限。保存完整副本后，重启仍可查看原页。","Temporary access only. Save a full copy to view original pages after restart.")}</Text>:
-          <Text style={{...small(),numberOfLines:2}}>{r.imports.copy() ? (r.draft()?.pdf ? tr("保存完整 PDF，插图和原页从副本读取。仅选部分页也会保存整个文件。") : tr("保存时选择笔记所在目录。网络来源需单独授权。")) : tr("按需读取，移走原件后可能无法显示图片。")}{(r.imports.info().hosts ?? []).join(", ")}</Text>}
+          <Text style={{...small(),numberOfLines:2}}>{r.imports.copy() ? tr("保存时选择笔记所在目录。网络来源需单独授权。") : tr("按需读取，移走原件后可能无法显示图片。")}{(r.imports.info().hosts ?? []).join(", ")}</Text>}
           {r.imports.error() ? <Text style={{...small(),color:palette().warning}}>{r.imports.error()}</Text> : null}
         </View>
       ) : null}
@@ -133,7 +130,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
             <View style={{ ...row, flexWrap:"wrap",justifyContent: "space-between" }}>
               <View testID="pending-back" role="button"
                 onPress={() => r.inspected() ? r.inspected.set(null) : r.pendingOpen.set(false)}
-                style={{ cursor: "pointer", paddingVertical: 6 }}>
+                style={{ ...clickable, paddingVertical: 6 }}>
                 <Text style={{ fontSize: 14, color: palette().accent }}>
                   {r.inspected() ? tr("← 返回待归档列表") : tr("← 返回差异列表")}
                 </Text>
@@ -165,7 +162,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                     checked={!r.retained().has(card().id)} press={() => r.togglePending(card().id)} />
                   <View testID={"pending-" + card().id} role="button" onPress={() => r.inspect(card())}
                     hoverStyle={{ backgroundColor: palette().control }}
-                    style={{ ...row, flex: 1, gap: 10, height: 68, cursor: "pointer", paddingHorizontal: 6 }}>
+                    style={{ ...row, flex: 1, gap: 10, height: 68, ...clickable, paddingHorizontal: 6 }}>
                     <Tag label={r.retained().has(card().id) ? tr("保留旧卡") : card().tentative ? tr("暂定归档") : tr("将归档")} color={palette().archive} background={palette().archiveBg} />
                     <View style={{ flex: 1, gap: 4 }}>
                       <Text style={{ color: palette().ink, fontSize: 14, numberOfLines: 1 }}>{card().title}</Text>
@@ -187,7 +184,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                 accessibilityLabel={tr("返回差异列表")}
                 onPress={r.closeReviewDetail}
                 hoverStyle={{ backgroundColor: palette().control }}
-                style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 7, cursor: "pointer" }}
+                style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 7, ...clickable }}
               >
                 <Text style={{ color: palette().accent, fontSize: compact() ? 13 : 14, fontWeight: "600" }}>
                   {tr("← 返回差异列表")}</Text>
@@ -298,7 +295,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                       accessibilityLabel={tr("作为新卡片导入")}
                       onPress={() => r.decide(reviewItem()!.index, null)}
                       style={{
-                        ...box,
+                        ...box,userSelect:"none",
                         alignSelf: "flex-start",
                         height: compact() ? 34 : 36,
                         paddingHorizontal: 12,
@@ -327,14 +324,14 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                         />
                         <View style={{ ...row, flexWrap:"wrap",justifyContent: "space-between" }}>
                           <View role="button" testID="candidate-prev" onPress={() => setPage(r.candidatePage() - 1)}
-                            style={{ ...box, height: 32, width: 64 }}>
+                            style={{ ...box,userSelect:"none", height: 32, width: 64 }}>
                             <Text style={{ color: r.candidatePage() ? palette().accent : palette().muted }}>{tr("上一页")}</Text>
                           </View>
                           <Text style={small()}>
                             {filtered().length ? filtered().length + tr(" 张 · ") + (r.candidatePage() + 1) + " / " + pageCount() : tr("没有匹配的旧卡")}
                           </Text>
                           <View role="button" testID="candidate-next" onPress={() => setPage(r.candidatePage() + 1)}
-                            style={{ ...box, height: 32, width: 64 }}>
+                            style={{ ...box,userSelect:"none", height: 32, width: 64 }}>
                             <Text style={{ color: r.candidatePage() + 1 < pageCount() ? palette().accent : palette().muted }}>{tr("下一页")}</Text>
                           </View>
                         </View>
@@ -364,7 +361,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                           {card.trail ? <Text style={small()}>{card.trail}</Text> : null}
                           <StateTags card={card} />
                           <View testID={"inspect-" + card.id} role="button" onPress={() => r.inspect(card)}
-                            style={{ alignSelf: "flex-start", paddingVertical: 6, cursor: "pointer" }}>
+                            style={{ alignSelf: "flex-start", paddingVertical: 6, ...clickable }}>
                             <Text style={{ fontSize: 13, color: palette().accent }}>
                               {r.inspected()?.id === card.id ? tr("收起原文") : tr("查看原文")}
                             </Text>
@@ -382,7 +379,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                               if (!used) r.decide(reviewItem()!.index, card.id);
                             }}
                             style={{
-                              ...box,
+                              ...box,userSelect:"none",
                               alignSelf: "flex-start",
                               height: compact() ? 32 : 34,
                               paddingHorizontal: 11,
@@ -421,7 +418,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
               <Tag label={tr("内容修改 ") + r.review()!.counts.modified} color={changeColors().modified.color} background={changeColors().modified.background} />
               <Text style={{...small(),fontVariant:"tabular-nums"}}>{tr("保持不变 ") + r.review()!.counts.unchanged}</Text>
               <View testID="pending-open" role="button" accessibilityLabel={tr("查看即将归档的章节")}
-                onPress={() => r.pendingOpen.set(true)} style={{ ...row, gap: 3, cursor: "pointer" }}>
+                onPress={() => r.pendingOpen.set(true)} style={{ ...row, gap: 3, ...clickable }}>
                 <Tag label={tr("即将归档 ") + r.archiveTotal()} color={palette().archive} background={palette().archiveBg} />
                 <Text style={{ ...small(), color: palette().archive }}>{tr("查看 ›")}</Text>
               </View>
@@ -463,7 +460,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
                     gap: compact() ? 6 : 9,
                     paddingHorizontal: 6,
                     borderRadius: 8,
-                    cursor: "pointer",
+                    ...clickable,
                   }}
                 >
                   <Text style={{ ...small(), width: compact() ? 20 : 24 }}>
@@ -513,7 +510,7 @@ export function ImportPreview(p: { r: ReturnType<typeof createReader>; compact: 
             {r.folderItem()===null?<Button id={"omit-"+i()} label={r.omitted().has(i())?t("恢复","Undo"):t("跳过","Skip")} selected={r.omitted().has(i())} press={()=>r.omit(i())}/>:null}
             <View testID={"draft-item-"+i()} role="button" onPress={()=>r.openReviewDetail(i())}
               accessibilityLabel={tr("预览")+" "+item()} hoverStyle={{backgroundColor:palette().control}}
-              style={{...row, flex:1,height:r.phone?50:40,opacity:r.omitted().has(i())?0.55:1,cursor:"pointer",borderRadius:6,paddingHorizontal:6}}>
+              style={{...row, flex:1,height:r.phone?50:40,opacity:r.omitted().has(i())?0.55:1,...clickable,borderRadius:6,paddingHorizontal:6}}>
               <Text style={{ flex:1, color: palette().ink, fontSize: compact() ? 13 : 15, numberOfLines: 1 }}>
                 {i() + 1 + ".  " + item()}
               </Text>

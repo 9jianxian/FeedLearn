@@ -25,7 +25,7 @@ fn v1_upgrade_snapshot_and_reopen() {
     let copy = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v14"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v17"))
         .unwrap()
         .path();
     let snapshot = Connection::open(copy).unwrap();
@@ -40,7 +40,7 @@ fn v1_upgrade_snapshot_and_reopen() {
             .unwrap(),
         101
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 14);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 17);
     assert_eq!(
         Library::open(path).unwrap().index().unwrap().documents[0].0,
         8
@@ -55,7 +55,7 @@ fn v10_upgrade_preserves_unknown_dates_and_records_new_imports() {
     old.import("before.txt", "one", 0).unwrap();
     drop(old);
     let sql = Connection::open(&path).unwrap();
-    sql.execute_batch("DROP TABLE import_change; DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10; CREATE TRIGGER record_arrival AFTER INSERT ON document BEGIN SELECT 1; END;").unwrap();
+    sql.execute_batch("DROP INDEX archived_by_document; DROP INDEX document_history; DROP TABLE document_snapshot; DROP TABLE passage_check; DROP TABLE note_context; DROP TABLE import_change; DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; PRAGMA user_version=10; CREATE TRIGGER record_arrival AFTER INSERT ON document BEGIN SELECT 1; END;").unwrap();
     drop(sql);
     assert!(Library::open(&path).is_err());
     let sql = Connection::open(&path).unwrap();
@@ -82,7 +82,7 @@ fn v11_upgrade_failure_rolls_back_then_reopens_and_keeps_dates() {
     let id = db.index().unwrap().cards[0].0;
     drop(db);
     let legacy = Connection::open(&path).unwrap();
-    legacy.execute_batch("DROP TABLE import_change; DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; PRAGMA user_version=11; CREATE TABLE reading_anchor(bad);").unwrap();
+    legacy.execute_batch("DROP INDEX archived_by_document; DROP INDEX document_history; DROP TABLE document_snapshot; DROP TABLE passage_check; DROP TABLE note_context; DROP TABLE import_change; DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; PRAGMA user_version=11; CREATE TABLE reading_anchor(bad);").unwrap();
     assert!(feedlearn_core::Library::open(&path).is_err());
     assert_eq!(version(&legacy), 11);
     assert!(legacy.prepare("SELECT * FROM flag_dates").is_err());
@@ -116,7 +116,7 @@ fn migration_failure_rolls_back_and_newer_versions_are_rejected() {
     assert!(Library::open(&path).is_err());
     assert_eq!(version(&db), 1);
     assert!(db.prepare("SELECT * FROM folder_root").is_err());
-    db.execute_batch("PRAGMA user_version=15").unwrap();
+    db.execute_batch("PRAGMA user_version=18").unwrap();
     assert!(matches!(Library::open(&path), Err(Error::Version)));
 }
 
@@ -161,7 +161,7 @@ fn v2_upgrade_indexes_existing_cards_and_keeps_folder_and_resume() {
     for entry in std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v14"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v17"))
     {
         let copy = Connection::open(entry.path()).unwrap();
         assert_eq!(version(&copy), 2);
@@ -206,7 +206,7 @@ fn v3_upgrade_preserves_search_and_rolls_back_failed_schema() {
     let snapshot = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("pre-v14"))
+        .find(|e| e.file_name().to_string_lossy().contains("pre-v17"))
         .unwrap();
     assert_eq!(version(&Connection::open(snapshot.path()).unwrap()), 3);
 }
@@ -296,7 +296,7 @@ fn v5_migration_keeps_cache_and_starts_offline() {
     assert!(db.due_requests().unwrap().is_empty());
     assert_eq!(db.detail(7).unwrap(), "缓存正文");
     assert_eq!(db.index().unwrap().cards[0].4, 8);
-    assert_eq!(version(&Connection::open(&path).unwrap()), 14);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 17);
 }
 
 #[test]
@@ -343,11 +343,11 @@ fn v6_pdf_upgrade_rolls_back_preserves_page_and_reopens() {
         db.pdf_card(2).unwrap(),
         ("PDF · 第 18 页".into(), "中文".into())
     );
-    assert_eq!(version(&Connection::open(&path).unwrap()), 14);
+    assert_eq!(version(&Connection::open(&path).unwrap()), 17);
     let copies: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("pre-v14"))
+        .filter(|e| e.file_name().to_string_lossy().contains("pre-v17"))
         .collect();
     assert_eq!(copies.len(), 2);
     for copy in copies {
@@ -370,7 +370,7 @@ fn v12_progress_upgrade_and_rollback_preserve_old_state() {
     drop(db);
     let old = Connection::open(&path).unwrap();
     old.execute_batch(
-        "DROP TABLE import_change; DROP TABLE document_progress;PRAGMA user_version=12;CREATE TABLE document_progress(bad);",
+        "DROP INDEX archived_by_document; DROP INDEX document_history; DROP TABLE document_snapshot; DROP TABLE passage_check; DROP TABLE note_context; DROP TABLE import_change; DROP TABLE document_progress;PRAGMA user_version=12;CREATE TABLE document_progress(bad);",
     )
     .unwrap();
     assert!(Library::open(&path).is_err());
@@ -387,7 +387,7 @@ fn v12_progress_upgrade_and_rollback_preserve_old_state() {
         std::fs::read_dir(dir.path()).unwrap().flatten().any(|e| e
             .file_name()
             .to_string_lossy()
-            .contains("pre-v14")
+            .contains("pre-v17")
             && version(&Connection::open(e.path()).unwrap()) == 12)
     );
 }
@@ -403,7 +403,7 @@ fn v13_upgrade_changes_only_include_new_or_edited_text() {
     drop(lib);
     let conn = Connection::open(&path).unwrap();
     conn.execute_batch(
-        "DROP TABLE import_change;PRAGMA user_version=13;CREATE TABLE import_change(bad)",
+        "DROP INDEX archived_by_document; DROP INDEX document_history; DROP TABLE document_snapshot; DROP TABLE passage_check; DROP TABLE note_context; DROP TABLE import_change;PRAGMA user_version=13;CREATE TABLE import_change(bad)",
     )
     .unwrap();
     assert!(Library::open(&path).is_err());
@@ -442,4 +442,54 @@ fn clips_are_plain_text_and_do_not_replace_the_last_import() {
     assert_eq!(before, lib.index().unwrap().current);
     assert_eq!(lib.import_changes().unwrap(), changed);
     assert!(lib.collect_text("   ").is_err());
+}
+
+#[test]
+fn v16_upgrade_keeps_wal_and_archives_and_rolls_back_both_indexes() {
+    for fail in [false, true] {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("v16.db");
+        let mut db = Library::open(&path).unwrap();
+        let id = db.import("old.md", "# Retired\nOriginal", 0).unwrap();
+        drop(db);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "DROP INDEX archived_by_document;DROP INDEX document_history; PRAGMA user_version=16;",
+        )
+        .unwrap();
+        conn.execute("UPDATE card SET archived=1 WHERE id=?", [id])
+            .unwrap();
+        conn.execute("UPDATE card_state SET favorite=1 WHERE card_id=?", [id])
+            .unwrap();
+        if fail {
+            conn.execute_batch("CREATE TABLE document_history(bad)")
+                .unwrap();
+            assert!(Library::open(&path).is_err());
+            assert_eq!(version(&conn), 16);
+            assert!(
+                conn.prepare(
+                    "SELECT id FROM card INDEXED BY archived_by_document WHERE archived=1"
+                )
+                .is_err()
+            );
+            conn.execute_batch("DROP TABLE document_history").unwrap();
+        }
+        let archive = Library::open(&path).unwrap();
+        assert_eq!(version(&conn), 17);
+        assert!(archive.archive_page("", 0).unwrap()[0].favorite);
+        assert_eq!(archive.archive_detail(id).unwrap(), "Original");
+        drop(archive);
+        drop(conn);
+        let reopened = Library::open(&path).unwrap();
+        assert_eq!(reopened.archive_count().unwrap(), 1);
+        let snapshots: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains("pre-v17"))
+            .collect();
+        assert_eq!(snapshots.len(), if fail { 2 } else { 1 });
+        let old = Connection::open(snapshots[0].path()).unwrap();
+        assert_eq!(version(&old), 16);
+        assert_eq!(old.query_row("SELECT favorite FROM card_state JOIN card ON card.id=card_id WHERE id=? AND archived=1",[id],|r|r.get::<_,i64>(0)).unwrap(),1);
+    }
 }

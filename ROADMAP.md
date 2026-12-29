@@ -1,5 +1,7 @@
 # 今后优先解决什么
 
+以 [1.0.0 正式版](https://github.com/9jianxian/FeedLearn/releases/tag/v1.0.0) 为基线。反馈问题时请注明平台、安装方式和复现步骤。涉及原文的例子可替换成[排版示例](docs/Markdown排版示例.md)中的内容。
+
 当前已交付范围见 [进度](PROGRESS.md)。这里记录选题依据，不预定版本号、发布日期或新增页面。实测待办集中在 [任务清单](docs/tasks/README.md)。
 
 ## 先保证资料可找回

@@ -23,8 +23,8 @@ const dark: typeof light = {
   match:"#3daaa758", activeMatch:"#116662",
   marker:"#f3ca61", markerBg:"#51401f", note:"#85baff", noteBg:"#20354a",
   cover:"#c6a7ff", coverBg:"#382d4a", blank:"#51416a",
-  ink: "#f2f3f4", body: "#e6e7e9", muted: "#b5b9bf", faint: "#a2a6ad",
-  line: "#303236", border: "#484c52", strongBorder: "#629780",
+  ink: "#f2f3f4", body: "#e6e7e9", muted: "#bec3ca", faint: "#aeb4bc",
+  line: "#35383d", border: "#51555d", strongBorder: "#70a58c",
   accent: "#62c9a8", tint: "#213b34", fill: "#08734e", fillHover: "#096643", progress: "#64b999",
   danger: "#ffaba4", dangerBg: "#482b2b", warning: "#f4bb86", warningBg: "#433325",
   archive: "#f5afc7", archiveBg: "#442a36", success: "#93dac1", successBg: "#213e35",
@@ -35,7 +35,7 @@ const dark: typeof light = {
 const phoneDark:typeof dark={
   ...dark,
   surface:"#17181a", side:"#1e2022", raised:"#232528",
-  muted:"#bec3c8", faint:"#abb0b7", accent:"#76d5b4",
+  muted:"#bec3c8", faint:"#b3bac2", accent:"#76d5b4",
   paper:["#17181a","#29241f","#152a24"],
 };
 

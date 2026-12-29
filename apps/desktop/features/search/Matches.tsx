@@ -2,6 +2,7 @@ import {computed,Text,View} from "nsh";
 import {palette,small,row} from "../../Ui";
 import {local as t} from "../i18n";
 import type {createReader} from "../../reader";
+import {shortPath} from "../presentation";
 
 export function pieces(text:string,term:string,multi:boolean){
   if(!term)return [{value:text,hit:false}];
@@ -39,7 +40,7 @@ export function HitSource(p:{r:ReturnType<typeof createReader>;item:ReturnType<R
   const label=()=>{
     const v=p.item,term=r.query().trim().toLowerCase();
     if(r.grouped()&&r.canGroup()&&!v.groupStart)return "";
-    const name=v.name.length>44&&!v.name.toLowerCase().includes(term)?"…"+v.name.slice(-43):v.name;
+    const name=term&&v.name.toLowerCase().includes(term)?v.name:shortPath(v.name,r.phone?26:44);
     const count=r.grouped()&&r.canGroup()&&v.matches>1?v.matches+t(" 条 · "," hits · "):"";
     return count+name;
   };

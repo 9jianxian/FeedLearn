@@ -6,7 +6,7 @@ import {displayMemo,markdown,markKind} from "../study/Practice";
 import {NoteText} from "./NoteText";
 import {displayExcerpt} from "./rounds";
 import {Dialog,Input,Sheet} from "nsh/base";
-import {Button,small,row,palette as c} from "../../Ui";
+import {clickable,Button,small,row,palette as c} from "../../Ui";
 import {local as t} from "../i18n";
 import type {Card,createReader} from "../../reader";
 type Props={r:ReturnType<typeof createReader>};
@@ -14,7 +14,7 @@ type Props={r:ReturnType<typeof createReader>};
 export function Lead(p:Props){
   const r=p.r;
   return r.lead()?<View testID="previous-lead" role="button" onPress={r.context}
-    style={{borderLeftWidth:2,borderColor:c().accent,paddingLeft:10,paddingVertical:5,marginBottom:12,cursor:"pointer"}}>
+    style={{borderLeftWidth:2,borderColor:c().accent,paddingLeft:10,paddingVertical:5,marginBottom:12,...clickable}}>
     <Text style={{fontSize:14,lineHeight:21,color:c().body,numberOfLines:2}}>{r.lead().startsWith(t("所属章节 · ","Chapter · "))?r.lead():t("上节 · ","Previous · ")+r.lead()}</Text>
   </View>:null;
 }
@@ -22,7 +22,7 @@ export function Lead(p:Props){
 export function Continuation(p:Props){
   const r=p.r;
   return r.continuation()?<View testID="next-hint" role="button" onPress={r.context}
-    style={{cursor:"pointer",paddingVertical:10,marginTop:8,borderTopWidth:1,borderColor:c().line}}>
+    style={{...clickable,paddingVertical:10,marginTop:8,borderTopWidth:1,borderColor:c().line}}>
     <Text style={{fontSize:14,lineHeight:21,color:c().body,numberOfLines:2}}>{t("下节 · ","Next · ")+r.continuation()}</Text>
   </View>:null;
 }
@@ -63,7 +63,7 @@ function PathPanel(p:Props){
   const byId=computed(()=>new Map(r.cards().map(v=>[v.id,v])));
   const line=(id:string,label:string,hint:string,press:()=>void)=><View role="button" testID={id} accessibilityLabel={label}
       onPress={press} hoverStyle={{backgroundColor:c().hover}} pressedStyle={{opacity:0.7}}
-      style={{paddingVertical:12,paddingHorizontal:8,cursor:"pointer",gap:5,borderRadius:8}}>
+      style={{paddingVertical:12,paddingHorizontal:8,...clickable,gap:5,borderRadius:8}}>
     <Text style={{color:c().ink,fontSize:16,fontWeight:"500",numberOfLines:2}}>{label}</Text>
     {hint?<Text style={muted()}>{hint}</Text>:null}
   </View>;
@@ -138,7 +138,7 @@ function PathPanel(p:Props){
             <Text style={{...muted(),flex:1}}>{byId().get(mark().card)?.title}</Text>
             <Button id="excerpt-shuffle" selected={shuffle()} label={t("随机","Shuffle")} press={mix}/>
           </View>
-          <View role="button" testID="excerpt-filter-source" onPress={()=>{source.set(source()?"":byId().get(mark().card)!.name);reset();}} style={{cursor:"pointer",paddingVertical:6}}>
+          <View role="button" testID="excerpt-filter-source" onPress={()=>{source.set(source()?"":byId().get(mark().card)!.name);reset();}} style={{...clickable,paddingVertical:6}}>
             <Text style={{...muted(),color:c().accent}}>{(source()?t("来自 · ","From · "):t("只看这份资料 · ","Only this source · "))+byId().get(mark().card)?.name}</Text>
           </View>
           {[mark().id].map(()=> <Scroll contentOffset={passage.start()} onScroll={passage.scroll} style={{maxHeight:Math.max(80,space()-340)}}>

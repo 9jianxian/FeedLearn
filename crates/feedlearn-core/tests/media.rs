@@ -58,7 +58,7 @@ fn v7_snapshot_reopen_and_failed_upgrade() {
         let id = db.import("old.txt", "original", 0).unwrap();
         drop(db);
         let sql = Connection::open(&path).unwrap();
-        sql.execute_batch("DROP TABLE import_change; DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; DROP TABLE review_plan; DROP TABLE review_day; DROP TRIGGER clear_rating; DROP TRIGGER unfile; DROP TABLE study_day; DROP TABLE annotation; DROP TABLE recall; DROP TABLE study_member; DROP TABLE study_label; DROP TABLE figure; DROP TABLE picture_mode; DROP TABLE picture_copy; PRAGMA user_version=7;").unwrap();
+        sql.execute_batch("DROP INDEX archived_by_document; DROP INDEX document_history; DROP TABLE document_snapshot; DROP TABLE passage_check; DROP TABLE note_context; DROP TABLE import_change; DROP TABLE document_progress; DROP TRIGGER date_flags; DROP TABLE flag_dates; DROP TABLE shelf_layout; DROP TABLE reading_anchor; DROP TRIGGER record_arrival; DROP TABLE document_arrival; DROP TABLE review_plan; DROP TABLE review_day; DROP TRIGGER clear_rating; DROP TRIGGER unfile; DROP TABLE study_day; DROP TABLE annotation; DROP TABLE recall; DROP TABLE study_member; DROP TABLE study_label; DROP TABLE figure; DROP TABLE picture_mode; DROP TABLE picture_copy; PRAGMA user_version=7;").unwrap();
         if fail {
             sql.execute_batch("CREATE TABLE picture_mode(dummy INT)")
                 .unwrap();
@@ -84,7 +84,7 @@ fn v7_snapshot_reopen_and_failed_upgrade() {
         let snapshots = fs::read_dir(tmp.path())
             .unwrap()
             .flatten()
-            .filter(|v| v.file_name().to_string_lossy().contains("pre-v14"))
+            .filter(|v| v.file_name().to_string_lossy().contains("pre-v17"))
             .collect::<Vec<_>>();
         assert_eq!(snapshots.len(), 1);
         let old = Connection::open(snapshots[0].path()).unwrap();
@@ -290,6 +290,23 @@ fn cache_scope_deduplicates_folder_and_skips_copies() {
     );
     assert_eq!(targets.iter().filter(|s| s.kind == "note").count(), 2);
     assert!(targets.iter().all(|s| s.count == 1 && s.urls.contains(url)));
+    for prefix in ["", "inner/"] {
+        let only = db.folder_cache_targets(&stop, &scan.root, prefix).unwrap();
+        assert_eq!(only.len(), 1);
+        assert_eq!(only[0].count, 1);
+        assert!(only[0].urls.contains(url));
+    }
+    assert!(
+        db.folder_cache_targets(&stop, "other", "")
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        db.folder_cache_targets(&stop, &scan.root, "inn/")
+            .unwrap()
+            .is_empty()
+    );
+    assert!(db.folder_cache_targets(&stop, &scan.root, "inner").is_err());
     for c in db
         .shelf()
         .unwrap()
@@ -300,6 +317,11 @@ fn cache_scope_deduplicates_folder_and_skips_copies() {
         db.pin(c.id, url, b"fixture").unwrap();
     }
     assert!(db.cache_targets(&stop).unwrap().is_empty());
+    assert!(
+        db.folder_cache_targets(&stop, &scan.root, "inner/")
+            .unwrap()
+            .is_empty()
+    );
 }
 #[test]
 fn folder_only_image_change_retains_card() {
@@ -320,6 +342,7 @@ fn folder_only_image_change_retains_card() {
             .position(|v| v.relative == "read.md")
             .unwrap();
         if first.is_some() {
+            assert!(scan.items[index].saving);
             assert_eq!(scan.items[index].reason, "插图更新");
         }
         let choice = feedlearn_core::FolderChoice {
